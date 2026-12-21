@@ -1,0 +1,19 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+coverage/
+*.sqlite
+*.sqlite3
+*.db
+backups/
+exports/
+sample-data/private/
+local-data/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -128,6 +128,7 @@ async function loadPersistedTransactions() {
       accountId: transaction.account_id,
       targetAccount: transaction.target_account_name || "",
       targetAccountId: transaction.target_account_id,
+      recurringId: transaction.recurring_id,
       date: normalizeDate(transaction.transaction_date),
       amount: transaction.amount_minor / 100,
       type: transaction.transaction_type
@@ -226,6 +227,12 @@ function renderTransactions(targetId, limit, allowDelete = false) {
     const icon = makeElement("span", `transaction-icon${transaction.type === "expense" ? " outgoing" : transaction.type === "transfer" ? " transfer" : ""}`, transaction.type === "income" ? "↙" : transaction.type === "transfer" ? "↔" : "↗");
     const title = makeElement("span", "", transaction.title);
     titleWrap.append(icon, title);
+    if (transaction.recurringId) {
+      const tag = makeElement("span", "repeat-tag", "↻");
+      tag.title = "Tekrar eden işlemden";
+      tag.setAttribute("aria-label", "Tekrar eden işlemden");
+      titleWrap.appendChild(tag);
+    }
     titleCell.appendChild(titleWrap);
     row.appendChild(titleCell);
     addCell(row, transaction.category);
@@ -396,6 +403,91 @@ function balanceText(account) {
   return { text: formatMoney(value), className: value < 0 ? "amount-out over-text" : "" };
 }
 
+const FREQUENCY_LABELS = { weekly: "Her hafta", monthly: "Her ay", yearly: "Her yıl" };
+const TYPE_LABELS = { income: "Gelir", expense: "Gider", transfer: "Transfer" };
+
+function recurringDescription(rule) {
+  const category = settings.categories.find((c) => c.id === rule.category_id);
+  const account = settings.accounts.find((a) => a.id === rule.account_id);
+  const target = settings.accounts.find((a) => a.id === rule.target_account_id);
+  const what = rule.transaction_type === "transfer" ? `${account ? account.name : "?"} → ${target ? target.name : "?"}` : `${category ? category.name : "?"} · ${account ? account.name : "?"}`;
+  const when = rule.frequency === "monthly" ? `Her ay ${rule.anchor_day}'inde` : FREQUENCY_LABELS[rule.frequency];
+  return { what, when };
+}
+
+function addDays(isoDate, days) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const value = new Date(Date.UTC(y, m - 1, d + days));
+  return value.toISOString().slice(0, 10);
+}
+
+// Genel Bakış: gecikmiş ve önümüzdeki 7 gün içinde vadesi gelen tekrar eden işlemler.
+function renderDue() {
+  const list = byId("due-list");
+  list.replaceChildren();
+  const today = settings.today || currentDateValue();
+  const limit = addDays(today, 7);
+  const due = (settings.recurring || []).filter((rule) => rule.active && rule.next_date <= limit);
+  byId("due-empty").hidden = due.length > 0;
+  byId("due-count").textContent = due.length ? `${due.length} kayıt` : "";
+  due.forEach((rule) => {
+    const row = makeElement("div", "due-row");
+    const info = document.createElement("div");
+    const title = makeElement("strong", "", rule.title);
+    if (rule.next_date < today) title.appendChild(makeElement("span", "status-tag", "Gecikti"));
+    info.appendChild(title);
+    const { what } = recurringDescription(rule);
+    info.appendChild(makeElement("small", "", `${formatDate(rule.next_date)} · ${what}`));
+    const amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
+    const actions = makeElement("div", "due-actions");
+    actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false), "button button-primary small-button"));
+    actions.appendChild(actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "button button-quiet small-button"));
+    row.append(info, amount, actions);
+    list.appendChild(row);
+  });
+}
+
+function renderRecurring() {
+  const body = byId("recurring-rows");
+  body.replaceChildren();
+  const rules = settings.recurring || [];
+  if (!rules.length) {
+    const row = document.createElement("tr");
+    addCell(row, "Henüz tekrar eden işlem yok. İşlem eklerken \"Tekrarla\" seçebilirsiniz.", "empty-transactions").colSpan = 6;
+    body.appendChild(row);
+  }
+  rules.forEach((rule) => {
+    const row = document.createElement("tr");
+    if (!rule.active) row.classList.add("inactive-row");
+    const nameCell = addCell(row, rule.title, "plan-category");
+    if (!rule.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
+    const { what, when } = recurringDescription(rule);
+    addCell(row, `${TYPE_LABELS[rule.transaction_type]} · ${what}`);
+    addCell(row, when);
+    addCell(row, rule.active ? formatDate(rule.next_date) : "—");
+    addCell(row, formatMoney(rule.amount_minor / 100), "align-right");
+    const actions = document.createElement("td");
+    actions.appendChild(actionButton("Düzenle", `${rule.title} tekrarını düzenle`, () => openSettingsDialog("recurring", rule)));
+    row.appendChild(actions);
+    body.appendChild(row);
+  });
+}
+
+async function postRecurring(rule, skip) {
+  try {
+    const response = await fetch(`/api/recurring/${rule.id}/${skip ? "skip" : "post"}`, { method: "POST" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
+    await loadSettings();
+    await loadPersistedTransactions();
+    renderSummary();
+    const next = result.active ? `Sonraki: ${formatDate(result.next_date)}.` : "Bitiş tarihine ulaşıldı.";
+    showToast(skip ? `${rule.title} bu sefer atlandı. ${next}` : `${rule.title} kaydedildi. ${next}`);
+  } catch (error) {
+    showToast(`İşlem yapılamadı: ${error.message}`);
+  }
+}
+
 function renderBalances() {
   const list = byId("balance-list");
   list.replaceChildren();
@@ -482,6 +574,8 @@ function renderSummary() {
   renderHoldings();
   renderMembers();
   renderBalances();
+  renderDue();
+  renderRecurring();
   renderScenario();
 }
 
@@ -501,6 +595,7 @@ function resetForm() {
   byId("dialog-title").textContent = "İşlem ekle";
   byId("dialog-eyebrow").textContent = "YENİ KAYIT";
   byId("transaction-amount").setCustomValidity("");
+  byId("repeat-field").hidden = false;
 }
 
 function openDialog(transaction) {
@@ -509,6 +604,7 @@ function openDialog(transaction) {
     editingId = transaction.id;
     byId("dialog-title").textContent = "İşlemi düzenle";
     byId("dialog-eyebrow").textContent = "KAYIT DÜZENLEME";
+    byId("repeat-field").hidden = true;
     byId("transaction-type").value = transaction.type;
     populateFormOptions(transaction);
     applyTypeToForm(transaction.type, transaction.categoryId, transaction);
@@ -620,7 +716,8 @@ let settingsEditing = null;
 const SETTINGS_TITLES = {
   members: ["Üye ekle", "Üyeyi düzenle"],
   accounts: ["Hesap ekle", "Hesabı düzenle"],
-  categories: ["Kategori ekle", "Kategoriyi düzenle"]
+  categories: ["Kategori ekle", "Kategoriyi düzenle"],
+  recurring: ["Tekrar eden işlem", "Tekrar eden işlemi düzenle"]
 };
 
 function parseRate(raw) {
@@ -640,7 +737,8 @@ function openSettingsDialog(kind, row) {
     section.querySelectorAll("input, select").forEach((field) => { field.disabled = !show; });
   });
   byId("settings-title").textContent = SETTINGS_TITLES[kind][row ? 1 : 0];
-  byId("settings-name").value = row ? row.name : "";
+  byId("settings-name").value = row ? (kind === "recurring" ? row.title : row.name) : "";
+  byId("settings-name").maxLength = kind === "recurring" ? 80 : 40;
   byId("settings-active").checked = row ? Boolean(row.active) : true;
   byId("settings-active-field").hidden = !row;
   const remove = byId("settings-delete");
@@ -661,6 +759,13 @@ function openSettingsDialog(kind, row) {
     byId("settings-opening-date").value = row && row.opening_date ? row.opening_date : currentDateValue();
     toggleBalanceFields();
     togglePaymentDay();
+  }
+  if (kind === "recurring") {
+    byId("settings-amount").value = formatSigned(row.amount_minor / 100);
+    byId("settings-frequency").value = row.frequency;
+    byId("settings-next-date").value = row.next_date;
+    byId("settings-end-date").value = row.end_date || "";
+    byId("settings-recurring-what").textContent = `${TYPE_LABELS[row.transaction_type]} · ${recurringDescription(row).what}`;
   }
   if (kind === "categories") {
     const groups = [...new Set(settings.categories.map((c) => c.group_name))];
@@ -751,6 +856,20 @@ byId("settings-form").addEventListener("submit", async (event) => {
       body.opening_date = byId("settings-opening-date").value || currentDateValue();
     }
   }
+  if (kind === "recurring") {
+    body.title = body.name;
+    delete body.name;
+    const amount = parseAmount(byId("settings-amount").value);
+    if (!(amount > 0)) {
+      byId("settings-amount").setCustomValidity("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+      byId("settings-amount").reportValidity();
+      return;
+    }
+    body.amount_minor = Math.round(amount * 100);
+    body.frequency = byId("settings-frequency").value;
+    body.next_date = byId("settings-next-date").value;
+    body.end_date = byId("settings-end-date").value || null;
+  }
   if (kind === "categories") {
     body.group_name = byId("settings-group").value.trim();
     body.behavior = byId("settings-behavior").value;
@@ -796,7 +915,7 @@ byId("settings-dialog").addEventListener("cancel", (event) => {
 byId("settings-kind").addEventListener("change", togglePaymentDay);
 byId("settings-track").addEventListener("change", toggleBalanceFields);
 byId("settings-behavior").addEventListener("change", toggleRate);
-["settings-income", "settings-rate", "settings-opening"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
+["settings-income", "settings-rate", "settings-opening", "settings-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
 
 document.querySelectorAll(".nav-link").forEach((button) => {
   button.addEventListener("click", () => {
@@ -856,6 +975,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     amount_minor: amountMinor,
     transaction_type: type
   };
+  if (!editingId && form.get("repeat") && form.get("repeat") !== "none") body.repeat = form.get("repeat");
 
   const saveButton = formElement.querySelector('button[type="submit"]');
   saveButton.disabled = true;
@@ -874,7 +994,8 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     closeDialog();
     await loadSettings();
     await loadPersistedTransactions();
-    showToast(editing ? "İşlem güncellendi." : type === "income" ? "Gelir kaydedildi." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
+    if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince Genel Bakış'ta onayınızı bekler.`);
+    else showToast(editing ? "İşlem güncellendi." : type === "income" ? "Gelir kaydedildi." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
   } catch (error) {
     console.error(error);
     showToast(`Kaydedilemedi: ${error.message} Bilgiler formda korundu.`);

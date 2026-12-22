@@ -269,6 +269,54 @@ class TransactionApiTests(unittest.TestCase):
         created = [a for a in self.json_request("GET", "/api/settings")[1]["accounts"] if a["id"] == auto["id"]][0]
         self.assertEqual(created["opening_date"], date.today().isoformat())
 
+    def test_month_end_shift(self) -> None:
+        self.assertEqual(server.shift_date(date(2027, 1, 31), "monthly", 31), date(2027, 2, 28))
+        self.assertEqual(server.shift_date(date(2027, 2, 28), "monthly", 31), date(2027, 3, 31))
+        self.assertEqual(server.shift_date(date(2028, 1, 31), "monthly", 31), date(2028, 2, 29))
+        self.assertEqual(server.shift_date(date(2026, 12, 15), "monthly", 15), date(2027, 1, 15))
+        self.assertEqual(server.shift_date(date(2028, 2, 29), "yearly", 29), date(2029, 2, 28))
+        self.assertEqual(server.shift_date(date(2026, 12, 29), "weekly", 29), date(2027, 1, 5))
+
+    def test_transaction_with_repeat_creates_rule_and_posting_advances(self) -> None:
+        rent = self.valid_transaction(title="Kira", category="Kira ve Aidat", transaction_date="2026-10-31", amount_minor=2250000, repeat="monthly")
+        status, created = self.json_request("POST", "/api/transactions", rent)
+        self.assertEqual(status, 201)
+        rule_id = created["recurring_id"]
+        rules = self.json_request("GET", "/api/settings")[1]["recurring"]
+        self.assertEqual((rules[0]["next_date"], rules[0]["anchor_day"], rules[0]["due"]), ("2026-11-30", 31, True))
+        status, posted = self.json_request("POST", f"/api/recurring/{rule_id}/post")
+        self.assertEqual((status, posted["occurrence"], posted["next_date"]), (201, "2026-11-30", "2026-12-31"))
+        status, skipped = self.json_request("POST", f"/api/recurring/{rule_id}/skip")
+        self.assertEqual((status, skipped["next_date"]), (200, "2027-01-31"))
+        status, posted = self.json_request("POST", f"/api/recurring/{rule_id}/post", {"amount_minor": 2300000, "transaction_date": "2027-02-01"})
+        self.assertEqual(posted["next_date"], "2027-02-28")
+        rows = [r for r in self.json_request("GET", "/api/transactions")[1] if r["recurring_id"] == rule_id]
+        self.assertEqual(sorted((r["transaction_date"], r["amount_minor"]) for r in rows),
+                         [("2026-10-31", 2250000), ("2026-11-30", 2250000), ("2027-02-01", 2300000)])
+        self.assertEqual(self.json_request("POST", "/api/transactions", {**rent, "repeat": "daily"})[0], 400)
+
+    def test_recurring_crud_end_date_and_deactivation(self) -> None:
+        rule = {"title": "Netflix", "transaction_type": "expense", "amount_minor": 22999, "member_name": "Elif",
+                "account_name": "Banka hesabı", "category": "Tatil ve Eğlence", "frequency": "monthly",
+                "next_date": "2026-12-08", "end_date": "2027-01-08"}
+        status, created = self.json_request("POST", "/api/recurring", rule)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.json_request("POST", "/api/recurring", {**rule, "frequency": "daily"})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/recurring", {**rule, "end_date": "2026-12-01"})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/recurring", {**rule, "category": "Ek gelir"})[0], 400)
+        self.assertEqual(self.json_request("PUT", f"/api/recurring/{created['id']}", {"amount_minor": 24999})[0], 200)
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{created['id']}/post")[1]["active"], True)
+        done = self.json_request("POST", f"/api/recurring/{created['id']}/post")[1]
+        self.assertEqual((done["next_date"], done["active"]), ("2027-02-08", False))
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{created['id']}/post")[0], 400)
+        status, body = self.json_request("DELETE", f"/api/recurring/{created['id']}")
+        self.assertEqual(body.get("deactivated"), True)
+        status, unused = self.json_request("POST", "/api/recurring", rule)
+        self.assertIn("deleted_id", self.json_request("DELETE", f"/api/recurring/{unused['id']}")[1])
+        self.assertEqual(self.json_request("PUT", f"/api/recurring/{created['id']}/post", {})[0], 405)
+        member = [m for m in self.json_request("GET", "/api/settings")[1]["members"] if m["name"] == "Elif"][0]
+        self.assertTrue(member["used"])
+
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()
         self.assertEqual(count, 26)

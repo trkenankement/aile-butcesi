@@ -1,5 +1,21 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 22 Aralık 2026 turu 4: tekrar eden işlemler
+
+Turu 3'teki uçtan uca betiğe tekrar eden işlemler eklendi: işlem formunda "Tekrarla" seçildi, vadesi gelenler Genel Bakış'tan kaydedildi ve atlandı, kural düzenlendi ve silindi. Her adımdan sonra ekrandaki rakamlar yeniden hesapla karşılaştırıldı.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| REC-01 | İşlem "Her ay" ile kaydedilince kural oluşur, ilk işlem kurala bağlanır, sonraki tarih bir ay sonradır | Geçti |
+| REC-02 | 31 Ekim'li aylık kural 30 Kasım, sonra 31 Aralık olur | Geçti |
+| REC-03 | Gecikmiş kural "Gecikti" etiketiyle görünür; 7 günden uzak olan görünmez | Geçti |
+| REC-04 | "Kaydet" işlemi ekler ve tarihi ilerletir; "Atla" işlem eklemeden tarihi ilerletir | Geçti |
+| REC-05 | Düzenlenen tutar ve tarih sonraki kayıtta kullanılır | Geçti |
+| REC-06 | Kullanılmış kural silinince pasifleşir ve vadelerden kalkar; bitiş tarihi geçince pasifleşir | Geçti |
+| MIG-04 | Sürüm 0 ve sürüm 4 veritabanları sürüm 5'e taşınır, 26 kayıt korunur, bütünlük kontrolü temiz | Geçti |
+
+Birim testleri 20/20, Python 3.11, 3.12 ve 3.13'te.
+
 ## 22 Aralık 2026 turu 3: hesap bakiyeleri
 
 Turu 2'deki uçtan uca betik genişletildi: iki veri setinde de iki hesap için bakiye takibi ekrandan açıldı (biri eksi açılış bakiyesiyle), ekrandaki ve Genel Bakış'taki bakiyeler kayıtlardan bağımsız hesaplanan değerle karşılaştırıldı, sonra yeni bir giderin bakiyeyi anında düşürdüğü doğrulandı: 1.000 kontrol, 0 hata.

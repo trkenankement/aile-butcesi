@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -39,7 +40,7 @@ TRANSACTION_QUERY = """
         COALESCE(m.name, t.member_name) AS member_name, t.member_id,
         COALESCE(a.name, t.account_name) AS account_name, t.account_id,
         COALESCE(ta.name, t.target_account_name) AS target_account_name, t.target_account_id,
-        t.transaction_date, t.amount_minor, t.transaction_type
+        t.transaction_date, t.amount_minor, t.transaction_type, t.recurring_id
     FROM transactions t
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN members m ON m.id = t.member_id
@@ -297,13 +298,108 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
 
 
 # Ayar kaynakları: tablo, doğrulayıcı ve kullanımda olup olmadığını soran sorgu.
+FREQUENCIES = {"weekly", "monthly", "yearly"}
+
+
+def shift_date(value: date, frequency: str, anchor_day: int) -> date:
+    """Bir sonraki tekrar tarihi. Ayın 31'i gibi günler kısa aylarda ayın son gününe kayar."""
+    if frequency == "weekly":
+        return value + timedelta(days=7)
+    year, month = value.year, value.month
+    if frequency == "monthly":
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    else:
+        year += 1
+    return date(year, month, min(anchor_day, calendar.monthrange(year, month)[1]))
+
+
+def parse_iso_date(value: object, label: str) -> date:
+    try:
+        parsed = date.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.isoformat() != value or not MIN_DATE <= parsed <= MAX_DATE:
+        raise ApiError(400, f"{label} YYYY-MM-DD biçiminde, 2000-2100 aralığında olmalıdır")
+    return parsed
+
+
+RECURRING_TX_FIELDS = ("title", "amount_minor", "transaction_type", "member_id", "account_id", "target_account_id", "category_id")
+
+
+def validate_recurring(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    merged = {**(dict(current) if current else {}), **payload}
+    next_date = parse_iso_date(merged.get("next_date"), "Sonraki tarih")
+    tx = {field: merged.get(field) for field in RECURRING_TX_FIELDS}
+    for name_field in ("member_name", "account_name", "target_account_name", "category"):
+        if name_field in payload:
+            tx[name_field] = payload[name_field]
+    tx["transaction_date"] = next_date.isoformat()
+    values = validate_transaction(connection, tx, current)
+    frequency = merged.get("frequency")
+    if frequency not in FREQUENCIES:
+        raise ApiError(400, "Tekrar sıklığı weekly, monthly ya da yearly olmalıdır")
+    if current is not None and "next_date" not in payload and "anchor_day" not in payload:
+        anchor = current["anchor_day"]
+    else:
+        anchor = clean_int(payload.get("anchor_day", next_date.day), "Ayın günü", 1, 31)
+    end_date = merged.get("end_date")
+    if end_date in (None, ""):
+        end_date = None
+    elif parse_iso_date(end_date, "Bitiş tarihi") < next_date:
+        raise ApiError(400, "Bitiş tarihi sonraki tarihten önce olamaz")
+    return {
+        **{field: values[field] for field in RECURRING_TX_FIELDS},
+        "frequency": frequency,
+        "anchor_day": anchor,
+        "next_date": next_date.isoformat(),
+        "end_date": end_date,
+        "active": clean_active(payload, current["active"] if current else 1),
+    }
+
+
+def advance_recurring(connection: sqlite3.Connection, rule: sqlite3.Row) -> dict[str, object]:
+    following = shift_date(date.fromisoformat(rule["next_date"]), rule["frequency"], rule["anchor_day"])
+    active = int(rule["end_date"] is None or following.isoformat() <= rule["end_date"])
+    connection.execute("UPDATE recurring SET next_date = ?, active = ? WHERE id = ?", (following.isoformat(), active, rule["id"]))
+    return {"next_date": following.isoformat(), "active": bool(active)}
+
+
+def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, skip: bool) -> tuple[int, dict]:
+    """Vadesi gelen tekrarı işleme dönüştürür (ya da atlar) ve sonraki tarihe ilerletir."""
+    rule = connection.execute("SELECT * FROM recurring WHERE id = ?", (rule_id,)).fetchone()
+    if rule is None:
+        raise ApiError(404, "Kayıt bulunamadı")
+    if not rule["active"]:
+        raise ApiError(400, "Bu tekrar eden işlem pasif")
+    result: dict[str, object] = {"id": rule_id, "occurrence": rule["next_date"]}
+    if not skip:
+        tx = {field: rule[field] for field in RECURRING_TX_FIELDS}
+        tx["transaction_date"] = payload.get("transaction_date", rule["next_date"])
+        if "amount_minor" in payload:
+            tx["amount_minor"] = payload["amount_minor"]
+        values = validate_transaction(connection, tx, rule)
+        values["recurring_id"] = rule_id
+        columns = list(values)
+        cursor = connection.execute(
+            f"INSERT INTO transactions ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values
+        )
+        result["transaction_id"] = cursor.lastrowid
+    result.update(advance_recurring(connection, rule))
+    return (200 if skip else 201), result
+
+
 RESOURCES = {
     "members": ("members", validate_member,
-                "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"),
+                "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"
+                " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id)"),
     "accounts": ("accounts", validate_account,
-                 "SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id"),
+                 "SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id)"
+                 " + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR target_account_id = :id)"),
     "categories": ("categories", validate_category,
-                   "SELECT COUNT(*) FROM transactions WHERE category_id = :id"),
+                   "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)"),
+    "recurring": ("recurring", validate_recurring,
+                  "SELECT COUNT(*) FROM transactions WHERE recurring_id = :id"),
 }
 
 
@@ -333,12 +429,14 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     result = {}
     today = date.today().isoformat()
     for key, (table, _, usage_sql) in RESOURCES.items():
-        order = "sort_order, id" if table == "categories" else "id"
+        order = {"categories": "sort_order, id", "recurring": "active DESC, next_date, id"}.get(table, "id")
         rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
         for row in rows:
             row["active"] = bool(row["active"])
             row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
             row.pop("created_at", None)
+            if table == "recurring":
+                row["due"] = bool(row["active"]) and row["next_date"] <= today
             if table == "accounts":
                 row["balance_minor"] = account_balance(connection, row, today)
                 row["track_balance"] = bool(row["track_balance"])
@@ -372,6 +470,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def route(self) -> tuple[str, int | None] | None:
         """/api/{kaynak} ya da /api/{kaynak}/{id} yolunu çözer; tanınmayan yolda 404 gönderir."""
         parts = urlparse(self.path).path.strip("/").split("/")
+        action = parts.pop() if len(parts) == 4 and parts[1] == "recurring" and parts[3] in ("post", "skip") else None
         if len(parts) not in (2, 3) or parts[0] != "api" or (parts[1] != "transactions" and parts[1] not in RESOURCES):
             self.send_error(404)
             return None
@@ -380,7 +479,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not parts[2].isdecimal() or int(parts[2]) <= 0:
             self.send_json(400, {"error": "Kimlik pozitif tam sayı olmalıdır"})
             return None
-        return parts[1], int(parts[2])
+        return (f"recurring/{action}" if action else parts[1]), int(parts[2])
 
     def write(self, method: str) -> None:
         if not self.host_allowed():
@@ -389,11 +488,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         if route is None:
             return
         resource, item_id = route
-        if (method == "POST") != (item_id is None):
+        is_action = resource.startswith("recurring/")
+        if (method == "POST") != (item_id is None or is_action) or (is_action and method != "POST"):
             self.send_json(405, {"error": "Bu yöntem bu adreste kullanılamaz"})
             return
         payload = None
-        if method != "DELETE":
+        if is_action and int(self.headers.get("Content-Length") or 0) == 0:
+            payload = {}
+        elif method != "DELETE":
             payload = self.read_json_body()
             if payload is None:
                 return
@@ -411,6 +513,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def apply(connection: sqlite3.Connection, method: str, resource: str, item_id: int | None, payload: object) -> tuple[int, dict]:
+        if resource.startswith("recurring/"):
+            return post_recurring(connection, item_id, require_object(payload), resource.endswith("skip"))
         table = "transactions" if resource == "transactions" else RESOURCES[resource][0]
         current = None
         if item_id is not None:
@@ -437,7 +541,21 @@ class RequestHandler(BaseHTTPRequestHandler):
             cursor = connection.execute(
                 f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values
             )
-            return 201, {"id": cursor.lastrowid}
+            result = {"id": cursor.lastrowid}
+            repeat = payload.get("repeat") if resource == "transactions" else None
+            if repeat not in (None, "", "none"):
+                # İlk işlem kaydedilir, sonraki tarihten itibaren tekrar kuralı oluşturulur.
+                if repeat not in FREQUENCIES:
+                    raise ApiError(400, "Tekrar sıklığı weekly, monthly ya da yearly olmalıdır")
+                first = date.fromisoformat(values["transaction_date"])
+                rule = {field: values[field] for field in RECURRING_TX_FIELDS}
+                rule.update(frequency=repeat, anchor_day=first.day, next_date=shift_date(first, repeat, first.day).isoformat())
+                rule_cursor = connection.execute(
+                    f"INSERT INTO recurring ({', '.join(rule)}) VALUES ({', '.join(':' + c for c in rule)})", rule
+                )
+                connection.execute("UPDATE transactions SET recurring_id = ? WHERE id = ?", (rule_cursor.lastrowid, cursor.lastrowid))
+                result["recurring_id"] = rule_cursor.lastrowid
+            return 201, result
         extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
         connection.execute(
             f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}

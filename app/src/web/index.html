@@ -85,6 +85,11 @@
           </section>
 
           <div class="right-column">
+            <section class="panel due-panel">
+              <div class="panel-heading"><div><h2>Vadesi gelen düzenli işlemler</h2><p>Gecikmiş ve önümüzdeki 7 gün · onayınızla kaydedilir</p></div><span class="soft-pill" id="due-count"></span></div>
+              <div id="due-list"></div>
+              <p id="due-empty" class="pool-note">Önümüzdeki 7 günde vadesi gelen düzenli işlem yok.</p>
+            </section>
             <section class="panel balance-panel">
               <div class="panel-heading"><div><h2>Hesap bakiyeleri</h2><p id="balance-date"></p></div><button type="button" class="text-button" data-go="members">Hesaplar <span aria-hidden="true">→</span></button></div>
               <div id="balance-list"></div>
@@ -117,6 +122,7 @@
       <section class="page" id="page-transactions">
         <div class="page-heading"><div><p class="eyebrow">KAYIT DEFTERİ</p><h1>İşlemler</h1><p class="subtitle">Gelir, gider ve hesap hareketlerini elle kaydedin.</p></div><button type="button" class="button button-primary" id="open-transaction-secondary"><span aria-hidden="true">＋</span> İşlem ekle</button></div>
         <section class="panel"><div class="panel-heading"><div><h2 id="transactions-heading">Aralık 2026</h2><p>Elle eklenen işlemler yerel SQLite veritabanında saklanır.</p></div><span class="soft-pill" id="transaction-data-source">Yükleniyor</span></div><div class="table-wrap"><table class="transactions-table"><thead><tr><th scope="col">İŞLEM</th><th scope="col">KATEGORİ</th><th scope="col">ÜYE / HESAP</th><th scope="col">TARİH</th><th scope="col" class="align-right">TUTAR</th><th scope="col">EYLEM</th></tr></thead><tbody id="all-transactions"></tbody></table></div></section>
+        <section class="panel"><div class="panel-heading"><div><h2>Tekrar eden işlemler</h2><p>Kira, aidat, fatura, abonelik ve maaş gibi düzenli kayıtlar. Uygulama kendiliğinden kayıt atmaz; vadesi gelenleri Genel Bakış'tan kaydedersiniz.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">AD</th><th scope="col">TÜR</th><th scope="col">SIKLIK</th><th scope="col">SONRAKİ TARİH</th><th scope="col" class="align-right">TUTAR</th><th scope="col">EYLEM</th></tr></thead><tbody id="recurring-rows"></tbody></table></div></section>
       </section>
 
       <section class="page" id="page-plan">
@@ -162,6 +168,7 @@
       <label id="target-field" hidden>Hedef hesap<select id="transaction-target" name="target_account"></select></label>
       <p id="setup-hint" class="inline-notice" hidden>Önce Üyeler ve Hesaplar sayfasından en az bir üye ve bir hesap ekleyin.</p>
       <label>Açıklama<input id="transaction-description" name="description" maxlength="80" placeholder="Örn. Market alışverişi"></label>
+      <label id="repeat-field">Tekrarla<select id="transaction-repeat" name="repeat"><option value="none">Tekrarlanmaz</option><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>
       <p class="dialog-note">Elle eklenen işlemler bu bilgisayardaki SQLite veritabanına kaydedilir. Kredi kartı ekstre ödemesini ve hesaplar arası aktarımı "Hesap transferi" olarak girin; gider olarak iki kez sayılmaz.</p>
       <div class="dialog-actions"><button type="button" class="button button-quiet" id="cancel-dialog">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
     </form>
@@ -184,6 +191,17 @@
         <div id="settings-balance-fields" class="form-row">
           <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>
           <label>Açılış tarihi<input id="settings-opening-date" name="opening_date" type="date"></label>
+        </div>
+      </div>
+      <div data-kind="recurring">
+        <p class="dialog-note" id="settings-recurring-what"></p>
+        <div class="form-row">
+          <label>Tutar (TL)<input id="settings-amount" name="amount" type="text" inputmode="decimal" autocomplete="off"></label>
+          <label>Sıklık<select id="settings-frequency" name="frequency"><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>
+        </div>
+        <div class="form-row">
+          <label>Sonraki tarih<input id="settings-next-date" name="next_date" type="date" required></label>
+          <label>Bitiş tarihi (isteğe bağlı)<input id="settings-end-date" name="end_date" type="date"></label>
         </div>
       </div>
       <div data-kind="categories">

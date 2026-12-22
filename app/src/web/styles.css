@@ -283,3 +283,11 @@ tbody tr:last-child td { border-bottom: 0; }
 .balance-row span { display: flex; flex-direction: column; }
 .balance-kind { color: var(--muted); font-size: 11px; margin-top: 2px; }
 #settings-balance-fields[hidden] { display: none; }
+
+/* Tekrar eden işlemler */
+.due-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.due-row small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
+.due-row > strong { font-size: 13px; text-align: right; }
+.due-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+.small-button { padding: 7px 12px; font-size: 12px; min-height: 32px; }
+.repeat-tag { margin-left: 6px; color: var(--green-dark); font-weight: 700; }

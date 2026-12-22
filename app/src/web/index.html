@@ -114,13 +114,13 @@
       </section>
 
       <section class="page" id="page-plan">
-        <div class="page-heading"><div><p class="eyebrow">YILLIK BÜTÇE</p><h1 id="plan-title">Yıllık plan</h1><p class="subtitle">Yıllık gelir tahmini kategorilere yüzdelerle dağıtılır, aylık hedef eşit bölünür.</p></div><span class="soft-pill">Taslak oranlar · örnek</span></div>
+        <div class="page-heading"><div><p class="eyebrow">YILLIK BÜTÇE</p><h1 id="plan-title">Yıllık plan</h1><p class="subtitle">Yıllık gelir tahmini kategorilere yüzdelerle dağıtılır, aylık hedef eşit bölünür.</p></div><button type="button" class="button button-secondary" id="category-note">＋ Kategori ekle</button></div>
         <div class="metric-grid compact-grid">
           <article class="metric-card"><p class="metric-label">Beklenen yıllık gelir</p><strong class="metric-value" id="annual-income">—</strong><div class="metric-foot">Aylık düzenli gelir × 12 · <span id="plan-source"></span></div></article>
-          <article class="metric-card"><p class="metric-label">Kategori dağılımı</p><strong class="metric-value" id="rate-total">—</strong><div class="metric-foot">Oran toplamı</div></article>
+          <article class="metric-card"><p class="metric-label">Kategori dağılımı</p><strong class="metric-value" id="rate-total">—</strong><div class="metric-foot" id="rate-note">Oran toplamı</div></article>
           <article class="metric-card"><p class="metric-label">Aylık planlanan tahsis</p><strong class="metric-value" id="monthly-allocation">—</strong><div class="metric-foot">Ek gelir hariç temel plan</div></article>
         </div>
-        <section class="panel"><div class="panel-heading"><div><h2>Kategori hedefleri</h2><p>Oranlar bu prototipte yalnızca örnektir, henüz sizin planınız değildir.</p></div><span class="soft-pill">12 aya eşit bölünür</span></div><div class="table-wrap"><table><thead><tr><th scope="col">GRUP / KATEGORİ</th><th scope="col">DAVRANIŞ</th><th scope="col" class="align-right">YILLIK ORAN</th><th scope="col" class="align-right">YILLIK HEDEF</th><th scope="col" class="align-right">AYLIK HEDEF</th></tr></thead><tbody id="plan-categories"></tbody></table></div></section>
+        <section class="panel"><div class="panel-heading"><div><h2>Kategori hedefleri</h2><p>Oranları ve davranışları "Düzenle" ile değiştirebilirsiniz. Toplam %100'ü aşamaz.</p></div><span class="soft-pill">12 aya eşit bölünür</span></div><div class="table-wrap"><table><thead><tr><th scope="col">GRUP / KATEGORİ</th><th scope="col">DAVRANIŞ</th><th scope="col" class="align-right">YILLIK ORAN</th><th scope="col" class="align-right">YILLIK HEDEF</th><th scope="col" class="align-right">AYLIK HEDEF</th><th scope="col">EYLEM</th></tr></thead><tbody id="plan-categories"></tbody></table></div></section>
       </section>
 
       <section class="page" id="page-investments">
@@ -131,8 +131,9 @@
       </section>
 
       <section class="page" id="page-members">
-        <div class="page-heading"><div><p class="eyebrow">HANE</p><h1>Üyeler ve hesaplar</h1><p class="subtitle">Düzenli gelirleri, kartları ve nakit hesaplarını kişilere bağlayın.</p></div><button type="button" class="button button-secondary" id="member-note">＋ Üye ekle</button></div>
+        <div class="page-heading"><div><p class="eyebrow">HANE</p><h1>Üyeler ve hesaplar</h1><p class="subtitle">Düzenli gelirleri, kartları ve nakit hesaplarını kişilere bağlayın.</p></div><div class="heading-actions"><button type="button" class="button button-secondary" id="account-note">＋ Hesap ekle</button><button type="button" class="button button-secondary" id="member-note">＋ Üye ekle</button></div></div>
         <div class="member-grid" id="member-list"></div>
+        <section class="panel"><div class="panel-heading"><div><h2>Hesaplar ve kartlar</h2><p>İşlem eklerken bu listeden seçilir. Kullanılmış hesap silinmez, pasifleştirilir.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">HESAP</th><th scope="col">TÜR</th><th scope="col">SAHİBİ</th><th scope="col">KART ÖDEME GÜNÜ</th><th scope="col">EYLEM</th></tr></thead><tbody id="account-rows"></tbody></table></div></section>
         <section class="panel"><div class="panel-heading"><div><h2>Kasa yaklaşımı</h2><p>Sanal aile bütçe havuzu ≠ gerçek banka hesabı</p></div><span class="pool-symbol">▣</span></div><p class="body-copy">Bu prototipte gelirler planlama amacıyla aile havuzunda birleştirilir. Gerçek hesap/kart seçimi işlem kaydında ayrıca yapılır. Ortak hesaba yapılan gerçek transfer gelir veya gider olarak ikinci kez sayılmaz.</p></section>
       </section>
 
@@ -151,11 +152,39 @@
       <label>İşlem türü<select name="type" id="transaction-type"><option value="expense">Gider</option><option value="income">Gelir / ek gelir</option><option value="transfer">Hesap transferi</option></select></label>
       <div class="form-row"><label>Tutar (TL)<input id="transaction-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 1.234,56" pattern="[0-9.,\s]+" required></label><label>Tarih<input id="transaction-date" name="date" type="date" required></label></div>
       <label><span id="category-label-text">Kategori</span><select name="category" id="transaction-category"></select></label>
-      <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><input id="transaction-account" name="account" value="Aile Kasası (demo)" maxlength="40"></label></div>
-      <label id="target-field" hidden>Hedef hesap<input id="transaction-target" name="target_account" maxlength="40" placeholder="Örn. Ortak banka hesabı"></label>
+      <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
+      <label id="target-field" hidden>Hedef hesap<select id="transaction-target" name="target_account"></select></label>
+      <p id="setup-hint" class="inline-notice" hidden>Önce Üyeler ve Hesaplar sayfasından en az bir üye ve bir hesap ekleyin.</p>
       <label>Açıklama<input id="transaction-description" name="description" maxlength="80" placeholder="Örn. Market alışverişi"></label>
       <p class="dialog-note">Elle eklenen işlemler bu bilgisayardaki SQLite veritabanına kaydedilir. Kredi kartı ekstre ödemesini ve hesaplar arası aktarımı "Hesap transferi" olarak girin; gider olarak iki kez sayılmaz.</p>
       <div class="dialog-actions"><button type="button" class="button button-quiet" id="cancel-dialog">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" class="transaction-dialog" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <div class="dialog-heading"><div><p class="eyebrow">AYARLAR</p><h2 id="settings-title">Ekle</h2></div><button type="button" class="icon-button" id="settings-close" aria-label="Kapat">×</button></div>
+      <label>Ad<input id="settings-name" name="name" maxlength="40" required></label>
+      <div data-kind="members">
+        <label>Düzenli aylık gelir (TL)<input id="settings-income" name="income" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 47.500,00"></label>
+      </div>
+      <div data-kind="accounts">
+        <div class="form-row">
+          <label>Tür<select id="settings-kind" name="kind"><option value="banka">Banka hesabı</option><option value="ortak">Ortak hesap</option><option value="kredi_karti">Kredi kartı</option><option value="nakit">Nakit</option><option value="birikim">Birikim / vadeli</option><option value="yatirim">Yatırım hesabı</option></select></label>
+          <label>Sahibi<select id="settings-owner" name="owner"></select></label>
+        </div>
+        <label id="settings-payment-day-field">Kart ödeme günü<input id="settings-payment-day" name="payment_day" type="number" min="1" max="31" placeholder="Örn. 15"></label>
+      </div>
+      <div data-kind="categories">
+        <div class="form-row">
+          <label>Grup<input id="settings-group" name="group" list="settings-groups" maxlength="40" required></label>
+          <label>Davranış<select id="settings-behavior" name="behavior"><option value="expense">Harcama</option><option value="donation">Bağış / gider</option><option value="reserve">Tasarruf rezervi</option><option value="investment_allocation">Yatırım tahsisi</option><option value="personal_goal">Kişisel hedef</option><option value="income">Gelir türü</option></select></label>
+        </div>
+        <datalist id="settings-groups"></datalist>
+        <label id="settings-rate-field">Yıllık oran (%)<input id="settings-rate" name="rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 12 ya da 2,5"></label>
+      </div>
+      <label id="settings-active-field" class="checkbox-label"><input id="settings-active" name="active" type="checkbox"> Etkin</label>
+      <div class="dialog-actions"><button type="button" class="button button-quiet danger-text" id="settings-delete">Sil</button><span class="spacer"></span><button type="button" class="button button-quiet" id="settings-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

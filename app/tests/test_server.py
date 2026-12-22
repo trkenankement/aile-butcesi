@@ -25,6 +25,9 @@ class TransactionApiTests(unittest.TestCase):
         server.DATA_DIR = Path(self.temp_dir.name)
         server.DATABASE_PATH = server.DATA_DIR / "test.sqlite3"
         server.initialize_database()
+        with server.database() as connection:
+            connection.executemany("INSERT INTO members (name, monthly_income_minor) VALUES (?, ?)", [("Elif", 4750000), ("Mert", 5300000)])
+            connection.executemany("INSERT INTO accounts (name, kind) VALUES (?, ?)", [("Banka hesabı", "banka"), ("Elif vadesiz", "banka"), ("Ortak hesap", "ortak")])
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.RequestHandler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
@@ -170,11 +173,73 @@ class TransactionApiTests(unittest.TestCase):
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.close()
         self.assertIn("target_account_name", columns)
-        self.assertEqual((version, count), (2, 1))
+        self.assertEqual((version, count), (len(server.migration_files()), 1))
+        connection = sqlite3.connect(old_path)
+        linked = connection.execute(
+            "SELECT m.name, a.name, c.name FROM transactions t JOIN members m ON m.id = t.member_id "
+            "JOIN accounts a ON a.id = t.account_id JOIN categories c ON c.id = t.category_id"
+        ).fetchone()
+        connection.close()
+        self.assertEqual(linked, ("Elif", "Nakit", "Mutfak"))
 
     def test_delete_returns_not_found_for_unknown_id(self) -> None:
         status, _ = self.request("DELETE", "/api/transactions/999")
         self.assertEqual(status, 404)
+
+    def json_request(self, method: str, path: str, payload: object | None = None):
+        status, body = self.request(method, path, payload)
+        return status, json.loads(body) if body else None
+
+    def test_settings_lists_default_categories(self) -> None:
+        status, settings = self.json_request("GET", "/api/settings")
+        self.assertEqual(status, 200)
+        spending = [c for c in settings["categories"] if c["behavior"] != "income"]
+        self.assertEqual(len(spending), 16)
+        self.assertEqual(sum(c["rate_bp"] for c in spending), 10000)
+        self.assertEqual({c["name"] for c in settings["categories"] if c["behavior"] == "income"}, {"Düzenli gelir", "Ek gelir"})
+        self.assertEqual([m["name"] for m in settings["members"]], ["Elif", "Mert"])
+
+    def test_member_crud_rename_and_deactivate(self) -> None:
+        status, created = self.json_request("POST", "/api/members", {"name": "Deniz", "monthly_income_minor": 1000000})
+        self.assertEqual(status, 201)
+        self.assertEqual(self.json_request("POST", "/api/members", {"name": "deniz"})[0], 409)
+        status, tx = self.json_request("POST", "/api/transactions", self.valid_transaction(member_name=None, member_id=created["id"]))
+        self.assertEqual(status, 201)
+        self.assertEqual(self.json_request("PUT", f"/api/members/{created['id']}", {"name": "Deniz Y."})[0], 200)
+        rows = self.json_request("GET", "/api/transactions")[1]
+        self.assertEqual(rows[0]["member_name"], "Deniz Y.")
+        status, body = self.json_request("DELETE", f"/api/members/{created['id']}")
+        self.assertEqual((status, body.get("deactivated")), (200, True))
+        self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(member_name=None, member_id=created["id"]))[0], 400)
+        edit = self.valid_transaction(member_name=None, member_id=created["id"], amount_minor=500)
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{tx['id']}", edit)[0], 200)
+        status, unused = self.json_request("POST", "/api/members", {"name": "Geçici"})
+        self.assertEqual(self.json_request("DELETE", f"/api/members/{unused['id']}")[1], {"deleted_id": unused["id"]})
+
+    def test_account_validation(self) -> None:
+        self.assertEqual(self.json_request("POST", "/api/accounts", {"name": "Kart", "kind": "bilinmeyen"})[0], 400)
+        status, card = self.json_request("POST", "/api/accounts", {"name": "Bonus Kart", "kind": "kredi_karti", "payment_day": 15, "owner_member_id": 1})
+        self.assertEqual(status, 201)
+        account = [a for a in self.json_request("GET", "/api/settings")[1]["accounts"] if a["id"] == card["id"]][0]
+        self.assertEqual((account["payment_day"], account["owner_member_id"]), (15, 1))
+        self.assertEqual(self.json_request("POST", "/api/accounts", {"name": "Kart 2", "kind": "kredi_karti", "payment_day": 32})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/accounts", {"name": "Kart 3", "owner_member_id": 999})[0], 400)
+
+    def test_category_rates_cannot_exceed_hundred_percent(self) -> None:
+        self.assertEqual(self.json_request("POST", "/api/categories", {"name": "Yeni", "group_name": "Diğer", "rate_bp": 1})[0], 400)
+        status, created = self.json_request("POST", "/api/categories", {"name": "Yeni", "group_name": "Diğer", "rate_bp": 0})
+        self.assertEqual(status, 201)
+        mutfak = [c for c in self.json_request("GET", "/api/settings")[1]["categories"] if c["name"] == "Mutfak"][0]
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{mutfak['id']}", {"rate_bp": 1000})[0], 200)
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{created['id']}", {"rate_bp": 200})[0], 200)
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{created['id']}", {"rate_bp": 201})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/categories", {"name": "transfer", "group_name": "X"})[0], 400)
+
+    def test_category_must_match_transaction_type(self) -> None:
+        self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="income"))[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(category="Yatırım"))[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="income", category="Ek gelir"))[0], 201)
+        self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(member_name="Bilinmeyen"))[0], 400)
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

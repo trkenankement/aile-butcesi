@@ -27,11 +27,31 @@ MAX_DATE = date(2100, 12, 31)
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"} | {
     host.strip().lower() for host in os.environ.get("AILE_BUTCESI_ALLOWED_HOSTS", "").split(",") if host.strip()
 }
-SELECT_COLUMNS = (
-    "id, title, category, member_name, account_name, target_account_name, "
-    "transaction_date, amount_minor, transaction_type"
-)
-TEXT_LIMITS = {"title": 80, "category": 80, "member_name": 80, "account_name": 40}
+TEXT_LIMITS = {"title": 80}
+NAME_LIMIT = 40
+ACCOUNT_KINDS = {"nakit", "banka", "ortak", "kredi_karti", "birikim", "yatirim"}
+CATEGORY_BEHAVIORS = {"expense", "donation", "reserve", "investment_allocation", "personal_goal", "income"}
+EXPENSE_BEHAVIORS = {"expense", "donation"}
+MAX_AMOUNT_MINOR = 9_000_000_000_000_000
+TRANSACTION_QUERY = """
+    SELECT t.id, t.title,
+        COALESCE(c.name, t.category) AS category, t.category_id,
+        COALESCE(m.name, t.member_name) AS member_name, t.member_id,
+        COALESCE(a.name, t.account_name) AS account_name, t.account_id,
+        COALESCE(ta.name, t.target_account_name) AS target_account_name, t.target_account_id,
+        t.transaction_date, t.amount_minor, t.transaction_type
+    FROM transactions t
+    LEFT JOIN categories c ON c.id = t.category_id
+    LEFT JOIN members m ON m.id = t.member_id
+    LEFT JOIN accounts a ON a.id = t.account_id
+    LEFT JOIN accounts ta ON ta.id = t.target_account_id
+"""
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @contextmanager
@@ -74,54 +94,212 @@ def turkish_fold(value: str) -> str:
     return value.replace("İ", "i").replace("I", "ı").lower()
 
 
-def validate_transaction(payload: object) -> dict[str, object]:
-    if not isinstance(payload, dict):
-        raise ValueError("İstek gövdesi JSON nesnesi olmalıdır")
+def clean_name(value: object, field: str, limit: int = NAME_LIMIT) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+        raise ApiError(400, f"{field} 1-{limit} karakter olmalıdır")
+    return value.strip()
 
-    required_fields = ("title", "category", "member_name", "account_name", "transaction_date", "amount_minor", "transaction_type")
-    for field in required_fields:
+
+def clean_int(value: object, field: str, minimum: int, maximum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise ApiError(400, f"{field} {minimum}-{maximum} aralığında tam sayı olmalıdır")
+    return value
+
+
+def clean_active(payload: dict, current: int = 1) -> int:
+    value = payload.get("active", bool(current))
+    if not isinstance(value, bool):
+        raise ApiError(400, "active alanı true/false olmalıdır")
+    return int(value)
+
+
+def require_object(payload: object) -> dict:
+    if not isinstance(payload, dict):
+        raise ApiError(400, "İstek gövdesi JSON nesnesi olmalıdır")
+    return payload
+
+
+def resolve(connection: sqlite3.Connection, table: str, payload: dict, id_field: str, name_field: str,
+            label: str, allowed_inactive_id: int | None = None) -> sqlite3.Row | None:
+    """Kimlik ya da (eski istemciler için) adla tablo satırını bulur. Pasif kayıt yalnız
+    düzenlenen işlem zaten ona bağlıysa kabul edilir."""
+    if payload.get(id_field) is not None:
+        ref = payload[id_field]
+        if isinstance(ref, bool) or not isinstance(ref, int):
+            raise ApiError(400, f"{id_field} tam sayı olmalıdır")
+        row = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (ref,)).fetchone()
+    elif isinstance(payload.get(name_field), str) and payload[name_field].strip():
+        row = connection.execute(f"SELECT * FROM {table} WHERE name = ?", (payload[name_field].strip(),)).fetchone()
+    else:
+        return None
+    if row is None:
+        raise ApiError(400, f"{label} bulunamadı")
+    if not row["active"] and row["id"] != allowed_inactive_id:
+        raise ApiError(400, f"{label} pasif; önce etkinleştirin")
+    return row
+
+
+def validate_transaction(connection: sqlite3.Connection, payload: object, existing: sqlite3.Row | None = None) -> dict[str, object]:
+    payload = require_object(payload)
+    for field in ("title", "transaction_date", "amount_minor", "transaction_type"):
         if field not in payload:
-            raise ValueError(f"{field} alanı zorunludur")
+            raise ApiError(400, f"{field} alanı zorunludur")
 
     amount = payload["amount_minor"]
     if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
-        raise ValueError("Tutar kuruş cinsinden pozitif tam sayı olmalıdır")
-    if amount > 9_000_000_000_000_000:
-        raise ValueError("Tutar izin verilen üst sınırı aşıyor")
+        raise ApiError(400, "Tutar kuruş cinsinden pozitif tam sayı olmalıdır")
+    if amount > MAX_AMOUNT_MINOR:
+        raise ApiError(400, "Tutar izin verilen üst sınırı aşıyor")
 
     transaction_type = payload["transaction_type"]
     if transaction_type not in TRANSACTION_TYPES:
-        raise ValueError("Geçersiz işlem türü")
+        raise ApiError(400, "Geçersiz işlem türü")
 
-    values: dict[str, object] = {"amount_minor": amount, "transaction_type": transaction_type}
-    for field, max_length in TEXT_LIMITS.items():
-        value = payload[field]
-        if not isinstance(value, str) or not value.strip() or len(value.strip()) > max_length:
-            raise ValueError(f"{field} alanı 1-{max_length} karakter olmalıdır")
-        values[field] = value.strip()
+    title = clean_name(payload["title"], "title", TEXT_LIMITS["title"])
 
     transaction_date = payload["transaction_date"]
     if not isinstance(transaction_date, str):
-        raise ValueError("Tarih YYYY-MM-DD biçiminde olmalıdır")
-    parsed_date = date.fromisoformat(transaction_date)
+        raise ApiError(400, "Tarih YYYY-MM-DD biçiminde olmalıdır")
+    try:
+        parsed_date = date.fromisoformat(transaction_date)
+    except ValueError:
+        raise ApiError(400, "Tarih YYYY-MM-DD biçiminde olmalıdır") from None
     if parsed_date.isoformat() != transaction_date:
-        raise ValueError("Tarih YYYY-MM-DD biçiminde olmalıdır")
+        raise ApiError(400, "Tarih YYYY-MM-DD biçiminde olmalıdır")
     if not MIN_DATE <= parsed_date <= MAX_DATE:
-        raise ValueError("Tarih 2000-2100 aralığında olmalıdır")
-    values["transaction_date"] = transaction_date
+        raise ApiError(400, "Tarih 2000-2100 aralığında olmalıdır")
 
-    target = payload.get("target_account_name")
+    keep = (lambda field: existing[field] if existing is not None else None)
+    member = resolve(connection, "members", payload, "member_id", "member_name", "Üye", keep("member_id"))
+    if member is None:
+        raise ApiError(400, "Üye seçilmelidir")
+    account = resolve(connection, "accounts", payload, "account_id", "account_name", "Hesap", keep("account_id"))
+    if account is None:
+        raise ApiError(400, "Hesap seçilmelidir")
+
+    target = None
+    category = None
     if transaction_type == "transfer":
-        if not isinstance(target, str) or not target.strip() or len(target.strip()) > 40:
-            raise ValueError("Transfer için hedef hesap 1-40 karakter olmalıdır")
-        if turkish_fold(target.strip()) == turkish_fold(str(values["account_name"])):
-            raise ValueError("Transferde kaynak ve hedef hesap farklı olmalıdır")
-        values["target_account_name"] = target.strip()
+        target = resolve(connection, "accounts", payload, "target_account_id", "target_account_name", "Hedef hesap", keep("target_account_id"))
+        if target is None:
+            raise ApiError(400, "Transfer için hedef hesap seçilmelidir")
+        if target["id"] == account["id"]:
+            raise ApiError(400, "Transferde kaynak ve hedef hesap farklı olmalıdır")
+        if payload.get("category_id") is not None:
+            raise ApiError(400, "Transferde kategori kullanılmaz")
     else:
-        if target not in (None, ""):
-            raise ValueError("Hedef hesap yalnız transferde kullanılır")
-        values["target_account_name"] = None
-    return values
+        if payload.get("target_account_id") is not None or payload.get("target_account_name") not in (None, ""):
+            raise ApiError(400, "Hedef hesap yalnız transferde kullanılır")
+        category = resolve(connection, "categories", payload, "category_id", "category", "Kategori", keep("category_id"))
+        if category is None:
+            raise ApiError(400, "Kategori seçilmelidir")
+        allowed = EXPENSE_BEHAVIORS if transaction_type == "expense" else {"income"}
+        if category["behavior"] not in allowed:
+            raise ApiError(400, "Kategori bu işlem türüne uygun değil")
+
+    return {
+        "title": title,
+        "transaction_date": transaction_date,
+        "amount_minor": amount,
+        "transaction_type": transaction_type,
+        "member_id": member["id"], "member_name": member["name"],
+        "account_id": account["id"], "account_name": account["name"],
+        "target_account_id": target["id"] if target else None,
+        "target_account_name": target["name"] if target else None,
+        "category_id": category["id"] if category else None,
+        "category": category["name"] if category else "Transfer",
+    }
+
+
+def validate_member(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    return {
+        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "monthly_income_minor": clean_int(payload.get("monthly_income_minor", current["monthly_income_minor"] if current else 0),
+                                          "Aylık gelir", 0, MAX_AMOUNT_MINOR),
+        "active": clean_active(payload, current["active"] if current else 1),
+    }
+
+
+def validate_account(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    kind = payload.get("kind", current["kind"] if current else "banka")
+    if kind not in ACCOUNT_KINDS:
+        raise ApiError(400, "Hesap türü geçersiz")
+    owner = payload.get("owner_member_id", current["owner_member_id"] if current else None)
+    if owner is not None:
+        clean_int(owner, "Sahip", 1, 2**62)
+        if connection.execute("SELECT 1 FROM members WHERE id = ?", (owner,)).fetchone() is None:
+            raise ApiError(400, "Sahip üye bulunamadı")
+    day = payload.get("payment_day", current["payment_day"] if current else None)
+    if day is not None:
+        clean_int(day, "Ödeme günü", 1, 31)
+    if kind != "kredi_karti":
+        day = None
+    return {
+        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "kind": kind,
+        "owner_member_id": owner,
+        "payment_day": day,
+        "active": clean_active(payload, current["active"] if current else 1),
+    }
+
+
+def validate_category(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    name = clean_name(payload.get("name", current["name"] if current else None), "Ad")
+    if turkish_fold(name) == "transfer":
+        raise ApiError(400, "\"Transfer\" adı ayrılmıştır")
+    behavior = payload.get("behavior", current["behavior"] if current else "expense")
+    if behavior not in CATEGORY_BEHAVIORS:
+        raise ApiError(400, "Kategori davranışı geçersiz")
+    rate = clean_int(payload.get("rate_bp", current["rate_bp"] if current else 0), "Oran", 0, 10000)
+    if behavior == "income":
+        rate = 0
+    active = clean_active(payload, current["active"] if current else 1)
+    if active and behavior != "income":
+        others = connection.execute(
+            "SELECT COALESCE(SUM(rate_bp), 0) FROM categories WHERE active = 1 AND behavior <> 'income' AND id <> ?",
+            (current["id"] if current else 0,),
+        ).fetchone()[0]
+        if others + rate > 10000:
+            raise ApiError(400, f"Oranların toplamı %100'ü aşamaz (şu an diğerleri %{others / 100:g})")
+    sort_order = payload.get("sort_order", current["sort_order"] if current else None)
+    if sort_order is None:
+        sort_order = connection.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM categories WHERE behavior <> 'income'").fetchone()[0]
+    clean_int(sort_order, "Sıra", 0, 1_000_000)
+    return {
+        "name": name,
+        "group_name": clean_name(payload.get("group_name", current["group_name"] if current else None), "Grup"),
+        "behavior": behavior,
+        "rate_bp": rate,
+        "sort_order": sort_order,
+        "active": active,
+    }
+
+
+# Ayar kaynakları: tablo, doğrulayıcı ve kullanımda olup olmadığını soran sorgu.
+RESOURCES = {
+    "members": ("members", validate_member,
+                "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"),
+    "accounts": ("accounts", validate_account,
+                 "SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id"),
+    "categories": ("categories", validate_category,
+                   "SELECT COUNT(*) FROM transactions WHERE category_id = :id"),
+}
+
+
+def load_settings(connection: sqlite3.Connection) -> dict[str, list[dict]]:
+    result = {}
+    for key, (table, _, usage_sql) in RESOURCES.items():
+        order = "sort_order, id" if table == "categories" else "id"
+        rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
+        for row in rows:
+            row["active"] = bool(row["active"])
+            row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
+            row.pop("created_at", None)
+        result[key] = rows
+    return result
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -146,16 +324,80 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_json(421, {"error": "Bu adres üzerinden erişime izin verilmiyor"})
         return False
 
-    def transaction_id(self) -> int | None:
-        """/api/transactions/{id} yolundaki kimliği döndürür; yol farklıysa None."""
+    def route(self) -> tuple[str, int | None] | None:
+        """/api/{kaynak} ya da /api/{kaynak}/{id} yolunu çözer; tanınmayan yolda 404 gönderir."""
         parts = urlparse(self.path).path.strip("/").split("/")
-        if len(parts) != 3 or parts[:2] != ["api", "transactions"]:
+        if len(parts) not in (2, 3) or parts[0] != "api" or (parts[1] != "transactions" and parts[1] not in RESOURCES):
             self.send_error(404)
             return None
+        if len(parts) == 2:
+            return parts[1], None
         if not parts[2].isdecimal() or int(parts[2]) <= 0:
-            self.send_json(400, {"error": "İşlem kimliği pozitif tam sayı olmalıdır"})
+            self.send_json(400, {"error": "Kimlik pozitif tam sayı olmalıdır"})
             return None
-        return int(parts[2])
+        return parts[1], int(parts[2])
+
+    def write(self, method: str) -> None:
+        if not self.host_allowed():
+            return
+        route = self.route()
+        if route is None:
+            return
+        resource, item_id = route
+        if (method == "POST") != (item_id is None):
+            self.send_json(405, {"error": "Bu yöntem bu adreste kullanılamaz"})
+            return
+        payload = None
+        if method != "DELETE":
+            payload = self.read_json_body()
+            if payload is None:
+                return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                status, body = self.apply(connection, method, resource, item_id, payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        except sqlite3.IntegrityError:
+            self.send_json(409, {"error": "Bu adla bir kayıt zaten var"})
+            return
+        self.send_json(status, body)
+
+    @staticmethod
+    def apply(connection: sqlite3.Connection, method: str, resource: str, item_id: int | None, payload: object) -> tuple[int, dict]:
+        table = "transactions" if resource == "transactions" else RESOURCES[resource][0]
+        current = None
+        if item_id is not None:
+            current = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (item_id,)).fetchone()
+            if current is None:
+                raise ApiError(404, "Kayıt bulunamadı")
+
+        if method == "DELETE":
+            if resource != "transactions":
+                usage_sql = RESOURCES[resource][2]
+                if connection.execute(usage_sql, {"id": item_id}).fetchone()[0]:
+                    # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
+                    connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
+                    return 200, {"id": item_id, "deactivated": True}
+            connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
+            return 200, {"deleted_id": item_id}
+
+        if resource == "transactions":
+            values = validate_transaction(connection, payload, current)
+        else:
+            values = RESOURCES[resource][1](connection, payload, current)
+        columns = list(values)
+        if method == "POST":
+            cursor = connection.execute(
+                f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values
+            )
+            return 201, {"id": cursor.lastrowid}
+        extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
+        connection.execute(
+            f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}
+        )
+        return 200, {"id": item_id}
 
     def read_json_body(self) -> object | None:
         if self.headers.get_content_type() != "application/json":
@@ -187,10 +429,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/transactions":
             with database() as connection:
-                rows = connection.execute(
-                    f"SELECT {SELECT_COLUMNS} FROM transactions ORDER BY transaction_date DESC, id DESC"
-                ).fetchall()
+                rows = connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date DESC, t.id DESC").fetchall()
             self.send_json(200, [dict(row) for row in rows])
+            return
+        if path == "/api/settings":
+            with database() as connection:
+                self.send_json(200, load_settings(connection))
             return
 
         if path == "/":
@@ -214,73 +458,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
-        if not self.host_allowed():
-            return
-        if urlparse(self.path).path != "/api/transactions":
-            self.send_error(404)
-            return
-        payload = self.read_json_body()
-        if payload is None:
-            return
-        try:
-            values = validate_transaction(payload)
-        except (TypeError, ValueError) as error:
-            self.send_json(400, {"error": str(error)})
-            return
-        with database() as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO transactions
-                (title, category, member_name, account_name, target_account_name, transaction_date, amount_minor, transaction_type)
-                VALUES (:title, :category, :member_name, :account_name, :target_account_name, :transaction_date, :amount_minor, :transaction_type)
-                """,
-                values,
-            )
-        self.send_json(201, {"id": cursor.lastrowid})
+        self.write("POST")
 
     def do_PUT(self) -> None:
-        if not self.host_allowed():
-            return
-        transaction_id = self.transaction_id()
-        if transaction_id is None:
-            return
-        payload = self.read_json_body()
-        if payload is None:
-            return
-        try:
-            values = validate_transaction(payload)
-        except (TypeError, ValueError) as error:
-            self.send_json(400, {"error": str(error)})
-            return
-        with database() as connection:
-            cursor = connection.execute(
-                """
-                UPDATE transactions SET
-                    title = :title, category = :category, member_name = :member_name,
-                    account_name = :account_name, target_account_name = :target_account_name,
-                    transaction_date = :transaction_date, amount_minor = :amount_minor,
-                    transaction_type = :transaction_type, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id
-                """,
-                {**values, "id": transaction_id},
-            )
-        if cursor.rowcount == 0:
-            self.send_json(404, {"error": "İşlem bulunamadı"})
-            return
-        self.send_json(200, {"id": transaction_id})
+        self.write("PUT")
 
     def do_DELETE(self) -> None:
-        if not self.host_allowed():
-            return
-        transaction_id = self.transaction_id()
-        if transaction_id is None:
-            return
-        with database() as connection:
-            cursor = connection.execute("DELETE FROM transactions WHERE id = ?", (transaction_id,))
-        if cursor.rowcount == 0:
-            self.send_json(404, {"error": "İşlem bulunamadı"})
-            return
-        self.send_json(200, {"deleted_id": transaction_id})
+        self.write("DELETE")
 
     def log_message(self, format: str, *args: object) -> None:
         # Yalnız yöntem, yol ve durum kodu yazılır; tutar ve açıklama loglanmaz.

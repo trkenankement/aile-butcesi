@@ -1,10 +1,44 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 22 Aralık 2026 turu (bu sürüm)
+
+Ortam: Yerel sunucu, gerçek Chrome (Chrome for Testing 161, başsız) ile Playwright; 1440 px masaüstü ve 375 px mobil. Erişilebilirlik için axe-core (WCAG 2 A/AA). Veri: `sample-data/demo-household.json` ve `PW-` önekli sentetik kayıtlar; test sonunda silindi. Ayrıca Firefly III ve Actual Budget tarzında hazırlanan 105 sentetik satır arayüzden tek tek girildi; gelir, gider ve kullanım yüzdesi elle hesapla kuruşu kuruşuna tuttu.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| NAV-01 | 6 menü düğmesi doğru sayfayı açar; başlıkta simge yok; aktif menüde `aria-current` | Geçti |
+| UI-02 | Gerçek Escape tuşu işlem penceresini kapatır | Geçti |
+| UI-04 | Vazgeç/X/Escape sonrası form temizlenir | Geçti |
+| FORM-05 | Tutar Türkçe girilir: `1.234,56` → 123456 kuruş; `12,345` reddedilir | Geçti |
+| FORM-06 | Gelirde "Düzenli gelir / Ek gelir" seçilir | Geçti |
+| FORM-07 | Transferde hedef hesap zorunlu, kaynakla aynı olamaz, listede "kaynak → hedef" görünür | Geçti |
+| CRUD-01 | Gider, gelir, transfer ekleme | Geçti |
+| CRUD-02 | Sil: İptal korur, Tamam siler | Geçti |
+| CRUD-03 | Düzenle: form dolu açılır, `PUT /api/transactions/{id}` ile güncellenir | Geçti |
+| CRUD-04 | Başka sekmede silinmiş kaydın Sil düğmesi satırı listeden kaldırır | Geçti |
+| SORT-01 | Liste tarihe göre yeniden eskiye | Geçti |
+| DATA-01 | Tutarlar her yerde iki ondalıkla (5.370,30) | Geçti |
+| CALC-01 | Kalan bütçe yalnız harcama/bağış kategorilerinin payından hesaplanır; rezerv, yatırım ve hedefler ayrı gösterilir | Geçti |
+| CALC-02 | Genel Bakış'ta 16 kategorinin tamamı; aşan kategori kırmızı | Geçti |
+| CALC-03 | Plan ve senaryo, seçili ayda "Düzenli gelir" kaydı varsa onu, yoksa örnek üye gelirini kullanır | Geçti |
+| MONTH-01 | Ay alanı boşaltılınca seçili ay geri gelir; Ocak 2027'de "2027 planı" | Geçti |
+| API-05 | 2000-2100 dışı tarih, hedefsiz transfer, yabancı `Host` başlığı reddedilir | Geçti (birim testi) |
+| MIG-01 | İlk sürümün veritabanı veri kaybı olmadan yeni şemaya taşınır | Geçti (birim testi) |
+| UX-01 | 375 px'te yatay taşma yok; işlem tablosu mobilde kart düzeninde | Geçti |
+| UX-02 | Mobil alt menü yazısı 11 px, dokunma hedefi 59×62 px | Geçti |
+| A11Y-01 | axe-core renk kontrastı (6 sayfa) | Geçti |
+| A11Y-02 | Tablo başlıklarında `scope`, düğmelerde `type`, pencerede `aria-labelledby` | Geçti |
+| UI-03 | Fiyatı güncelle, Üye ekle | Engelli: henüz uygulanmadı |
+
+Açık kalanlar: üye/kategori/hesap tabloları, bölünmüş işlem, tekrar eden fatura, rezerv aktarımı ve yatırım alım kaydı, iade. Ay seçici tarayıcının dilini kullanır (İngilizce Chrome'da "December 2026").
+
+## 21 Aralık 2026 turu (önceki sürüm)
+
 Tarih: 21 Aralik 2026  
 Ortam: Yerel uygulama, `127.0.0.1:8765`; masaustu ve 375 px mobil gorunumu.  
 Veri: Yalnizca `QA-` on ekli sentetik test kayitlari kullanildi. Test sonunda bu kayitlar silindi ve SQLite tablosunun bos oldugu dogrulandi.
 
-## Test Sonuclari
+### Test Sonuclari (önceki sürüm)
 
 | ID | Senaryo | Sonuc |
 |---|---|---|

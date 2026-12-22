@@ -4,7 +4,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from server import DATABASE_PATH, TRANSACTION_TYPES, database, initialize_database
+from server import ApiError, TRANSACTION_TYPES, database, initialize_database, validate_transaction
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATASET_PATH = PROJECT_ROOT / "sample-data" / "demo-household.json"
@@ -35,31 +35,30 @@ def seed_demo_data() -> int:
         existing_count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         if existing_count:
             raise RuntimeError("Yerel veritabanı boş değil; örnek veriler eklenmedi")
-        connection.executemany(
-            """
-            INSERT INTO transactions
-            (title, category, member_name, account_name, transaction_date, amount_minor, transaction_type)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                (
-                    transaction["title"],
-                    transaction["category"],
-                    transaction["member_name"],
-                    transaction["account_name"],
-                    transaction["transaction_date"],
-                    transaction["amount_minor"],
-                    transaction["transaction_type"],
-                )
-                for transaction in transactions
-            ],
-        )
+        for member in members:
+            connection.execute(
+                "INSERT INTO members (name, monthly_income_minor) VALUES (?, ?) "
+                "ON CONFLICT(name) DO UPDATE SET monthly_income_minor = excluded.monthly_income_minor",
+                (member["name"], int(member["monthly_income"]) * 100),
+            )
+        account_kinds = {"Ortak banka hesabı": "ortak", "Kredi kartı": "kredi_karti", "Nakit": "nakit"}
+        for name in dict.fromkeys(account for member in members for account in member["accounts"]):
+            connection.execute(
+                "INSERT OR IGNORE INTO accounts (name, kind, payment_day) VALUES (?, ?, ?)",
+                (name, account_kinds.get(name, "banka"), 10 if account_kinds.get(name) == "kredi_karti" else None),
+            )
+        for transaction in transactions:
+            values = validate_transaction(connection, transaction)
+            columns = list(values)
+            connection.execute(
+                f"INSERT INTO transactions ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values
+            )
     return len(transactions)
 
 
 if __name__ == "__main__":
     try:
         count = seed_demo_data()
-    except (RuntimeError, ValueError, KeyError) as error:
+    except (RuntimeError, ValueError, KeyError, ApiError) as error:
         raise SystemExit(str(error)) from error
     print(f"{count} sentetik işlem iki örnek üye için SQLite'a eklendi.")

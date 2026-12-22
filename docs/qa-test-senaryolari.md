@@ -1,5 +1,23 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 22 Aralık 2026 turu 2: üye, hesap ve kategori tabloları
+
+Ortam aynı (gerçek Chrome, Playwright). Boş veritabanıyla başlandı; üyeler ve 9-11 hesap ekrandan eklendi, sonra Firefly III ve Actual Budget tarzı 105 satır formdan tek tek girildi. Her aşamadan sonra (giriş, düzenleme, silme, yeniden başlatma, ayar değişikliği) ekrandaki her rakam hesapla karşılaştırıldı: 980 kontrol, 0 hata. Denetim betiğinin hatayı yakaladığı, beklenen değer bilerek bozularak doğrulandı.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| SET-01 | Boş veritabanında işlem formu "önce üye ve hesap ekleyin" uyarısı gösterir, Kaydet kapalıdır | Geçti |
+| SET-02 | Üye ekleme (gelir Türkçe biçimde), hesap ekleme (tür, sahip, kart ödeme günü) | Geçti |
+| SET-03 | Hesabı yeniden adlandırınca eski işlemler yeni adı gösterir | Geçti |
+| SET-04 | Kullanılmış hesap silinmez, pasifleşir ve formdan kalkar | Geçti |
+| SET-05 | Kategori oranı değişince hedefler güncellenir; toplamı %100'ü aşan oran reddedilir | Geçti |
+| SET-06 | Kullanılmamış kategori gerçekten silinir | Geçti |
+| MIG-02 | Yüklenen orijinal veritabanı (sürüm 0) ve PR #1 sonrası veritabanı (sürüm 2) sürüm 3'e taşınır; 26 kaydın hepsi üye, hesap ve kategoriye bağlanır | Geçti |
+| API-06 | Gelire gider kategorisi, gidere rezerv kategorisi, bilinmeyen üye reddedilir; aynı ad 409 döner | Geçti (birim testi) |
+| A11Y-03 | Yeni pencereler ve sayfalar axe-core taramasında temiz; 375 px'te yatay taşma yok | Geçti |
+
+Birim testleri 16/16, Python 3.11, 3.12 ve 3.13'te.
+
 ## 22 Aralık 2026 turu (bu sürüm)
 
 Ortam: Yerel sunucu, gerçek Chrome (Chrome for Testing 161, başsız) ile Playwright; 1440 px masaüstü ve 375 px mobil. Erişilebilirlik için axe-core (WCAG 2 A/AA). Veri: `sample-data/demo-household.json` ve `PW-` önekli sentetik kayıtlar; test sonunda silindi. Ayrıca Firefly III ve Actual Budget tarzında hazırlanan 105 sentetik satır arayüzden tek tek girildi; gelir, gider ve kullanım yüzdesi elle hesapla kuruşu kuruşuna tuttu.

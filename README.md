@@ -14,6 +14,8 @@ Bu proje şu anda masaüstündeki bu klasörde geliştirilecek ve yerel bilgisay
 
  İşlemler arayüzden eklenir, düzenlenir ve silinir. Tutar Türkçe biçimde girilebilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" türüyle, kaynak ve hedef hesap seçilerek girilir.
 
+Üyeler, hesaplar ve kartlar "Üyeler ve Hesaplar" sayfasından; kategoriler ve yıllık oranlar "Yıllık Plan" sayfasından eklenir ve düzenlenir.
+
 Testler: proje kökünde `python -m unittest discover -s app/tests`.
 
 Boş yerel veritabanına Elif ve Mert için 24 sentetik harcama ve 2 maaş kaydı eklemek üzere `python app\src\server\seed_demo_data.py` çalıştırın. Komut veritabanı boş değilse hiçbir kaydı değiştirmez. Veri `sample-data/demo-household.json` dosyasındadır.

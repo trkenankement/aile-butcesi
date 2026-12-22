@@ -5,29 +5,27 @@ const money = new Intl.NumberFormat("tr-TR", {
   maximumFractionDigits: 2
 });
 
-const members = [
-  { name: "Elif", role: "Örnek aile üyesi", income: 47500, accounts: ["Ortak banka hesabı", "Kredi kartı", "Nakit"] },
-  { name: "Mert", role: "Örnek aile üyesi", income: 53000, accounts: ["Ortak banka hesabı", "Kredi kartı", "Nakit"] }
-];
+// Üyeler, hesaplar ve kategoriler sunucudaki tablolardan yüklenir (/api/settings).
+let settings = { members: [], accounts: [], categories: [] };
+let members = [];
+let categories = [];
 
-const categories = [
-  { name: "Kira ve Aidat", group: "Temel İhtiyaçlar", type: "Harcama", rate: 20, color: "green" },
-  { name: "Mutfak", group: "Temel İhtiyaçlar", type: "Harcama", rate: 12, color: "green" },
-  { name: "Ev İçi Diğer Giderler", group: "Temel İhtiyaçlar", type: "Harcama", rate: 5, color: "green" },
-  { name: "Faturalar", group: "Temel İhtiyaçlar", type: "Harcama", rate: 8, color: "green" },
-  { name: "Ulaşım ve Araç", group: "Temel İhtiyaçlar", type: "Harcama", rate: 6, color: "green" },
-  { name: "Eğitim", group: "Temel İhtiyaçlar", type: "Harcama", rate: 2, color: "green" },
-  { name: "Kedi", group: "Temel İhtiyaçlar", type: "Harcama", rate: 2, color: "green" },
-  { name: "Harçlık", group: "Temel İhtiyaçlar", type: "Harcama", rate: 3, color: "green" },
-  { name: "Kişisel Bakım", group: "İstekler", type: "Harcama", rate: 3, color: "orange" },
-  { name: "Tatil ve Eğlence", group: "İstekler", type: "Harcama", rate: 5, color: "orange" },
-  { name: "Dışarda Yemek", group: "İstekler", type: "Harcama", rate: 3, color: "orange" },
-  { name: "Hobi/Spor Aktiviteleri", group: "İstekler", type: "Harcama", rate: 3, color: "orange" },
-  { name: "Burs", group: "İstekler", type: "Bağış / gider", rate: 2, color: "green" },
-  { name: "Sağlık ve Acil Durum", group: "Yatırım", type: "Tasarruf rezervi", rate: 8, color: "green" },
-  { name: "Yatırım", group: "Yatırım", type: "Yatırım tahsisi", rate: 12, color: "orange" },
-  { name: "Özel Hedefler", group: "Yatırım", type: "Kişisel hedef", rate: 6, color: "orange" }
-];
+const BEHAVIOR_LABELS = {
+  expense: "Harcama",
+  donation: "Bağış / gider",
+  reserve: "Tasarruf rezervi",
+  investment_allocation: "Yatırım tahsisi",
+  personal_goal: "Kişisel hedef",
+  income: "Gelir"
+};
+const ACCOUNT_KIND_LABELS = {
+  nakit: "Nakit",
+  banka: "Banka hesabı",
+  ortak: "Ortak hesap",
+  kredi_karti: "Kredi kartı",
+  birikim: "Birikim / vadeli",
+  yatirim: "Yatırım hesabı"
+};
 
 const holdings = [
   { name: "BIST 30 Fon Sepeti", symbol: "BIST · Fon", owner: "Aile portföyü", units: "120,00", cost: 80000, value: 92500 },
@@ -37,10 +35,22 @@ const holdings = [
 
 // Harcama ve bağış kategorileri "harcanabilir" bütçeyi oluşturur; rezerv, yatırım ve
 // kişisel hedef tahsisleri ayrılır ve kalan bütçeye dahil edilmez.
-const SPENDING_TYPES = new Set(["Harcama", "Bağış / gider"]);
-const INCOME_CATEGORIES = ["Düzenli gelir", "Ek gelir"];
-const isSpending = (category) => SPENDING_TYPES.has(category.type);
-const demoMonthlyIncome = members.reduce((sum, member) => sum + member.income, 0);
+const SPENDING_BEHAVIORS = new Set(["expense", "donation"]);
+const isSpending = (category) => SPENDING_BEHAVIORS.has(category.behavior);
+const membersMonthlyIncome = () => members.filter((member) => member.active).reduce((sum, member) => sum + member.income, 0);
+
+function applySettings(data) {
+  settings = data;
+  members = data.members.map((member) => ({ ...member, income: member.monthly_income_minor / 100 }));
+  categories = data.categories
+    .filter((category) => category.behavior !== "income")
+    .map((category) => ({ ...category, group: category.group_name, type: BEHAVIOR_LABELS[category.behavior], rate: category.rate_bp / 100 }));
+}
+
+// Bütçede gösterilen kategoriler: etkin olanlar ve bu ay harcaması olan pasifler.
+function budgetCategories() {
+  return categories.filter((category) => category.active || categorySpent(category.name) > 0);
+}
 const monthNames = { oca: 1, şub: 2, mar: 3, nis: 4, may: 5, haz: 6, tem: 7, ağu: 8, eyl: 9, eki: 10, kas: 11, ara: 12 };
 const currentDate = new Date();
 let selectedMonth = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`;
@@ -86,13 +96,20 @@ function regularIncomeBase() {
   const recorded = transactionsForSelectedMonth()
     .filter((transaction) => transaction.type === "income" && transaction.category === "Düzenli gelir")
     .reduce((sum, transaction) => sum + transaction.amount, 0);
-  return recorded > 0 ? { amount: recorded, source: "Seçili aydaki düzenli gelir kayıtları" } : { amount: demoMonthlyIncome, source: "Örnek üye gelirleri" };
+  return recorded > 0 ? { amount: recorded, source: "Seçili aydaki düzenli gelir kayıtları" } : { amount: membersMonthlyIncome(), source: "Üyelerin tanımlı düzenli gelirleri" };
 }
 
 function monthlyIncome() {
   return transactionsForSelectedMonth()
     .filter((transaction) => transaction.type === "income")
     .reduce((sum, transaction) => sum + transaction.amount, 0);
+}
+
+async function loadSettings() {
+  const response = await fetch("/api/settings");
+  if (!response.ok) throw new Error("Ayarlar yüklenemedi");
+  applySettings(await response.json());
+  populateFormOptions();
 }
 
 async function loadPersistedTransactions() {
@@ -104,9 +121,13 @@ async function loadPersistedTransactions() {
       id: transaction.id,
       title: transaction.title,
       category: transaction.category,
+      categoryId: transaction.category_id,
       member: transaction.member_name,
+      memberId: transaction.member_id,
       account: transaction.account_name,
+      accountId: transaction.account_id,
       targetAccount: transaction.target_account_name || "",
+      targetAccountId: transaction.target_account_id,
       date: normalizeDate(transaction.transaction_date),
       amount: transaction.amount_minor / 100,
       type: transaction.transaction_type
@@ -121,8 +142,8 @@ async function loadPersistedTransactions() {
 
 const byId = (id) => document.getElementById(id);
 const categoryByName = (name) => categories.find((category) => category.name === name);
-const totalAllocated = () => categories.reduce((sum, category) => sum + monthlyIncome() * category.rate / 100, 0);
-const spendableAllocated = () => categories.filter(isSpending).reduce((sum, category) => sum + monthlyIncome() * category.rate / 100, 0);
+const totalAllocated = () => categories.filter((category) => category.active).reduce((sum, category) => sum + monthlyIncome() * category.rate / 100, 0);
+const spendableAllocated = () => categories.filter((category) => category.active && isSpending(category)).reduce((sum, category) => sum + monthlyIncome() * category.rate / 100, 0);
 const reservedAllocated = () => totalAllocated() - spendableAllocated();
 const totalSpent = () => transactionsForSelectedMonth()
   .filter((transaction) => transaction.type === "expense")
@@ -155,7 +176,7 @@ function addCell(row, text, className) {
 function renderBudget() {
   const list = byId("budget-list");
   list.replaceChildren();
-  categories.forEach((category) => {
+  budgetCategories().forEach((category) => {
     const target = monthlyIncome() * category.rate / 100;
     const row = makeElement("div", "budget-row");
     const name = makeElement("div", "budget-name", category.name);
@@ -240,19 +261,56 @@ function renderPlan() {
   body.replaceChildren();
   const base = regularIncomeBase().amount;
   categories.forEach((category) => {
-    const annual = base * 12 * category.rate / 100;
+    const rate = category.active ? category.rate : 0;
+    const annual = base * 12 * rate / 100;
     const row = document.createElement("tr");
+    if (!category.active) row.classList.add("inactive-row");
     const nameCell = document.createElement("td");
     nameCell.appendChild(makeElement("span", "group-label", category.group));
     nameCell.appendChild(document.createTextNode(" "));
     nameCell.appendChild(makeElement("span", "plan-category", category.name));
+    if (!category.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
     row.appendChild(nameCell);
     addCell(row, category.type, "type-label");
-    addCell(row, `${category.rate}%`, "align-right");
+    addCell(row, `%${formatRate(rate)}`, "align-right");
     addCell(row, formatMoney(annual), "align-right");
     addCell(row, formatMoney(annual / 12), "align-right");
+    const actions = document.createElement("td");
+    actions.appendChild(actionButton("Düzenle", `${category.name} kategorisini düzenle`, () => openSettingsDialog("categories", category)));
+    row.appendChild(actions);
     body.appendChild(row);
   });
+  // Gelir türleri de aynı yerden yönetilir; oranları yoktur.
+  settings.categories.filter((category) => category.behavior === "income").forEach((category) => {
+    const row = document.createElement("tr");
+    if (!category.active) row.classList.add("inactive-row");
+    const nameCell = document.createElement("td");
+    nameCell.appendChild(makeElement("span", "group-label", category.group_name));
+    nameCell.appendChild(document.createTextNode(" "));
+    nameCell.appendChild(makeElement("span", "plan-category", category.name));
+    if (!category.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
+    row.appendChild(nameCell);
+    addCell(row, BEHAVIOR_LABELS.income, "type-label");
+    addCell(row, "—", "align-right");
+    addCell(row, "—", "align-right");
+    addCell(row, "—", "align-right");
+    const actions = document.createElement("td");
+    actions.appendChild(actionButton("Düzenle", `${category.name} gelir türünü düzenle`, () => openSettingsDialog("categories", category)));
+    row.appendChild(actions);
+    body.appendChild(row);
+  });
+}
+
+function formatRate(value) {
+  return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(value);
+}
+
+function actionButton(label, ariaLabel, onClick, className = "edit-transaction") {
+  const button = makeElement("button", className, label);
+  button.type = "button";
+  button.setAttribute("aria-label", ariaLabel);
+  button.addEventListener("click", onClick);
+  return button;
 }
 
 function renderHoldings() {
@@ -277,21 +335,50 @@ function renderHoldings() {
 function renderMembers() {
   const list = byId("member-list");
   list.replaceChildren();
+  if (!members.length) {
+    list.appendChild(makeElement("p", "body-copy", "Henüz üye yok. \"Üye ekle\" ile aile üyelerini ve düzenli aylık gelirlerini tanımlayın."));
+  }
   members.forEach((member, index) => {
-    const card = makeElement("article", "member-card");
+    const card = makeElement("article", `member-card${member.active ? "" : " inactive-row"}`);
     const heading = makeElement("div", "member-heading");
-    heading.appendChild(makeElement("span", `member-avatar${index ? " alt" : ""}`, member.name));
+    heading.appendChild(makeElement("span", `member-avatar${index % 2 ? " alt" : ""}`, member.name.slice(0, 1).toLocaleUpperCase("tr-TR")));
     const identity = document.createElement("div");
-    identity.appendChild(makeElement("strong", "", `Üye ${member.name}`));
-    identity.appendChild(makeElement("small", "", member.role));
+    identity.appendChild(makeElement("strong", "", member.name));
+    identity.appendChild(makeElement("small", "", member.active ? "Aile üyesi" : "Pasif üye"));
     heading.appendChild(identity);
     const income = makeElement("div", "member-income");
     income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
     income.appendChild(makeElement("strong", "", formatMoney(member.income)));
+    const owned = settings.accounts.filter((account) => account.owner_member_id === member.id && account.active);
     const accounts = makeElement("div", "account-tags");
-    member.accounts.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account)));
-    card.append(heading, income, accounts);
+    if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
+    owned.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
+    const actions = makeElement("div", "card-actions");
+    actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
+    card.append(heading, income, accounts, actions);
     list.appendChild(card);
+  });
+
+  const body = byId("account-rows");
+  body.replaceChildren();
+  if (!settings.accounts.length) {
+    const row = document.createElement("tr");
+    addCell(row, "Henüz hesap yok. \"Hesap ekle\" ile nakit, banka ve kart hesaplarını tanımlayın.", "empty-transactions").colSpan = 5;
+    body.appendChild(row);
+  }
+  settings.accounts.forEach((account) => {
+    const row = document.createElement("tr");
+    if (!account.active) row.classList.add("inactive-row");
+    const nameCell = addCell(row, account.name, "plan-category");
+    if (!account.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
+    addCell(row, ACCOUNT_KIND_LABELS[account.kind] || account.kind, "type-label");
+    const owner = members.find((member) => member.id === account.owner_member_id);
+    addCell(row, owner ? owner.name : "Ortak");
+    addCell(row, account.kind === "kredi_karti" && account.payment_day ? `Her ayın ${account.payment_day}. günü` : "—");
+    const actions = document.createElement("td");
+    actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    row.appendChild(actions);
+    body.appendChild(row);
   });
 }
 
@@ -300,7 +387,7 @@ function renderScenario() {
   list.replaceChildren();
   let newAllocation = 0;
   const base = regularIncomeBase().amount;
-  categories.forEach((category) => {
+  categories.filter((category) => category.active).forEach((category) => {
     let reduction = 0;
     let color = "green";
     if (category.name === "Tatil ve Eğlence") { reduction = 100; color = "red"; }
@@ -349,8 +436,10 @@ function renderSummary() {
   byId("plan-title").textContent = `${year} planı`;
   byId("plan-source").textContent = base.source;
   byId("annual-income").textContent = formatMoney(base.amount * 12);
-  byId("rate-total").textContent = `${categories.reduce((sum, category) => sum + category.rate, 0)}%`;
-  byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + base.amount * category.rate / 100, 0));
+  const rateTotal = categories.filter((category) => category.active).reduce((sum, category) => sum + category.rate, 0);
+  byId("rate-total").textContent = `%${formatRate(rateTotal)}`;
+  byId("rate-note").textContent = rateTotal < 100 ? `%${formatRate(100 - rateTotal)} dağıtılmamış` : "Oran toplamı";
+  byId("monthly-allocation").textContent = formatMoney(categories.filter((category) => category.active).reduce((sum, category) => sum + base.amount * category.rate / 100, 0));
   byId("portfolio-total").textContent = formatMoney(totalInvestments());
   byId("cost-total").textContent = formatMoney(totalCost());
   renderBudget();
@@ -373,11 +462,11 @@ function resetForm() {
   const formElement = byId("transaction-form");
   formElement.reset();
   editingId = null;
+  populateFormOptions();
   byId("transaction-date").value = currentDateValue();
   byId("dialog-title").textContent = "İşlem ekle";
   byId("dialog-eyebrow").textContent = "YENİ KAYIT";
   byId("transaction-amount").setCustomValidity("");
-  applyTypeToForm("expense");
 }
 
 function openDialog(transaction) {
@@ -387,12 +476,13 @@ function openDialog(transaction) {
     byId("dialog-title").textContent = "İşlemi düzenle";
     byId("dialog-eyebrow").textContent = "KAYIT DÜZENLEME";
     byId("transaction-type").value = transaction.type;
-    applyTypeToForm(transaction.type, transaction.category);
+    populateFormOptions(transaction);
+    applyTypeToForm(transaction.type, transaction.categoryId, transaction);
     byId("transaction-amount").value = String(transaction.amount.toFixed(2)).replace(".", ",");
     byId("transaction-date").value = normalizeDate(transaction.date);
-    byId("transaction-member").value = transaction.member;
-    byId("transaction-account").value = transaction.account;
-    byId("transaction-target").value = transaction.targetAccount || "";
+    byId("transaction-member").value = String(transaction.memberId ?? "");
+    byId("transaction-account").value = String(transaction.accountId ?? "");
+    byId("transaction-target").value = String(transaction.targetAccountId ?? "");
     byId("transaction-description").value = transaction.title;
   }
   const dialog = byId("transaction-dialog");
@@ -417,19 +507,26 @@ function parseAmount(raw) {
   return Number(text);
 }
 
-function applyTypeToForm(type, selectedCategory) {
+// Seçenek listesi: etkin kayıtlar, düzenlenen işlemin bağlı olduğu pasif kayıt da eklenir.
+function optionsFor(rows, keepId, label) {
+  return rows.filter((row) => row.active || row.id === keepId).map((row) => new Option(label(row), String(row.id)));
+}
+
+function applyTypeToForm(type, selectedCategoryId, transaction) {
   const categorySelect = byId("transaction-category");
   categorySelect.replaceChildren();
+  const keep = transaction ? transaction.categoryId : null;
   if (type === "expense") {
-    categories.filter(isSpending)
-      .forEach((category) => categorySelect.add(new Option(`${category.name} · ${category.group}`, category.name)));
+    optionsFor(settings.categories.filter((c) => SPENDING_BEHAVIORS.has(c.behavior)), keep, (c) => `${c.name} · ${c.group_name}`)
+      .forEach((option) => categorySelect.add(option));
   } else if (type === "income") {
-    INCOME_CATEGORIES.forEach((name) => categorySelect.add(new Option(name, name)));
+    optionsFor(settings.categories.filter((c) => c.behavior === "income"), keep, (c) => c.name)
+      .forEach((option) => categorySelect.add(option));
   } else {
-    categorySelect.add(new Option("Transfer (bütçeyi etkilemez)", "Transfer"));
+    categorySelect.add(new Option("Transfer (bütçeyi etkilemez)", ""));
   }
-  if (selectedCategory && [...categorySelect.options].some((option) => option.value === selectedCategory)) {
-    categorySelect.value = selectedCategory;
+  if (selectedCategoryId && [...categorySelect.options].some((option) => option.value === String(selectedCategoryId))) {
+    categorySelect.value = String(selectedCategoryId);
   }
   categorySelect.disabled = type === "transfer";
   byId("category-label-text").textContent = type === "income" ? "Gelir türü" : "Kategori";
@@ -466,12 +563,179 @@ async function deleteTransaction(transaction) {
   }
 }
 
-function populateFormOptions() {
-  applyTypeToForm("expense");
+function populateFormOptions(transaction) {
   const memberSelect = byId("transaction-member");
   memberSelect.replaceChildren();
-  members.forEach((member) => memberSelect.add(new Option(`Üye ${member.name}`, member.name)));
+  optionsFor(settings.members, transaction ? transaction.memberId : null, (m) => m.name).forEach((option) => memberSelect.add(option));
+  const accountLabel = (a) => `${a.name} · ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`;
+  const accountSelect = byId("transaction-account");
+  accountSelect.replaceChildren();
+  optionsFor(settings.accounts, transaction ? transaction.accountId : null, accountLabel).forEach((option) => accountSelect.add(option));
+  const targetSelect = byId("transaction-target");
+  targetSelect.replaceChildren(new Option("Hedef hesap seçin", ""));
+  optionsFor(settings.accounts, transaction ? transaction.targetAccountId : null, accountLabel).forEach((option) => targetSelect.add(option));
+  const ready = settings.members.some((m) => m.active) && settings.accounts.some((a) => a.active);
+  byId("setup-hint").hidden = ready;
+  byId("transaction-form").querySelector('button[type="submit"]').disabled = !ready;
+  if (!transaction) applyTypeToForm(byId("transaction-type").value || "expense");
 }
+
+// ---- Üye, hesap ve kategori düzenleme penceresi ----
+let settingsEditing = null;
+const SETTINGS_TITLES = {
+  members: ["Üye ekle", "Üyeyi düzenle"],
+  accounts: ["Hesap ekle", "Hesabı düzenle"],
+  categories: ["Kategori ekle", "Kategoriyi düzenle"]
+};
+
+function parseRate(raw) {
+  const text = String(raw).trim().replace("%", "").replace(",", ".");
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return NaN;
+  const value = Number(text);
+  return value <= 100 ? Math.round(value * 100) : NaN;
+}
+
+function openSettingsDialog(kind, row) {
+  settingsEditing = { kind, id: row ? row.id : null };
+  const form = byId("settings-form");
+  form.reset();
+  form.querySelectorAll("[data-kind]").forEach((section) => {
+    const show = section.dataset.kind === kind;
+    section.hidden = !show;
+    section.querySelectorAll("input, select").forEach((field) => { field.disabled = !show; });
+  });
+  byId("settings-title").textContent = SETTINGS_TITLES[kind][row ? 1 : 0];
+  byId("settings-name").value = row ? row.name : "";
+  byId("settings-active").checked = row ? Boolean(row.active) : true;
+  byId("settings-active-field").hidden = !row;
+  const remove = byId("settings-delete");
+  remove.hidden = !row || !row.active;
+  remove.textContent = row && row.used ? "Pasifleştir" : "Sil";
+  if (kind === "members") {
+    byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
+  }
+  if (kind === "accounts") {
+    const owner = byId("settings-owner");
+    owner.replaceChildren(new Option("Ortak (kişiye ait değil)", ""));
+    settings.members.filter((m) => m.active || (row && m.id === row.owner_member_id)).forEach((m) => owner.add(new Option(m.name, String(m.id))));
+    byId("settings-kind").value = row ? row.kind : "banka";
+    owner.value = row && row.owner_member_id ? String(row.owner_member_id) : "";
+    byId("settings-payment-day").value = row && row.payment_day ? String(row.payment_day) : "";
+    togglePaymentDay();
+  }
+  if (kind === "categories") {
+    const groups = [...new Set(settings.categories.map((c) => c.group_name))];
+    byId("settings-groups").replaceChildren(...groups.map((g) => new Option(g)));
+    byId("settings-group").value = row ? row.group_name : "";
+    byId("settings-behavior").value = row ? row.behavior : "expense";
+    byId("settings-rate").value = row ? formatRate(row.rate_bp / 100) : "0";
+    toggleRate();
+  }
+  const dialog = byId("settings-dialog");
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+function closeSettingsDialog() {
+  const dialog = byId("settings-dialog");
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+  settingsEditing = null;
+}
+
+function togglePaymentDay() {
+  byId("settings-payment-day-field").hidden = byId("settings-kind").value !== "kredi_karti";
+}
+
+function toggleRate() {
+  const income = byId("settings-behavior").value === "income";
+  byId("settings-rate-field").hidden = income;
+  if (income) byId("settings-rate").value = "0";
+}
+
+async function refreshAfterSettingsChange() {
+  await loadSettings();
+  await loadPersistedTransactions();
+  renderSummary();
+}
+
+async function sendSettings(method, kind, id, body) {
+  const response = await fetch(id ? `/api/${kind}/${id}` : `/api/${kind}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Kaydedilemedi.");
+  return result;
+}
+
+byId("settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!settingsEditing) return;
+  const { kind, id } = settingsEditing;
+  const body = { name: byId("settings-name").value.trim() };
+  if (id) body.active = byId("settings-active").checked;
+  if (kind === "members") {
+    const raw = byId("settings-income").value.trim();
+    const income = raw ? parseAmount(raw) : 0;
+    if (Number.isNaN(income)) {
+      byId("settings-income").setCustomValidity("Geliri 1.234,56 biçiminde girin.");
+      byId("settings-income").reportValidity();
+      return;
+    }
+    body.monthly_income_minor = Math.round(income * 100);
+  }
+  if (kind === "accounts") {
+    body.kind = byId("settings-kind").value;
+    body.owner_member_id = byId("settings-owner").value ? Number(byId("settings-owner").value) : null;
+    body.payment_day = body.kind === "kredi_karti" && byId("settings-payment-day").value ? Number(byId("settings-payment-day").value) : null;
+  }
+  if (kind === "categories") {
+    body.group_name = byId("settings-group").value.trim();
+    body.behavior = byId("settings-behavior").value;
+    const rate = body.behavior === "income" ? 0 : parseRate(byId("settings-rate").value);
+    if (Number.isNaN(rate)) {
+      byId("settings-rate").setCustomValidity("Oranı 0-100 arasında girin, örn. 12 ya da 2,5.");
+      byId("settings-rate").reportValidity();
+      return;
+    }
+    body.rate_bp = rate;
+  }
+  try {
+    await sendSettings(id ? "PUT" : "POST", kind, id, body);
+    closeSettingsDialog();
+    await refreshAfterSettingsChange();
+    showToast(id ? "Değişiklik kaydedildi." : "Kayıt eklendi.");
+  } catch (error) {
+    showToast(`Kaydedilemedi: ${error.message}`);
+  }
+});
+
+byId("settings-delete").addEventListener("click", async () => {
+  if (!settingsEditing || !settingsEditing.id) return;
+  const { kind, id } = settingsEditing;
+  const name = byId("settings-name").value.trim();
+  if (!window.confirm(`“${name}” silinsin mi? Kullanılmışsa pasifleştirilir, geçmiş kayıtlar korunur.`)) return;
+  try {
+    const result = await sendSettings("DELETE", kind, id);
+    closeSettingsDialog();
+    await refreshAfterSettingsChange();
+    showToast(result.deactivated ? "Kayıtlarda kullanıldığı için pasifleştirildi; geçmiş korunuyor." : "Silindi.");
+  } catch (error) {
+    showToast(`İşlem yapılamadı: ${error.message}`);
+  }
+});
+
+byId("settings-cancel").addEventListener("click", closeSettingsDialog);
+byId("settings-close").addEventListener("click", closeSettingsDialog);
+byId("settings-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeSettingsDialog();
+});
+byId("settings-kind").addEventListener("change", togglePaymentDay);
+byId("settings-behavior").addEventListener("change", toggleRate);
+["settings-income", "settings-rate"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
 
 document.querySelectorAll(".nav-link").forEach((button) => {
   button.addEventListener("click", () => {
@@ -517,21 +781,19 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     return;
   }
   const amountMinor = Math.round(amount * 100);
-  const member = String(form.get("member"));
-  const dateInput = String(form.get("date"));
-  const category = type === "transfer" ? "Transfer" : String(form.get("category") || (type === "income" ? "Ek gelir" : ""));
-  const targetAccount = type === "transfer" ? String(form.get("target_account") || "").trim() : "";
   const description = String(form.get("description")).trim();
-  const account = String(form.get("account")).trim() || "Hesap belirtilmedi";
-  const transaction = {
-    title: description || (type === "transfer" ? "Hesap transferi" : category),
-    category,
-    member,
-    account,
-    targetAccount,
-    date: dateInput,
-    amount,
-    type
+  const categoryOption = byId("transaction-category").selectedOptions[0];
+  const categoryName = type === "transfer" ? "" : (categoryOption ? categoryOption.textContent.split(" · ")[0] : "");
+  const numberOrNull = (value) => (value ? Number(value) : null);
+  const body = {
+    title: description || (type === "transfer" ? "Hesap transferi" : categoryName || "İşlem"),
+    member_id: numberOrNull(form.get("member")),
+    account_id: numberOrNull(form.get("account")),
+    target_account_id: type === "transfer" ? numberOrNull(form.get("target_account")) : null,
+    category_id: type === "transfer" ? null : numberOrNull(byId("transaction-category").value),
+    transaction_date: String(form.get("date")),
+    amount_minor: amountMinor,
+    transaction_type: type
   };
 
   const saveButton = formElement.querySelector('button[type="submit"]');
@@ -541,29 +803,15 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     const response = await fetch(editing ? `/api/transactions/${editing}` : "/api/transactions", {
       method: editing ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: transaction.title,
-        category: transaction.category,
-        member_name: transaction.member,
-        account_name: transaction.account,
-        target_account_name: targetAccount || null,
-        transaction_date: transaction.date,
-        amount_minor: amountMinor,
-        transaction_type: transaction.type
-      })
+      body: JSON.stringify(body)
     });
     if (!response.ok) {
       const problem = await response.json().catch(() => ({}));
       throw new Error(problem.error || "İşlem kaydedilemedi.");
     }
-    const saved = await response.json();
-    transaction.id = saved.id;
-    transactions = transactions.filter((item) => item.id !== transaction.id);
-    transactions.push(transaction);
-    byId("transaction-data-source").textContent = "SQLite kayıtları";
-    selectedMonth = normalizeDate(transaction.date).slice(0, 7) || selectedMonth;
-    renderSummary();
+    selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
     closeDialog();
+    await loadPersistedTransactions();
     showToast(editing ? "İşlem güncellendi." : type === "income" ? "Gelir kaydedildi." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
   } catch (error) {
     console.error(error);
@@ -574,7 +822,9 @@ byId("transaction-form").addEventListener("submit", async (event) => {
 });
 
 byId("manual-price-note").addEventListener("click", () => showToast("Fiyat girişi prototipte henüz etkin değil."));
-byId("member-note").addEventListener("click", () => showToast("Üye ekleme prototipte henüz etkin değil."));
+byId("member-note").addEventListener("click", () => openSettingsDialog("members"));
+byId("account-note").addEventListener("click", () => openSettingsDialog("accounts"));
+byId("category-note").addEventListener("click", () => openSettingsDialog("categories"));
 byId("month-select").addEventListener("change", (event) => {
   if (!event.target.value) {
     event.target.value = selectedMonth;
@@ -586,7 +836,11 @@ byId("month-select").addEventListener("change", (event) => {
 
 byId("transaction-date").value = currentDateValue();
 byId("month-select").value = selectedMonth;
-populateFormOptions();
-resetForm();
 renderSummary();
-loadPersistedTransactions();
+loadSettings()
+  .then(() => { resetForm(); return loadPersistedTransactions(); })
+  .catch((error) => {
+    console.error(error);
+    byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";
+    showToast("Ayarlar yüklenemedi; sunucunun çalıştığını kontrol edin.");
+  });

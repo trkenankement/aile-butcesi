@@ -1,5 +1,20 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 22 Aralık 2026 turu 3: hesap bakiyeleri
+
+Turu 2'deki uçtan uca betik genişletildi: iki veri setinde de iki hesap için bakiye takibi ekrandan açıldı (biri eksi açılış bakiyesiyle), ekrandaki ve Genel Bakış'taki bakiyeler kayıtlardan bağımsız hesaplanan değerle karşılaştırıldı, sonra yeni bir giderin bakiyeyi anında düşürdüğü doğrulandı: 1.000 kontrol, 0 hata.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| BAL-01 | Bakiye = açılış + gelir − gider − giden transfer + gelen transfer | Geçti |
+| BAL-02 | Açılış tarihinden önceki ve bugünden sonraki kayıtlar sayılmaz | Geçti |
+| BAL-03 | Kredi kartında harcama borcu artırır, ekstre ödemesi (transfer) azaltır; ekranda "Borç" yazar | Geçti |
+| BAL-04 | Bakiyesi izlenmeyen hesapta rakam yerine "İzlenmiyor" | Geçti |
+| BAL-05 | Genel Bakış'taki "Hesap bakiyeleri" toplamı ve yeni kayıttan sonra anında güncellenmesi | Geçti |
+| MIG-03 | Sürüm 0 ve sürüm 3 veritabanları sürüm 4'e taşınır, kayıtlar korunur, takip kapalı başlar | Geçti |
+
+Birim testleri 17/17, Python 3.11, 3.12 ve 3.13'te. axe-core temiz.
+
 ## 22 Aralık 2026 turu 2: üye, hesap ve kategori tabloları
 
 Ortam aynı (gerçek Chrome, Playwright). Boş veritabanıyla başlandı; üyeler ve 9-11 hesap ekrandan eklendi, sonra Firefly III ve Actual Budget tarzı 105 satır formdan tek tek girildi. Her aşamadan sonra (giriş, düzenleme, silme, yeniden başlatma, ayar değişikliği) ekrandaki her rakam hesapla karşılaştırıldı: 980 kontrol, 0 hata. Denetim betiğinin hatayı yakaladığı, beklenen değer bilerek bozularak doğrulandı.

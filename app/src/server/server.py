@@ -236,11 +236,29 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         clean_int(day, "Ödeme günü", 1, 31)
     if kind != "kredi_karti":
         day = None
+    track = payload.get("track_balance", bool(current["track_balance"]) if current else False)
+    if not isinstance(track, bool):
+        raise ApiError(400, "track_balance alanı true/false olmalıdır")
+    opening = payload.get("opening_balance_minor", current["opening_balance_minor"] if current else 0)
+    clean_int(opening, "Açılış bakiyesi", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
+    opening_date = payload.get("opening_date", current["opening_date"] if current else None)
+    if opening_date in (None, ""):
+        opening_date = date.today().isoformat() if track else None
+    else:
+        try:
+            parsed = date.fromisoformat(opening_date) if isinstance(opening_date, str) else None
+        except ValueError:
+            parsed = None
+        if parsed is None or parsed.isoformat() != opening_date or not MIN_DATE <= parsed <= MAX_DATE:
+            raise ApiError(400, "Açılış tarihi YYYY-MM-DD biçiminde, 2000-2100 aralığında olmalıdır")
     return {
         "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
         "kind": kind,
         "owner_member_id": owner,
         "payment_day": day,
+        "track_balance": int(track),
+        "opening_balance_minor": opening,
+        "opening_date": opening_date,
         "active": clean_active(payload, current["active"] if current else 1),
     }
 
@@ -289,8 +307,31 @@ RESOURCES = {
 }
 
 
-def load_settings(connection: sqlite3.Connection) -> dict[str, list[dict]]:
+BALANCE_SQL = """
+    SELECT COALESCE(SUM(CASE
+        WHEN transaction_type = 'income' AND account_id = :id THEN amount_minor
+        WHEN transaction_type IN ('expense', 'transfer') AND account_id = :id THEN -amount_minor
+        WHEN transaction_type = 'transfer' AND target_account_id = :id THEN amount_minor
+        ELSE 0 END), 0)
+    FROM transactions
+    WHERE (account_id = :id OR target_account_id = :id)
+      AND transaction_date >= :start AND transaction_date <= :today
+"""
+
+
+def account_balance(connection: sqlite3.Connection, account: dict, today: str) -> int | None:
+    """Açılış bakiyesi + açılış tarihinden bugüne kadarki hareketler. Kredi kartında eksi değer borçtur."""
+    if not account["track_balance"]:
+        return None
+    movement = connection.execute(
+        BALANCE_SQL, {"id": account["id"], "start": account["opening_date"] or "0000-00-00", "today": today}
+    ).fetchone()[0]
+    return account["opening_balance_minor"] + movement
+
+
+def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     result = {}
+    today = date.today().isoformat()
     for key, (table, _, usage_sql) in RESOURCES.items():
         order = "sort_order, id" if table == "categories" else "id"
         rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
@@ -298,7 +339,11 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, list[dict]]:
             row["active"] = bool(row["active"])
             row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
             row.pop("created_at", None)
+            if table == "accounts":
+                row["balance_minor"] = account_balance(connection, row, today)
+                row["track_balance"] = bool(row["track_balance"])
         result[key] = rows
+    result["today"] = today
     return result
 
 

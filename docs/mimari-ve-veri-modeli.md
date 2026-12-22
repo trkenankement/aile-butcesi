@@ -35,12 +35,12 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 3)
+## Uygulanan veri modeli (şema sürümü 4)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
 | `members` | ad, düzenli aylık gelir (kuruş), etkin | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
-| `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart ödeme günü, etkin | Sahibi boşsa ortak hesaptır |
+| `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart ödeme günü, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |
 | `categories` | ad, grup, davranış (expense, donation, reserve, investment_allocation, personal_goal, income), oran (baz puan), sıra, etkin | Gider/bağış dışındaki tahsisler kalan bütçeye girmez; etkin oranların toplamı %100'ü aşamaz |
 | `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir |
 

@@ -12,7 +12,11 @@ Bu proje şu anda masaüstündeki bu klasörde geliştirilecek ve yerel bilgisay
 
  Python 3 kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Elle eklenen işlemler `local-data/aile-butcesi.sqlite3` dosyasına kaydedilir.
 
- Boş yerel veritabanına Elif ve Mert için 24 sentetik harcama ve 2 maaş kaydı eklemek üzere `python app\src\server\seed_demo_data.py` çalıştırın. Komut veritabanı boş değilse hiçbir kaydı değiştirmez. Veri `sample-data/demo-household.json` dosyasındadır.
+ İşlemler arayüzden eklenir, düzenlenir ve silinir. Tutar Türkçe biçimde girilebilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" türüyle, kaynak ve hedef hesap seçilerek girilir.
+
+Testler: proje kökünde `python -m unittest discover -s app/tests`.
+
+Boş yerel veritabanına Elif ve Mert için 24 sentetik harcama ve 2 maaş kaydı eklemek üzere `python app\src\server\seed_demo_data.py` çalıştırın. Komut veritabanı boş değilse hiçbir kaydı değiştirmez. Veri `sample-data/demo-household.json` dosyasındadır.
 
 ## Klasör yapısı
 

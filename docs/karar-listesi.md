@@ -4,7 +4,7 @@
 
 - [x] İlk geliştirme ve deneme masaüstündeki klasörde, yerel bilgisayarda yapılacak.
 - [x] Home Assistant dağıtımı sonraki aşama; şu an HA OS üzerinde kurulum yapılmayacak.
-- [x] İlk aşamada GitHub'da yayınlanmayacak.
+- [x] Kod özel (private) GitHub deposunda geliştirilir; herkese açık yayın ayrıca kararlaştırılır. Gerçek finans verisi depoya girmez.
 - [x] Banka bağlantısı yok; tüm hareketler elle girilecek.
 - [x] Yıllık oranlar aile gelirine uygulanacak; hedefler aylara eşit bölünecek.
 - [x] Ek gelir de aynı yüzdelerle ilgili ayın bütçesini artıracak.

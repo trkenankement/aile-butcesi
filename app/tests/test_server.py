@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -110,6 +111,66 @@ class TransactionApiTests(unittest.TestCase):
         response.read()
         connection.close()
         self.assertEqual(response.status, 413)
+
+    def test_update_transaction(self) -> None:
+        status, body = self.request("POST", "/api/transactions", self.valid_transaction())
+        transaction_id = json.loads(body)["id"]
+        status, _ = self.request("PUT", f"/api/transactions/{transaction_id}", self.valid_transaction(amount_minor=999, title="Düzeltilmiş"))
+        self.assertEqual(status, 200)
+        rows = json.loads(self.request("GET", "/api/transactions")[1])
+        self.assertEqual((rows[0]["title"], rows[0]["amount_minor"]), ("Düzeltilmiş", 999))
+        status, _ = self.request("PUT", "/api/transactions/999", self.valid_transaction())
+        self.assertEqual(status, 404)
+        status, _ = self.request("PUT", f"/api/transactions/{transaction_id}", self.valid_transaction(amount_minor=-5))
+        self.assertEqual(status, 400)
+
+    def test_lists_newest_date_first(self) -> None:
+        self.request("POST", "/api/transactions", self.valid_transaction(transaction_date="2026-12-21", title="Yeni"))
+        self.request("POST", "/api/transactions", self.valid_transaction(transaction_date="2026-12-02", title="Geriye tarihli"))
+        rows = json.loads(self.request("GET", "/api/transactions")[1])
+        self.assertEqual([row["title"] for row in rows], ["Yeni", "Geriye tarihli"])
+
+    def test_transfer_requires_distinct_target_account(self) -> None:
+        transfer = self.valid_transaction(transaction_type="transfer", category="Transfer", account_name="Elif vadesiz")
+        self.assertEqual(self.request("POST", "/api/transactions", transfer)[0], 400)
+        self.assertEqual(self.request("POST", "/api/transactions", {**transfer, "target_account_name": "elif VADESİZ"})[0], 400)
+        status, body = self.request("POST", "/api/transactions", {**transfer, "target_account_name": "Ortak hesap"})
+        self.assertEqual(status, 201)
+        rows = json.loads(self.request("GET", "/api/transactions")[1])
+        self.assertEqual(rows[0]["target_account_name"], "Ortak hesap")
+        self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(target_account_name="Ortak hesap"))[0], 400)
+
+    def test_rejects_dates_outside_supported_range(self) -> None:
+        for value in ("1999-12-31", "2101-01-01"):
+            with self.subTest(value=value):
+                self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(transaction_date=value))[0], 400)
+
+    def test_rejects_unknown_host_header(self) -> None:
+        status, _ = self.request("GET", "/api/transactions", headers={"Host": "evil.example"})
+        self.assertEqual(status, 421)
+        status, _ = self.request("GET", "/api/transactions", headers={"Host": f"localhost:{self.port}"})
+        self.assertEqual(status, 200)
+
+    def test_migrates_database_created_by_first_version(self) -> None:
+        old_path = server.DATA_DIR / "eski.sqlite3"
+        connection = sqlite3.connect(old_path)
+        connection.executescript((server.MIGRATIONS_DIR / "001_transactions.sql").read_text(encoding="utf-8"))
+        connection.execute(
+            "INSERT INTO transactions (title, category, member_name, account_name, transaction_date, amount_minor, transaction_type) "
+            "VALUES ('Eski', 'Mutfak', 'Elif', 'Nakit', '2026-12-01', 100, 'expense')"
+        )
+        connection.commit()
+        connection.close()
+        server.DATABASE_PATH = old_path
+        server.initialize_database()
+        server.initialize_database()
+        connection = sqlite3.connect(old_path)
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(transactions)")}
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+        connection.close()
+        self.assertIn("target_account_name", columns)
+        self.assertEqual((version, count), (2, 1))
 
     def test_delete_returns_not_found_for_unknown_id(self) -> None:
         status, _ = self.request("DELETE", "/api/transactions/999")

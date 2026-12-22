@@ -7,7 +7,9 @@
 - Arayüz masaüstü ve telefon ekranlarına uyumlu tasarlanır. İlk testte uygulama aynı bilgisayarda denenir; ağdan telefon erişimi ayrıca kararlaştırılır.
 - Yerel geliştirme sırasında Docker, Home Assistant OS, Ingress veya HA add-on kullanılmaz.
 - Tek aile ve düşük eşzamanlı kullanım için SQLite yeterlidir.
-- Veritabanı yolu sabit kodlanmaz; `DATA_DIR` gibi bir ayarla seçilir. Masaüstü denemesinde `local-data/`, ileride HA add-on'da `/data` kullanılır.
+- Veritabanı yolu `AILE_BUTCESI_DATA_DIR` ortam değişkeniyle seçilir; verilmezse `local-data/` kullanılır. İleride HA add-on'da `/data` verilir. Port `AILE_BUTCESI_PORT` ile değiştirilebilir (varsayılan 8765).
+- Şema `app/migrations/NNN_*.sql` dosyalarıyla sürümlenir. Sunucu açılışta sırası gelmemiş dosyaları uygular ve sürümü SQLite `PRAGMA user_version` alanında tutar. Var olan yerel veritabanı silinmeden yeni sürüme taşınır.
+- Sunucu yalnız `127.0.0.1` adresini dinler ve `Host` başlığı yerel ad değilse isteği 421 ile reddeder (DNS rebinding koruması). Telefondan erişim kararlaştırılırsa ek adlar `AILE_BUTCESI_ALLOWED_HOSTS` ile verilir.
 - İlk veriler sentetik olur. Gerçek kayıtlar kod dizininden ayrı tutulur.
 
 Bu yaklaşım, finans kurallarını HA bağımlılığı olmadan denemeyi sağlar. Sonradan dağıtım biçimi değişse de domain/hesaplama kodunun yeniden yazılması gerekmez.

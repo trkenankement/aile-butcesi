@@ -85,6 +85,12 @@
           </section>
 
           <div class="right-column">
+            <section class="panel balance-panel">
+              <div class="panel-heading"><div><h2>Hesap bakiyeleri</h2><p id="balance-date"></p></div><button type="button" class="text-button" data-go="members">Hesaplar <span aria-hidden="true">→</span></button></div>
+              <div id="balance-list"></div>
+              <p id="balance-empty" class="pool-note">Bakiyesi izlenen hesap yok. Üyeler ve Hesaplar sayfasında bir hesabı düzenleyip "Bakiyeyi izle"yi açabilirsiniz.</p>
+              <div class="pool-summary pool-bottom" id="balance-total-row"><span>İzlenen hesapların toplamı</span><strong id="balance-total">—</strong></div>
+            </section>
             <section class="panel pool-panel">
               <div class="panel-heading"><div><h2>Aile bütçe havuzu</h2><p>Bu bir banka bakiyesi değildir</p></div><span class="pool-symbol">▣</span></div>
               <div class="pool-summary"><span>Harcamalara tahsis edildi</span><strong id="pool-allocated">—</strong></div>
@@ -133,7 +139,7 @@
       <section class="page" id="page-members">
         <div class="page-heading"><div><p class="eyebrow">HANE</p><h1>Üyeler ve hesaplar</h1><p class="subtitle">Düzenli gelirleri, kartları ve nakit hesaplarını kişilere bağlayın.</p></div><div class="heading-actions"><button type="button" class="button button-secondary" id="account-note">＋ Hesap ekle</button><button type="button" class="button button-secondary" id="member-note">＋ Üye ekle</button></div></div>
         <div class="member-grid" id="member-list"></div>
-        <section class="panel"><div class="panel-heading"><div><h2>Hesaplar ve kartlar</h2><p>İşlem eklerken bu listeden seçilir. Kullanılmış hesap silinmez, pasifleştirilir.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">HESAP</th><th scope="col">TÜR</th><th scope="col">SAHİBİ</th><th scope="col">KART ÖDEME GÜNÜ</th><th scope="col">EYLEM</th></tr></thead><tbody id="account-rows"></tbody></table></div></section>
+        <section class="panel"><div class="panel-heading"><div><h2>Hesaplar ve kartlar</h2><p>İşlem eklerken bu listeden seçilir. Kullanılmış hesap silinmez, pasifleştirilir.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">HESAP</th><th scope="col">TÜR</th><th scope="col">SAHİBİ</th><th scope="col">KART ÖDEME GÜNÜ</th><th scope="col" class="align-right">BAKİYE</th><th scope="col">EYLEM</th></tr></thead><tbody id="account-rows"></tbody></table></div></section>
         <section class="panel"><div class="panel-heading"><div><h2>Kasa yaklaşımı</h2><p>Sanal aile bütçe havuzu ≠ gerçek banka hesabı</p></div><span class="pool-symbol">▣</span></div><p class="body-copy">Bu prototipte gelirler planlama amacıyla aile havuzunda birleştirilir. Gerçek hesap/kart seçimi işlem kaydında ayrıca yapılır. Ortak hesaba yapılan gerçek transfer gelir veya gider olarak ikinci kez sayılmaz.</p></section>
       </section>
 
@@ -174,6 +180,11 @@
           <label>Sahibi<select id="settings-owner" name="owner"></select></label>
         </div>
         <label id="settings-payment-day-field">Kart ödeme günü<input id="settings-payment-day" name="payment_day" type="number" min="1" max="31" placeholder="Örn. 15"></label>
+        <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
+        <div id="settings-balance-fields" class="form-row">
+          <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>
+          <label>Açılış tarihi<input id="settings-opening-date" name="opening_date" type="date"></label>
+        </div>
       </div>
       <div data-kind="categories">
         <div class="form-row">

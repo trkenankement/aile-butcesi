@@ -363,7 +363,7 @@ function renderMembers() {
   body.replaceChildren();
   if (!settings.accounts.length) {
     const row = document.createElement("tr");
-    addCell(row, "Henüz hesap yok. \"Hesap ekle\" ile nakit, banka ve kart hesaplarını tanımlayın.", "empty-transactions").colSpan = 5;
+    addCell(row, "Henüz hesap yok. \"Hesap ekle\" ile nakit, banka ve kart hesaplarını tanımlayın.", "empty-transactions").colSpan = 6;
     body.appendChild(row);
   }
   settings.accounts.forEach((account) => {
@@ -375,11 +375,44 @@ function renderMembers() {
     const owner = members.find((member) => member.id === account.owner_member_id);
     addCell(row, owner ? owner.name : "Ortak");
     addCell(row, account.kind === "kredi_karti" && account.payment_day ? `Her ayın ${account.payment_day}. günü` : "—");
+    const balance = balanceText(account);
+    addCell(row, balance.text, `align-right ${balance.className}`);
     const actions = document.createElement("td");
     actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     row.appendChild(actions);
     body.appendChild(row);
   });
+}
+
+// Bakiye metni: izlenmeyen hesapta rakam gösterilmez; kartta eksi bakiye borçtur.
+function balanceText(account) {
+  if (!account.track_balance || account.balance_minor === null || account.balance_minor === undefined) {
+    return { text: "İzlenmiyor", className: "type-label" };
+  }
+  const value = account.balance_minor / 100;
+  if (account.kind === "kredi_karti") {
+    return value < 0 ? { text: `Borç ${formatMoney(-value)}`, className: "amount-out" } : { text: formatMoney(value), className: "amount-in" };
+  }
+  return { text: formatMoney(value), className: value < 0 ? "amount-out over-text" : "" };
+}
+
+function renderBalances() {
+  const list = byId("balance-list");
+  list.replaceChildren();
+  const tracked = settings.accounts.filter((account) => account.active && account.track_balance);
+  byId("balance-empty").hidden = tracked.length > 0;
+  byId("balance-total-row").hidden = tracked.length === 0;
+  tracked.forEach((account) => {
+    const row = makeElement("div", "pool-summary balance-row");
+    const label = makeElement("span", "", account.name);
+    label.appendChild(makeElement("small", "balance-kind", ACCOUNT_KIND_LABELS[account.kind] || account.kind));
+    const balance = balanceText(account);
+    row.append(label, makeElement("strong", balance.className, balance.text));
+    list.appendChild(row);
+  });
+  const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100;
+  byId("balance-total").textContent = formatMoney(total);
+  byId("balance-date").textContent = settings.today ? `${formatDate(settings.today)} itibarıyla` : "";
 }
 
 function renderScenario() {
@@ -448,6 +481,7 @@ function renderSummary() {
   renderPlan();
   renderHoldings();
   renderMembers();
+  renderBalances();
   renderScenario();
 }
 
@@ -555,6 +589,7 @@ async function deleteTransaction(transaction) {
     if (!response.ok) throw new Error("İşlem silinemedi.");
     transactions = transactions.filter((item) => item.id !== transaction.id);
     byId("transaction-data-source").textContent = transactions.length ? "SQLite kayıtları" : "Henüz kayıt yok";
+    await loadSettings();
     renderSummary();
     showToast("İşlem silindi.");
   } catch (error) {
@@ -621,6 +656,10 @@ function openSettingsDialog(kind, row) {
     byId("settings-kind").value = row ? row.kind : "banka";
     owner.value = row && row.owner_member_id ? String(row.owner_member_id) : "";
     byId("settings-payment-day").value = row && row.payment_day ? String(row.payment_day) : "";
+    byId("settings-track").checked = row ? Boolean(row.track_balance) : false;
+    byId("settings-opening").value = row && row.track_balance ? formatSigned(row.opening_balance_minor / 100) : "";
+    byId("settings-opening-date").value = row && row.opening_date ? row.opening_date : currentDateValue();
+    toggleBalanceFields();
     togglePaymentDay();
   }
   if (kind === "categories") {
@@ -641,6 +680,14 @@ function closeSettingsDialog() {
   if (typeof dialog.close === "function") dialog.close();
   else dialog.removeAttribute("open");
   settingsEditing = null;
+}
+
+function formatSigned(value) {
+  return new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+}
+
+function toggleBalanceFields() {
+  byId("settings-balance-fields").hidden = !byId("settings-track").checked;
 }
 
 function togglePaymentDay() {
@@ -690,6 +737,19 @@ byId("settings-form").addEventListener("submit", async (event) => {
     body.kind = byId("settings-kind").value;
     body.owner_member_id = byId("settings-owner").value ? Number(byId("settings-owner").value) : null;
     body.payment_day = body.kind === "kredi_karti" && byId("settings-payment-day").value ? Number(byId("settings-payment-day").value) : null;
+    body.track_balance = byId("settings-track").checked;
+    if (body.track_balance) {
+      const raw = byId("settings-opening").value.trim();
+      const negative = /^[-−]/.test(raw);
+      const opening = raw ? parseAmount(raw.replace(/^[-−]\s*/, "")) : 0;
+      if (Number.isNaN(opening)) {
+        byId("settings-opening").setCustomValidity("Bakiyeyi 1.234,56 ya da kart borcu için -1.234,56 biçiminde girin.");
+        byId("settings-opening").reportValidity();
+        return;
+      }
+      body.opening_balance_minor = Math.round(opening * 100) * (negative ? -1 : 1);
+      body.opening_date = byId("settings-opening-date").value || currentDateValue();
+    }
   }
   if (kind === "categories") {
     body.group_name = byId("settings-group").value.trim();
@@ -734,8 +794,9 @@ byId("settings-dialog").addEventListener("cancel", (event) => {
   closeSettingsDialog();
 });
 byId("settings-kind").addEventListener("change", togglePaymentDay);
+byId("settings-track").addEventListener("change", toggleBalanceFields);
 byId("settings-behavior").addEventListener("change", toggleRate);
-["settings-income", "settings-rate"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
+["settings-income", "settings-rate", "settings-opening"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
 
 document.querySelectorAll(".nav-link").forEach((button) => {
   button.addEventListener("click", () => {
@@ -811,6 +872,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     }
     selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
     closeDialog();
+    await loadSettings();
     await loadPersistedTransactions();
     showToast(editing ? "İşlem güncellendi." : type === "income" ? "Gelir kaydedildi." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
   } catch (error) {

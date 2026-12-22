@@ -277,3 +277,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .danger-text { color: #a2473f; }
 .dialog-actions .spacer { flex: 1; }
 .dialog-actions { flex-wrap: wrap; }
+
+/* Hesap bakiyeleri */
+.balance-row { margin: 10px 0; }
+.balance-row span { display: flex; flex-direction: column; }
+.balance-kind { color: var(--muted); font-size: 11px; margin-top: 2px; }
+#settings-balance-fields[hidden] { display: none; }

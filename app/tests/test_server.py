@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import sqlite3
+from datetime import date
 import sys
 import tempfile
 import threading
@@ -240,6 +241,33 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(category="Yatırım"))[0], 400)
         self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="income", category="Ek gelir"))[0], 201)
         self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(member_name="Bilinmeyen"))[0], 400)
+
+    def test_account_balance_tracking(self) -> None:
+        status, main = self.json_request("POST", "/api/accounts", {"name": "Takipli", "kind": "banka", "track_balance": True,
+                                                                  "opening_balance_minor": 100000, "opening_date": "2026-12-01"})
+        self.assertEqual(status, 201)
+        status, card = self.json_request("POST", "/api/accounts", {"name": "Kart", "kind": "kredi_karti", "track_balance": True, "opening_date": "2026-12-01"})
+        base = {"member_name": "Elif", "title": "x"}
+        rows = [
+            {"transaction_type": "income", "category": "Ek gelir", "account_id": main["id"], "transaction_date": "2026-12-02", "amount_minor": 50000},
+            {"transaction_type": "expense", "category": "Mutfak", "account_id": main["id"], "transaction_date": "2026-12-03", "amount_minor": 20000},
+            {"transaction_type": "transfer", "account_id": main["id"], "target_account_name": "Ortak hesap", "transaction_date": "2026-12-04", "amount_minor": 10000},
+            {"transaction_type": "transfer", "account_name": "Ortak hesap", "target_account_id": main["id"], "transaction_date": "2026-12-05", "amount_minor": 5000},
+            {"transaction_type": "expense", "category": "Mutfak", "account_id": main["id"], "transaction_date": "2026-11-30", "amount_minor": 99900},
+            {"transaction_type": "expense", "category": "Mutfak", "account_id": main["id"], "transaction_date": "2099-01-01", "amount_minor": 88800},
+            {"transaction_type": "expense", "category": "Mutfak", "account_id": card["id"], "transaction_date": "2026-12-06", "amount_minor": 30000},
+            {"transaction_type": "transfer", "account_id": main["id"], "target_account_id": card["id"], "transaction_date": "2026-12-07", "amount_minor": 25000},
+        ]
+        for row in rows:
+            self.assertEqual(self.json_request("POST", "/api/transactions", {**base, **row})[0], 201, row)
+        accounts = {a["name"]: a for a in self.json_request("GET", "/api/settings")[1]["accounts"]}
+        self.assertEqual(accounts["Takipli"]["balance_minor"], 100000 + 50000 - 20000 - 10000 + 5000 - 25000)
+        self.assertEqual(accounts["Kart"]["balance_minor"], -30000 + 25000)
+        self.assertIsNone(accounts["Ortak hesap"]["balance_minor"])
+        self.assertEqual(self.json_request("PUT", f"/api/accounts/{main['id']}", {"opening_date": "2026-13-01"})[0], 400)
+        status, auto = self.json_request("POST", "/api/accounts", {"name": "Bugünden", "track_balance": True})
+        created = [a for a in self.json_request("GET", "/api/settings")[1]["accounts"] if a["id"] == auto["id"]][0]
+        self.assertEqual(created["opening_date"], date.today().isoformat())
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

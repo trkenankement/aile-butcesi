@@ -30,6 +30,7 @@ EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
 DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules")
+APP_VERSION = "1.0.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -177,6 +178,7 @@ def export_data(connection: sqlite3.Connection) -> dict[str, object]:
         tables[table] = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid")]
     return {
         "app": "aile-butcesi",
+        "app_version": APP_VERSION,
         "format": EXPORT_FORMAT,
         "schema_version": connection.execute("PRAGMA user_version").fetchone()[0],
         "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -1396,6 +1398,7 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
                            "setup_completed": bool(household["setup_completed"])} if household else \
         {"name": "Bizim Aile", "owner_name": "", "setup_completed": True}
     result["today"] = today
+    result["app_version"] = APP_VERSION
     return result
 
 

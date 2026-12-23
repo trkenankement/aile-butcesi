@@ -91,6 +91,34 @@ button:disabled { cursor: default; }
 .card-note { padding: 8px 16px 4px; color: var(--muted); font-size: 13px; }
 .card-more { padding: 8px 16px; border-top: 1px solid var(--line); text-align: center; }
 
+/* Kartlar */
+.card-account-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.card-account .card-title { font-size: 17px; }
+.card-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+.card-figure { padding: 12px 16px; border-left: 1px solid var(--line); min-width: 0; }
+.card-figure:first-child { border-left: 0; }
+.card-figure .bar-track { margin-top: 8px; }
+.card-figure-actions { margin-top: 8px; }
+.card-figure-actions .text-action { padding-left: 0; }
+.card-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+.card-detail h3 { font-size: 13.5px; font-weight: 600; color: var(--muted); margin: 0 0 10px; }
+.period-history { padding: 14px 16px; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.period-chart { display: flex; gap: 6px; flex: 1; min-height: 160px; }
+.period-bar { flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 4px; border: 0; background: transparent; padding: 0; border-radius: var(--radius); color: var(--muted); font-size: 12.5px; }
+.period-column { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid #c9d0db; }
+.period-fill { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--context); }
+.period-value { color: var(--ink); font-size: 12px; font-weight: 600; white-space: nowrap; line-height: 1.6; }
+.period-bar:hover .period-fill { background: #76849c; }
+.period-bar.selected { color: var(--ink); font-weight: 600; }
+.period-bar.selected .period-fill { background: var(--series-1); }
+.period-breakdown { padding: 14px 16px; min-width: 0; }
+.period-breakdown p { margin: 10px 0 0; }
+.split-list { list-style: none; margin: 0; padding: 0; }
+.split-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(50px, .8fr) auto; gap: 12px; align-items: center; padding: 5px 0; }
+.split-list li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-list .bar-track, .split-list .bar-fill { display: block; }
+.split-list strong { font-weight: 600; text-align: right; min-width: 92px; }
+
 /* İşlem filtresi */
 .tx-filter { padding: 10px 12px; gap: 8px; }
 .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -362,6 +390,12 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
   .topbar h1 { font-size: 20px; }
   .top-actions { width: 100%; justify-content: space-between; }
   .balance-panel { display: block; }
+  .card-figures, .card-detail { grid-template-columns: minmax(0, 1fr); }
+  .card-figure { border-left: 0; border-top: 1px solid var(--line); }
+  .card-figure:first-child { border-top: 0; }
+  .period-history { border-right: 0; border-bottom: 1px solid var(--line); }
+  .period-chart { min-height: 130px; flex: none; height: 140px; }
+  #open-transaction { margin-left: auto; }
   .filter-search { flex-basis: 100%; }
   .filter-toggle { display: inline-block; }
   .filter-fields { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -21,6 +21,7 @@
       <nav class="main-nav" id="main-nav" aria-label="Ana menü">
         <button type="button" class="nav-link active" data-page="overview" data-primary aria-current="page"><span data-icon="home"></span><span class="nav-label">Genel Bakış</span></button>
         <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
+        <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
         <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
         <button type="button" class="nav-link" data-page="plan"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
         <button type="button" class="nav-link" data-page="reports"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
@@ -152,6 +153,16 @@
           <div class="card-header"><h2 class="card-title">Tekrar eden işlemler</h2><span class="card-meta">Vadesi gelince Genel Bakış'tan onaylarsınız</span></div>
           <div class="table-wrap"><table class="table table-vcenter"><thead><tr><th scope="col">Ad</th><th scope="col">Tür</th><th scope="col">Sıklık</th><th scope="col">Sonraki tarih</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="recurring-rows"></tbody></table></div>
         </section>
+      </section>
+
+      <section class="page" id="page-cards">
+        <div class="card stat-strip" id="card-totals">
+          <div class="stat"><div class="stat-label">Toplam kart borcu</div><div class="stat-value" id="cards-debt">—</div><div class="stat-note" id="cards-debt-note"></div></div>
+          <div class="stat"><div class="stat-label">Ödenecek ekstre</div><div class="stat-value" id="cards-statement">—</div><div class="stat-note" id="cards-statement-note"></div></div>
+          <div class="stat"><div class="stat-label">Açık dönem harcaması</div><div class="stat-value" id="cards-period">—</div><div class="stat-note">Henüz kesilmemiş ekstreler</div></div>
+          <div class="stat"><div class="stat-label">Kullanılabilir limit</div><div class="stat-value" id="cards-available">—</div><div class="stat-note" id="cards-available-note"></div></div>
+        </div>
+        <div id="card-list"></div>
       </section>
 
       <section class="page" id="page-plan" data-months>
@@ -316,7 +327,13 @@
             <label>Tür<select id="settings-kind" name="kind"><option value="banka">Banka hesabı</option><option value="ortak">Ortak hesap</option><option value="kredi_karti">Kredi kartı</option><option value="nakit">Nakit</option><option value="birikim">Birikim / vadeli</option><option value="yatirim">Yatırım hesabı</option></select></label>
             <label>Sahibi<select id="settings-owner" name="owner"></select></label>
           </div>
-          <label id="settings-payment-day-field">Son ödeme günü<input id="settings-payment-day" name="payment_day" type="number" min="1" max="31" placeholder="Örn. 15"></label>
+          <div id="settings-card-fields">
+            <div class="form-row">
+              <label>Hesap kesim günü<input id="settings-statement-day" name="statement_day" type="number" min="1" max="31" placeholder="Örn. 5"></label>
+              <label>Son ödeme günü<input id="settings-payment-day" name="payment_day" type="number" min="1" max="31" placeholder="Örn. 15"></label>
+            </div>
+            <label>Kart limiti (TL)<input id="settings-limit" name="limit" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılabilir"></label>
+          </div>
           <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
           <div id="settings-balance-fields" class="form-row">
             <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>

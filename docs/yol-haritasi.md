@@ -9,7 +9,8 @@
 | Yeni tasarım (Tabler tabanlı) | Hazır |
 | 22 Dolu deneme verisi | Hazır |
 | 9 Arama ve filtre | Hazır |
-| 1, 2, 3, 4, 5 | Sırada |
+| 1 Kart ekranı | Hazır |
+| 2, 3, 4, 5 | Sırada |
 
 ## Şu an neredeyiz
 

@@ -6,8 +6,8 @@ import random
 from datetime import date, timedelta
 from pathlib import Path
 
-from server import (ApiError, RequestHandler, TRANSACTION_TYPES, database, initialize_database, save_household,
-                    sync_member_income, upsert_fx, upsert_price, validate_transaction)
+from server import (ApiError, RequestHandler, TRANSACTION_TYPES, account_balance, database, initialize_database,
+                    save_household, statement_cuts, sync_member_income, upsert_fx, upsert_price, validate_transaction)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATASET_PATH = PROJECT_ROOT / "sample-data" / "demo-household.json"
@@ -99,7 +99,6 @@ class Seeder:
         self.members: dict[str, int] = {}
         self.accounts: dict[str, int] = {}
         self.categories = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM categories")}
-        self.card_spending: dict[tuple[str, int], int] = {}
 
     def add(self, resource: str, payload: dict) -> int:
         _, body = RequestHandler.apply(self.connection, "POST", resource, None, payload)
@@ -124,15 +123,15 @@ class Seeder:
             payload["category_id"] = self.categories[category]
         if target:
             payload["target_account_id"] = self.accounts[target]
-        if kind in ("expense", "refund") and account.endswith("kredi kartı"):
-            key = (account, offset)
-            self.card_spending[key] = self.card_spending.get(key, 0) + (-amount if kind == "refund" else amount)
         return self.add("transactions", payload)
 
 
 KASA, ELIF_BANK, MERT_BANK = "Ortak ev hesabı", "Elif maaş hesabı", "Mert maaş hesabı"
 ELIF_CARD, MERT_CARD, CASH = "Elif kredi kartı", "Mert kredi kartı", "Nakit"
 EMERGENCY, ELIF_SAVINGS, BROKER = "Acil durum birikimi", "Elif birikim hesabı", "Yatırım hesabı"
+
+# Kart: hesap kesim günü, son ödeme günü, limit (TL)
+CARD_TERMS = {ELIF_CARD: (30, 10, 60000), MERT_CARD: (17, 27, 80000)}
 
 # (gün, başlık, kategori, tutar TL, hesap, üye, sabit mi)
 MONTHLY_EXPENSES = (
@@ -174,19 +173,21 @@ GAS_BY_MONTH = (2600, 2400, 1900, 1300, 800, 500, 420, 400, 480, 900, 1600, 2150
 def seed_accounts(seeder: Seeder) -> None:
     opening = month_start(seeder.today, -(HISTORY_MONTHS - 1)).isoformat()
     elif_id, mert_id = seeder.members["Elif"], seeder.members["Mert"]
-    for name, kind, owner, balance, payment_day in (
-        (KASA, "ortak", None, 18000, None),
-        (ELIF_BANK, "banka", elif_id, 14000, None),
-        (MERT_BANK, "banka", mert_id, 11000, None),
-        (ELIF_CARD, "kredi_karti", elif_id, -8450, 10),
-        (MERT_CARD, "kredi_karti", mert_id, -9820, 27),
-        (CASH, "nakit", None, 2500, None),
-        (EMERGENCY, "birikim", None, 120000, None),
-        (ELIF_SAVINGS, "birikim", elif_id, 35000, None),
-        (BROKER, "yatirim", None, 45000, None),
+    for name, kind, owner, balance in (
+        (KASA, "ortak", None, 18000),
+        (ELIF_BANK, "banka", elif_id, 14000),
+        (MERT_BANK, "banka", mert_id, 11000),
+        (ELIF_CARD, "kredi_karti", elif_id, -8450),
+        (MERT_CARD, "kredi_karti", mert_id, -9820),
+        (CASH, "nakit", None, 2500),
+        (EMERGENCY, "birikim", None, 120000),
+        (ELIF_SAVINGS, "birikim", elif_id, 35000),
+        (BROKER, "yatirim", None, 45000),
     ):
+        statement_day, payment_day, limit = CARD_TERMS.get(name, (None, None, None))
         seeder.accounts[name] = seeder.add("accounts", {
             "name": name, "kind": kind, "owner_member_id": owner, "payment_day": payment_day,
+            "statement_day": statement_day, "credit_limit_minor": None if limit is None else tl(limit),
             "track_balance": True, "opening_balance_minor": tl(balance), "opening_date": opening})
 
 
@@ -232,13 +233,21 @@ def seed_months(seeder: Seeder) -> None:
             "member_id": seeder.members["Elif"], "account_id": seeder.accounts[KASA],
             "splits": [{"category_id": seeder.categories[name], "amount_minor": tl(amount)} for name, amount in parts]})
 
-    # Kart ekstresi: bir önceki ayın bütün kart harcaması ödenir (o yüzden en sonda).
+    pay_card_statements(seeder, first)
+
+
+def pay_card_statements(seeder: Seeder, first: int) -> None:
+    """Her son ödeme gününde kesim günündeki borç ödenir (bütün harcamalar girildikten sonra, eskiden yeniye)."""
     for offset in range(first, 1):
-        for card, bank, member, day, opening_debt in ((ELIF_CARD, ELIF_BANK, "Elif", 10, 8450),
-                                                      (MERT_CARD, MERT_BANK, "Mert", 27, 9820)):
-            due = tl(opening_debt) if offset == first else seeder.card_spending.get((card, offset - 1), 0)
-            if due > 0:
-                seeder.record(offset, day, "transfer", "Kart ekstresi ödemesi", due, member, bank, target=card)
+        for name, bank, member in ((ELIF_CARD, ELIF_BANK, "Elif"), (MERT_CARD, MERT_BANK, "Mert")):
+            statement_day, payment_day, _ = CARD_TERMS[name]
+            due_date = day_in(month_start(seeder.today, offset), payment_day)
+            card = dict(seeder.connection.execute("SELECT * FROM accounts WHERE id = ?", (seeder.accounts[name],)).fetchone())
+            cut = statement_cuts(statement_day, due_date)[-2].isoformat()
+            # İlk ayın ekstresi kayıtlardan önce kesilmiştir: açılıştaki borç ödenir.
+            debt = -account_balance(seeder.connection, card, cut) if cut >= card["opening_date"] else -card["opening_balance_minor"]
+            if debt > 0:
+                seeder.record(offset, payment_day, "transfer", "Kart ekstresi ödemesi", debt, member, bank, target=name)
 
 
 def seed_recurring(seeder: Seeder) -> None:

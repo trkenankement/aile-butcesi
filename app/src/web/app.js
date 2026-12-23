@@ -1531,7 +1531,10 @@ function renderMembers() {
     addCell(row, ACCOUNT_KIND_LABELS[account.kind] || account.kind, "type-label");
     const owner = members.find((member) => member.id === account.owner_member_id);
     addCell(row, owner ? owner.name : "Ortak");
-    addCell(row, account.kind === "kredi_karti" && account.payment_day ? `Her ayın ${account.payment_day}. günü` : "—");
+    const days = [];
+    if (account.statement_day) days.push(`kesim ${account.statement_day}`);
+    if (account.payment_day) days.push(`son ödeme ${account.payment_day}`);
+    addCell(row, account.kind === "kredi_karti" && days.length ? days.join(", ") : "—");
     const balance = balanceText(account);
     addCell(row, balance.text, `align-right ${balance.className}`);
     const actions = document.createElement("td");
@@ -1578,51 +1581,17 @@ function dayInMonth(year, monthIndex, day) {
   return new Date(Date.UTC(year, monthIndex, Math.min(day, last))).toISOString().slice(0, 10);
 }
 
-// Kredi kartı ödeme günleri. Kartın ilk hareketinden (açılış tarihi, ilk işlem ya da eklendiği gün) sonraki her
-// ödeme günü bir dönemdir; karta yapılan transferler sırayla en eski ödenmemiş döneme sayılır. Ödenmemiş geçmiş dönem
-// varsa "Gecikti", yoksa 7 gün içindeki ödeme günü gösterilir. Bakiyesi izlenip borcu olmayan kart hatırlatılmaz.
+// Ödenmemiş son ekstre, son ödeme günü 7 gün içindeyse ya da geçtiyse hatırlatılır.
 // Karta her ay ödeme yapan etkin bir tekrar eden kural varsa hatırlatma o kurala bırakılır.
 function cardPaymentsDue(today) {
-  if (!transactionsLoaded) return [];
   const covered = new Set((settings.recurring || [])
     .filter((rule) => rule.active && rule.transaction_type === "transfer" && rule.frequency === "monthly" && rule.target_account_id)
     .map((rule) => rule.target_account_id));
-  const result = [];
-  settings.accounts.filter((account) => account.active && account.kind === "kredi_karti" && account.payment_day && !covered.has(account.id)).forEach((card) => {
-    if (card.track_balance && card.balance_minor >= 0) return;
-    const related = transactions.filter((t) => t.accountId === card.id || t.targetAccountId === card.id).map((t) => normalizeDate(t.date));
-    const starts = [card.track_balance ? card.opening_date : null, card.created_on, ...related].filter(Boolean).sort();
-    const start = starts[0] || today;
-    const payments = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === card.id).map((t) => normalizeDate(t.date)).sort();
-    // Başlangıçtan sonraki ödeme günleri, 7 gün sonrasına kadar.
-    const [sy, sm] = start.split("-").map(Number);
-    const limit = addDays(today, 7);
-    const dues = [];
-    for (let k = 0; k < 600; k += 1) {
-      const due = dayInMonth(sy, sm - 1 + k, card.payment_day);
-      if (due > limit) break;
-      if (due > start) dues.push(due);
-    }
-    let used = 0;
-    let previous = start;
-    const unpaid = [];
-    dues.forEach((due) => {
-      while (used < payments.length && payments[used] <= previous) used += 1;
-      if (used < payments.length) used += 1;
-      else unpaid.push(due);
-      previous = due;
-    });
-    const overdue = unpaid.filter((due) => due < today);
-    const dueDate = overdue.length ? overdue[0] : unpaid.find((due) => due >= today);
-    if (!dueDate) return;
-    result.push({
-      card,
-      dueDate,
-      missed: overdue.length,
-      debt: card.track_balance ? -card.balance_minor / 100 : null
-    });
-  });
-  return result;
+  const limit = addDays(today, 7);
+  return settings.accounts
+    .filter((account) => account.active && account.card && !covered.has(account.id))
+    .filter((account) => account.card.remaining_minor > 0 && account.card.due_date && account.card.due_date <= limit)
+    .map((card) => ({ card, dueDate: card.card.due_date, debt: card.card.remaining_minor / 100 }));
 }
 
 function payCard(item) {
@@ -1654,10 +1623,10 @@ function renderDue() {
     const row = makeElement("div", "due-row card-due");
     const info = document.createElement("div");
     const title = makeElement("strong", "", `${item.card.name} ödemesi`);
-    if (item.dueDate < today) title.appendChild(makeElement("span", "status-tag", item.missed > 1 ? `${item.missed} dönem gecikti` : "Gecikti"));
+    if (item.dueDate < today) title.appendChild(makeElement("span", "status-tag", "Gecikti"));
     info.appendChild(title);
-    info.appendChild(makeElement("small", "", `Son ödeme ${formatDate(item.dueDate)}. ${item.debt === null ? "Borç izlenmiyor." : "Tutar güncel borç; ekstreden kontrol edin."}`));
-    const amount = makeElement("strong", "", item.debt === null ? "—" : formatMoney(item.debt));
+    info.appendChild(makeElement("small", "", `${formatDate(item.card.card.statement_date)} ekstresi, son ödeme ${formatDate(item.dueDate)}`));
+    const amount = makeElement("strong", "", formatMoney(item.debt));
     const actions = makeElement("div", "due-actions");
     actions.appendChild(actionButton("Ödemeyi gir", `${item.card.name} ekstre ödemesini gir`, () => payCard(item), "btn btn-primary btn-sm"));
     row.append(info, amount, actions);
@@ -2069,10 +2038,188 @@ function renderSummary() {
   renderBalances();
   renderDue();
   renderRecurring();
+  renderCards();
   renderScenario();
   renderSideAccounts();
   renderSpendChart();
   if (reportPageActive()) loadReport();
+}
+
+// ---- Kartlar ----
+// Her kartta grafikten seçilen dönem (kesim tarihi); seçilmemişse açık dönem.
+const selectedCardPeriod = new Map();
+const shortDay = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" });
+const shortMonth = new Intl.DateTimeFormat("tr-TR", { month: "short" });
+const asDate = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+const periodLabel = (period) => `${shortDay.format(asDate(period.start))} – ${shortDay.format(asDate(period.end))}`;
+
+function cardFigure(label, value, note, extra) {
+  const box = makeElement("div", "card-figure");
+  box.append(makeElement("div", "stat-label", label), makeElement("div", "stat-value", value), makeElement("div", "stat-note", note));
+  if (extra) box.appendChild(extra);
+  return box;
+}
+
+function statementFigure(account) {
+  const card = account.card;
+  const amount = card.statement_minor / 100;
+  let tag;
+  if (!card.statement_minor) tag = ["Borç yok", "status-tag muted-tag"];
+  else if (!card.remaining_minor) tag = ["Ödendi", "status-tag ok-tag"];
+  else if (card.due_date && card.due_date < (settings.today || currentDateValue())) tag = ["Gecikti", "status-tag"];
+  else tag = ["Ödenmedi", "status-tag muted-tag"];
+  const parts = [`Kesim ${formatDate(card.statement_date)}`];
+  if (card.remaining_minor && card.due_date) parts.push(`son ödeme ${formatDate(card.due_date)}`);
+  if (card.paid_minor && card.remaining_minor) parts.push(`${formatMoney(card.paid_minor / 100)} ödendi`);
+  const actions = makeElement("div", "card-figure-actions");
+  if (card.remaining_minor) actions.appendChild(actionButton("Ödemeyi gir", `${account.name} ekstre ödemesini gir`, () => payCard({ card: account, debt: card.remaining_minor / 100 }), "btn btn-primary btn-sm"));
+  const box = cardFigure("Son ekstre", formatMoney(amount), parts.join(", "), card.remaining_minor ? actions : null);
+  box.querySelector(".stat-label").appendChild(makeElement("span", tag[1], tag[0]));
+  return box;
+}
+
+function limitFigure(account) {
+  const card = account.card;
+  if (card.available_minor === null) {
+    const actions = makeElement("div", "card-figure-actions");
+    actions.appendChild(actionButton("Limit ekle", `${account.name} için limit ekle`, () => openSettingsDialog("accounts", account)));
+    return cardFigure("Kullanılan", formatMoney(card.used_minor / 100), "Limit girilmemiş", actions);
+  }
+  const share = account.credit_limit_minor ? Math.min(100, card.used_minor / account.credit_limit_minor * 100) : 100;
+  const track = makeElement("div", "bar-track");
+  const fill = makeElement("div", `bar-fill${card.available_minor < 0 ? " over" : share >= 80 ? " warn" : ""}`);
+  fill.style.width = `${Math.max(0, share)}%`;
+  track.appendChild(fill);
+  return cardFigure("Kullanılabilir limit", formatMoney(card.available_minor / 100),
+    `${formatMoney(account.credit_limit_minor / 100)} limitin ${formatMoney(card.used_minor / 100)} tutarı dolu`, track);
+}
+
+// Son altı dönemin harcaması; sütuna tıklayınca yandaki dağılım o döneme geçer.
+function periodChart(account, selected) {
+  const periods = account.card.periods;
+  const max = Math.max(1, ...periods.map((p) => p.spent_minor));
+  const chart = makeElement("div", "period-chart");
+  periods.forEach((period, index) => {
+    const open = index === periods.length - 1;
+    const button = makeElement("button", `period-bar${period.end === selected.end ? " selected" : ""}`);
+    button.type = "button";
+    const label = `${periodLabel(period)}${open ? " (açık dönem)" : ""}: ${formatMoney(period.spent_minor / 100)}`;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-pressed", String(period.end === selected.end));
+    const column = makeElement("span", "period-column");
+    const value = makeElement("span", "period-value", period.end === selected.end ? wholeMoney.format(period.spent_minor / 100) : "");
+    const bar = makeElement("span", "period-fill");
+    bar.style.height = `${Math.max(0, period.spent_minor) / max * 100}%`;
+    column.append(value, bar);
+    button.append(column, makeElement("span", "period-name", shortMonth.format(asDate(period.end))));
+    button.addEventListener("click", () => {
+      selectedCardPeriod.set(account.id, period.end);
+      renderCards();
+    });
+    chart.appendChild(button);
+  });
+  return chart;
+}
+
+function periodBreakdown(account, period) {
+  const rows = transactions.filter((t) => t.accountId === account.id && (t.type === "expense" || t.type === "transfer")
+    && t.date >= period.start && t.date <= period.end);
+  const box = makeElement("div", "period-breakdown");
+  const open = period.end === account.card.period_end;
+  box.appendChild(makeElement("h3", "", `${periodLabel(period)}${open ? ", açık dönem" : ""}`));
+  if (!rows.length) {
+    box.appendChild(makeElement("p", "card-muted", "Bu dönemde karttan harcama yok."));
+    return box;
+  }
+  const sumBy = (key) => {
+    const totals = new Map();
+    rows.forEach((t) => totals.set(key(t), (totals.get(key(t)) || 0) + t.amount));
+    return [...totals].sort((a, b) => b[1] - a[1]);
+  };
+  const categoriesUsed = sumBy((t) => (t.type === "transfer" ? "Karttan aktarma" : t.category));
+  const largest = Math.max(1, ...categoriesUsed.map(([, amount]) => amount));
+  const list = makeElement("ul", "split-list");
+  const shown = categoriesUsed.slice(0, 5);
+  const rest = categoriesUsed.slice(5).reduce((sum, [, amount]) => sum + amount, 0);
+  if (categoriesUsed.length > 5) shown.push([`Diğer ${categoriesUsed.length - 5} kategori`, rest]);
+  shown.forEach(([name, amount]) => {
+    const item = document.createElement("li");
+    const track = makeElement("span", "bar-track");
+    const fill = makeElement("span", "bar-fill");
+    fill.style.width = `${Math.max(0, Math.min(100, amount / largest * 100))}%`;
+    track.appendChild(fill);
+    item.append(makeElement("span", "", name), track, makeElement("strong", "", formatMoney(amount)));
+    list.appendChild(item);
+  });
+  box.appendChild(list);
+  const people = sumBy((t) => t.member).map(([name, amount]) => `${name} ${formatMoney(amount)}`).join(", ");
+  box.appendChild(makeElement("p", "card-muted", `Harcayan: ${people}`));
+  return box;
+}
+
+function cardPanel(account) {
+  const card = account.card;
+  const panel = makeElement("section", "card card-account");
+  panel.setAttribute("aria-label", account.name);
+  const header = makeElement("div", "card-header");
+  const title = makeElement("div", "card-account-name");
+  title.appendChild(makeElement("h2", "card-title", account.name));
+  const owner = settings.members.find((m) => m.id === account.owner_member_id);
+  const about = [owner ? owner.name : "Ortak"];
+  about.push(account.statement_day ? `hesap kesimi ayın ${account.statement_day}. günü` : "kesim günü girilmemiş, ay sonu alındı");
+  if (account.payment_day) about.push(`son ödeme ayın ${account.payment_day}. günü`);
+  title.appendChild(makeElement("span", "card-meta", about.join(", ")));
+  const actions = makeElement("div", "card-actions");
+  actions.appendChild(actionButton("İşlemleri gör", `${account.name} işlemlerini gör`, () => showTransactions({ account: String(account.id), scope: "all" })));
+  actions.appendChild(actionButton("Kartı düzenle", `${account.name} kartını düzenle`, () => openSettingsDialog("accounts", account), "btn btn-sm"));
+  header.append(title, actions);
+
+  const figures = makeElement("div", "card-figures");
+  figures.append(
+    cardFigure("Açık dönem harcaması", formatMoney(card.period_spent_minor / 100),
+      `Kesim ${formatDate(card.period_end)}${card.period_due_date ? `, son ödeme ${formatDate(card.period_due_date)}` : ""}`),
+    statementFigure(account),
+    limitFigure(account));
+
+  const chosen = selectedCardPeriod.get(account.id) || card.period_end;
+  const period = card.periods.find((p) => p.end === chosen) || card.periods[card.periods.length - 1];
+  const detail = makeElement("div", "card-detail");
+  const history = makeElement("div", "period-history");
+  history.append(makeElement("h3", "", "Dönem harcamaları"), periodChart(account, period));
+  detail.append(history, periodBreakdown(account, period));
+  panel.append(header, figures, detail);
+  return panel;
+}
+
+function renderCards() {
+  const list = byId("card-list");
+  const focused = document.activeElement && document.activeElement.closest(".period-bar") ? document.activeElement.getAttribute("aria-label") : null;
+  list.replaceChildren();
+  const cards = settings.accounts.filter((account) => account.active && account.card);
+  byId("card-totals").hidden = !cards.length;
+  if (!cards.length) {
+    const empty = makeElement("section", "card card-empty", "Henüz kredi kartı yok. ");
+    empty.appendChild(actionButton("Kart ekle", "Kart ekle", () => openSettingsDialog("accounts", null)));
+    list.appendChild(empty);
+    return;
+  }
+  const total = (read) => cards.reduce((sum, account) => sum + read(account), 0) / 100;
+  const tracked = cards.filter((account) => account.track_balance);
+  byId("cards-debt").textContent = tracked.length ? formatMoney(total((a) => (a.track_balance ? Math.max(0, -a.balance_minor) : 0))) : "—";
+  byId("cards-debt-note").textContent = tracked.length === cards.length ? `${cards.length} kart` : `Bakiyesi izlenen ${tracked.length} kart`;
+  byId("cards-statement").textContent = formatMoney(total((a) => a.card.remaining_minor));
+  const next = cards.filter((a) => a.card.remaining_minor > 0 && a.card.due_date).map((a) => a.card.due_date).sort()[0];
+  byId("cards-statement-note").textContent = next ? `En yakın son ödeme ${formatDate(next)}` : "Ödenmemiş ekstre yok";
+  byId("cards-period").textContent = formatMoney(total((a) => a.card.period_spent_minor));
+  const limited = cards.filter((account) => account.card.available_minor !== null);
+  byId("cards-available").textContent = limited.length ? formatMoney(total((a) => (a.card.available_minor === null ? 0 : a.card.available_minor))) : "—";
+  byId("cards-available-note").textContent = limited.length === cards.length ? "Bütün kartlar" : limited.length ? `Limiti girilen ${limited.length} kart` : "Limit girilmemiş";
+  cards.forEach((account) => list.appendChild(cardPanel(account)));
+  if (focused) {
+    const again = [...list.querySelectorAll(".period-bar")].find((b) => b.getAttribute("aria-label") === focused);
+    if (again) again.focus();
+  }
 }
 
 // ---- Yan menüdeki hesap defteri ----
@@ -2601,6 +2748,9 @@ function openSettingsDialog(kind, row) {
     byId("settings-kind").value = row ? row.kind : "banka";
     owner.value = row && row.owner_member_id ? String(row.owner_member_id) : "";
     byId("settings-payment-day").value = row && row.payment_day ? String(row.payment_day) : "";
+    byId("settings-statement-day").value = row && row.statement_day ? String(row.statement_day) : "";
+    byId("settings-limit").value = row && row.credit_limit_minor !== null && row.credit_limit_minor !== undefined ? formatSigned(row.credit_limit_minor / 100) : "";
+    byId("settings-limit").setCustomValidity("");
     byId("settings-track").checked = row ? Boolean(row.track_balance) : false;
     byId("settings-opening").value = row && row.track_balance ? formatSigned(row.opening_balance_minor / 100) : "";
     byId("settings-opening-date").value = row && row.opening_date ? row.opening_date : currentDateValue();
@@ -2643,7 +2793,7 @@ function toggleBalanceFields() {
 }
 
 function togglePaymentDay() {
-  byId("settings-payment-day-field").hidden = byId("settings-kind").value !== "kredi_karti";
+  byId("settings-card-fields").hidden = byId("settings-kind").value !== "kredi_karti";
 }
 
 function toggleRate() {
@@ -2694,7 +2844,17 @@ byId("settings-form").addEventListener("submit", async (event) => {
   if (kind === "accounts") {
     body.kind = byId("settings-kind").value;
     body.owner_member_id = byId("settings-owner").value ? Number(byId("settings-owner").value) : null;
-    body.payment_day = body.kind === "kredi_karti" && byId("settings-payment-day").value ? Number(byId("settings-payment-day").value) : null;
+    const isCard = body.kind === "kredi_karti";
+    body.payment_day = isCard && byId("settings-payment-day").value ? Number(byId("settings-payment-day").value) : null;
+    body.statement_day = isCard && byId("settings-statement-day").value ? Number(byId("settings-statement-day").value) : null;
+    const rawLimit = isCard ? byId("settings-limit").value.trim() : "";
+    const limit = rawLimit ? parseAmount(rawLimit) : null;
+    if (Number.isNaN(limit)) {
+      byId("settings-limit").setCustomValidity("Limiti 50.000 ya da 50.000,00 biçiminde girin.");
+      byId("settings-limit").reportValidity();
+      return;
+    }
+    body.credit_limit_minor = limit === null ? null : Math.round(limit * 100);
     body.track_balance = byId("settings-track").checked;
     if (body.track_balance) {
       const raw = byId("settings-opening").value.trim();
@@ -2768,7 +2928,7 @@ byId("settings-dialog").addEventListener("cancel", (event) => {
 byId("settings-kind").addEventListener("change", togglePaymentDay);
 byId("settings-track").addEventListener("change", toggleBalanceFields);
 byId("settings-behavior").addEventListener("change", toggleRate);
-["settings-income", "settings-rate", "settings-opening", "settings-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
+["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
 
 function showPage(name) {
   document.querySelectorAll(".nav-link").forEach((item) => {

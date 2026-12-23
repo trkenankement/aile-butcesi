@@ -585,6 +585,8 @@ class TransactionApiTests(unittest.TestCase):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
+        for row in data["tables"]["accounts"]:
+            row.pop("statement_day"), row.pop("credit_limit_minor")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
@@ -1135,6 +1137,52 @@ class TransactionApiTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             seed_demo_data.seed_demo_data()
+
+    def test_card_statement_period_payment_and_limit(self) -> None:
+        status, card = self.json_request("POST", "/api/accounts", {
+            "name": "Kart", "kind": "kredi_karti", "statement_day": 15, "payment_day": 25, "credit_limit_minor": 1_000_000,
+            "track_balance": True, "opening_balance_minor": 0, "opening_date": "2026-01-01"})
+        self.assertEqual(status, 201)
+        bank = [a for a in self.json_request("GET", "/api/settings")[1]["accounts"] if a["name"] == "Banka hesabı"][0]
+
+        def add(day: str, amount: int, **extra: object) -> None:
+            payload = self.valid_transaction(transaction_date=day, amount_minor=amount, account_id=card["id"], **extra)
+            payload.pop("account_name", None)
+            self.assertEqual(self.request("POST", "/api/transactions", payload)[0], 201)
+
+        add("2026-02-15", 30_000)   # kesim günündeki harcama o ekstreye girer
+        add("2026-03-10", 100_000)
+        add("2026-03-12", 10_000, transaction_type="refund")
+        add("2026-03-16", 50_000)
+        add("2026-04-20", 20_000)   # ileri tarihli harcama yalnız limitten düşer
+        transfer = {"title": "Ekstre ödemesi", "transaction_date": "2026-03-18", "amount_minor": 40_000, "transaction_type": "transfer",
+                    "member_name": "Elif", "account_id": bank["id"], "target_account_id": card["id"]}
+        self.assertEqual(self.request("POST", "/api/transactions", transfer)[0], 201)
+
+        with server.database() as connection:
+            row = dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (card["id"],)).fetchone())
+            result = server.card_summary(connection, row, date(2026, 3, 20))
+        self.assertEqual((result["statement_date"], result["due_date"]), ("2026-03-15", "2026-03-25"))
+        self.assertEqual((result["statement_minor"], result["paid_minor"], result["remaining_minor"]), (120_000, 40_000, 80_000))
+        self.assertEqual((result["period_start"], result["period_end"], result["period_due_date"]), ("2026-03-16", "2026-04-15", "2026-04-25"))
+        self.assertEqual(result["period_spent_minor"], 50_000)
+        self.assertEqual((result["used_minor"], result["available_minor"]), (150_000, 850_000))
+        self.assertEqual([p["spent_minor"] for p in result["periods"]][-3:], [30_000, 90_000, 50_000])
+
+    def test_card_cut_dates_clamp_to_month_end(self) -> None:
+        cuts = server.statement_cuts(None, date(2027, 2, 28))
+        self.assertEqual([c.isoformat() for c in cuts[-3:]], ["2026-12-31", "2027-01-31", "2027-02-28"])
+        self.assertEqual(server.statement_cuts(31, date(2027, 3, 1))[-2].isoformat(), "2027-02-28")
+        self.assertEqual(server.due_after(date(2027, 1, 31), 31).isoformat(), "2027-02-28")
+        self.assertEqual(server.due_after(date(2027, 1, 5), 15).isoformat(), "2027-01-15")
+
+    def test_card_fields_are_validated_and_cleared_for_other_accounts(self) -> None:
+        self.assertEqual(self.json_request("POST", "/api/accounts", {"name": "K", "kind": "kredi_karti", "statement_day": 32})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/accounts", {"name": "K", "kind": "kredi_karti", "credit_limit_minor": -1})[0], 400)
+        status, bank = self.json_request("POST", "/api/accounts", {"name": "B", "kind": "banka", "statement_day": 5, "credit_limit_minor": 100})
+        self.assertEqual(status, 201)
+        saved = [a for a in self.json_request("GET", "/api/settings")[1]["accounts"] if a["id"] == bank["id"]][0]
+        self.assertEqual((saved["statement_day"], saved["credit_limit_minor"], "card" in saved), (None, None, False))
 
     def test_family_demo_is_consistent_and_only_fills_an_empty_database(self) -> None:
         # setUp'ın üye ve hesapları var; örnek aile boş veritabanı ister.

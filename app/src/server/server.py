@@ -771,8 +771,14 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
     day = payload.get("payment_day", current["payment_day"] if current else None)
     if day is not None:
         clean_int(day, "Ödeme günü", 1, 31)
+    statement_day = payload.get("statement_day", current["statement_day"] if current else None)
+    if statement_day is not None:
+        clean_int(statement_day, "Hesap kesim günü", 1, 31)
+    limit = payload.get("credit_limit_minor", current["credit_limit_minor"] if current else None)
+    if limit is not None:
+        clean_int(limit, "Kart limiti", 0, MAX_AMOUNT_MINOR)
     if kind != "kredi_karti":
-        day = None
+        day = statement_day = limit = None
     track = payload.get("track_balance", bool(current["track_balance"]) if current else False)
     if not isinstance(track, bool):
         raise ApiError(400, "track_balance alanı true/false olmalıdır")
@@ -793,6 +799,8 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         "kind": kind,
         "owner_member_id": owner,
         "payment_day": day,
+        "statement_day": statement_day,
+        "credit_limit_minor": limit,
         "track_balance": int(track),
         "opening_balance_minor": opening,
         "opening_date": opening_date,
@@ -1690,6 +1698,78 @@ def account_balance(connection: sqlite3.Connection, account: dict, today: str) -
     return account["opening_balance_minor"] + movement + investment_cash(connection, account["id"], start, today)
 
 
+def day_of_month(year: int, month: int, day: int) -> date:
+    """Ayın `day` günü; kısa ayda son güne kayar. `month` 1-12 dışında verilebilir (0 = önceki yılın aralığı)."""
+    year, month = year + (month - 1) // 12, (month - 1) % 12 + 1
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+CARD_PERIODS = 6
+
+
+def statement_cuts(statement_day: int | None, today: date) -> list[date]:
+    """Geçmiş son 6 hesap kesim tarihi ve sıradaki kesim (en yenisi sonda). Kesim günü boşsa ay sonu alınır.
+    Kesim günündeki harcama o ekstreye girer; bu yüzden kesim günü bugünse dönem henüz açıktır."""
+    day = statement_day or 31
+    offset = 0 if day_of_month(today.year, today.month, day) < today else -1
+    return [day_of_month(today.year, today.month + offset + step, day) for step in range(1 - CARD_PERIODS, 2)]
+
+
+def due_after(cut: date, payment_day: int | None) -> date | None:
+    """Kesimden sonraki ilk son ödeme günü."""
+    if payment_day is None:
+        return None
+    due = day_of_month(cut.year, cut.month, payment_day)
+    return due if due > cut else day_of_month(cut.year, cut.month + 1, payment_day)
+
+
+def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dict[str, object]:
+    """Ekstre dönemi harcaması, son ekstrenin ödenme durumu ve limit kullanımı."""
+
+    def total(where: str, *values: object) -> int:
+        return connection.execute(f"SELECT COALESCE(SUM(amount_minor), 0) FROM transactions WHERE {where}", values).fetchone()[0]
+
+    def spent(after: date, until: date) -> int:
+        # Harcama ve karttan yapılan aktarma; iade eksi tutar olduğundan kendiliğinden düşer.
+        return total("account_id = ? AND transaction_type IN ('expense', 'transfer') AND transaction_date > ? AND transaction_date <= ?",
+                     card["id"], after.isoformat(), until.isoformat())
+
+    cuts = statement_cuts(card["statement_day"], today)
+    previous, last, upcoming = cuts[-3], cuts[-2], cuts[-1]
+    tracked = bool(card["track_balance"])
+    # Bakiye izleniyorsa ekstre, kesim günündeki borçtur (ödenmeyen eski borç dahil).
+    if tracked and (card["opening_date"] or "") <= last.isoformat():
+        statement = max(0, -account_balance(connection, card, last.isoformat()))
+    else:
+        statement = max(0, spent(previous, last))
+    paid = total("((transaction_type = 'transfer' AND target_account_id = ?) OR (transaction_type = 'income' AND account_id = ?))"
+                 " AND transaction_date > ? AND transaction_date <= ?", card["id"], card["id"], last.isoformat(), today.isoformat())
+    paid = min(paid, statement)
+    if tracked:
+        # Güncel borç ve ileri tarihli harcamalar limitten düşer.
+        used = max(0, -account_balance(connection, card, today.isoformat()) + spent(today, date(9999, 1, 1)))
+    else:
+        used = max(0, statement - paid + spent(last, date(9999, 1, 1)))
+    limit = card["credit_limit_minor"]
+    due = due_after(last, card["payment_day"])
+    next_due = due_after(upcoming, card["payment_day"])
+    return {
+        "statement_date": last.isoformat(),
+        "due_date": due.isoformat() if due else None,
+        "statement_minor": statement,
+        "paid_minor": paid,
+        "remaining_minor": statement - paid,
+        "period_start": (last + timedelta(days=1)).isoformat(),
+        "period_end": upcoming.isoformat(),
+        "period_due_date": next_due.isoformat() if next_due else None,
+        "period_spent_minor": spent(last, upcoming),
+        "used_minor": used,
+        "available_minor": None if limit is None else limit - used,
+        "periods": [{"start": (start + timedelta(days=1)).isoformat(), "end": end.isoformat(), "spent_minor": spent(start, end)}
+                    for start, end in zip(cuts, cuts[1:])],
+    }
+
+
 def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     result = {}
     today = date.today().isoformat()
@@ -1715,6 +1795,8 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
             if table == "accounts":
                 row["balance_minor"] = account_balance(connection, row, today)
                 row["track_balance"] = bool(row["track_balance"])
+                if row["kind"] == "kredi_karti":
+                    row["card"] = card_summary(connection, row, date.fromisoformat(today))
         result[key] = rows
     result["member_incomes"] = [dict(row) for row in connection.execute(
         "SELECT member_id, effective_month, monthly_income_minor FROM member_incomes ORDER BY member_id, effective_month")]

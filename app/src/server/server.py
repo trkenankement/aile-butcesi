@@ -802,7 +802,9 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
         for row in rows:
             row["active"] = bool(row["active"])
             row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
-            row.pop("created_at", None)
+            created = row.pop("created_at", None)
+            if table == "accounts":
+                row["created_on"] = (created or "")[:10] or None
             if table == "recurring":
                 row["due"] = bool(row["active"]) and row["next_date"] <= today
             if table == "accounts":

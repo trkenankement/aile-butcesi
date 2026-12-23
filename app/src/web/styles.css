@@ -333,9 +333,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .income-row strong { font-size: 13px; }
 .status-tag.ok-tag { background: var(--green-soft); color: var(--green-dark); }
 .status-tag.muted-tag { background: #eef1ee; color: #56625a; }
-.budget-list.is-planned .bar-fill.reserved, .budget-list.is-planned .budget-amount { opacity: .85; }
 .member-income small { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .income-history { display: flex; flex-direction: column; gap: 2px; background: #f0f4f1; border-radius: 9px; padding: 10px 12px; font-size: 12px; color: #4d5e52; margin-bottom: 12px; }
 .income-history .history-title { font-weight: 700; margin-bottom: 2px; }
 .income-history .history-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .income-history[hidden] { display: none; }
+.budget-list.is-planned .bar-track { background-image: repeating-linear-gradient(45deg, transparent 0 6px, #e6ebe7 6px 8px); }

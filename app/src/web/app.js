@@ -54,6 +54,7 @@ const monthNames = { oca: 1, şub: 2, mar: 3, nis: 4, may: 5, haz: 6, tem: 7, a�
 const currentDate = new Date();
 let selectedMonth = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`;
 let transactions = [];
+let transactionsLoaded = false;
 let editingId = null;
 
 function normalizeDate(value) {
@@ -168,9 +169,11 @@ async function loadPersistedTransactions() {
       amount: transaction.amount_minor / 100,
       type: transaction.transaction_type
     }));
+    transactionsLoaded = true;
     byId("transaction-data-source").textContent = transactions.length ? "SQLite kayıtları" : "Henüz kayıt yok";
     renderSummary();
   } catch (error) {
+    transactionsLoaded = false;
     byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";
     console.error("Kalıcı işlem kayıtları yüklenemedi.", error);
   }
@@ -477,14 +480,97 @@ function addDays(isoDate, days) {
 }
 
 // Genel Bakış: gecikmiş ve önümüzdeki 7 gün içinde vadesi gelen tekrar eden işlemler.
+// Ayın belirli gününe (ay sonuna sıkıştırarak) denk gelen tarih.
+function dayInMonth(year, monthIndex, day) {
+  const last = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, monthIndex, Math.min(day, last))).toISOString().slice(0, 10);
+}
+
+// Kredi kartı ödeme günleri. Kartın ilk hareketinden (açılış tarihi, ilk işlem ya da eklendiği gün) sonraki her
+// ödeme günü bir dönemdir; karta yapılan transferler sırayla en eski ödenmemiş döneme sayılır. Ödenmemiş geçmiş dönem
+// varsa "Gecikti", yoksa 7 gün içindeki ödeme günü gösterilir. Bakiyesi izlenip borcu olmayan kart hatırlatılmaz.
+// Karta her ay ödeme yapan etkin bir tekrar eden kural varsa hatırlatma o kurala bırakılır.
+function cardPaymentsDue(today) {
+  if (!transactionsLoaded) return [];
+  const covered = new Set((settings.recurring || [])
+    .filter((rule) => rule.active && rule.transaction_type === "transfer" && rule.frequency === "monthly" && rule.target_account_id)
+    .map((rule) => rule.target_account_id));
+  const result = [];
+  settings.accounts.filter((account) => account.active && account.kind === "kredi_karti" && account.payment_day && !covered.has(account.id)).forEach((card) => {
+    if (card.track_balance && card.balance_minor >= 0) return;
+    const related = transactions.filter((t) => t.accountId === card.id || t.targetAccountId === card.id).map((t) => normalizeDate(t.date));
+    const starts = [card.track_balance ? card.opening_date : null, card.created_on, ...related].filter(Boolean).sort();
+    const start = starts[0] || today;
+    const payments = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === card.id).map((t) => normalizeDate(t.date)).sort();
+    // Başlangıçtan sonraki ödeme günleri, 7 gün sonrasına kadar.
+    const [sy, sm] = start.split("-").map(Number);
+    const limit = addDays(today, 7);
+    const dues = [];
+    for (let k = 0; k < 600; k += 1) {
+      const due = dayInMonth(sy, sm - 1 + k, card.payment_day);
+      if (due > limit) break;
+      if (due > start) dues.push(due);
+    }
+    let used = 0;
+    let previous = start;
+    const unpaid = [];
+    dues.forEach((due) => {
+      while (used < payments.length && payments[used] <= previous) used += 1;
+      if (used < payments.length) used += 1;
+      else unpaid.push(due);
+      previous = due;
+    });
+    const overdue = unpaid.filter((due) => due < today);
+    const dueDate = overdue.length ? overdue[0] : unpaid.find((due) => due >= today);
+    if (!dueDate) return;
+    result.push({
+      card,
+      dueDate,
+      missed: overdue.length,
+      debt: card.track_balance ? -card.balance_minor / 100 : null
+    });
+  });
+  return result;
+}
+
+function payCard(item) {
+  const card = item.card;
+  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && a.id !== card.id);
+  const source = sources.find((a) => a.owner_member_id && a.owner_member_id === card.owner_member_id) || sources.find((a) => a.kind === "ortak") || sources[0];
+  const payer = settings.members.find((m) => m.active && m.id === card.owner_member_id) || settings.members.find((m) => m.active);
+  openDialog({
+    type: "transfer",
+    amount: item.debt,
+    date: currentDateValue(),
+    memberId: payer ? payer.id : null,
+    accountId: source ? source.id : null,
+    targetAccountId: card.id,
+    title: `${card.name} ekstre ödemesi`
+  });
+}
+
 function renderDue() {
   const list = byId("due-list");
   list.replaceChildren();
   const today = settings.today || currentDateValue();
   const limit = addDays(today, 7);
   const due = (settings.recurring || []).filter((rule) => rule.active && rule.next_date <= limit);
-  byId("due-empty").hidden = due.length > 0;
-  byId("due-count").textContent = due.length ? `${due.length} kayıt` : "";
+  const cards = cardPaymentsDue(today);
+  byId("due-empty").hidden = due.length + cards.length > 0;
+  byId("due-count").textContent = due.length + cards.length ? `${due.length + cards.length} kayıt` : "";
+  cards.forEach((item) => {
+    const row = makeElement("div", "due-row card-due");
+    const info = document.createElement("div");
+    const title = makeElement("strong", "", `${item.card.name} ödemesi`);
+    if (item.dueDate < today) title.appendChild(makeElement("span", "status-tag", item.missed > 1 ? `${item.missed} dönem gecikti` : "Gecikti"));
+    info.appendChild(title);
+    info.appendChild(makeElement("small", "", `${formatDate(item.dueDate)} · kart ödeme günü · ${item.debt === null ? "borç izlenmiyor" : "tutar güncel borç, ekstreye göre düzeltin"}`));
+    const amount = makeElement("strong", "", item.debt === null ? "—" : formatMoney(item.debt));
+    const actions = makeElement("div", "due-actions");
+    actions.appendChild(actionButton("Ödemeyi gir", `${item.card.name} ekstre ödemesini gir`, () => payCard(item), "button button-primary small-button"));
+    row.append(info, amount, actions);
+    list.appendChild(row);
+  });
   due.forEach((rule) => {
     const row = makeElement("div", "due-row");
     const info = document.createElement("div");
@@ -685,6 +771,16 @@ function openDialog(transaction) {
     byId("transaction-account").value = String(transaction.accountId ?? "");
     byId("transaction-target").value = String(transaction.targetAccountId ?? "");
     byId("transaction-description").value = transaction.title;
+  } else if (transaction) {
+    // Yeni kayıt, önceden doldurulmuş (ör. kart ekstre ödemesi).
+    byId("transaction-type").value = transaction.type;
+    applyTypeToForm(transaction.type);
+    if (transaction.amount) byId("transaction-amount").value = formatSigned(transaction.amount);
+    byId("transaction-date").value = transaction.date || currentDateValue();
+    if (transaction.memberId) byId("transaction-member").value = String(transaction.memberId);
+    if (transaction.accountId) byId("transaction-account").value = String(transaction.accountId);
+    if (transaction.targetAccountId) byId("transaction-target").value = String(transaction.targetAccountId);
+    byId("transaction-description").value = transaction.title || "";
   }
   const dialog = byId("transaction-dialog");
   if (typeof dialog.showModal === "function") dialog.showModal();
@@ -755,6 +851,7 @@ async function deleteTransaction(transaction) {
     }
     if (!response.ok) throw new Error("İşlem silinemedi.");
     transactions = transactions.filter((item) => item.id !== transaction.id);
+    transactionsLoaded = true;
     byId("transaction-data-source").textContent = transactions.length ? "SQLite kayıtları" : "Henüz kayıt yok";
     await loadSettings();
     renderSummary();

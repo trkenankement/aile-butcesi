@@ -619,6 +619,11 @@ class TransactionApiTests(unittest.TestCase):
         data["tables"]["member_incomes"] = [{"member_id": elif_["id"], "effective_month": "2026-15", "monthly_income_minor": 1}]
         self.assertEqual(self.request("POST", "/api/restore", data)[0], 400)
 
+    def test_settings_reports_account_creation_day(self) -> None:
+        accounts = self.json_request("GET", "/api/settings")[1]["accounts"]
+        self.assertTrue(all(a["created_on"] and len(a["created_on"]) == 10 for a in accounts))
+        self.assertTrue(all("created_at" not in a for a in accounts))
+
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()
         self.assertEqual(count, 26)

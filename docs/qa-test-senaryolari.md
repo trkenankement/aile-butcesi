@@ -1,5 +1,20 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 8: kart ödeme günü
+
+Dokuz kredi kartıyla (ödenmiş, geç ödenmiş, bir ya da iki dönemi eksik, yeni eklenmiş, borcu olmayan, ödeme günü olmayan, tekrar eden ödemesi olan) gerçek Chrome'da: 19 kontrol, 0 hata. Kod incelemesinde çıkan 8 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| CARD-01 | Ödeme günü 7 gün içindeki kart "Vadesi gelen" listesinde güncel borçla görünür | Geçti |
+| CARD-02 | Ödenmemiş geçmiş dönem "Gecikti", birden fazlaysa "2 dönem gecikti" yazar | Geçti |
+| CARD-03 | Karta yapılan her transfer en eski ödenmemiş döneme sayılır; geç ödeme sonraki dönemi kapatmaz | Geçti |
+| CARD-04 | Yeni eklenen, borcu olmayan, ödeme günü olmayan ve aylık tekrar eden ödemesi olan kart hatırlatılmaz | Geçti |
+| CARD-05 | "Ödemeyi gir" transfer formunu doldurur: hedef kart, kaynak sahibinin hesabı ya da ortak hesap, tutar güncel borç | Geçti |
+| CARD-06 | Ödeme kaydedilince kart listeden çıkar, bakiyesi sıfırlanır; sonraki "İşlem ekle" formu temiz açılır | Geçti |
+
+Birim testleri 32/32, Python 3.11, 3.12 ve 3.13'te.
+
 ## 23 Aralık 2026 turu 7: beklenen ve gerçekleşen gelir
 
 Gerçek Chrome'da üyeler ekrandan eklendi, gelecek yıl için zam girildi, maaşlar eksik ve tam girildi: 31 kontrol, 0 hata. Önceki turların uçtan uca denetimi yeni kurala göre güncellendi (beklenen gelir ayrıca hesaplanıyor) ve iki veri setinde yeniden çalıştırıldı: 1.310 kontrol, 0 hata. Kod incelemesinde çıkan 9 bulgu düzeltildi.

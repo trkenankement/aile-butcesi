@@ -69,7 +69,7 @@
           <article class="metric-card">
             <div class="metric-top"><span class="metric-icon investment-icon">↗</span><span class="metric-period">ELLE GÜNCELLENİR</span></div>
             <p class="metric-label">Yatırım portföyü</p><strong class="metric-value" id="investment-value">—</strong>
-            <div class="metric-foot"><span class="neutral">●</span> Fiyat tarihi: 20 Ara 2026</div>
+            <div class="metric-foot"><span class="neutral" aria-hidden="true">●</span> <span id="investment-foot">Henüz varlık yok</span></div>
           </article>
         </div>
 
@@ -143,9 +143,14 @@
       </section>
 
       <section class="page" id="page-investments">
-        <div class="page-heading"><div><p class="eyebrow">VARLIKLAR</p><h1>Yatırımlar</h1><p class="subtitle">Alım, satım ve güncel fiyatı elle kaydedin.</p></div><button type="button" class="button button-secondary" id="manual-price-note" aria-describedby="price-soon">＋ Fiyatı güncelle</button></div>
-        <div class="metric-grid compact-grid"><article class="metric-card"><p class="metric-label">Portföy değeri</p><strong class="metric-value" id="portfolio-total">—</strong><div class="metric-foot">Elle girilmiş son fiyatlara göre</div></article><article class="metric-card"><p class="metric-label">Toplam maliyet</p><strong class="metric-value" id="cost-total">—</strong><div class="metric-foot">İşlem kayıtlarından</div></article><article class="metric-card"><p class="metric-label">Fiyat güncellemesi</p><strong class="metric-value smaller-value">20 Ara 2026</strong><div class="metric-foot">Demo fiyat tarihi</div></article></div>
-        <section class="panel"><div class="panel-heading"><div><h2>Varlıklar</h2><p id="price-soon">Fiyatlar şimdilik örnek; piyasa verisi sağlayıcısı henüz bağlı değil.</p></div><span class="soft-pill">Örnek portföy</span></div><div class="table-wrap"><table><thead><tr><th scope="col">VARLIK</th><th scope="col">HESAP / SAHİP</th><th scope="col" class="align-right">ADET</th><th scope="col" class="align-right">MALİYET</th><th scope="col" class="align-right">SON DEĞER</th><th scope="col" class="align-right">FARK</th></tr></thead><tbody id="investment-rows"></tbody></table></div></section>
+        <div class="page-heading"><div><p class="eyebrow">VARLIKLAR</p><h1>Yatırımlar</h1><p class="subtitle">Alım, satım, temettü ve güncel fiyatı elle kaydedin.</p></div><div class="heading-actions"><button type="button" class="button button-secondary" id="add-asset">＋ Varlık ekle</button><button type="button" class="button button-secondary" id="add-trade">＋ İşlem ekle</button><button type="button" class="button button-primary" id="add-price">Fiyat / kur gir</button></div></div>
+        <div class="metric-grid compact-grid">
+          <article class="metric-card"><p class="metric-label">Portföy değeri</p><strong class="metric-value" id="portfolio-total">—</strong><div class="metric-foot" id="portfolio-foot">Elle girilen son fiyat ve kurlara göre</div></article>
+          <article class="metric-card"><p class="metric-label">Toplam maliyet</p><strong class="metric-value" id="cost-total">—</strong><div class="metric-foot">Ortalama maliyet, alım masrafları dahil</div></article>
+          <article class="metric-card"><p class="metric-label">Gerçekleşmemiş kâr / zarar</p><strong class="metric-value" id="unrealized-total">—</strong><div class="metric-foot" id="realized-foot">—</div></article>
+        </div>
+        <section class="panel"><div class="panel-heading"><div><h2>Varlıklar</h2><p id="price-note">Fiyatlar elle girilir; fiyatı ya da kuru 7 günden eski olan varlık işaretlenir.</p></div></div><div class="table-wrap"><table class="assets-table"><thead><tr><th scope="col">VARLIK</th><th scope="col">HESAP / SAHİP</th><th scope="col" class="align-right">ADET</th><th scope="col" class="align-right">MALİYET</th><th scope="col" class="align-right">SON DEĞER</th><th scope="col" class="align-right">FARK</th><th scope="col">EYLEM</th></tr></thead><tbody id="investment-rows"></tbody></table></div></section>
+        <section class="panel"><div class="panel-heading"><div><h2>Yatırım işlemleri</h2><p>Hesaba bağlı varlıkların işlemleri o hesabın bakiyesine yansır. Bütçedeki yatırım tahsisi ayrıdır.</p></div></div><div class="table-wrap"><table class="trades-table"><thead><tr><th scope="col">TARİH</th><th scope="col">VARLIK</th><th scope="col">İŞLEM</th><th scope="col" class="align-right">ADET × FİYAT</th><th scope="col" class="align-right">TL ETKİSİ</th><th scope="col">EYLEM</th></tr></thead><tbody id="trade-rows"></tbody></table></div></section>
         <div class="inline-notice"><strong>Not:</strong> Acil durum rezervi ve yatırım bütçesine tahsis edilmiş tutar portföy varlığı değildir. Gerçekten alınmış varlıklar burada görünür.</div>
       </section>
 
@@ -228,6 +233,34 @@
       </div>
       <label id="settings-active-field" class="checkbox-label"><input id="settings-active" name="active" type="checkbox"> Etkin</label>
       <div class="dialog-actions"><button type="button" class="button button-quiet danger-text" id="settings-delete">Sil</button><span class="spacer"></span><button type="button" class="button button-quiet" id="settings-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="invest-dialog" class="transaction-dialog" aria-labelledby="invest-title">
+    <form id="invest-form">
+      <div class="dialog-heading"><div><p class="eyebrow">YATIRIM</p><h2 id="invest-title">Varlık ekle</h2></div><button type="button" class="icon-button" id="invest-close" aria-label="Kapat">×</button></div>
+      <div data-mode="asset">
+        <div class="form-row"><label>Varlık adı<input id="asset-name" maxlength="40" required placeholder="Örn. BIST 30 fonu"></label><label>Sembol<input id="asset-symbol" maxlength="20" placeholder="Örn. XU030"></label></div>
+        <div class="form-row"><label>Tür<select id="asset-type"><option value="hisse">Hisse</option><option value="fon">Fon</option><option value="etf">ETF</option><option value="altin">Altın</option><option value="doviz">Döviz</option><option value="kripto">Kripto</option><option value="tahvil">Tahvil / bono</option><option value="diger">Diğer</option></select></label><label>Para birimi<select id="asset-currency"><option>TRY</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div>
+        <div class="form-row"><label>Sahibi<select id="asset-owner"></select></label><label>Bağlı hesap<select id="asset-account"></select></label></div>
+        <label class="checkbox-label" id="asset-active-field"><input id="asset-active" type="checkbox"> Etkin</label>
+      </div>
+      <div data-mode="trade">
+        <div class="form-row"><label>Varlık<select id="trade-asset" required></select></label><label>İşlem<select id="trade-type"><option value="buy">Alım</option><option value="sell">Satış</option><option value="dividend">Temettü / faiz</option><option value="fee">Masraf / saklama ücreti</option></select></label></div>
+        <div class="form-row"><label>Tarih<input id="trade-date" type="date" required></label><label id="trade-fx-field">Kur (1 birim = TL)<input id="trade-fx" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 32,50"></label></div>
+        <div class="form-row" id="trade-qty-row"><label>Adet<input id="trade-quantity" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,5"></label><label>Birim fiyat<input id="trade-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 104,25"></label></div>
+        <div class="form-row"><label id="trade-amount-field">Tutar<input id="trade-amount" type="text" inputmode="decimal" autocomplete="off"></label><label id="trade-fee-field">Masraf / komisyon<input id="trade-fee" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>
+        <label>Not<input id="trade-note" maxlength="80"></label>
+        <p class="dialog-note" id="trade-summary"></p>
+      </div>
+      <div data-mode="price">
+        <div class="form-row"><label>Ne girilecek<select id="price-kind"><option value="asset">Varlık fiyatı</option><option value="fx">Döviz kuru</option></select></label><label>Tarih<input id="price-date" type="date" required></label></div>
+        <label id="price-asset-field">Varlık<select id="price-asset"></select></label>
+        <label id="price-currency-field" hidden>Para birimi<select id="price-currency"><option>USD</option><option>EUR</option><option>GBP</option></select></label>
+        <label><span id="price-value-label">Birim fiyat</span><input id="price-value" type="text" inputmode="decimal" autocomplete="off" required></label>
+      </div>
+      <p class="inline-notice" id="invest-error" hidden role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button button-quiet" id="invest-delete" hidden>Sil</button><button type="button" class="button button-quiet" id="invest-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

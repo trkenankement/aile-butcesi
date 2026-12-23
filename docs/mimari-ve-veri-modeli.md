@@ -35,7 +35,7 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 7)
+## Uygulanan veri modeli (şema sürümü 8)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -47,12 +47,17 @@ Aile Bütçesi/
 | `recurring` | başlık, tür, tutar, üye, hesap, hedef hesap, kategori, sıklık (weekly, monthly, yearly), sabit gün, sonraki tarih, bitiş tarihi, etkin | Hiçbir zaman kendiliğinden kaydedilmez. Sonraki tarihi 7 gün içinde ya da geçmişte olan etkin kurallar Genel Bakış'ta "Kaydet" ve "Atla" ile çıkar. Aylık ve yıllıkta sabit gün ay sonuna sıkıştırılır (31 → 30 Kasım → 31 Aralık). Bitiş tarihi geçilince kural pasifleşir |
 | `year_closings` | yıl, kapanış zamanı, gerçekleşen gelir, harcama ve bağış tahsisi, harcanan, kalan, aktarılan, hedef kategori | Kalan = Σ(yılın geliri × oran − harcama), aşımlar dahil. Pozitifse sonraki yılın genel yatırım tahsisine ("Yatırım") eklenir; bütçe kaydıdır, hesaplar arasında para taşımaz. Kapalı yıla işlem eklenemez, düzenlenemez, silinemez; yıl yeniden açılabilir (sonraki yıl kapalıysa önce o açılır) |
 | `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
+| `assets` | ad, sembol, tür (hisse, fon, etf, altin, doviz, kripto, tahvil, diger), para birimi (TRY, USD, EUR, GBP), sahibi, bağlı hesap, etkin | İşlemi ya da fiyatı olan varlığın para birimi, işlemi olan varlığın hesabı değiştirilemez. Kredi kartına bağlanamaz |
+| `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |
+| `asset_prices`, `fx_rates` | varlık ya da para birimi, tarih, fiyat ya da kur, kaynak | Elle girilir, ileri tarih olamaz; aynı güne ikinci giriş öncekini günceller |
 
 Kayıtlarda kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir; pasif kayıt yeni işlemde seçilemez ama geçmiş işlemlerde kalır. API: `GET /api/settings`, `POST /api/{members|accounts|categories|recurring}`, `PUT` ve `DELETE /api/{...}/{id}`, `POST /api/recurring/{id}/post` ve `/skip`. `POST /api/transactions` gövdesinde `repeat` verilirse işlemle birlikte kural da oluşur. Üye gelirinde `income_from` (geçerli olduğu ay) ve `remove_income_from` (yanlış ayı kaldırma) kullanılır. Yıl sonu: `GET /api/years/{yıl}/close` özet, `POST` kapatır (en erken o yılın 31 Aralık'ında), `DELETE` yeniden açar.
 
 Kart ödeme günü: kartın ilk hareketinden sonraki her ödeme günü bir dönemdir; karta yapılan transferler sırayla en eski ödenmemiş döneme sayılır. Ödenmemiş geçmiş dönem "Gecikti", yoksa 7 gün içindeki ödeme günü "Vadesi gelen" listesinde gösterilir. Bakiyesi izlenip borcu olmayan ya da karta aylık tekrar eden ödeme kuralı olan kart hatırlatılmaz.
 
 Aylık kategori hedefleri: içinde bulunulan ve gelecek aylarda her üyenin maaşı girildiyse girilen, girilmediyse beklenen tutar; geçmiş aylarda gelir girildiyse yalnız girilenler, hiç girilmediyse beklenen gelir. Ek gelirler her durumda eklenir. Yıllık plan, 12 ayın beklenen gelirinin toplamıdır.
+
+Yatırımlar: maliyet TL'ye işlem günü kuruyla çevrilen ortalama maliyettir, alım masrafı maliyete eklenir; satışta satılan payın maliyeti düşer, fark gerçekleşen kâr/zarardır. Güncel değer son girilen fiyat × son kurdur; son işlemden eski fiyat yerine son işlem fiyatı, 7 günden eski fiyat ya da kur "fiyat eski" olarak işaretlenir. Hesaba bağlı varlıkta alım, satış, temettü ve masraf o hesabın bakiyesine yansır; bütçedeki yatırım tahsisi ayrıdır. Tutarlar tam sayıyla hesaplanır, yarımlar sıfırdan uzağa yuvarlanır. API: `GET /api/portfolio`, `POST /api/{assets|trades}`, `PUT` ve `DELETE /api/{assets|trades}/{id}`, `POST /api/prices`, `POST /api/fx`.
 
 Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `Sec-Fetch-Site` farklıysa) 403 ile reddedilir.
 

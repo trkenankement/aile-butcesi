@@ -1,5 +1,23 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 10: senaryo ayarları
+
+İki üye, banka, kredi kartı ve yatırım hesabıyla gerçek Chrome'da: 40 kontrol, 0 hata; erişilebilirlik taraması masaüstü, mobil ve pencerede temiz. Kod incelemesinde çıkan 7 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| SCN-01 | Göçle gelen "İşsizlik" senaryosu eski örnek kararlarla açılır; Genel Bakış'ta açık ve karar sayısı görünür | Geçti |
+| SCN-02 | Senaryo geliri, harcaması ve farkı bağımsız hesapla aynı; birikim kart borcu düşülerek, yatırım hariç hesaplanır | Geçti |
+| SCN-03 | Korunur / Kısılır (yüzde) / Durdurulur kararı tutarı hemen günceller, "Kaydedilmedi" etiketi çıkar, Geri al eski hale döndürür | Geçti |
+| SCN-04 | Geçersiz yüzde (1-99 dışı) kabul edilmez | Geçti |
+| SCN-05 | Kararlar kaydedilir, sayfa yenilenince korunur | Geçti |
+| SCN-06 | Yeni senaryo: aynı ad reddedilir; gelir düşüşü, ek gelir ve not kaydedilir, hepsi korunur başlar | Geçti |
+| SCN-07 | Kaydedilmemiş kararla başka senaryoya geçerken onay istenir | Geçti |
+| SCN-08 | Senaryo silinir; hiç senaryo yokken boş durum ve Genel Bakış metni | Geçti |
+| SCN-09 | Mobilde (375 px) sayfa yana taşmaz | Geçti |
+
+Birim testleri 35/35, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım) 0 hata. Kenan'ın veritabanının kopyası 0 sürümünden 9'a taşındı: 26 işlem korunuyor, "İşsizlik" senaryosu beş kuralla kuruldu.
+
 ## 23 Aralık 2026 turu 9: yatırım kayıtları
 
 TL fon ve dolar bazlı ETF ile gerçek Chrome'da alım, satış, temettü, masraf, elle fiyat ve kur: 34 kontrol, 0 hata; erişilebilirlik taraması masaüstü, mobil ve pencerede temiz. Kod incelemesinde çıkan 10 bulgu düzeltildi.

@@ -35,7 +35,7 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 8)
+## Uygulanan veri modeli (şema sürümü 9)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -50,6 +50,8 @@ Aile Bütçesi/
 | `assets` | ad, sembol, tür (hisse, fon, etf, altin, doviz, kripto, tahvil, diger), para birimi (TRY, USD, EUR, GBP), sahibi, bağlı hesap, etkin | İşlemi ya da fiyatı olan varlığın para birimi, işlemi olan varlığın hesabı değiştirilemez. Kredi kartına bağlanamaz |
 | `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |
 | `asset_prices`, `fx_rates` | varlık ya da para birimi, tarih, fiyat ya da kur, kaynak | Elle girilir, ileri tarih olamaz; aynı güne ikinci giriş öncekini günceller |
+| `scenarios` | ad, gelir düşüşü (baz puan), ek aylık gelir, not | Ad Türkçe büyük/küçük harf farkı gözetmeden tekildir. Göç, eski örnek senaryoyu "İşsizlik" adıyla kurar |
+| `scenario_rules` | senaryo, kategori, kesinti (baz puan, 1-10000) | Kural yoksa kategori korunur; 10000 durdurulur. Senaryo ya da kategori silinince, kategori gelire çevrilince kural gider |
 
 Kayıtlarda kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir; pasif kayıt yeni işlemde seçilemez ama geçmiş işlemlerde kalır. API: `GET /api/settings`, `POST /api/{members|accounts|categories|recurring}`, `PUT` ve `DELETE /api/{...}/{id}`, `POST /api/recurring/{id}/post` ve `/skip`. `POST /api/transactions` gövdesinde `repeat` verilirse işlemle birlikte kural da oluşur. Üye gelirinde `income_from` (geçerli olduğu ay) ve `remove_income_from` (yanlış ayı kaldırma) kullanılır. Yıl sonu: `GET /api/years/{yıl}/close` özet, `POST` kapatır (en erken o yılın 31 Aralık'ında), `DELETE` yeniden açar.
 
@@ -58,6 +60,8 @@ Kart ödeme günü: kartın ilk hareketinden sonraki her ödeme günü bir döne
 Aylık kategori hedefleri: içinde bulunulan ve gelecek aylarda her üyenin maaşı girildiyse girilen, girilmediyse beklenen tutar; geçmiş aylarda gelir girildiyse yalnız girilenler, hiç girilmediyse beklenen gelir. Ek gelirler her durumda eklenir. Yıllık plan, 12 ayın beklenen gelirinin toplamıdır.
 
 Yatırımlar: maliyet TL'ye işlem günü kuruyla çevrilen ortalama maliyettir, alım masrafı maliyete eklenir; satışta satılan payın maliyeti düşer, fark gerçekleşen kâr/zarardır. Güncel değer son girilen fiyat × son kurdur; son işlemden eski fiyat yerine son işlem fiyatı, 7 günden eski fiyat ya da kur "fiyat eski" olarak işaretlenir. Hesaba bağlı varlıkta alım, satış, temettü ve masraf o hesabın bakiyesine yansır; bütçedeki yatırım tahsisi ayrıdır. Tutarlar tam sayıyla hesaplanır, yarımlar sıfırdan uzağa yuvarlanır. API: `GET /api/portfolio`, `POST /api/{assets|trades}`, `PUT` ve `DELETE /api/{assets|trades}/{id}`, `POST /api/prices`, `POST /api/fx`.
+
+Senaryolar: normal aylık harcama = bu ayın beklenen düzenli geliri × kategorinin güncel oranı (seçili aydan bağımsız). Senaryo geliri = gelir × (1 − düşüş) + ek gelir; senaryo harcaması = Σ normal × (1 − kesinti). Açık varsa, bakiyesi izlenen hesapların toplamı (kart borcu düşülür, yatırım hesapları hariç) açığa bölünerek kaç ay yeteceği gösterilir. Senaryo normal planı ve bütçeyi değiştirmez. API: `POST /api/scenarios` (`rules`: `[{category_id, cut_bp}]`), `PUT` (rules verilirse tüm kurallar değişir), `DELETE /api/scenarios/{id}`.
 
 Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `Sec-Fetch-Site` farklıysa) 403 ile reddedilir.
 

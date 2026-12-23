@@ -327,3 +327,15 @@ tbody tr:last-child td { border-bottom: 0; }
   #year-close-button { white-space: nowrap; }
 }
 .carry-tag { display: inline-block; margin-left: 6px; border-radius: 20px; padding: 2px 7px; background: var(--green-soft); color: var(--green-dark); font-size: 11px; font-weight: 700; }
+.income-list { display: flex; flex-direction: column; }
+.income-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.income-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.income-row strong { font-size: 13px; }
+.status-tag.ok-tag { background: var(--green-soft); color: var(--green-dark); }
+.status-tag.muted-tag { background: #eef1ee; color: #56625a; }
+.budget-list.is-planned .bar-fill.reserved, .budget-list.is-planned .budget-amount { opacity: .85; }
+.member-income small { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.income-history { display: flex; flex-direction: column; gap: 2px; background: #f0f4f1; border-radius: 9px; padding: 10px 12px; font-size: 12px; color: #4d5e52; margin-bottom: 12px; }
+.income-history .history-title { font-weight: 700; margin-bottom: 2px; }
+.income-history .history-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.income-history[hidden] { display: none; }

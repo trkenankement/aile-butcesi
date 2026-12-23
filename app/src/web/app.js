@@ -37,7 +37,6 @@ const holdings = [
 // kişisel hedef tahsisleri ayrılır ve kalan bütçeye dahil edilmez.
 const SPENDING_BEHAVIORS = new Set(["expense", "donation"]);
 const isSpending = (category) => SPENDING_BEHAVIORS.has(category.behavior);
-const membersMonthlyIncome = () => members.filter((member) => member.active).reduce((sum, member) => sum + member.income, 0);
 
 function applySettings(data) {
   settings = data;
@@ -90,13 +89,49 @@ function transactionsForSelectedMonth() {
     .sort(compareNewestFirst);
 }
 
-// Plan ve senaryo için düzenli aylık gelir: seçili ayda "Düzenli gelir" kaydı varsa
-// gerçek kayıtlar, yoksa örnek üyelerin düzenli gelirleri kullanılır.
+// Üyenin o ay geçerli düzenli geliri (TL): gelir geçmişindeki o aya kadarki son kayıt.
+function expectedIncomeFor(member, month) {
+  const history = (settings.member_incomes || []).filter((row) => row.member_id === member.id);
+  if (!history.length) return member.active ? member.monthly_income_minor / 100 : 0;
+  const valid = history.filter((row) => row.effective_month <= month);
+  return valid.length ? valid[valid.length - 1].monthly_income_minor / 100 : 0;
+}
+// Pasif üyenin geliri ayrıldığı ayın sonrasında 0'dır (geçmişte kayıtlı); geçmiş aylar değişmez.
+const expectedIncome = (month = selectedMonth) => members.reduce((sum, member) => sum + expectedIncomeFor(member, month), 0);
+const isRegular = (transaction) => transaction.category === "Düzenli gelir";
+const recordedRegular = () => transactionsForSelectedMonth().filter((t) => t.type === "income" && isRegular(t)).reduce((sum, t) => sum + t.amount, 0);
+const yearMonths = (year) => Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, "0")}`);
+const expectedAnnualIncome = (year = planYear()) => yearMonths(year).reduce((sum, month) => sum + expectedIncome(month), 0);
+
 function regularIncomeBase() {
-  const recorded = transactionsForSelectedMonth()
-    .filter((transaction) => transaction.type === "income" && transaction.category === "Düzenli gelir")
-    .reduce((sum, transaction) => sum + transaction.amount, 0);
-  return recorded > 0 ? { amount: recorded, source: "Seçili aydaki düzenli gelir kayıtları" } : { amount: membersMonthlyIncome(), source: "Üyelerin tanımlı düzenli gelirleri" };
+  const expected = expectedIncome();
+  if (expected > 0) return { amount: expected, source: "üyelerin o ay geçerli düzenli gelirleri" };
+  return { amount: recordedRegular(), source: "üye geliri tanımlı değil; bu ay girilen düzenli gelir" };
+}
+
+// Aylık tahsis gerçekleşen gelire göre yapılır; ay içinde hiç gelir girilmediyse beklenen gelir kullanılır.
+// İçinde bulunulan ve gelecek aylarda her üye için: maaşı girildiyse girilen, girilmediyse beklenen tutar.
+// Geçmiş aylarda gelir girildiyse yalnız girilenler sayılır; hiç girilmediyse beklenen gelir kullanılır.
+// Ek gelirler her durumda üstüne eklenir.
+function budgetBase() {
+  const income = transactionsForSelectedMonth().filter((t) => t.type === "income");
+  const pastMonth = selectedMonth < (settings.today || currentDateValue()).slice(0, 7);
+  if (pastMonth) {
+    const actual = income.reduce((sum, t) => sum + t.amount, 0);
+    return actual > 0 ? { amount: actual, planned: false } : { amount: expectedIncome(), planned: true };
+  }
+  let amount = income.filter((t) => !isRegular(t)).reduce((sum, t) => sum + t.amount, 0);
+  let planned = false;
+  const counted = new Set();
+  members.forEach((member) => {
+    counted.add(member.id);
+    const regular = income.filter((t) => isRegular(t) && t.memberId === member.id).reduce((sum, t) => sum + t.amount, 0);
+    const expected = expectedIncomeFor(member, selectedMonth);
+    if (regular > 0) amount += regular;
+    else if (expected > 0) { amount += expected; planned = true; }
+  });
+  amount += income.filter((t) => isRegular(t) && !counted.has(t.memberId)).reduce((sum, t) => sum + t.amount, 0);
+  return { amount, planned };
 }
 
 function monthlyIncome() {
@@ -152,8 +187,8 @@ function rateFor(category) {
   if (frozen) return (frozen[String(category.id)] || 0) / 100;
   return category.active ? category.rate : 0;
 }
-const totalAllocated = () => categories.reduce((sum, category) => sum + monthlyIncome() * rateFor(category) / 100, 0);
-const spendableAllocated = () => categories.filter(isSpending).reduce((sum, category) => sum + monthlyIncome() * rateFor(category) / 100, 0);
+const totalAllocated = () => categories.reduce((sum, category) => sum + budgetBase().amount * rateFor(category) / 100, 0);
+const spendableAllocated = () => categories.filter(isSpending).reduce((sum, category) => sum + budgetBase().amount * rateFor(category) / 100, 0);
 const reservedAllocated = () => totalAllocated() - spendableAllocated();
 const totalSpent = () => transactionsForSelectedMonth()
   .filter((transaction) => transaction.type === "expense")
@@ -187,7 +222,7 @@ function renderBudget() {
   const list = byId("budget-list");
   list.replaceChildren();
   budgetCategories().forEach((category) => {
-    const target = monthlyIncome() * rateFor(category) / 100;
+    const target = budgetBase().amount * rateFor(category) / 100;
     const row = makeElement("div", "budget-row");
     const name = makeElement("div", "budget-name", category.name);
     name.appendChild(makeElement("span", "budget-group", category.group));
@@ -281,11 +316,11 @@ function carriedInFor(category) {
 function renderPlan() {
   const body = byId("plan-categories");
   body.replaceChildren();
-  const base = regularIncomeBase().amount;
+  const annualBase = expectedAnnualIncome();
   categories.forEach((category) => {
     const rate = rateFor(category);
     const carried = carriedInFor(category);
-    const annual = base * 12 * rate / 100 + carried;
+    const annual = annualBase * rate / 100 + carried;
     const row = document.createElement("tr");
     if (!category.active) row.classList.add("inactive-row");
     const nameCell = document.createElement("td");
@@ -373,6 +408,9 @@ function renderMembers() {
     const income = makeElement("div", "member-income");
     income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
     income.appendChild(makeElement("strong", "", formatMoney(member.income)));
+    const thisMonth = (settings.today || currentDateValue()).slice(0, 7);
+    const upcoming = (settings.member_incomes || []).find((row) => row.member_id === member.id && row.effective_month > thisMonth);
+    if (upcoming) income.appendChild(makeElement("small", "", `${formatMonth(upcoming.effective_month)} itibarıyla ${formatMoney(upcoming.monthly_income_minor / 100)}`));
     const owned = settings.accounts.filter((account) => account.owner_member_id === member.id && account.active);
     const accounts = makeElement("div", "account-tags");
     if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
@@ -562,7 +600,22 @@ function renderSummary() {
   byId("income-value").textContent = formatMoney(monthlyIncome());
   const incomeTransactions = monthTransactions.filter((transaction) => transaction.type === "income");
   const incomeMembers = new Set(incomeTransactions.map((transaction) => transaction.member));
-  byId("income-detail").textContent = `${incomeTransactions.length} kayıt · ${incomeMembers.size} üye`;
+  const expected = expectedIncome();
+  const difference = recordedRegular() - expected;
+  const futureMonth = selectedMonth > (settings.today || currentDateValue()).slice(0, 7);
+  byId("income-detail").textContent = !expected
+    ? `· ${incomeTransactions.length} kayıt · ${incomeMembers.size} üye`
+    : futureMonth || Math.abs(difference) < 0.005
+      ? `· beklenen düzenli gelir ${formatMoney(expected)}`
+      : `· düzenli gelir beklenenden ${formatMoney(Math.abs(difference))} ${difference > 0 ? "fazla" : "eksik"}`;
+  const basis = budgetBase();
+  byId("budget-note").textContent = basis.planned
+    ? (monthlyIncome() > 0
+      ? `Bazı maaşlar henüz girilmedi; hedefler girilenler ve beklenenlerle ${formatMoney(basis.amount)} gelire göre planlandı.`
+      : `Bu ay henüz gelir girilmedi; hedefler beklenen ${formatMoney(basis.amount)} gelire göre planlandı.`)
+    : "Bu ay girilen gelire göre tahsis; ek gelir de aynı oranlarla dağıtılır.";
+  byId("budget-list").classList.toggle("is-planned", basis.planned);
+  renderIncomeCheck();
   byId("expense-value").textContent = formatMoney(spent);
   byId("spent-percent").textContent = `%${allocated ? Math.round(spent / allocated * 100) : 0}`;
   byId("remaining-value").textContent = formatMoney(remaining);
@@ -577,11 +630,11 @@ function renderSummary() {
   byId("today-label").textContent = new Intl.DateTimeFormat("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()).toLocaleUpperCase("tr-TR");
   byId("plan-title").textContent = `${year} planı${yearClosed() ? " (kapatıldı)" : ""}`;
   byId("plan-source").textContent = base.source;
-  byId("annual-income").textContent = formatMoney(base.amount * 12);
+  byId("annual-income").textContent = formatMoney(expectedAnnualIncome());
   const rateTotal = categories.reduce((sum, category) => sum + rateFor(category), 0);
   byId("rate-total").textContent = `%${formatRate(rateTotal)}`;
   byId("rate-note").textContent = rateTotal < 100 ? `%${formatRate(100 - rateTotal)} dağıtılmamış` : "Oran toplamı";
-  byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + base.amount * rateFor(category) / 100 + carriedInFor(category) / 12, 0));
+  byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + expectedAnnualIncome() / 12 * rateFor(category) / 100 + carriedInFor(category) / 12, 0));
   byId("portfolio-total").textContent = formatMoney(totalInvestments());
   byId("cost-total").textContent = formatMoney(totalCost());
   renderBudget();
@@ -764,6 +817,9 @@ function openSettingsDialog(kind, row) {
   remove.textContent = row && row.used ? "Pasifleştir" : "Sil";
   if (kind === "members") {
     byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
+    byId("settings-income-from").value = row ? (settings.today || currentDateValue()).slice(0, 7) : "";
+    byId("settings-income-from-field").hidden = !row;
+    renderIncomeHistory(row);
   }
   if (kind === "accounts") {
     const owner = byId("settings-owner");
@@ -854,7 +910,12 @@ byId("settings-form").addEventListener("submit", async (event) => {
       byId("settings-income").reportValidity();
       return;
     }
-    body.monthly_income_minor = Math.round(income * 100);
+    const newIncome = Math.round(income * 100);
+    const current = id ? settings.members.find((member) => member.id === id) : null;
+    if (!current || current.monthly_income_minor !== newIncome || byId("settings-income-from").value !== (settings.today || currentDateValue()).slice(0, 7)) {
+      body.monthly_income_minor = newIncome;
+      if (id && byId("settings-income-from").value) body.income_from = byId("settings-income-from").value;
+    }
   }
   if (kind === "accounts") {
     body.kind = byId("settings-kind").value;
@@ -1021,6 +1082,65 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     saveButton.disabled = false;
   }
 });
+
+// Üye penceresinde gelir geçmişi; yanlış girilen bir ay kaldırılabilir (başlangıç hariç).
+function renderIncomeHistory(member) {
+  const box = byId("settings-income-history");
+  box.replaceChildren();
+  const history = member ? (settings.member_incomes || []).filter((row) => row.member_id === member.id) : [];
+  box.hidden = history.length < 2;
+  if (box.hidden) return;
+  box.appendChild(makeElement("span", "history-title", "Gelir geçmişi"));
+  history.forEach((row) => {
+    const line = makeElement("span", "history-row", `${row.effective_month === "2000-01" ? "Başlangıç" : formatMonth(row.effective_month)}: ${formatMoney(row.monthly_income_minor / 100)}`);
+    if (row.effective_month !== "2000-01") {
+      line.appendChild(actionButton("Kaldır", `${formatMonth(row.effective_month)} gelir kaydını kaldır`, async () => {
+        try {
+          await sendSettings("PUT", "members", member.id, { remove_income_from: row.effective_month });
+          await refreshAfterSettingsChange();
+          renderIncomeHistory(settings.members.find((m) => m.id === member.id));
+          showToast(`${formatMonth(row.effective_month)} gelir kaydı kaldırıldı.`);
+        } catch (error) {
+          showToast(error.message);
+        }
+      }, "edit-transaction history-remove"));
+    }
+    box.appendChild(line);
+  });
+}
+
+// Genel Bakış: üye bazında beklenen ve gerçekleşen gelir.
+function renderIncomeCheck() {
+  const body = byId("income-rows");
+  body.replaceChildren();
+  const monthTransactions = transactionsForSelectedMonth().filter((transaction) => transaction.type === "income");
+  const today = (settings.today || currentDateValue()).slice(0, 7);
+  let shown = 0;
+  members.forEach((member) => {
+    const expected = expectedIncomeFor(member, selectedMonth);
+    const own = monthTransactions.filter((transaction) => transaction.memberId === member.id);
+    const regular = own.filter((transaction) => transaction.category === "Düzenli gelir").reduce((sum, transaction) => sum + transaction.amount, 0);
+    const extra = own.filter((transaction) => transaction.category !== "Düzenli gelir").reduce((sum, transaction) => sum + transaction.amount, 0);
+    if (!member.active && !regular && !extra && !expected) return;
+    shown += 1;
+    const row = makeElement("div", "income-row");
+    const info = document.createElement("div");
+    info.appendChild(makeElement("strong", "", member.name));
+    const parts = [`Beklenen ${formatMoney(expected)}`];
+    if (extra) parts.push(`ek gelir ${formatMoney(extra)}`);
+    info.appendChild(makeElement("small", "", parts.join(" · ")));
+    let tag;
+    if (!expected && !regular) tag = ["Tanımsız", "status-tag muted-tag"];
+    else if (!regular) tag = selectedMonth > today ? ["Bekleniyor", "status-tag muted-tag"] : ["Girilmedi", "status-tag"];
+    else if (Math.abs(regular - expected) < 0.005) tag = ["Tam", "status-tag ok-tag"];
+    else tag = [regular > expected ? `${formatMoney(regular - expected)} fazla` : `${formatMoney(expected - regular)} eksik`, regular > expected ? "status-tag ok-tag" : "status-tag"];
+    const amount = makeElement("strong", "amount-in", formatMoney(regular));
+    const status = makeElement("span", tag[1], tag[0]);
+    row.append(info, amount, status);
+    body.appendChild(row);
+  });
+  byId("income-empty").hidden = shown > 0;
+}
 
 // ---- Yıl sonu ----
 let yearCloseRequest = 0;

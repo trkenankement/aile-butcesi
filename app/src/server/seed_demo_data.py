@@ -4,7 +4,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from server import ApiError, TRANSACTION_TYPES, database, initialize_database, validate_transaction
+from server import ApiError, TRANSACTION_TYPES, database, initialize_database, sync_member_income, validate_transaction
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATASET_PATH = PROJECT_ROOT / "sample-data" / "demo-household.json"
@@ -41,6 +41,8 @@ def seed_demo_data() -> int:
                 "ON CONFLICT(name) DO UPDATE SET monthly_income_minor = excluded.monthly_income_minor",
                 (member["name"], int(member["monthly_income"]) * 100),
             )
+            member_id = connection.execute("SELECT id FROM members WHERE name = ?", (member["name"],)).fetchone()[0]
+            sync_member_income(connection, member_id, int(member["monthly_income"]) * 100, "2000-01", True)
         account_kinds = {"Ortak banka hesabı": "ortak", "Kredi kartı": "kredi_karti", "Nakit": "nakit"}
         for name in dict.fromkeys(account for member in members for account in member["accounts"]):
             connection.execute(

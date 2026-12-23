@@ -26,7 +26,7 @@ BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite
 MAX_RESTORE_BYTES = 50 * 1024 * 1024
 EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("members", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates")
+DATA_TABLES = ("members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates")
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -236,6 +236,9 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
                 work.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})", [row[c] for c in columns])
             except sqlite3.IntegrityError:
                 raise ApiError(400, f"{table} tablosunda kurallara uymayan ya da yinelenen kayıt var") from None
+    if "member_incomes" in present:
+        work.execute("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor)"
+                     " SELECT id, ?, monthly_income_minor FROM members WHERE id NOT IN (SELECT member_id FROM member_incomes)", (FIRST_MONTH,))
     work.execute("COMMIT")
     work.execute("PRAGMA foreign_keys = ON")
     apply_migrations(work)
@@ -518,14 +521,71 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     }
 
 
+FIRST_MONTH = "2000-01"
+
+
+def clean_month(value: object, label: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", value) or not "2000-01" <= value <= "2100-12":
+        raise ApiError(400, f"{label} YYYY-AA biçiminde olmalıdır")
+    return value
+
+
 def validate_member(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
-    return {
+    values: dict[str, object] = {
         "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
         "monthly_income_minor": clean_int(payload.get("monthly_income_minor", current["monthly_income_minor"] if current else 0),
                                           "Aylık gelir", 0, MAX_AMOUNT_MINOR),
         "active": clean_active(payload, current["active"] if current else 1),
     }
+    # Gelirin hangi aydan itibaren geçerli olduğu; yeni üyede varsayılan tüm geçmiş, düzenlemede bu ay.
+    default_month = FIRST_MONTH if current is None else date.today().strftime("%Y-%m")
+    values["_income_from"] = clean_month(payload.get("income_from") or default_month, "Gelirin geçerli olduğu ay")
+    remove = payload.get("remove_income_from")
+    values["_remove_income_from"] = clean_month(remove, "Silinecek gelir ayı") if remove is not None else None
+    values["_was_active"] = bool(current["active"]) if current is not None else True
+    return values
+
+
+def next_month(month: str) -> str:
+    year, number = int(month[:4]), int(month[5:])
+    return f"{year + number // 12:04d}-{number % 12 + 1:02d}"
+
+
+def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: int, month: str, changed: bool,
+                       remove_month: str | None = None, was_active: bool = True, active: bool = True) -> None:
+    """Gelir geçmişini günceller ve üyenin bugünkü gelirini geçmişten yeniden hesaplar.
+    Pasifleştirilen üyenin geliri sonraki aydan 0 olur; böylece geçmiş ayların beklenen geliri korunur."""
+    this_month = date.today().strftime("%Y-%m")
+    if not connection.execute("SELECT 1 FROM member_incomes WHERE member_id = ?", (member_id,)).fetchone():
+        # Geçmişi olmayan üye (eski kayıt ya da eksik geri yükleme): mevcut gelir başlangıç kabul edilir.
+        current = connection.execute("SELECT monthly_income_minor FROM members WHERE id = ?", (member_id,)).fetchone()[0]
+        connection.execute("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)",
+                           (member_id, FIRST_MONTH, amount if changed else current))
+    upsert = ("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)"
+              " ON CONFLICT (member_id, effective_month) DO UPDATE SET monthly_income_minor = excluded.monthly_income_minor")
+    if remove_month is not None:
+        if remove_month == FIRST_MONTH:
+            raise ApiError(400, "Başlangıç geliri silinemez; tutarını değiştirebilirsiniz")
+        if connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month = ?", (member_id, remove_month)).rowcount == 0:
+            raise ApiError(404, "Bu ay için gelir kaydı yok")
+    if changed:
+        connection.execute(upsert, (member_id, month, amount))
+    if was_active and not active:
+        connection.execute(upsert, (member_id, next_month(this_month), 0))
+    elif active and not was_active:
+        last = connection.execute(
+            "SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND monthly_income_minor > 0"
+            " ORDER BY effective_month DESC LIMIT 1", (member_id,)).fetchone()
+        if not changed and last:
+            connection.execute(upsert, (member_id, this_month, last[0]))
+        connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month > ? AND monthly_income_minor = 0",
+                           (member_id, this_month))
+    now = connection.execute(
+        "SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND effective_month <= ? ORDER BY effective_month DESC LIMIT 1",
+        (member_id, this_month),
+    ).fetchone()
+    connection.execute("UPDATE members SET monthly_income_minor = ? WHERE id = ?", (now[0] if now else 0, member_id))
 
 
 def validate_account(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
@@ -749,6 +809,14 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
                 row["balance_minor"] = account_balance(connection, row, today)
                 row["track_balance"] = bool(row["track_balance"])
         result[key] = rows
+    result["member_incomes"] = [dict(row) for row in connection.execute(
+        "SELECT member_id, effective_month, monthly_income_minor FROM member_incomes ORDER BY member_id, effective_month")]
+    # Bugün geçerli gelir her istekte geçmişten hesaplanır (zam ayı geldiğinde kendiliğinden güncellenir).
+    this_month = today[:7]
+    for member in result["members"]:
+        valid = [row for row in result["member_incomes"] if row["member_id"] == member["id"] and row["effective_month"] <= this_month]
+        if valid:
+            member["monthly_income_minor"] = valid[-1]["monthly_income_minor"]
     result["closings"] = [dict(row) for row in connection.execute("SELECT * FROM year_closings ORDER BY year")]
     plan_rates: dict[str, dict[str, int]] = {}
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
@@ -871,6 +939,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             values = validate_transaction(connection, payload, current)
         else:
             values = RESOURCES[resource][1](connection, payload, current)
+        income_from = values.pop("_income_from", None)
+        remove_income_from = values.pop("_remove_income_from", None)
+        was_active = values.pop("_was_active", True)
         columns = list(values)
         if method == "POST":
             cursor = connection.execute(
@@ -890,11 +961,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                 )
                 connection.execute("UPDATE transactions SET recurring_id = ? WHERE id = ?", (rule_cursor.lastrowid, cursor.lastrowid))
                 result["recurring_id"] = rule_cursor.lastrowid
+            if resource == "members":
+                sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True)
             return 201, result
         extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
         connection.execute(
             f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}
         )
+        if resource == "members":
+            sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
+                               isinstance(payload, dict) and "monthly_income_minor" in payload,
+                               remove_income_from, was_active, bool(values["active"]))
         return 200, {"id": item_id}
 
     def read_json_body(self) -> object | None:

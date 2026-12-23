@@ -14,8 +14,9 @@
 | 3 Aile kasası | Hazır |
 | 4 Birikim hedefleri | Hazır |
 | 5 Benim sayfam | Hazır |
+| 6 Ağdan erişim ve giriş, 7 Paylaşım tercihi | Sırada |
 
-## Şu an neredeyiz
+## Başlangıçtaki durum (sürüm 1.2.0)
 
 | İhtiyaç | Bugün var olan | Eksik olan |
 |---|---|---|
@@ -45,8 +46,15 @@ Boyut: **K** küçük, **O** orta, **B** büyük.
 | No | Özellik | Ne göreceksiniz | Boyut |
 |---|---|---|---|
 | 6 | Evdeki ağdan erişim ve giriş | Her üyeye PIN ya da şifre; telefonlardan aynı kayıtlara erişim | B |
-| 7 | Görünürlük | Kişi kendi özel hesabını ve harcamasını diğerlerine ayrıntılı, yalnız toplam ya da kapalı gösterir | O |
+| 7 | Paylaşım tercihi | Herkesin harcama detayı aileye açık olmak zorunda değil: kişi isterse paylaşır, istemezse paylaşmaz | O |
 | 8 | Telefon arayüzü | 3-4 dokunuşla harcama girişi, sade alt menü, ana ekrana ekleme | O |
+
+**7 için notlar**
+
+- İstek (23 Aralık 2026): aile de olsa herkesin harcama detayının açık olması gerekmiyor; paylaşmak kişinin seçimi.
+- 6 olmadan uygulanamaz: bugün giriş yok, Benim Sayfam'da herkes istediği adı seçebiliyor ve İşlemler bütün kayıtları gösteriyor. Gizleme sunucuda, giriş yapan kişiye göre yapılmalı.
+- Öneri, onayınızı bekliyor: paylaşım başta kapalıdır. Kasadan yapılan harcamalar ve kasaya katkılar herkese açık kalır. Paylaşmayanın harcaması aile toplamlarında sayılır ama kalem kalem görünmez. Aynı tercih kişisel birikim, yatırım ve hedefleri de kapsar.
+- Sınırı: uygulamanın çalıştığı bilgisayardaki veritabanı ve yedek dosyalarına erişebilen kişi her şeyi okuyabilir.
 
 ### Paket 3: Günlük kullanım
 
@@ -91,7 +99,7 @@ Boyut: **K** küçük, **O** orta, **B** büyük.
 
 1. **Erişim:** yalnız bu bilgisayar, evdeki Wi-Fi'den telefonlar, yoksa ev dışından da mı? Öneri: önce evdeki Wi-Fi.
 2. **Aile kasası:** gerçek bir ortak hesap mı, evdeki nakit mi, ikisi de mi? Katkı serbest mi, eşit mi, gelire orantılı mı? Öneri: gerçek hesaplar kasa olarak işaretlenir, katkı serbest, beklenen tutar isteğe bağlı.
-3. **Gizlilik:** üyeler birbirinin kişisel harcama ve birikimini görsün mü?
+3. **Gizlilik:** karar verildi. Harcama detayını paylaşmak kişinin seçimidir (madde 7).
 4. **Dosyadan aktarma (10):** "her şey elle" kuralı buna izin versin mi? İsterseniz hangi bankalar olduğunu yazın; örnek dosyada gerçek bilgileri silin.
 
 ## Yerelde deneme

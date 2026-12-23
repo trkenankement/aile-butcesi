@@ -3,351 +3,402 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f7f3">
+  <meta name="theme-color" content="#1e293b">
   <title>Aile Bütçesi</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23206bc4'/%3E%3Cpath d='M8 15l8-7 8 7v9h-6v-6h-4v6H8z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/tabler.min.css">
   <link rel="stylesheet" href="styles.css">
+  <script src="icons.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar">
-      <a class="brand" href="#" aria-label="Aile Bütçesi ana sayfa">
-        <span class="brand-mark">a</span>
-        <span><strong>Aile Bütçesi</strong><small>Yerel aile bütçesi</small></span>
-      </a>
-      <div class="household-switch">
-        <span class="household-avatar" id="household-avatar" aria-hidden="true">A</span>
-        <span><strong id="household-name">Bizim Aile</strong><small id="household-meta">Hane bütçesi</small></span>
-        
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">
+        <span class="side-avatar" id="household-avatar" aria-hidden="true">A</span>
+        <span class="side-family"><strong id="household-name">Bizim Aile</strong><small id="household-meta">Aile bütçesi</small></span>
       </div>
-      <nav class="main-nav" aria-label="Ana menü">
-        <p class="nav-caption">MENÜ</p>
-        <button type="button" class="nav-link active" data-page="overview" aria-current="page"><span aria-hidden="true">◫</span> <span class="nav-label">Genel Bakış</span></button>
-        <button type="button" class="nav-link" data-page="transactions"><span aria-hidden="true">↕</span> <span class="nav-label">İşlemler</span></button>
-        <button type="button" class="nav-link" data-page="plan"><span aria-hidden="true">▤</span> <span class="nav-label">Yıllık Plan</span></button>
-        <button type="button" class="nav-link" data-page="investments"><span aria-hidden="true">↗</span> <span class="nav-label">Yatırımlar</span></button>
-        <button type="button" class="nav-link" data-page="members"><span aria-hidden="true">♧</span> <span class="nav-label">Üyeler ve Hesaplar</span></button>
-        <button type="button" class="nav-link" data-page="reports"><span aria-hidden="true">▥</span> <span class="nav-label">Raporlar</span></button>
-        <button type="button" class="nav-link" data-page="scenarios"><span aria-hidden="true">◇</span> <span class="nav-label">Senaryolar</span></button>
+      <nav class="main-nav" id="main-nav" aria-label="Ana menü">
+        <button type="button" class="nav-link active" data-page="overview" data-primary aria-current="page"><span data-icon="home"></span><span class="nav-label">Genel Bakış</span></button>
+        <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
+        <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
+        <button type="button" class="nav-link" data-page="plan"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
+        <button type="button" class="nav-link" data-page="reports"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
+        <button type="button" class="nav-link" data-page="scenarios"><span data-icon="arrows-split"></span><span class="nav-label">Senaryolar</span></button>
+        <button type="button" class="nav-link" data-page="members"><span data-icon="users"></span><span class="nav-label">Aile ve Hesaplar</span></button>
+        <button type="button" class="nav-more" id="nav-more" aria-expanded="false" aria-controls="main-nav"><span data-icon="dots"></span><span class="nav-label">Diğer</span></button>
       </nav>
-      <div class="sidebar-bottom">
-        <div class="local-note"><span class="status-dot"></span><span><strong>Bu bilgisayarda</strong><small>Yerel sunucu · SQLite kayıt</small></span></div>
-        <div class="profile"><span class="profile-avatar" id="profile-avatar" aria-hidden="true">·</span><span><strong id="profile-name">Kurulum sahibi</strong><small>Kurulumu yapan</small></span></div>
+      <div class="side-accounts" id="side-accounts"></div>
+      <div class="side-foot">
+        <span class="side-avatar round" id="profile-avatar" aria-hidden="true">·</span>
+        <span class="side-family"><strong id="profile-name">Kurulum sahibi</strong><small>Kayıtlar bu bilgisayarda</small></span>
       </div>
     </aside>
 
     <main class="main-content">
       <header class="topbar">
-        <div class="breadcrumbs"><span id="breadcrumb-household">Bizim Aile</span><span>/</span><strong id="breadcrumb-current">Genel Bakış</strong></div>
+        <h1 id="page-title">Genel Bakış</h1>
         <div class="top-actions">
-          <button type="button" class="demo-badge" id="setup-resume" hidden><span></span> Kurulumu tamamla</button>
-          <button type="button" class="button button-primary" id="open-transaction"><span aria-hidden="true">＋</span> İşlem ekle</button>
+          <button type="button" class="btn btn-warning btn-sm" id="setup-resume" hidden>Kurulumu tamamla</button>
+          <div class="month-nav" id="month-nav">
+            <button type="button" class="btn btn-icon" id="month-prev" aria-label="Önceki ay"><span data-icon="chevron-left"></span></button>
+            <input class="form-control" id="month-select" type="month" aria-label="Gösterilen ay">
+            <button type="button" class="btn btn-icon" id="month-next" aria-label="Sonraki ay"><span data-icon="chevron-right"></span></button>
+          </div>
+          <button type="button" class="btn btn-primary" id="open-transaction"><span data-icon="plus" class="icon-start"></span><span class="add-label">İşlem ekle</span></button>
         </div>
       </header>
 
-      <section class="page active" id="page-overview">
-        <div class="page-heading">
-          <div><p class="eyebrow" id="today-label"></p><h1>Ailenizin mali özeti</h1><p class="subtitle">Gelir, bütçe ve birikimleri tek ekrandan takip edin.</p></div>
-          <input class="month-select" id="month-select" type="month" aria-label="Gösterilen ay">
+      <section class="page active" id="page-overview" data-months>
+        <div class="card stat-strip">
+          <div class="stat"><div class="stat-label">Gelir</div><div class="stat-value" id="income-value">—</div><div class="stat-note" id="income-detail"></div></div>
+          <div class="stat"><div class="stat-label">Harcama</div><div class="stat-value" id="expense-value">—</div><div class="stat-note">Harcama bütçesinin <span id="spent-percent">—</span> kadarı</div></div>
+          <div class="stat"><div class="stat-label">Kalan bütçe</div><div class="stat-value" id="remaining-value">—</div><div class="stat-note">Harcamaya ayrılan eksi harcanan</div></div>
+          <div class="stat"><div class="stat-label">Yatırım portföyü</div><div class="stat-value" id="investment-value">—</div><div class="stat-note" id="investment-foot">Henüz varlık yok</div></div>
         </div>
 
-        <div class="metric-grid">
-          <article class="metric-card">
-            <div class="metric-top"><span class="metric-icon income-icon">↙</span><span class="metric-period">BU AY</span></div>
-            <p class="metric-label">Gerçekleşen gelir</p><strong class="metric-value" id="income-value">—</strong>
-            <div class="metric-foot"><span class="positive" aria-hidden="true">●</span> Düzenli + ek gelir <span id="income-detail"></span></div>
-          </article>
-          <article class="metric-card">
-            <div class="metric-top"><span class="metric-icon expense-icon">↗</span><span class="metric-period">BU AY</span></div>
-            <p class="metric-label">Harcamalar</p><strong class="metric-value" id="expense-value">—</strong>
-            <div class="metric-foot"><span class="neutral" aria-hidden="true">●</span> Harcanabilir bütçenin <span id="spent-percent">—</span> kadarı kullanıldı</div>
-          </article>
-          <article class="metric-card highlight-card">
-            <div class="metric-top"><span class="metric-icon pool-icon">▣</span><span class="metric-period">SANAL BÜTÇE HAVUZU</span></div>
-            <p class="metric-label">Bu ay kalan bütçe</p><strong class="metric-value" id="remaining-value">—</strong>
-            <div class="metric-foot"><span class="positive" aria-hidden="true">●</span> Harcama tahsisi − gerçekleşen harcama</div>
-          </article>
-          <article class="metric-card">
-            <div class="metric-top"><span class="metric-icon investment-icon">↗</span><span class="metric-period">ELLE GÜNCELLENİR</span></div>
-            <p class="metric-label">Yatırım portföyü</p><strong class="metric-value" id="investment-value">—</strong>
-            <div class="metric-foot"><span class="neutral" aria-hidden="true">●</span> <span id="investment-foot">Henüz varlık yok</span></div>
-          </article>
-        </div>
-
-        <div class="content-grid">
-          <section class="panel budget-panel">
-            <div class="panel-heading">
-              <div><h2>Aylık kategori bütçeleri</h2><p id="budget-note">Gelir oranlarına göre tahsis</p></div>
-              <button type="button" class="text-button" data-go="plan">Yıllık planı gör <span aria-hidden="true">→</span></button>
-            </div>
-            <div class="budget-legend"><span><i class="legend-dot planned"></i> Tahsis</span><span><i class="legend-dot spent"></i> Harcama</span><span>₺</span></div>
-            <div id="budget-list" class="budget-list"></div>
-            <button type="button" class="view-all-button" data-go="plan">Yıllık hedefleri gör <span aria-hidden="true">→</span></button>
-          </section>
-
-          <div class="right-column">
-            <section class="panel due-panel">
-              <div class="panel-heading"><div><h2>Vadesi gelen düzenli işlemler</h2><p>Gecikmiş ve önümüzdeki 7 gün · kart ödeme günleri dahil · onayınızla kaydedilir</p></div><span class="soft-pill" id="due-count"></span></div>
-              <div id="due-list"></div>
-              <p id="due-empty" class="pool-note">Önümüzdeki 7 günde vadesi gelen düzenli işlem yok.</p>
-            </section>
-            <section class="panel income-panel"><div class="panel-heading"><div><h2>Gelir kontrolü</h2><p>Üyelerin beklenen düzenli geliri ve bu ay girilen</p></div></div><div id="income-rows" class="income-list"></div><p id="income-empty" class="body-copy" hidden>Henüz üye yok.</p></section>
-            <section class="panel balance-panel">
-              <div class="panel-heading"><div><h2>Hesap bakiyeleri</h2><p id="balance-date"></p></div><button type="button" class="text-button" data-go="members">Hesaplar <span aria-hidden="true">→</span></button></div>
-              <div id="balance-list"></div>
-              <p id="balance-empty" class="pool-note">Bakiyesi izlenen hesap yok. Üyeler ve Hesaplar sayfasında bir hesabı düzenleyip "Bakiyeyi izle"yi açabilirsiniz.</p>
-              <div class="pool-summary pool-bottom" id="balance-total-row"><span>İzlenen hesapların toplamı</span><strong id="balance-total">—</strong></div>
-            </section>
-            <section class="panel pool-panel">
-              <div class="panel-heading"><div><h2>Aile bütçe havuzu</h2><p>Bu bir banka bakiyesi değildir</p></div><span class="pool-symbol">▣</span></div>
-              <div class="pool-summary"><span>Harcamalara tahsis edildi</span><strong id="pool-allocated">—</strong></div>
-              <div class="pool-track"><span id="pool-progress"></span></div>
-              <div class="pool-summary pool-bottom"><span>Harcanabilir kalan</span><strong id="pool-remaining">—</strong></div>
-              <div class="pool-summary pool-reserved"><span>Rezerv, yatırım ve hedeflere ayrıldı</span><strong id="pool-reserved">—</strong></div>
-              <div class="pool-note">Hesap ve kart bakiyelerinden ayrı, planlama amaçlı sanal havuz.</div>
+        <div class="overview-grid">
+          <div class="column">
+            <section class="card">
+              <div class="card-header"><h2 class="card-title">Harcama akışı</h2><div class="chart-legend" id="spend-legend" aria-hidden="true"></div></div>
+              <div class="card-body">
+                <p class="chart-summary" id="spend-summary"></p>
+                <div class="chart-box"><div id="spend-chart"></div><div class="chart-tooltip" id="spend-tooltip" hidden></div></div>
+              </div>
             </section>
 
-            <section class="panel scenario-card">
-              <div class="panel-heading"><div><h2>Gelir düşüşü hazırlığı</h2><p id="overview-scenario-name">Senaryo yok</p></div><span class="scenario-icon">◇</span></div>
-              <div class="scenario-highlight"><span class="scenario-status"></span><span><strong id="overview-scenario-result">Henüz senaryo yok</strong><small id="overview-scenario-detail">Gelir düşerse hangi kategorilerin kısılacağını planlayın</small></span></div>
-              <button type="button" class="text-button" data-go="scenarios">Senaryoyu incele <span aria-hidden="true">→</span></button>
+            <section class="card">
+              <div class="card-header"><h2 class="card-title">Kategori bütçeleri</h2><button type="button" class="btn btn-link btn-sm" data-go="plan">Yıllık plan</button></div>
+              <div class="budget-summary">
+                <div><span>Harcamaya ayrılan</span><strong id="pool-allocated">—</strong></div>
+                <div><span>Harcanabilir kalan</span><strong id="pool-remaining">—</strong></div>
+                <div><span>Rezerv, yatırım ve hedeflere</span><strong id="pool-reserved">—</strong></div>
+              </div>
+              <div class="progress-line" aria-hidden="true"><span id="pool-progress"></span></div>
+              <p class="card-note" id="budget-note"></p>
+              <div id="budget-list" class="budget-list"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-header"><h2 class="card-title">Son işlemler</h2><button type="button" class="btn btn-link btn-sm" data-go="transactions">Tümünü gör</button></div>
+              <div class="table-wrap"><table class="ledger"><tbody id="recent-transactions"></tbody></table></div>
+            </section>
+          </div>
+
+          <div class="column">
+            <section class="card">
+              <div class="card-header"><h2 class="card-title">Yaklaşan ödemeler</h2><span class="card-meta" id="due-count"></span></div>
+              <div class="card-list" id="due-list"></div>
+              <p id="due-empty" class="card-empty">Önümüzdeki 7 günde ödeme görünmüyor.</p>
+            </section>
+            <section class="card">
+              <div class="card-header"><h2 class="card-title">Gelir kontrolü</h2></div>
+              <div id="income-rows" class="card-list"></div>
+              <p id="income-empty" class="card-empty" hidden>Henüz üye yok.</p>
+            </section>
+            <section class="card balance-panel">
+              <div class="card-header"><h2 class="card-title">Hesap bakiyeleri</h2><span class="card-meta" id="balance-date"></span></div>
+              <div id="balance-list" class="card-list"></div>
+              <p id="balance-empty" class="card-empty">Bakiyesi izlenen hesap yok. Aile ve Hesaplar sayfasında bir hesapta "Bakiyeyi izle"yi açın.</p>
+              <div class="card-total" id="balance-total-row"><span>Toplam</span><strong id="balance-total">—</strong></div>
+            </section>
+            <section class="card">
+              <div class="card-header"><h2 class="card-title">Gelir düşerse</h2><button type="button" class="btn btn-link btn-sm" data-go="scenarios">Senaryolar</button></div>
+              <div class="card-body">
+                <p class="scenario-name" id="overview-scenario-name">Senaryo yok</p>
+                <p class="scenario-answer" id="overview-scenario-result">Henüz senaryo yok</p>
+                <p class="card-muted" id="overview-scenario-detail">Gelir düşerse hangi kategorilerin kısılacağını planlayın</p>
+              </div>
             </section>
           </div>
         </div>
+      </section>
 
-        <section class="panel transactions-panel">
-          <div class="panel-heading"><div><h2>Son işlemler</h2><p>Elle eklenen gelir ve harcamalar</p></div><button type="button" class="text-button" data-go="transactions">Tüm işlemler <span aria-hidden="true">→</span></button></div>
-          <div class="table-wrap"><table class="transactions-table"><thead><tr><th scope="col">İŞLEM</th><th scope="col">KATEGORİ</th><th scope="col">ÜYE / HESAP</th><th scope="col">TARİH</th><th scope="col" class="align-right">TUTAR</th></tr></thead><tbody id="recent-transactions"></tbody></table></div>
+      <section class="page" id="page-transactions" data-months>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title" id="transactions-heading"></h2><span class="card-meta" id="transaction-data-source">Yükleniyor</span></div>
+          <div class="table-wrap"><table class="ledger ledger-full">
+            <thead><tr><th scope="col">İşlem</th><th scope="col">Üye</th><th scope="col">Hesap</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle ve sil</span></th></tr></thead>
+            <tbody id="all-transactions"></tbody>
+          </table></div>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Tekrar eden işlemler</h2><span class="card-meta">Vadesi gelince Genel Bakış'tan onaylarsınız</span></div>
+          <div class="table-wrap"><table class="table table-vcenter"><thead><tr><th scope="col">Ad</th><th scope="col">Tür</th><th scope="col">Sıklık</th><th scope="col">Sonraki tarih</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="recurring-rows"></tbody></table></div>
         </section>
       </section>
 
-      <section class="page" id="page-transactions">
-        <div class="page-heading"><div><p class="eyebrow">KAYIT DEFTERİ</p><h1>İşlemler</h1><p class="subtitle">Gelir, gider ve hesap hareketlerini elle kaydedin.</p></div><button type="button" class="button button-primary" id="open-transaction-secondary"><span aria-hidden="true">＋</span> İşlem ekle</button></div>
-        <section class="panel"><div class="panel-heading"><div><h2 id="transactions-heading">Aralık 2026</h2><p>Elle eklenen işlemler yerel SQLite veritabanında saklanır.</p></div><span class="soft-pill" id="transaction-data-source">Yükleniyor</span></div><div class="table-wrap"><table class="transactions-table"><thead><tr><th scope="col">İŞLEM</th><th scope="col">KATEGORİ</th><th scope="col">ÜYE / HESAP</th><th scope="col">TARİH</th><th scope="col" class="align-right">TUTAR</th><th scope="col">EYLEM</th></tr></thead><tbody id="all-transactions"></tbody></table></div></section>
-        <section class="panel"><div class="panel-heading"><div><h2>Tekrar eden işlemler</h2><p>Kira, aidat, fatura, abonelik ve maaş gibi düzenli kayıtlar. Uygulama kendiliğinden kayıt atmaz; vadesi gelenleri Genel Bakış'tan kaydedersiniz.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">AD</th><th scope="col">TÜR</th><th scope="col">SIKLIK</th><th scope="col">SONRAKİ TARİH</th><th scope="col" class="align-right">TUTAR</th><th scope="col">EYLEM</th></tr></thead><tbody id="recurring-rows"></tbody></table></div></section>
-      </section>
-
-      <section class="page" id="page-plan">
-        <div class="page-heading"><div><p class="eyebrow">YILLIK BÜTÇE</p><h1 id="plan-title">Yıllık plan</h1><p class="subtitle">Yıllık gelir tahmini kategorilere yüzdelerle dağıtılır, aylık hedef eşit bölünür.</p></div><button type="button" class="button button-secondary" id="category-note">＋ Kategori ekle</button></div>
-        <div class="metric-grid compact-grid">
-          <article class="metric-card"><p class="metric-label">Beklenen yıllık gelir</p><strong class="metric-value" id="annual-income">—</strong><div class="metric-foot">12 ayın beklenen düzenli geliri · <span id="plan-source"></span></div></article>
-          <article class="metric-card"><p class="metric-label">Kategori dağılımı</p><strong class="metric-value" id="rate-total">—</strong><div class="metric-foot" id="rate-note">Oran toplamı</div></article>
-          <article class="metric-card"><p class="metric-label">Aylık planlanan tahsis</p><strong class="metric-value" id="monthly-allocation">—</strong><div class="metric-foot">Ek gelir hariç temel plan</div></article>
+      <section class="page" id="page-plan" data-months>
+        <div class="toolbar"><h2 class="toolbar-title" id="plan-title">Yıllık plan</h2><button type="button" class="btn" id="category-note"><span data-icon="plus" class="icon-start"></span>Kategori ekle</button></div>
+        <div class="card stat-strip three">
+          <div class="stat"><div class="stat-label">Beklenen yıllık gelir</div><div class="stat-value" id="annual-income">—</div><div class="stat-note">Kaynak: <span id="plan-source"></span></div></div>
+          <div class="stat"><div class="stat-label">Dağıtılan oran</div><div class="stat-value" id="rate-total">—</div><div class="stat-note" id="rate-note">Oran toplamı</div></div>
+          <div class="stat"><div class="stat-label">Aylık ayrılan</div><div class="stat-value" id="monthly-allocation">—</div><div class="stat-note">Ek gelir hariç</div></div>
         </div>
-        <section class="panel"><div class="panel-heading"><div><h2>Kategori hedefleri</h2><p>Oranları ve davranışları "Düzenle" ile değiştirebilirsiniz. Toplam %100'ü aşamaz.</p></div><span class="soft-pill">12 aya eşit bölünür</span></div><div class="table-wrap"><table><thead><tr><th scope="col">GRUP / KATEGORİ</th><th scope="col">DAVRANIŞ</th><th scope="col" class="align-right">YILLIK ORAN</th><th scope="col" class="align-right">YILLIK HEDEF</th><th scope="col" class="align-right">AYLIK HEDEF</th><th scope="col">EYLEM</th></tr></thead><tbody id="plan-categories"></tbody></table></div></section>
-        <section class="panel" id="year-close-panel" hidden><div class="panel-heading"><div><h2 id="year-close-title">Yıl sonu</h2><p id="year-close-status"></p></div><button type="button" class="button button-primary" id="year-close-button">Yılı kapat</button></div>
-          <p class="inline-notice" id="year-carried-in" hidden></p>
-          <div class="year-totals"><div><span>Gerçekleşen gelir</span><strong id="year-income">—</strong></div><div><span>Harcama ve bağış tahsisi</span><strong id="year-allocated">—</strong></div><div><span>Harcanan</span><strong id="year-spent">—</strong></div><div><span>Kalan</span><strong id="year-leftover">—</strong></div></div>
-          <p class="body-copy small-note" id="year-transfer-note"></p>
-          <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıl sonu"><table class="year-table"><thead><tr><th scope="col">KATEGORİ</th><th scope="col" class="align-right">ORAN</th><th scope="col" class="align-right">TAHSİS</th><th scope="col" class="align-right">HARCANAN</th><th scope="col" class="align-right">KALAN</th></tr></thead><tbody id="year-close-rows"></tbody></table></div>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Kategori hedefleri</h2><span class="card-meta">Yıllık hedef 12 aya eşit bölünür</span></div>
+          <div class="table-wrap"><table class="table table-vcenter"><thead><tr><th scope="col">Kategori</th><th scope="col">Davranış</th><th scope="col" class="align-right">Oran</th><th scope="col" class="align-right">Yıllık hedef</th><th scope="col" class="align-right">Aylık hedef</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="plan-categories"></tbody></table></div>
+        </section>
+        <section class="card" id="year-close-panel" hidden>
+          <div class="card-header"><h2 class="card-title" id="year-close-title">Yıl sonu</h2><button type="button" class="btn btn-primary" id="year-close-button">Yılı kapat</button></div>
+          <div class="card-body">
+            <p class="card-muted" id="year-close-status"></p>
+            <p class="notice" id="year-carried-in" hidden></p>
+            <div class="year-totals"><div><span>Gerçekleşen gelir</span><strong id="year-income">—</strong></div><div><span>Harcama ve bağış tahsisi</span><strong id="year-allocated">—</strong></div><div><span>Harcanan</span><strong id="year-spent">—</strong></div><div><span>Kalan</span><strong id="year-leftover">—</strong></div></div>
+            <p class="card-muted" id="year-transfer-note"></p>
+          </div>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıl sonu"><table class="table table-vcenter year-table"><thead><tr><th scope="col">Kategori</th><th scope="col" class="align-right">Oran</th><th scope="col" class="align-right">Tahsis</th><th scope="col" class="align-right">Harcanan</th><th scope="col" class="align-right">Kalan</th></tr></thead><tbody id="year-close-rows"></tbody></table></div>
         </section>
       </section>
 
       <section class="page" id="page-investments">
-        <div class="page-heading"><div><p class="eyebrow">VARLIKLAR</p><h1>Yatırımlar</h1><p class="subtitle">Alım, satım ve temettüyü kaydedin; kurlar Merkez Bankası'ndan, fiyatlar TEFAS, Yahoo Finance ve CoinGecko'dan alınır.</p></div><div class="heading-actions"><button type="button" class="button button-secondary" id="add-asset">＋ Varlık ekle</button><button type="button" class="button button-secondary" id="add-trade">＋ İşlem ekle</button><button type="button" class="button button-primary" id="add-price">Fiyat / kur gir</button></div></div>
-        <div class="metric-grid compact-grid">
-          <article class="metric-card"><p class="metric-label">Portföy değeri</p><strong class="metric-value" id="portfolio-total">—</strong><div class="metric-foot" id="portfolio-foot">Son fiyat ve kurlara göre</div></article>
-          <article class="metric-card"><p class="metric-label">Toplam maliyet</p><strong class="metric-value" id="cost-total">—</strong><div class="metric-foot">Ortalama maliyet, alım masrafları dahil</div></article>
-          <article class="metric-card"><p class="metric-label">Gerçekleşmemiş kâr / zarar</p><strong class="metric-value" id="unrealized-total">—</strong><div class="metric-foot" id="realized-foot">—</div></article>
+        <div class="toolbar">
+          <p class="toolbar-note">Kurlar Merkez Bankası'ndan, fiyatlar TEFAS, Yahoo Finance ve CoinGecko'dan alınır.</p>
+          <div class="toolbar-actions"><button type="button" class="btn" id="add-asset">Varlık ekle</button><button type="button" class="btn" id="add-trade">Alım / satım gir</button><button type="button" class="btn" id="add-price">Fiyat / kur gir</button></div>
         </div>
-        <section class="panel fx-panel"><div class="panel-heading"><div><h2>Kurlar ve fiyatlar</h2><p id="fx-note">Merkez Bankası döviz alış kuru ve fiyat kaynağı seçilen varlıkların fiyatı; aynı gün için elle girilen değer korunur.</p></div><div class="heading-actions"><label class="checkbox-inline"><input type="checkbox" id="fx-auto"> Her gün kendiliğinden al</label><button type="button" class="button button-secondary" id="fx-refresh">Kurları ve fiyatları şimdi al</button></div></div>
-          <div class="fx-list" id="fx-list"></div><p class="inline-notice" id="fx-error" hidden role="status"></p></section>
-        <section class="panel"><div class="panel-heading"><div><h2>Varlıklar</h2><p id="price-note">Fiyat kaynağı seçilmeyen varlığın fiyatı elle girilir; fiyatı ya da kuru 7 günden eski olan varlık işaretlenir.</p></div></div><div class="table-wrap"><table class="assets-table"><thead><tr><th scope="col">VARLIK</th><th scope="col">HESAP / SAHİP</th><th scope="col" class="align-right">ADET</th><th scope="col" class="align-right">MALİYET</th><th scope="col" class="align-right">SON DEĞER</th><th scope="col" class="align-right">FARK</th><th scope="col">EYLEM</th></tr></thead><tbody id="investment-rows"></tbody></table></div></section>
-        <section class="panel"><div class="panel-heading"><div><h2>Yatırım işlemleri</h2><p>Hesaba bağlı varlıkların işlemleri o hesabın bakiyesine yansır. Bütçedeki yatırım tahsisi ayrıdır.</p></div></div><div class="table-wrap"><table class="trades-table"><thead><tr><th scope="col">TARİH</th><th scope="col">VARLIK</th><th scope="col">İŞLEM</th><th scope="col" class="align-right">ADET × FİYAT</th><th scope="col" class="align-right">TL ETKİSİ</th><th scope="col">EYLEM</th></tr></thead><tbody id="trade-rows"></tbody></table></div></section>
-        <div class="inline-notice"><strong>Not:</strong> Acil durum rezervi ve yatırım bütçesine tahsis edilmiş tutar portföy varlığı değildir. Gerçekten alınmış varlıklar burada görünür.</div>
+        <div class="card stat-strip three">
+          <div class="stat"><div class="stat-label">Portföy değeri</div><div class="stat-value" id="portfolio-total">—</div><div class="stat-note" id="portfolio-foot">Son fiyat ve kurlara göre</div></div>
+          <div class="stat"><div class="stat-label">Toplam maliyet</div><div class="stat-value" id="cost-total">—</div><div class="stat-note">Ortalama maliyet, alım masrafı dahil</div></div>
+          <div class="stat"><div class="stat-label">Kâr / zarar (satılmamış)</div><div class="stat-value" id="unrealized-total">—</div><div class="stat-note" id="realized-foot">—</div></div>
+        </div>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Varlıklar</h2><span class="card-meta">7 günden eski fiyat işaretlenir</span></div>
+          <div class="table-wrap"><table class="table table-vcenter assets-table"><thead><tr><th scope="col">Varlık</th><th scope="col">Hesap / sahip</th><th scope="col" class="align-right">Adet</th><th scope="col" class="align-right">Maliyet</th><th scope="col" class="align-right">Son değer</th><th scope="col" class="align-right">Fark</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="investment-rows"></tbody></table></div>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Kurlar ve fiyatlar</h2><div class="card-actions"><label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" id="fx-auto"><span class="form-check-label">Her gün kendiliğinden al</span></label><button type="button" class="btn btn-sm" id="fx-refresh"><span data-icon="refresh" class="icon-start"></span>Şimdi al</button></div></div>
+          <div class="fx-list" id="fx-list"></div>
+          <p class="notice danger" id="fx-error" hidden role="status"></p>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Yatırım işlemleri</h2><span class="card-meta">Hesaba bağlı varlığın işlemi o hesabın bakiyesine yansır</span></div>
+          <div class="table-wrap"><table class="table table-vcenter trades-table"><thead><tr><th scope="col">Tarih</th><th scope="col">Varlık</th><th scope="col">İşlem</th><th scope="col" class="align-right">Adet × fiyat</th><th scope="col" class="align-right">TL etkisi</th><th scope="col"><span class="visually-hidden">Sil</span></th></tr></thead><tbody id="trade-rows"></tbody></table></div>
+        </section>
       </section>
 
       <section class="page" id="page-members">
-        <div class="page-heading"><div><p class="eyebrow">HANE</p><h1>Üyeler ve hesaplar</h1><p class="subtitle">Düzenli gelirleri, kartları ve nakit hesaplarını kişilere bağlayın.</p></div><div class="heading-actions"><button type="button" class="button button-secondary" id="family-settings">Aile ayarları</button><button type="button" class="button button-secondary" id="account-note">＋ Hesap ekle</button><button type="button" class="button button-secondary" id="member-note">＋ Üye ekle</button></div></div>
+        <div class="toolbar">
+          <p class="toolbar-note">Kullanılmış üye ve hesap silinmez, pasifleştirilir.</p>
+          <div class="toolbar-actions"><button type="button" class="btn" id="family-settings">Aile ayarları</button><button type="button" class="btn" id="account-note"><span data-icon="plus" class="icon-start"></span>Hesap ekle</button><button type="button" class="btn" id="member-note"><span data-icon="plus" class="icon-start"></span>Üye ekle</button></div>
+        </div>
         <div class="member-grid" id="member-list"></div>
-        <section class="panel"><div class="panel-heading"><div><h2>Hesaplar ve kartlar</h2><p>İşlem eklerken bu listeden seçilir. Kullanılmış hesap silinmez, pasifleştirilir.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">HESAP</th><th scope="col">TÜR</th><th scope="col">SAHİBİ</th><th scope="col">KART ÖDEME GÜNÜ</th><th scope="col" class="align-right">BAKİYE</th><th scope="col">EYLEM</th></tr></thead><tbody id="account-rows"></tbody></table></div></section>
-        <section class="panel" id="data-panel"><div class="panel-heading"><div><h2>Veri ve yedek</h2><p>Kayıtlar yalnız bu bilgisayarda durur. Yedeği ayrı bir diske ya da buluta da kopyalayın.</p></div></div>
-          <div class="data-actions"><a class="button button-secondary" id="export-json" href="/api/export" download>Dışa aktar (JSON)</a><button type="button" class="button button-secondary" id="backup-now">Şimdi yedek al</button><input type="file" id="restore-file" accept=".json,.sqlite3,.sqlite,.db" class="visually-hidden"><label class="button button-quiet file-button" for="restore-file">Dosyadan geri yükle</label></div>
-          <p class="body-copy small-note">Uygulama her gün ilk açılışta ve şema güncellemesinden önce kendiliğinden yedek alır; en yeni 30 otomatik yedek tutulur. Geri yüklemeden önce o anki veri her zaman yedeklenir.</p>
-          <div class="table-wrap"><table class="backup-table"><thead><tr><th scope="col">YEDEK</th><th scope="col">TÜR</th><th scope="col" class="align-right">BOYUT</th><th scope="col">EYLEM</th></tr></thead><tbody id="backup-rows"></tbody></table></div>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Hesaplar ve kartlar</h2></div>
+          <div class="table-wrap"><table class="table table-vcenter"><thead><tr><th scope="col">Hesap</th><th scope="col">Tür</th><th scope="col">Sahibi</th><th scope="col">Kart ödeme günü</th><th scope="col" class="align-right">Bakiye</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="account-rows"></tbody></table></div>
         </section>
-        <section class="panel"><div class="panel-heading"><div><h2>Kasa yaklaşımı</h2><p>Sanal aile bütçe havuzu ≠ gerçek banka hesabı</p></div><span class="pool-symbol">▣</span></div><p class="body-copy">Bu prototipte gelirler planlama amacıyla aile havuzunda birleştirilir. Gerçek hesap/kart seçimi işlem kaydında ayrıca yapılır. Ortak hesaba yapılan gerçek transfer gelir veya gider olarak ikinci kez sayılmaz.</p></section>
+        <section class="card" id="data-panel">
+          <div class="card-header"><h2 class="card-title">Veri ve yedek</h2></div>
+          <div class="card-body">
+            <p class="card-muted">Kayıtlar yalnız bu bilgisayarda durur. Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır; yedeği ayrı bir diske de kopyalayın.</p>
+            <div class="data-actions"><a class="btn" id="export-json" href="/api/export" download><span data-icon="download" class="icon-start"></span>Dışa aktar (JSON)</a><button type="button" class="btn" id="backup-now">Şimdi yedek al</button><input type="file" id="restore-file" accept=".json,.sqlite3,.sqlite,.db" class="visually-hidden"><label class="btn file-button" for="restore-file"><span data-icon="upload" class="icon-start"></span>Dosyadan geri yükle</label></div>
+          </div>
+          <div class="table-wrap"><table class="table table-vcenter backup-table"><thead><tr><th scope="col">Yedek</th><th scope="col">Tür</th><th scope="col" class="align-right">Boyut</th><th scope="col"><span class="visually-hidden">Eylem</span></th></tr></thead><tbody id="backup-rows"></tbody></table></div>
+        </section>
       </section>
 
       <section class="page" id="page-scenarios">
-        <div class="page-heading"><div><p class="eyebrow">PLAN B</p><h1>Gelir düşüşü senaryoları</h1><p class="subtitle">Senaryo normal planı değiştirmez; gelir düşerse hangi kategorilerin korunacağını, kısılacağını ya da duracağını gösterir.</p></div><div class="heading-actions"><label class="visually-hidden" for="scenario-select">Senaryo</label><select id="scenario-select" class="heading-select"></select><button type="button" class="button button-secondary" id="scenario-settings">Ayarlar</button><button type="button" class="button button-primary" id="scenario-new">＋ Yeni senaryo</button></div></div>
-        <section class="panel" id="scenario-panel">
-          <div class="panel-heading"><div><h2 id="scenario-title">—</h2><p id="scenario-meta"></p></div><span class="warning-pill" id="scenario-dirty" hidden>Kaydedilmedi</span></div>
+        <div class="toolbar">
+          <p class="toolbar-note">Senaryo gerçek planı değiştirmez.</p>
+          <div class="toolbar-actions"><label class="visually-hidden" for="scenario-select">Senaryo</label><select id="scenario-select" class="form-select"></select><button type="button" class="btn" id="scenario-settings">Ayarlar</button><button type="button" class="btn" id="scenario-new"><span data-icon="plus" class="icon-start"></span>Yeni senaryo</button></div>
+        </div>
+        <section class="card" id="scenario-panel">
+          <div class="card-header"><div><h2 class="card-title" id="scenario-title">—</h2><p class="card-muted" id="scenario-meta"></p></div><span class="status-tag" id="scenario-dirty" hidden>Kaydedilmedi</span></div>
           <div class="scenario-result"><div><span>Normal aylık gelir</span><strong id="scenario-base">—</strong></div><div><span>Senaryo geliri</span><strong id="scenario-income">—</strong></div><div><span>Senaryo harcaması</span><strong id="scenario-allocation">—</strong></div><div><span>Gelir-gider farkı</span><strong id="scenario-saved">—</strong></div></div>
           <p class="scenario-runway" id="scenario-runway"></p>
-          <div class="scenario-head" aria-hidden="true"><span>Kategori</span><span>Karar</span><span>Kesinti</span><span>Senaryoda</span></div>
+          <div class="scenario-head" aria-hidden="true"><span>Kategori</span><span>Karar</span><span>Kesinti %</span><span>Senaryoda</span></div>
           <div id="scenario-list" class="scenario-list"></div>
-          <div class="dialog-actions"><button type="button" class="button button-quiet" id="scenario-reset" disabled>Geri al</button><button type="button" class="button button-primary" id="scenario-save" disabled>Kararları kaydet</button></div>
+          <div class="card-footer form-actions"><button type="button" class="btn" id="scenario-reset" disabled>Geri al</button><button type="button" class="btn btn-primary" id="scenario-save" disabled>Kararları kaydet</button></div>
         </section>
-        <section class="panel" id="scenario-empty" hidden><p class="empty-state">Henüz senaryo yok. "Yeni senaryo" ile gelirin ne kadar düşeceğini ve hangi kategorilerin kısılacağını planlayın.</p></section>
+        <section class="card" id="scenario-empty" hidden><p class="card-empty">Henüz senaryo yok. "Yeni senaryo" ile gelirin ne kadar düşeceğini ve hangi kategorilerin kısılacağını planlayın.</p></section>
       </section>
 
       <section class="page" id="page-reports">
-        <div class="page-heading"><div><p class="eyebrow">YIL SONU</p><h1 id="report-title">Yıllık rapor</h1><p class="subtitle">Gelir, gider (iadeler düşülmüş), kategoriler ve üyeler; transferler sayılmaz.</p></div><div class="heading-actions"><label class="visually-hidden" for="report-year">Yıl</label><select id="report-year" class="heading-select"></select><a class="button button-secondary" id="report-csv" download hidden>CSV indir</a></div></div>
-        <div class="metric-grid">
-          <article class="metric-card"><p class="metric-label">Gelir</p><strong class="metric-value" id="report-income">—</strong><div class="metric-foot" id="report-income-foot"></div></article>
-          <article class="metric-card"><p class="metric-label">Gider</p><strong class="metric-value" id="report-expense">—</strong><div class="metric-foot" id="report-expense-foot"></div></article>
-          <article class="metric-card"><p class="metric-label">Gelir-gider farkı</p><strong class="metric-value" id="report-net">—</strong><div class="metric-foot" id="report-net-foot"></div></article>
-          <article class="metric-card"><p class="metric-label">Yatırıma giden</p><strong class="metric-value" id="report-invested">—</strong><div class="metric-foot" id="report-invested-foot"></div></article>
+        <div class="toolbar">
+          <h2 class="toolbar-title" id="report-title">Yıllık rapor</h2>
+          <div class="toolbar-actions"><label class="visually-hidden" for="report-year">Yıl</label><select id="report-year" class="form-select"></select><a class="btn" id="report-csv" download hidden><span data-icon="download" class="icon-start"></span>CSV indir</a></div>
         </div>
-        <section class="panel"><div class="panel-heading"><div><h2>Aylara göre gelir ve gider</h2><p>Çubuğun üstüne gelince ayın rakamları görünür; aynı rakamlar aşağıdaki tabloda.</p></div><div class="chart-legend" aria-hidden="true"><span><i class="swatch income"></i>Gelir</span><span><i class="swatch expense"></i>Gider</span></div></div>
-          <div class="report-chart"><div id="report-chart"></div><div class="chart-tooltip" id="report-tooltip" hidden></div></div>
-          <details class="report-details"><summary>Aylık tablo</summary><div class="table-wrap" tabindex="0" role="region" aria-label="Aylık gelir ve gider tablosu"><table class="report-table"><thead><tr><th scope="col">AY</th><th scope="col" class="align-right">GELİR</th><th scope="col" class="align-right">GİDER</th><th scope="col" class="align-right">FARK</th></tr></thead><tbody id="report-months"></tbody></table></div></details>
+        <div class="card stat-strip">
+          <div class="stat"><div class="stat-label">Gelir</div><div class="stat-value" id="report-income">—</div><div class="stat-note" id="report-income-foot"></div></div>
+          <div class="stat"><div class="stat-label">Gider</div><div class="stat-value" id="report-expense">—</div><div class="stat-note" id="report-expense-foot"></div></div>
+          <div class="stat"><div class="stat-label">Gelir-gider farkı</div><div class="stat-value" id="report-net">—</div><div class="stat-note" id="report-net-foot"></div></div>
+          <div class="stat"><div class="stat-label">Yatırıma giden</div><div class="stat-value" id="report-invested">—</div><div class="stat-note" id="report-invested-foot"></div></div>
+        </div>
+        <section class="card report-chart-card">
+          <div class="card-header"><h2 class="card-title">Aylara göre gelir ve gider</h2><div class="chart-legend" aria-hidden="true"><span><i class="swatch income"></i>Gelir</span><span><i class="swatch expense"></i>Gider</span></div></div>
+          <div class="card-body">
+            <div class="chart-box report-chart"><div id="report-chart"></div><div class="chart-tooltip" id="report-tooltip" hidden></div></div>
+            <details class="report-details"><summary>Aylık tablo</summary><div class="table-wrap" tabindex="0" role="region" aria-label="Aylık gelir ve gider tablosu"><table class="table table-vcenter report-table"><thead><tr><th scope="col">Ay</th><th scope="col" class="align-right">Gelir</th><th scope="col" class="align-right">Gider</th><th scope="col" class="align-right">Fark</th></tr></thead><tbody id="report-months"></tbody></table></div></details>
+          </div>
         </section>
-        <section class="panel"><div class="panel-heading"><div><h2>Kategoriler</h2><p id="report-plan-note">Plan, yılın gerçekleşen geliri × kategori oranıdır.</p></div></div>
-          <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıllık rapor"><table class="report-table"><thead><tr><th scope="col">KATEGORİ</th><th scope="col" class="align-right">PLAN</th><th scope="col" class="align-right">GERÇEKLEŞEN</th><th scope="col" class="align-right">FARK</th><th scope="col" class="align-right">ÖNCEKİ YIL</th><th scope="col" class="align-right">DEĞİŞİM</th></tr></thead><tbody id="report-categories"></tbody></table></div>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Kategoriler</h2><span class="card-meta">Plan: yılın geliri × kategori oranı. İadeler düşülmüş.</span></div>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıllık rapor"><table class="table table-vcenter report-table"><thead><tr><th scope="col">Kategori</th><th scope="col" class="align-right">Plan</th><th scope="col" class="align-right">Gerçekleşen</th><th scope="col" class="align-right">Fark</th><th scope="col" class="align-right">Önceki yıl</th><th scope="col" class="align-right">Değişim</th></tr></thead><tbody id="report-categories"></tbody></table></div>
         </section>
         <div class="report-grid">
-          <section class="panel"><div class="panel-heading"><div><h2>Üyeler</h2><p>Kaydı giren üyeye göre.</p></div></div>
-            <div class="table-wrap" tabindex="0" role="region" aria-label="Üyelere göre gelir ve gider"><table class="report-table"><thead><tr><th scope="col">ÜYE</th><th scope="col" class="align-right">GELİR</th><th scope="col" class="align-right">GİDER</th></tr></thead><tbody id="report-members"></tbody></table></div>
+          <section class="card">
+            <div class="card-header"><h2 class="card-title">Üyeler</h2></div>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Üyelere göre gelir ve gider"><table class="table table-vcenter report-table"><thead><tr><th scope="col">Üye</th><th scope="col" class="align-right">Gelir</th><th scope="col" class="align-right">Gider</th></tr></thead><tbody id="report-members"></tbody></table></div>
           </section>
-          <section class="panel"><div class="panel-heading"><div><h2>En büyük harcamalar</h2><p>Yılın en yüksek 5 gider kaydı.</p></div></div>
+          <section class="card">
+            <div class="card-header"><h2 class="card-title">En büyük 5 harcama</h2></div>
             <ol class="report-top" id="report-top"></ol>
           </section>
         </div>
       </section>
 
-      <footer class="app-footer"><span id="app-version">Aile Bütçesi · yerel sürüm</span><span>Kayıtlar bu bilgisayardaki SQLite dosyasında durur.</span></footer>
+      <footer class="app-footer"><span id="app-version">Aile Bütçesi · yerel sürüm</span></footer>
     </main>
   </div>
 
-  <dialog id="transaction-dialog" class="transaction-dialog" aria-labelledby="dialog-title">
+  <dialog id="transaction-dialog" class="app-dialog" aria-labelledby="dialog-title">
     <form id="transaction-form">
-      <div class="dialog-heading"><div><p class="eyebrow" id="dialog-eyebrow">YENİ KAYIT</p><h2 id="dialog-title">İşlem ekle</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Kapat">×</button></div>
-      <label>İşlem türü<select name="type" id="transaction-type"><option value="expense">Gider</option><option value="income">Gelir / ek gelir</option><option value="transfer">Hesap transferi</option><option value="refund">İade (harcamadan geri gelen)</option></select></label>
-      <div class="form-row"><label>Tutar (TL)<input id="transaction-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 1.234,56" pattern="[0-9.,\s]+" required></label><label>Tarih<input id="transaction-date" name="date" type="date" required></label></div>
-      <label id="refund-of-field" hidden>İadesi yapılan harcama (isteğe bağlı)<select id="transaction-refund-of"></select></label>
-      <label id="category-field"><span id="category-label-text">Kategori</span><select name="category" id="transaction-category"></select></label>
-      <div class="split-section" id="split-section" hidden>
-        <p class="split-title">Kategorilere bölünmüş tutar</p>
-        <div id="split-rows"></div>
-        <div class="split-footer"><button type="button" class="text-button" id="split-add">＋ Parça ekle</button><span id="split-remaining" aria-live="polite"></span></div>
+      <div class="dialog-heading"><h2 id="dialog-title">İşlem ekle</h2><button type="button" class="btn-close" id="close-dialog" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <label>İşlem türü<select name="type" id="transaction-type"><option value="expense">Gider</option><option value="income">Gelir / ek gelir</option><option value="transfer">Hesap transferi</option><option value="refund">İade (harcamadan geri gelen)</option></select></label>
+        <div class="form-row"><label>Tutar (TL)<input id="transaction-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 1.234,56" pattern="[0-9.,\s]+" required></label><label>Tarih<input id="transaction-date" name="date" type="date" required></label></div>
+        <label id="refund-of-field" hidden>İadesi yapılan harcama (isteğe bağlı)<select id="transaction-refund-of"></select></label>
+        <label id="category-field"><span id="category-label-text">Kategori</span><select name="category" id="transaction-category"></select></label>
+        <div class="split-section" id="split-section" hidden>
+          <p class="split-title">Kategorilere bölünmüş tutar</p>
+          <div id="split-rows"></div>
+          <div class="split-footer"><button type="button" class="btn btn-link btn-sm" id="split-add">Parça ekle</button><span id="split-remaining" aria-live="polite"></span></div>
+        </div>
+        <button type="button" class="btn btn-link btn-sm split-toggle" id="split-toggle">Kategorilere böl</button>
+        <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
+        <label id="target-field" hidden>Hedef hesap<select id="transaction-target" name="target_account"></select></label>
+        <p id="setup-hint" class="notice" hidden>Önce Aile ve Hesaplar sayfasından en az bir üye ve bir hesap ekleyin.</p>
+        <label>Açıklama<input id="transaction-description" name="description" maxlength="80" placeholder="Örn. Market alışverişi"></label>
+        <label id="repeat-field">Tekrarla<select id="transaction-repeat" name="repeat"><option value="none">Tekrarlanmaz</option><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>
+        <p class="dialog-note">Kart ekstresi ödemesini "Hesap transferi" olarak girin; böylece harcama iki kez sayılmaz.</p>
       </div>
-      <button type="button" class="text-button split-toggle" id="split-toggle">Kategorilere böl</button>
-      <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
-      <label id="target-field" hidden>Hedef hesap<select id="transaction-target" name="target_account"></select></label>
-      <p id="setup-hint" class="inline-notice" hidden>Önce Üyeler ve Hesaplar sayfasından en az bir üye ve bir hesap ekleyin.</p>
-      <label>Açıklama<input id="transaction-description" name="description" maxlength="80" placeholder="Örn. Market alışverişi"></label>
-      <label id="repeat-field">Tekrarla<select id="transaction-repeat" name="repeat"><option value="none">Tekrarlanmaz</option><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>
-      <p class="dialog-note">Elle eklenen işlemler bu bilgisayardaki SQLite veritabanına kaydedilir. Kredi kartı ekstre ödemesini ve hesaplar arası aktarımı "Hesap transferi" olarak girin; gider olarak iki kez sayılmaz.</p>
-      <div class="dialog-actions"><button type="button" class="button button-quiet" id="refund-from" hidden>İade gir</button><button type="button" class="button button-quiet" id="cancel-dialog">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+      <div class="dialog-actions"><button type="button" class="btn" id="refund-from" hidden>İade gir</button><span class="spacer"></span><button type="button" class="btn" id="cancel-dialog">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
     </form>
   </dialog>
 
-  <dialog id="settings-dialog" class="transaction-dialog" aria-labelledby="settings-title">
+  <dialog id="settings-dialog" class="app-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
-      <div class="dialog-heading"><div><p class="eyebrow">AYARLAR</p><h2 id="settings-title">Ekle</h2></div><button type="button" class="icon-button" id="settings-close" aria-label="Kapat">×</button></div>
-      <label>Ad<input id="settings-name" name="name" maxlength="40" required></label>
-      <div data-kind="members">
-        <label>Düzenli aylık gelir (TL)<input id="settings-income" name="income" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 47.500,00"></label>
-        <label id="settings-income-from-field">Bu gelir hangi aydan geçerli<input id="settings-income-from" name="income_from" type="month" min="2000-01" max="2100-12"></label>
-        <div class="income-history" id="settings-income-history" hidden></div>
+      <div class="dialog-heading"><h2 id="settings-title">Ekle</h2><button type="button" class="btn-close" id="settings-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <label>Ad<input id="settings-name" name="name" maxlength="40" required></label>
+        <div data-kind="members">
+          <label>Düzenli aylık gelir (TL)<input id="settings-income" name="income" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 47.500,00"></label>
+          <label id="settings-income-from-field">Bu gelir hangi aydan geçerli<input id="settings-income-from" name="income_from" type="month" min="2000-01" max="2100-12"></label>
+          <div class="income-history" id="settings-income-history" hidden></div>
+        </div>
+        <div data-kind="accounts">
+          <div class="form-row">
+            <label>Tür<select id="settings-kind" name="kind"><option value="banka">Banka hesabı</option><option value="ortak">Ortak hesap</option><option value="kredi_karti">Kredi kartı</option><option value="nakit">Nakit</option><option value="birikim">Birikim / vadeli</option><option value="yatirim">Yatırım hesabı</option></select></label>
+            <label>Sahibi<select id="settings-owner" name="owner"></select></label>
+          </div>
+          <label id="settings-payment-day-field">Son ödeme günü<input id="settings-payment-day" name="payment_day" type="number" min="1" max="31" placeholder="Örn. 15"></label>
+          <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
+          <div id="settings-balance-fields" class="form-row">
+            <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>
+            <label>Açılış tarihi<input id="settings-opening-date" name="opening_date" type="date"></label>
+          </div>
+        </div>
+        <div data-kind="recurring">
+          <p class="dialog-note" id="settings-recurring-what"></p>
+          <div class="form-row">
+            <label>Tutar (TL)<input id="settings-amount" name="amount" type="text" inputmode="decimal" autocomplete="off"></label>
+            <label>Sıklık<select id="settings-frequency" name="frequency"><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>
+          </div>
+          <div class="form-row">
+            <label>Sonraki tarih<input id="settings-next-date" name="next_date" type="date" required></label>
+            <label>Bitiş tarihi (isteğe bağlı)<input id="settings-end-date" name="end_date" type="date"></label>
+          </div>
+        </div>
+        <div data-kind="categories">
+          <div class="form-row">
+            <label>Grup<input id="settings-group" name="group" list="settings-groups" maxlength="40" required></label>
+            <label>Davranış<select id="settings-behavior" name="behavior"><option value="expense">Harcama</option><option value="donation">Bağış / gider</option><option value="reserve">Tasarruf rezervi</option><option value="investment_allocation">Yatırım tahsisi</option><option value="personal_goal">Kişisel hedef</option><option value="income">Gelir türü</option></select></label>
+          </div>
+          <datalist id="settings-groups"></datalist>
+          <label id="settings-rate-field">Yıllık oran (%)<input id="settings-rate" name="rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 12 ya da 2,5"></label>
+        </div>
+        <label id="settings-active-field" class="checkbox-label"><input id="settings-active" name="active" type="checkbox"> Etkin</label>
       </div>
-      <div data-kind="accounts">
-        <div class="form-row">
-          <label>Tür<select id="settings-kind" name="kind"><option value="banka">Banka hesabı</option><option value="ortak">Ortak hesap</option><option value="kredi_karti">Kredi kartı</option><option value="nakit">Nakit</option><option value="birikim">Birikim / vadeli</option><option value="yatirim">Yatırım hesabı</option></select></label>
-          <label>Sahibi<select id="settings-owner" name="owner"></select></label>
-        </div>
-        <label id="settings-payment-day-field">Kart ödeme günü<input id="settings-payment-day" name="payment_day" type="number" min="1" max="31" placeholder="Örn. 15"></label>
-        <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
-        <div id="settings-balance-fields" class="form-row">
-          <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>
-          <label>Açılış tarihi<input id="settings-opening-date" name="opening_date" type="date"></label>
-        </div>
-      </div>
-      <div data-kind="recurring">
-        <p class="dialog-note" id="settings-recurring-what"></p>
-        <div class="form-row">
-          <label>Tutar (TL)<input id="settings-amount" name="amount" type="text" inputmode="decimal" autocomplete="off"></label>
-          <label>Sıklık<select id="settings-frequency" name="frequency"><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>
-        </div>
-        <div class="form-row">
-          <label>Sonraki tarih<input id="settings-next-date" name="next_date" type="date" required></label>
-          <label>Bitiş tarihi (isteğe bağlı)<input id="settings-end-date" name="end_date" type="date"></label>
-        </div>
-      </div>
-      <div data-kind="categories">
-        <div class="form-row">
-          <label>Grup<input id="settings-group" name="group" list="settings-groups" maxlength="40" required></label>
-          <label>Davranış<select id="settings-behavior" name="behavior"><option value="expense">Harcama</option><option value="donation">Bağış / gider</option><option value="reserve">Tasarruf rezervi</option><option value="investment_allocation">Yatırım tahsisi</option><option value="personal_goal">Kişisel hedef</option><option value="income">Gelir türü</option></select></label>
-        </div>
-        <datalist id="settings-groups"></datalist>
-        <label id="settings-rate-field">Yıllık oran (%)<input id="settings-rate" name="rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 12 ya da 2,5"></label>
-      </div>
-      <label id="settings-active-field" class="checkbox-label"><input id="settings-active" name="active" type="checkbox"> Etkin</label>
-      <div class="dialog-actions"><button type="button" class="button button-quiet danger-text" id="settings-delete">Sil</button><span class="spacer"></span><button type="button" class="button button-quiet" id="settings-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+      <div class="dialog-actions"><button type="button" class="btn btn-ghost-danger" id="settings-delete">Sil</button><span class="spacer"></span><button type="button" class="btn" id="settings-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
     </form>
   </dialog>
 
-  <dialog id="invest-dialog" class="transaction-dialog" aria-labelledby="invest-title">
+  <dialog id="invest-dialog" class="app-dialog" aria-labelledby="invest-title">
     <form id="invest-form">
-      <div class="dialog-heading"><div><p class="eyebrow">YATIRIM</p><h2 id="invest-title">Varlık ekle</h2></div><button type="button" class="icon-button" id="invest-close" aria-label="Kapat">×</button></div>
-      <div data-mode="asset">
-        <div class="form-row"><label>Varlık adı<input id="asset-name" maxlength="40" required placeholder="Örn. BIST 30 fonu"></label><label>Sembol<input id="asset-symbol" maxlength="20" placeholder="Örn. XU030"></label></div>
-        <div class="form-row"><label>Tür<select id="asset-type"><option value="hisse">Hisse</option><option value="fon">Fon</option><option value="etf">ETF</option><option value="altin">Altın</option><option value="doviz">Döviz</option><option value="kripto">Kripto</option><option value="tahvil">Tahvil / bono</option><option value="diger">Diğer</option></select></label><label>Para birimi<select id="asset-currency"><option>TRY</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div>
-        <div class="form-row"><label>Sahibi<select id="asset-owner"></select></label><label>Bağlı hesap<select id="asset-account"></select></label></div>
-        <div class="form-row"><label>Fiyat kaynağı<select id="asset-price-source"><option value="elle">Elle girerim</option><option value="tefas">TEFAS (fon)</option><option value="yahoo">Yahoo Finance (hisse, ETF)</option><option value="coingecko">CoinGecko (kripto)</option></select></label><label id="asset-code-field">Kaynaktaki kodu<input id="asset-price-code" maxlength="80" autocomplete="off" spellcheck="false"></label></div>
-        <p class="dialog-note" id="asset-source-note"></p>
-        <label class="checkbox-label" id="asset-active-field"><input id="asset-active" type="checkbox"> Etkin</label>
+      <div class="dialog-heading"><h2 id="invest-title">Varlık ekle</h2><button type="button" class="btn-close" id="invest-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <div data-mode="asset">
+          <div class="form-row"><label>Varlık adı<input id="asset-name" maxlength="40" required placeholder="Örn. BIST 30 fonu"></label><label>Sembol<input id="asset-symbol" maxlength="20" placeholder="Örn. XU030"></label></div>
+          <div class="form-row"><label>Tür<select id="asset-type"><option value="hisse">Hisse</option><option value="fon">Fon</option><option value="etf">ETF</option><option value="altin">Altın</option><option value="doviz">Döviz</option><option value="kripto">Kripto</option><option value="tahvil">Tahvil / bono</option><option value="diger">Diğer</option></select></label><label>Para birimi<select id="asset-currency"><option>TRY</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div>
+          <div class="form-row"><label>Sahibi<select id="asset-owner"></select></label><label>Bağlı hesap<select id="asset-account"></select></label></div>
+          <div class="form-row"><label>Fiyat kaynağı<select id="asset-price-source"><option value="elle">Elle girerim</option><option value="tefas">TEFAS (fon)</option><option value="yahoo">Yahoo Finance (hisse, ETF)</option><option value="coingecko">CoinGecko (kripto)</option></select></label><label id="asset-code-field">Kaynaktaki kodu<input id="asset-price-code" maxlength="80" autocomplete="off" spellcheck="false"></label></div>
+          <p class="dialog-note" id="asset-source-note"></p>
+          <label class="checkbox-label" id="asset-active-field"><input id="asset-active" type="checkbox"> Etkin</label>
+        </div>
+        <div data-mode="trade">
+          <div class="form-row"><label>Varlık<select id="trade-asset" required></select></label><label>İşlem<select id="trade-type"><option value="buy">Alım</option><option value="sell">Satış</option><option value="dividend">Temettü / faiz</option><option value="fee">Masraf / saklama ücreti</option></select></label></div>
+          <div class="form-row"><label>Tarih<input id="trade-date" type="date" required></label><label id="trade-fx-field">Kur (1 birim = TL)<input id="trade-fx" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 32,50"></label></div>
+          <div class="form-row" id="trade-qty-row"><label>Adet<input id="trade-quantity" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,5"></label><label>Birim fiyat<input id="trade-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 104,25"></label></div>
+          <div class="form-row"><label id="trade-amount-field">Tutar<input id="trade-amount" type="text" inputmode="decimal" autocomplete="off"></label><label id="trade-fee-field">Masraf / komisyon<input id="trade-fee" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>
+          <label>Not<input id="trade-note" maxlength="80"></label>
+          <p class="dialog-note" id="trade-summary"></p>
+        </div>
+        <div data-mode="price">
+          <div class="form-row"><label>Ne girilecek<select id="price-kind"><option value="asset">Varlık fiyatı</option><option value="fx">Döviz kuru</option></select></label><label>Tarih<input id="price-date" type="date" required></label></div>
+          <label id="price-asset-field">Varlık<select id="price-asset"></select></label>
+          <label id="price-currency-field" hidden>Para birimi<select id="price-currency"><option>USD</option><option>EUR</option><option>GBP</option></select></label>
+          <label><span id="price-value-label">Birim fiyat</span><input id="price-value" type="text" inputmode="decimal" autocomplete="off" required></label>
+        </div>
+        <p class="notice danger" id="invest-error" hidden role="alert"></p>
       </div>
-      <div data-mode="trade">
-        <div class="form-row"><label>Varlık<select id="trade-asset" required></select></label><label>İşlem<select id="trade-type"><option value="buy">Alım</option><option value="sell">Satış</option><option value="dividend">Temettü / faiz</option><option value="fee">Masraf / saklama ücreti</option></select></label></div>
-        <div class="form-row"><label>Tarih<input id="trade-date" type="date" required></label><label id="trade-fx-field">Kur (1 birim = TL)<input id="trade-fx" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 32,50"></label></div>
-        <div class="form-row" id="trade-qty-row"><label>Adet<input id="trade-quantity" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,5"></label><label>Birim fiyat<input id="trade-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 104,25"></label></div>
-        <div class="form-row"><label id="trade-amount-field">Tutar<input id="trade-amount" type="text" inputmode="decimal" autocomplete="off"></label><label id="trade-fee-field">Masraf / komisyon<input id="trade-fee" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>
-        <label>Not<input id="trade-note" maxlength="80"></label>
-        <p class="dialog-note" id="trade-summary"></p>
-      </div>
-      <div data-mode="price">
-        <div class="form-row"><label>Ne girilecek<select id="price-kind"><option value="asset">Varlık fiyatı</option><option value="fx">Döviz kuru</option></select></label><label>Tarih<input id="price-date" type="date" required></label></div>
-        <label id="price-asset-field">Varlık<select id="price-asset"></select></label>
-        <label id="price-currency-field" hidden>Para birimi<select id="price-currency"><option>USD</option><option>EUR</option><option>GBP</option></select></label>
-        <label><span id="price-value-label">Birim fiyat</span><input id="price-value" type="text" inputmode="decimal" autocomplete="off" required></label>
-      </div>
-      <p class="inline-notice" id="invest-error" hidden role="alert"></p>
-      <div class="dialog-actions"><button type="button" class="button button-quiet" id="invest-delete" hidden>Sil</button><button type="button" class="button button-quiet" id="invest-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+      <div class="dialog-actions"><button type="button" class="btn btn-ghost-danger" id="invest-delete" hidden>Sil</button><span class="spacer"></span><button type="button" class="btn" id="invest-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
     </form>
   </dialog>
-  <dialog class="transaction-dialog" id="scenario-dialog" aria-labelledby="scenario-dialog-title">
+
+  <dialog class="app-dialog" id="scenario-dialog" aria-labelledby="scenario-dialog-title">
     <form id="scenario-form">
-      <div class="dialog-heading"><div><p class="eyebrow">SENARYO</p><h2 id="scenario-dialog-title">Yeni senaryo</h2></div><button type="button" class="icon-button" id="scenario-close" aria-label="Kapat">×</button></div>
-      <label>Senaryo adı<input id="scenario-name" maxlength="40" required placeholder="Örn. Bir maaş kesilirse"></label>
-      <div class="form-row"><label>Gelir düşüşü (%)<input id="scenario-drop" type="number" min="0" max="100" step="1" required></label><label>Ek aylık gelir<input id="scenario-extra" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. işsizlik maaşı"></label></div>
-      <label>Not<input id="scenario-note" maxlength="200"></label>
-      <p class="dialog-note">Kategori kararlarını senaryo sayfasındaki listeden verirsiniz. Yeni senaryoda hepsi korunur.</p>
-      <p class="inline-notice" id="scenario-error" hidden role="alert"></p>
-      <div class="dialog-actions"><button type="button" class="button button-quiet" id="scenario-delete" hidden>Sil</button><button type="button" class="button button-quiet" id="scenario-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+      <div class="dialog-heading"><h2 id="scenario-dialog-title">Yeni senaryo</h2><button type="button" class="btn-close" id="scenario-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <label>Senaryo adı<input id="scenario-name" maxlength="40" required placeholder="Örn. Bir maaş kesilirse"></label>
+        <div class="form-row"><label>Gelir düşüşü (%)<input id="scenario-drop" type="number" min="0" max="100" step="1" required></label><label>Ek aylık gelir<input id="scenario-extra" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. işsizlik maaşı"></label></div>
+        <label>Not<input id="scenario-note" maxlength="200"></label>
+        <p class="dialog-note">Kategori kararlarını senaryo sayfasındaki listeden verirsiniz. Yeni senaryoda hepsi korunur.</p>
+        <p class="notice danger" id="scenario-error" hidden role="alert"></p>
+      </div>
+      <div class="dialog-actions"><button type="button" class="btn btn-ghost-danger" id="scenario-delete" hidden>Sil</button><span class="spacer"></span><button type="button" class="btn" id="scenario-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
     </form>
   </dialog>
-  <dialog class="transaction-dialog setup-dialog" id="setup-dialog" aria-labelledby="setup-title">
+
+  <dialog class="app-dialog setup-dialog" id="setup-dialog" aria-labelledby="setup-title">
     <form id="setup-form" novalidate>
-      <div class="dialog-heading"><div><p class="eyebrow" id="setup-step-label">ADIM 1 / 4</p><h2 id="setup-title">Hoş geldiniz</h2></div><button type="button" class="icon-button" id="setup-close" aria-label="Kapat">×</button></div>
-      <div data-step="1">
-        <p class="dialog-note">Aile Bütçesi kayıtları yalnız bu bilgisayarda tutar. Birkaç adımda aileyi, üyeleri ve hesapları tanımlayalım; hepsi sonradan değiştirilebilir.</p>
-        <label>Aile adı<input id="setup-family" maxlength="40" placeholder="Örn. Yılmaz Ailesi"></label>
-        <label>Sizin adınız<input id="setup-owner" maxlength="40" placeholder="Kurulumu yapan kişi"></label>
+      <div class="dialog-heading"><h2 id="setup-title">Hoş geldiniz</h2><span class="card-meta" id="setup-step-label">1 / 4</span><button type="button" class="btn-close" id="setup-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <div data-step="1">
+          <p class="dialog-note">Kayıtlar yalnız bu bilgisayarda tutulur. Aileyi, üyeleri ve hesapları tanımlayalım; hepsi sonradan değiştirilebilir.</p>
+          <label>Aile adı<input id="setup-family" maxlength="40" placeholder="Örn. Yılmaz Ailesi"></label>
+          <label>Sizin adınız<input id="setup-owner" maxlength="40" placeholder="Kurulumu yapan kişi"></label>
+        </div>
+        <div data-step="2">
+          <p class="dialog-note">Bütçeye dahil kişileri ve düzenli aylık gelirlerini girin. Geliri olmayan üyede tutarı boş bırakın.</p>
+          <ul class="setup-existing" id="setup-members-existing"></ul>
+          <div id="setup-members"></div>
+          <button type="button" class="btn btn-link btn-sm" id="setup-add-member">Üye ekle</button>
+        </div>
+        <div data-step="3">
+          <p class="dialog-note">Harcamaların çıktığı hesapları ve kartları girin. Açılış bakiyesi girerseniz bakiye izlenir.</p>
+          <ul class="setup-existing" id="setup-accounts-existing"></ul>
+          <div id="setup-accounts"></div>
+          <button type="button" class="btn btn-link btn-sm" id="setup-add-account">Hesap ekle</button>
+        </div>
+        <div data-step="4">
+          <p class="dialog-note">Gelir, aşağıdaki oranlarla kategorilere dağıtılır. Oranları Yıllık Plan'da değiştirebilirsiniz.</p>
+          <ul class="setup-summary" id="setup-categories"></ul>
+          <p class="dialog-note">Uygulama her gün ilk açılışta yedek alır. Aile ve Hesaplar sayfasından dışa aktarıp başka bir diske de kopyalayın.</p>
+        </div>
+        <p class="notice danger" id="setup-error" hidden role="alert"></p>
       </div>
-      <div data-step="2">
-        <p class="dialog-note">Bütçeye dahil kişileri ve düzenli aylık gelirlerini girin. Geliri olmayan üye için tutarı boş bırakın.</p>
-        <ul class="setup-existing" id="setup-members-existing"></ul>
-        <div id="setup-members"></div>
-        <button type="button" class="text-button" id="setup-add-member">＋ Üye ekle</button>
-      </div>
-      <div data-step="3">
-        <p class="dialog-note">Harcamaların çıktığı hesapları ve kartları girin. Açılış bakiyesi girerseniz bakiye takip edilir; boş bırakılabilir.</p>
-        <ul class="setup-existing" id="setup-accounts-existing"></ul>
-        <div id="setup-accounts"></div>
-        <button type="button" class="text-button" id="setup-add-account">＋ Hesap ekle</button>
-      </div>
-      <div data-step="4">
-        <p class="dialog-note">Gelir, aşağıdaki oranlarla kategorilere dağıtılır. Oranları Yıllık Plan'da değiştirebilir, yeni kategori ekleyebilirsiniz.</p>
-        <ul class="setup-summary" id="setup-categories"></ul>
-        <p class="dialog-note">Uygulama her gün ilk açılışta yedek alır. Üyeler ve Hesaplar sayfasındaki "Veri ve yedek" bölümünden dışa aktarıp başka bir diske kopyalayın.</p>
-      </div>
-      <p class="inline-notice" id="setup-error" hidden role="alert"></p>
-      <div class="dialog-actions"><button type="button" class="button button-quiet" id="setup-skip">Sonra</button><button type="button" class="button button-quiet" id="setup-back">Geri</button><button type="submit" class="button button-primary" id="setup-next">İleri</button></div>
+      <div class="dialog-actions"><button type="button" class="btn" id="setup-skip">Sonra</button><span class="spacer"></span><button type="button" class="btn" id="setup-back">Geri</button><button type="submit" class="btn btn-primary" id="setup-next">İleri</button></div>
     </form>
   </dialog>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="app-toast" role="status" aria-live="polite"></div>
 </body>
 </html>

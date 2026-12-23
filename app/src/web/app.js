@@ -47,6 +47,41 @@ function applySettings(data) {
 function budgetCategories() {
   return categories.filter((category) => category.active || categorySpent(category.name) > 0);
 }
+// Kategori adından simge; yeni kategoriler de anahtar kelimeyle eşleşir.
+const CATEGORY_ICONS = [
+  [/kira|aidat|konut|ev içi|tamirat/, "home"],
+  [/mutfak|market|gıda/, "shopping-cart"],
+  [/fatura|elektrik|doğalgaz|internet|telefon/, "bolt"],
+  [/ulaşım|araç|akaryakıt|yakıt|otobüs/, "car"],
+  [/eğitim|okul|kurs|kitap/, "school"],
+  [/kedi|köpek|evcil/, "cat"],
+  [/harçlık|çocuk/, "mood-smile"],
+  [/bakım|kuaför|giyim/, "user-circle"],
+  [/tatil|eğlence|sinema|seyahat/, "beach"],
+  [/yemek|restoran|kahve/, "tools-kitchen-2"],
+  [/spor|hobi/, "barbell"],
+  [/burs|bağış|zekat|zekât|yardım/, "heart-handshake"],
+  [/sağlık|acil/, "heart-plus"],
+  [/yatırım/, "chart-line"],
+  [/hedef/, "target-arrow"],
+  [/birikim/, "pig-money"],
+  [/hediye/, "gift"],
+  [/sigorta|vergi/, "shield-check"],
+  [/abonelik/, "repeat"],
+  [/maaş|düzenli gelir/, "briefcase"],
+  [/gelir/, "coin"]
+];
+const categoryIconName = (name) => {
+  const lower = (name || "").toLocaleLowerCase("tr-TR");
+  const match = CATEGORY_ICONS.find(([pattern]) => pattern.test(lower));
+  return match ? match[1] : "tag";
+};
+function categoryBadge(name, type = "expense", refund = false) {
+  const badge = makeElement("span", `cat-icon${type === "income" || refund ? " in" : ""}`);
+  badge.appendChild(icon(type === "transfer" ? "arrows-exchange" : refund ? "arrow-back-up" : categoryIconName(name)));
+  return badge;
+}
+
 const monthNames = { oca: 1, şub: 2, mar: 3, nis: 4, may: 5, haz: 6, tem: 7, ağu: 8, eyl: 9, eki: 10, kas: 11, ara: 12 };
 const currentDate = new Date();
 let selectedMonth = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`;
@@ -172,7 +207,6 @@ async function loadPersistedTransactions() {
       type: transaction.transaction_type
     }));
     transactionsLoaded = true;
-    byId("transaction-data-source").textContent = transactions.length ? "SQLite kayıtları" : "Henüz kayıt yok";
     renderSummary();
   } catch (error) {
     transactionsLoaded = false;
@@ -188,10 +222,9 @@ function renderHousehold() {
   const household = settings.household || { name: "Bizim Aile", owner_name: "", setup_completed: true };
   byId("household-name").textContent = household.name;
   byId("household-avatar").textContent = initialOf(household.name);
-  byId("breadcrumb-household").textContent = household.name;
   const activeMembers = (settings.members || []).filter((member) => member.active).length;
   const activeAccounts = (settings.accounts || []).filter((account) => account.active).length;
-  byId("household-meta").textContent = activeMembers || activeAccounts ? `${activeMembers} üye · ${activeAccounts} hesap` : "Hane bütçesi";
+  byId("household-meta").textContent = activeMembers || activeAccounts ? `${activeMembers} üye, ${activeAccounts} hesap` : "Aile bütçesi";
   byId("profile-name").textContent = household.owner_name || "Kurulum sahibi";
   byId("profile-avatar").textContent = initialOf(household.owner_name);
   // Üye ve hesap tanımlandıysa kurulum sihirbazı gerekmez; düğme yalnız eksik kurulumda görünür.
@@ -211,7 +244,8 @@ function setupError(message) {
 function setupRow(container, fields) {
   const row = makeElement("div", "setup-row");
   fields.forEach((field) => row.appendChild(field));
-  const remove = makeElement("button", "icon-button", "×");
+  const remove = makeElement("button", "row-action danger");
+  remove.appendChild(icon("x"));
   remove.type = "button";
   remove.setAttribute("aria-label", "Satırı kaldır");
   remove.addEventListener("click", () => row.remove());
@@ -288,7 +322,7 @@ function showSetupStep(step) {
   setupStep = step;
   const wizard = setupMode === "wizard";
   document.querySelectorAll("#setup-form [data-step]").forEach((section) => { section.hidden = Number(section.dataset.step) !== step; });
-  byId("setup-step-label").textContent = wizard ? `ADIM ${step} / 4` : "AİLE";
+  byId("setup-step-label").textContent = wizard ? `${step} / 4` : "";
   byId("setup-title").textContent = !wizard ? "Aile ayarları"
     : ["Hoş geldiniz", "Aile üyeleri", "Hesaplar ve kartlar", "Bütçe oranları"][step - 1];
   byId("setup-back").hidden = !wizard || step === 1;
@@ -507,7 +541,7 @@ function renderReport() {
   byId("report-expense").textContent = money(report.expense_minor);
   byId("report-expense-foot").textContent = changeText(report.expense_minor, report.previous_expense_minor, report.previous_has_records);
   byId("report-net").textContent = formatMoneySigned(report.net_minor / 100);
-  byId("report-net").className = `metric-value ${report.net_minor < 0 ? "amount-out" : ""}`;
+  byId("report-net").className = `stat-value ${report.net_minor < 0 ? "negative" : ""}`;
   const share = report.income_minor > 0 ? Math.abs(report.net_minor / report.income_minor * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) : "";
   byId("report-net-foot").textContent = !report.income_minor ? "Bu yıl gelir kaydı yok"
     : report.net_minor >= 0 ? `Gelirin %${share} kadarı harcanmadı` : `Gelirden %${share} fazla harcandı`;
@@ -522,7 +556,7 @@ function renderReport() {
     addCell(row, money(month.income_minor), "align-right");
     addCell(row, money(month.expense_minor), "align-right");
     const net = month.income_minor - month.expense_minor;
-    addCell(row, formatMoneySigned(net / 100), `align-right ${net < 0 ? "amount-out" : ""}`);
+    addCell(row, formatMoneySigned(net / 100), `align-right ${net < 0 ? "over-text" : ""}`);
     return row;
   }));
   const categoryBody = byId("report-categories");
@@ -541,7 +575,7 @@ function renderReport() {
     addCell(row, category.planned_minor ? money(category.planned_minor) : "—", "align-right");
     addCell(row, money(category.spent_minor), "align-right");
     const diff = category.planned_minor - category.spent_minor;
-    addCell(row, category.planned_minor ? formatMoneySigned(diff / 100) : "—", `align-right ${category.planned_minor && diff < 0 ? "amount-out" : ""}`);
+    addCell(row, category.planned_minor ? formatMoneySigned(diff / 100) : "—", `align-right ${category.planned_minor && diff < 0 ? "over-text" : ""}`);
     addCell(row, category.has_previous ? money(category.previous_minor) : "—", "align-right");
     const change = category.has_previous && category.previous_minor ? (category.spent_minor - category.previous_minor) / Math.abs(category.previous_minor) * 100 : null;
     addCell(row, change === null ? "—" : `${change >= 0 ? "+" : "−"}%${Math.abs(change).toLocaleString("tr-TR", { maximumFractionDigits: 0 })}`, "align-right");
@@ -578,7 +612,7 @@ function renderReportChart(report) {
   const box = byId("report-chart");
   const ns = "http://www.w3.org/2000/svg";
   // Genişlik kutuya göre seçilir ki dar ekranda yazılar küçülmesin.
-  const width = Math.max(300, Math.min(720, Math.round(box.clientWidth || 720)));
+  const width = Math.max(300, Math.min(1200, Math.round(box.clientWidth || 720)));
   const height = width < 500 ? 200 : 230, left = width < 500 ? 52 : 64, right = 6, top = 12, bottom = 28;
   const plotW = width - left - right, plotH = height - top - bottom;
   const max = Math.max(1, ...report.months.flatMap((m) => [m.income_minor, Math.max(0, m.expense_minor)]));
@@ -613,7 +647,7 @@ function renderReportChart(report) {
     bar(center - barW - 1, month.income_minor, "bar-income");
     bar(center + 1, month.expense_minor, "bar-expense");
     el("text", { x: center, y: height - 8, "text-anchor": "middle", class: "chart-label" }, slot < 30 ? MONTH_SHORT[index].charAt(0) : MONTH_SHORT[index]);
-    const hit = el("rect", { x: left + slot * index, y: top, width: slot, height: plotH, class: "chart-hit" });
+    const hit = el("rect", { x: left + slot * index, y: top, width: slot, height: plotH, class: "chart-hit bar-hit" });
     hit.addEventListener("mouseenter", (event) => showReportTooltip(event, month, index));
     hit.addEventListener("mousemove", (event) => showReportTooltip(event, month, index));
     hit.addEventListener("mouseleave", () => { byId("report-tooltip").hidden = true; });
@@ -700,98 +734,137 @@ function addCell(row, text, className) {
 function renderBudget() {
   const list = byId("budget-list");
   list.replaceChildren();
+  const base = budgetBase().amount;
+  const groups = new Map();
   budgetCategories().forEach((category) => {
-    const target = budgetBase().amount * rateFor(category) / 100;
-    const row = makeElement("div", "budget-row");
-    const name = makeElement("div", "budget-name", category.name);
-    name.appendChild(makeElement("span", "budget-group", category.group));
-    const track = makeElement("div", "bar-track");
-    const amount = makeElement("div", "budget-amount");
-    if (isSpending(category)) {
-      const spent = categorySpent(category.name);
-      const over = spent > target;
-      const ratio = Math.max(0, target ? Math.min(100, spent / target * 100) : (spent > 0 ? 100 : 0));
-      const fill = makeElement("div", `bar-fill${over ? " over" : ratio > 80 ? " warn" : ""}`);
-      fill.style.width = `${ratio}%`;
-      track.appendChild(fill);
-      track.setAttribute("role", "img");
-      track.setAttribute("aria-label", over ? `Bütçe ${formatMoney(spent - target)} aşıldı` : `Bütçenin %${Math.round(ratio)} kadarı kullanıldı`);
-      if (over) row.classList.add("is-over");
-      amount.appendChild(makeElement("strong", over ? "over-text" : "", formatMoney(spent)));
-      amount.appendChild(document.createTextNode(` / ${formatMoney(target)}`));
-    } else {
-      const fill = makeElement("div", "bar-fill reserved");
-      fill.style.width = target ? "100%" : "0%";
-      track.appendChild(fill);
-      amount.appendChild(makeElement("strong", "", formatMoney(target)));
-      amount.appendChild(document.createTextNode(" ayrıldı"));
-    }
-    row.append(name, track, amount);
-    list.appendChild(row);
+    if (!groups.has(category.group)) groups.set(category.group, []);
+    groups.get(category.group).push(category);
+  });
+  groups.forEach((items, group) => {
+    const head = makeElement("div", "budget-head", group);
+    head.appendChild(makeElement("span", "", formatMoney(items.reduce((sum, item) => sum + base * rateFor(item) / 100, 0))));
+    list.appendChild(head);
+    items.forEach((category) => list.appendChild(budgetRow(category, base * rateFor(category) / 100)));
   });
 }
 
+function budgetRow(category, target) {
+  const row = makeElement("div", "budget-row");
+  const name = makeElement("div", "budget-name", category.name);
+  const track = makeElement("div", "bar-track");
+  const amount = makeElement("div", "budget-amount");
+  if (isSpending(category)) {
+    const spent = categorySpent(category.name);
+    const over = spent > target;
+    const ratio = Math.max(0, target ? Math.min(100, spent / target * 100) : (spent > 0 ? 100 : 0));
+    const fill = makeElement("div", `bar-fill${over ? " over" : ratio > 80 ? " warn" : ""}`);
+    fill.style.width = `${ratio}%`;
+    track.appendChild(fill);
+    track.setAttribute("role", "img");
+    track.setAttribute("aria-label", over ? `Bütçe ${formatMoney(spent - target)} aşıldı` : `Bütçenin %${Math.round(ratio)} kadarı kullanıldı`);
+    amount.appendChild(makeElement("strong", over ? "over-text" : "", formatMoney(spent)));
+    amount.appendChild(document.createTextNode(` / ${formatMoney(target)}`));
+  } else {
+    const fill = makeElement("div", "bar-fill reserved");
+    fill.style.width = target ? "100%" : "0%";
+    track.appendChild(fill);
+    amount.appendChild(makeElement("strong", "", formatMoney(target)));
+    amount.appendChild(document.createTextNode(" ayrıldı"));
+  }
+  row.append(categoryBadge(category.name), name, track, amount);
+  return row;
+}
+
+// Günlere ayrılmış hareket listesi; gün başlığında o günün gelir eksi gider farkı durur.
 function renderTransactions(targetId, limit, allowDelete = false) {
   const body = byId(targetId);
   body.replaceChildren();
   const rows = transactionsForSelectedMonth();
-  if (limit !== undefined) rows.splice(limit);
+  const columns = allowDelete ? 5 : 4;
+  if (targetId === "all-transactions" && transactionsLoaded) byId("transaction-data-source").textContent = rows.length ? `${rows.length} kayıt` : "";
   if (!rows.length) {
     const row = document.createElement("tr");
-    addCell(row, "Bu ay için işlem yok", "empty-transactions");
-    row.firstChild.colSpan = allowDelete ? 6 : 5;
+    addCell(row, `${formatMonth(selectedMonth)} için işlem yok. "İşlem ekle" ile ilk kaydı girin.`, "empty-transactions").colSpan = columns;
     body.appendChild(row);
     return;
   }
-  rows.forEach((transaction) => {
-    const row = document.createElement("tr");
-    const titleCell = document.createElement("td");
-    const titleWrap = makeElement("div", "transaction-cell");
-    const refund = isRefund(transaction);
-    const icon = makeElement("span", `transaction-icon${transaction.type === "expense" && !refund ? " outgoing" : transaction.type === "transfer" ? " transfer" : ""}`, transaction.type === "income" || refund ? "↙" : transaction.type === "transfer" ? "↔" : "↗");
-    const title = makeElement("span", "", transaction.title);
-    titleWrap.append(icon, title);
-    if (transaction.recurringId) {
-      const tag = makeElement("span", "repeat-tag", "↻");
-      tag.title = "Tekrar eden işlemden";
-      tag.setAttribute("aria-label", "Tekrar eden işlemden");
-      titleWrap.appendChild(tag);
-    }
-    if (refund) titleWrap.appendChild(makeElement("span", "kind-tag", "İade"));
-    if (transaction.splitGroup) {
-      const parts = transactions.filter((item) => item.splitGroup === transaction.splitGroup).sort((a, b) => a.id - b.id);
-      const tag = makeElement("span", "kind-tag", `Bölünmüş ${parts.indexOf(transaction) + 1}/${parts.length}`);
-      tag.title = `Toplam ${formatMoney(parts.reduce((sum, item) => sum + item.amount, 0))}`;
-      titleWrap.appendChild(tag);
-    }
-    titleCell.appendChild(titleWrap);
-    row.appendChild(titleCell);
-    addCell(row, transaction.category);
-    addCell(row, transaction.type === "transfer" && transaction.targetAccount
-      ? `${transaction.member} · ${transaction.account} → ${transaction.targetAccount}`
-      : `${transaction.member} · ${transaction.account}`);
-    addCell(row, formatDate(transaction.date));
-    const amountClass = transaction.type === "income" || refund ? "align-right amount-in" : transaction.type === "expense" ? "align-right amount-out" : "align-right amount-transfer";
-    const sign = transaction.type === "income" || refund ? "+" : transaction.type === "expense" ? "−" : "";
-    addCell(row, `${sign}${formatMoney(Math.abs(transaction.amount))}`, amountClass);
-    if (allowDelete) {
-      const actionCell = document.createElement("td");
-      if (transaction.id) {
-        const editButton = makeElement("button", "edit-transaction", "Düzenle");
-        editButton.type = "button";
-        editButton.setAttribute("aria-label", `${transaction.title} işlemini düzenle`);
-        editButton.addEventListener("click", () => openDialog(transaction));
-        actionCell.appendChild(editButton);
-        const deleteButton = makeElement("button", "delete-transaction", "Sil");
-        deleteButton.type = "button";
-        deleteButton.setAttribute("aria-label", `${transaction.title} işlemini sil`);
-        deleteButton.addEventListener("click", () => deleteTransaction(transaction));
-        actionCell.appendChild(deleteButton);
-      }
-      row.appendChild(actionCell);
-    }
-    body.appendChild(row);
+  const dayNet = new Map();
+  rows.forEach((t) => {
+    const value = t.type === "income" ? t.amount : t.type === "expense" ? -t.amount : 0;
+    dayNet.set(normalizeDate(t.date), (dayNet.get(normalizeDate(t.date)) || 0) + value);
   });
+  if (limit !== undefined) rows.splice(limit);
+  let day = null;
+  rows.forEach((transaction) => {
+    const date = normalizeDate(transaction.date);
+    if (date !== day) {
+      day = date;
+      body.appendChild(dayRow(date, dayNet.get(date), allowDelete));
+    }
+    body.appendChild(transactionRow(transaction, allowDelete));
+  });
+}
+
+const dayLabel = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", weekday: "long" });
+
+function dayRow(date, net, allowDelete) {
+  const [year, month, day] = date.split("-").map(Number);
+  const row = makeElement("tr", "day-row");
+  const label = makeElement("th", "", dayLabel.format(new Date(year, month - 1, day)));
+  label.colSpan = 3;
+  label.scope = "rowgroup";
+  const total = makeElement("th", "day-total", Math.abs(net) < 0.005 ? "" : `${net > 0 ? "+" : "−"}${formatMoney(Math.abs(net))}`);
+  row.append(label, total);
+  if (allowDelete) row.appendChild(document.createElement("th"));
+  return row;
+}
+
+function transactionRow(transaction, allowDelete) {
+  const row = makeElement("tr", "tx-row");
+  const refund = isRefund(transaction);
+  const transfer = transaction.type === "transfer";
+  const main = makeElement("td", "tx-main");
+  const cell = makeElement("div", "tx-cell");
+  const textBox = makeElement("span", "tx-text");
+  const title = makeElement("span", "tx-title");
+  title.appendChild(makeElement("span", "", transaction.title));
+  if (transaction.recurringId) {
+    const mark = makeElement("span", "repeat-tag");
+    mark.appendChild(icon("repeat"));
+    mark.title = "Tekrar eden işlemden";
+    mark.setAttribute("aria-label", "Tekrar eden işlemden");
+    title.appendChild(mark);
+  }
+  if (refund) title.appendChild(makeElement("span", "kind-tag", "İade"));
+  if (transaction.splitGroup) {
+    const parts = transactions.filter((item) => item.splitGroup === transaction.splitGroup).sort((a, b) => a.id - b.id);
+    const tag = makeElement("span", "kind-tag", `Bölünmüş ${parts.indexOf(transaction) + 1}/${parts.length}`);
+    tag.title = `Toplam ${formatMoney(parts.reduce((sum, item) => sum + item.amount, 0))}`;
+    title.appendChild(tag);
+  }
+  const account = transfer && transaction.targetAccount ? `${transaction.account} → ${transaction.targetAccount}` : transaction.account;
+  const sub = makeElement("span", "tx-sub", transfer ? "Transfer" : transaction.category);
+  sub.appendChild(makeElement("span", "tx-who", `, ${transaction.member}, ${account}`));
+  textBox.append(title, sub);
+  cell.append(categoryBadge(transaction.category, transaction.type, refund), textBox);
+  main.appendChild(cell);
+  row.appendChild(main);
+  addCell(row, transaction.member, "tx-member");
+  addCell(row, account, "tx-account");
+  const incoming = transaction.type === "income" || refund;
+  const sign = incoming ? "+" : transaction.type === "expense" ? "−" : "";
+  addCell(row, `${sign}${formatMoney(Math.abs(transaction.amount))}`, `tx-amount ${incoming ? "amount-in" : transfer ? "amount-transfer" : "amount-out"}`);
+  if (allowDelete) {
+    const actionCell = makeElement("td", "tx-actions");
+    if (transaction.id) {
+      const actions = makeElement("div", "row-actions");
+      actions.appendChild(actionButton("Düzenle", `${transaction.title} işlemini düzenle`, () => openDialog(transaction)));
+      actions.appendChild(actionButton("Sil", `${transaction.title} işlemini sil`, () => deleteTransaction(transaction)));
+      actionCell.appendChild(actions);
+    }
+    row.appendChild(actionCell);
+  }
+  return row;
 }
 
 // Önceki yılın kapanışından bu yılın yatırım tahsisine devreden tutar (TL).
@@ -851,8 +924,15 @@ function formatRate(value) {
   return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(value);
 }
 
-function actionButton(label, ariaLabel, onClick, className = "edit-transaction") {
-  const button = makeElement("button", className, label);
+const ACTION_ICONS = { "Düzenle": ["pencil", "row-action"], "Sil": ["trash", "row-action danger"] };
+
+function actionButton(label, ariaLabel, onClick, className = "text-action") {
+  const iconAction = ACTION_ICONS[label];
+  const button = makeElement("button", iconAction ? iconAction[1] : className, iconAction ? undefined : label);
+  if (iconAction) {
+    button.appendChild(icon(iconAction[0]));
+    button.title = label;
+  }
   button.type = "button";
   button.setAttribute("aria-label", ariaLabel);
   button.addEventListener("click", onClick);
@@ -1018,7 +1098,7 @@ function renderHoldings() {
     }
     if (asset.stale) valueCell.appendChild(makeElement("span", "status-tag", "fiyat eski"));
     const difference = asset.unrealized_minor;
-    addCell(row, difference === null ? "—" : `${difference >= 0 ? "+" : "−"}${formatMoney(Math.abs(difference) / 100)}`, `align-right ${difference === null ? "" : difference >= 0 ? "amount-in" : "amount-out"}`);
+    addCell(row, difference === null ? "—" : `${difference >= 0 ? "+" : "−"}${formatMoney(Math.abs(difference) / 100)}`, `align-right ${difference === null ? "" : difference >= 0 ? "amount-in" : "over-text"}`);
     const actions = document.createElement("td");
     actions.appendChild(actionButton("Düzenle", `${asset.name} varlığını düzenle`, () => openInvestDialog("asset", asset)));
     row.appendChild(actions);
@@ -1057,7 +1137,7 @@ function renderTrades() {
     addCell(row, trade.quantity_micro ? `${formatQuantity(trade.quantity_micro)} × ${formatNative(trade.price_minor, asset.currency)}` : formatNative(trade.amount_minor, asset.currency), "align-right");
     addCell(row, formatMoneySigned(trade.cash_try_minor / 100), `align-right ${trade.cash_try_minor >= 0 ? "amount-in" : "amount-out"}`);
     const actions = document.createElement("td");
-    actions.appendChild(actionButton("Sil", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını sil`, () => deleteTrade(trade, asset), "delete-transaction"));
+    actions.appendChild(actionButton("Sil", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını sil`, () => deleteTrade(trade, asset)));
     row.appendChild(actions);
     body.appendChild(row);
   });
@@ -1436,10 +1516,10 @@ function renderDue() {
     const title = makeElement("strong", "", `${item.card.name} ödemesi`);
     if (item.dueDate < today) title.appendChild(makeElement("span", "status-tag", item.missed > 1 ? `${item.missed} dönem gecikti` : "Gecikti"));
     info.appendChild(title);
-    info.appendChild(makeElement("small", "", `${formatDate(item.dueDate)} · kart ödeme günü · ${item.debt === null ? "borç izlenmiyor" : "tutar güncel borç, ekstreye göre düzeltin"}`));
+    info.appendChild(makeElement("small", "", `Son ödeme ${formatDate(item.dueDate)}. ${item.debt === null ? "Borç izlenmiyor." : "Tutar güncel borç; ekstreden kontrol edin."}`));
     const amount = makeElement("strong", "", item.debt === null ? "—" : formatMoney(item.debt));
     const actions = makeElement("div", "due-actions");
-    actions.appendChild(actionButton("Ödemeyi gir", `${item.card.name} ekstre ödemesini gir`, () => payCard(item), "button button-primary small-button"));
+    actions.appendChild(actionButton("Ödemeyi gir", `${item.card.name} ekstre ödemesini gir`, () => payCard(item), "btn btn-primary btn-sm"));
     row.append(info, amount, actions);
     list.appendChild(row);
   });
@@ -1453,8 +1533,8 @@ function renderDue() {
     info.appendChild(makeElement("small", "", `${formatDate(rule.next_date)} · ${what}`));
     const amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
     const actions = makeElement("div", "due-actions");
-    actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false), "button button-primary small-button"));
-    actions.appendChild(actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "button button-quiet small-button"));
+    actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false), "btn btn-primary btn-sm"));
+    actions.appendChild(actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm"));
     row.append(info, amount, actions);
     list.appendChild(row);
   });
@@ -1508,7 +1588,7 @@ function renderBalances() {
   byId("balance-empty").hidden = tracked.length > 0;
   byId("balance-total-row").hidden = tracked.length === 0;
   tracked.forEach((account) => {
-    const row = makeElement("div", "pool-summary balance-row");
+    const row = makeElement("div", "balance-row");
     const label = makeElement("span", "", account.name);
     label.appendChild(makeElement("small", "balance-kind", ACCOUNT_KIND_LABELS[account.kind] || account.kind));
     const balance = balanceText(account);
@@ -1674,7 +1754,7 @@ function refreshScenarioNumbers() {
   byId("scenario-allocation").textContent = formatMoney(outcome.spending);
   const gap = byId("scenario-saved");
   gap.textContent = `${outcome.gap < 0 ? "Açık " : "Fazla "}${formatMoney(Math.abs(outcome.gap))}`;
-  gap.className = outcome.gap < 0 ? "amount-out" : "amount-in";
+  gap.className = outcome.gap < 0 ? "over-text" : "amount-in";
   byId("scenario-runway").textContent = runwayText(outcome.gap);
   const dirty = scenarioDirty();
   byId("scenario-dirty").hidden = !dirty;
@@ -1807,10 +1887,10 @@ function renderSummary() {
   const difference = recordedRegular() - expected;
   const futureMonth = selectedMonth > (settings.today || currentDateValue()).slice(0, 7);
   byId("income-detail").textContent = !expected
-    ? `· ${incomeTransactions.length} kayıt · ${incomeMembers.size} üye`
+    ? `${incomeTransactions.length} kayıt, ${incomeMembers.size} üye`
     : futureMonth || Math.abs(difference) < 0.005
-      ? `· beklenen düzenli gelir ${formatMoney(expected)}`
-      : `· düzenli gelir beklenenden ${formatMoney(Math.abs(difference))} ${difference > 0 ? "fazla" : "eksik"}`;
+      ? `Beklenen düzenli gelir ${formatMoney(expected)}`
+      : `Düzenli gelir beklenenden ${formatMoney(Math.abs(difference))} ${difference > 0 ? "fazla" : "eksik"}`;
   const basis = budgetBase();
   byId("budget-note").textContent = basis.planned
     ? (monthlyIncome() > 0
@@ -1830,7 +1910,6 @@ function renderSummary() {
   byId("pool-progress").style.width = `${allocated ? Math.max(0, Math.min(100, spent / allocated * 100)) : 0}%`;
   byId("month-select").value = selectedMonth;
   byId("transactions-heading").textContent = formatMonth(selectedMonth);
-  byId("today-label").textContent = new Intl.DateTimeFormat("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()).toLocaleUpperCase("tr-TR");
   byId("plan-title").textContent = `${year} planı${yearClosed() ? " (kapatıldı)" : ""}`;
   byId("plan-source").textContent = base.source;
   byId("annual-income").textContent = formatMoney(expectedAnnualIncome());
@@ -1851,8 +1930,202 @@ function renderSummary() {
   renderDue();
   renderRecurring();
   renderScenario();
+  renderSideAccounts();
+  renderSpendChart();
   if (reportPageActive()) loadReport();
 }
+
+// ---- Yan menüdeki hesap defteri ----
+const SIDE_GROUPS = [
+  ["Banka ve nakit", ["ortak", "banka", "nakit"]],
+  ["Kredi kartları", ["kredi_karti"]],
+  ["Birikim ve yatırım", ["birikim", "yatirim"]]
+];
+const wholeMoney = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
+
+function sideAccount(name, value, title, onClick) {
+  const button = makeElement("button", "side-account");
+  button.type = "button";
+  button.title = title;
+  button.append(makeElement("span", "", name), makeElement("span", value !== null && value < 0 ? "negative" : "", value === null ? "—" : wholeMoney.format(value)));
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+// Bakiyesi izlenen hesaplar ve portföyün güncel değeri; alttaki toplam kart borcunu düşer.
+function renderSideAccounts() {
+  const box = byId("side-accounts");
+  box.replaceChildren();
+  let net = 0;
+  let counted = false;
+  SIDE_GROUPS.forEach(([title, kinds]) => {
+    const rows = settings.accounts.filter((account) => account.active && kinds.includes(account.kind));
+    const portfolio = kinds.includes("yatirim") ? totalInvestments() : 0;
+    if (!rows.length && !portfolio) return;
+    const tracked = rows.filter((account) => account.track_balance);
+    const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100 + portfolio;
+    const group = makeElement("div", "side-group");
+    const head = makeElement("div", "side-group-head", title);
+    if (tracked.length || portfolio) {
+      head.appendChild(makeElement("span", total < 0 ? "negative" : "", wholeMoney.format(total)));
+      net += total;
+      counted = true;
+    }
+    group.appendChild(head);
+    rows.forEach((account) => {
+      const value = account.track_balance ? account.balance_minor / 100 : null;
+      group.appendChild(sideAccount(account.name, value, value === null ? `${account.name}: bakiye izlenmiyor` : `${account.name}: ${formatMoney(value)}`, () => showPage("members")));
+    });
+    if (portfolio) group.appendChild(sideAccount("Yatırım portföyü", portfolio, `Güncel değer ${formatMoney(portfolio)}`, () => showPage("investments")));
+    box.appendChild(group);
+  });
+  if (!counted) return;
+  const total = makeElement("div", "side-total", "Net varlık");
+  total.appendChild(makeElement("span", net < 0 ? "negative" : "", wholeMoney.format(net)));
+  box.appendChild(total);
+}
+
+// ---- Harcama akışı grafiği: seçili ayın birikimli harcaması ve önceki ay ----
+const monthShift = (month, step) => {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number - 1 + step, 1)).toISOString().slice(0, 7);
+};
+const daysIn = (month) => {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number, 0)).getUTCDate();
+};
+const monthWord = (month) => formatMonth(month).split(" ")[0];
+const expensesIn = (month) => transactions.filter((t) => t.type === "expense" && t.date.slice(0, 7) === month);
+
+function cumulativeSpend(month, lastDay) {
+  const days = new Array(lastDay).fill(0);
+  expensesIn(month).forEach((t) => {
+    const day = Number(t.date.slice(8, 10));
+    if (day <= lastDay) days[day - 1] += t.amount;
+  });
+  let total = 0;
+  return days.map((value) => (total += value));
+}
+
+let spendChartWidth = 0;
+
+function renderSpendChart() {
+  const box = byId("spend-chart");
+  const summary = byId("spend-summary");
+  const legend = byId("spend-legend");
+  const tip = byId("spend-tooltip");
+  tip.hidden = true;
+  const today = settings.today || currentDateValue();
+  const month = selectedMonth;
+  const before = monthShift(month, -1);
+  const current = month === today.slice(0, 7);
+  // İçinde bulunulan ayda çizgi bugüne (ileri tarihli kayıt varsa onun gününe) kadar gelir.
+  const upto = current ? Math.max(Number(today.slice(8, 10)), ...expensesIn(month).map((t) => Number(t.date.slice(8, 10))))
+    : month > today.slice(0, 7) && !expensesIn(month).length ? 0 : daysIn(month);
+  const now = cumulativeSpend(month, upto);
+  const previous = cumulativeSpend(before, daysIn(before));
+  const hasNow = expensesIn(month).length > 0;
+  const hasBefore = expensesIn(before).length > 0;
+  if (!hasNow && !hasBefore) {
+    summary.textContent = "Bu ay ve önceki ay için harcama kaydı yok.";
+    legend.replaceChildren();
+    box.replaceChildren();
+    return;
+  }
+  const total = now.length ? now[now.length - 1] : 0;
+  const sameDay = previous.length ? previous[Math.min(upto, previous.length) - 1] || 0 : 0;
+  const strong = makeElement("strong", "", formatMoney(total));
+  if (current) {
+    summary.replaceChildren(`${monthWord(month)} ayında şu ana kadar `, strong, hasBefore ? ` harcandı; ${monthWord(before)} ayının aynı gününde ${formatMoney(sameDay)} idi.` : " harcandı.");
+  } else {
+    summary.replaceChildren(`${monthWord(month)} ayında `, strong, hasBefore ? ` harcandı; ${monthWord(before)} ayında ${formatMoney(previous[previous.length - 1])}.` : " harcandı.");
+  }
+  const budget = spendableAllocated();
+  const key = (cls, label) => {
+    const item = makeElement("span");
+    item.append(makeElement("i", `swatch line ${cls}`), label);
+    return item;
+  };
+  legend.replaceChildren(key("", monthWord(month)), ...(hasBefore ? [key("context", monthWord(before))] : []), ...(budget > 0 ? [key("limit", "Harcama bütçesi")] : []));
+
+  const ns = "http://www.w3.org/2000/svg";
+  const width = Math.max(300, Math.min(960, Math.round(box.clientWidth || 720)));
+  spendChartWidth = width;
+  const height = width < 500 ? 180 : 220, left = width < 500 ? 52 : 62, right = 10, top = 8, bottom = 22;
+  const plotW = width - left - right, plotH = height - top - bottom;
+  const span = Math.max(daysIn(month), daysIn(before));
+  const max = Math.max(1, budget, ...now, ...previous);
+  const step = niceStep(max * 100 / 4) / 100;
+  const ceiling = Math.ceil(max / step) * step;
+  const x = (day) => left + (day - 1) / (span - 1) * plotW;
+  const y = (value) => top + plotH - Math.max(0, value) / ceiling * plotH;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", summary.textContent);
+  const el = (tag, attrs, text) => {
+    const node = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([name, value]) => node.setAttribute(name, value));
+    if (text !== undefined) node.textContent = text;
+    svg.appendChild(node);
+    return node;
+  };
+  for (let value = 0; value <= ceiling + step / 2; value += step) {
+    el("line", { x1: left, x2: width - right, y1: y(value), y2: y(value), class: value === 0 ? "chart-axis" : "chart-grid" });
+    el("text", { x: left - 8, y: y(value) + 4, "text-anchor": "end", class: "chart-label" }, compactMoney(value * 100));
+  }
+  [1, 5, 10, 15, 20, 25, span].forEach((day) => {
+    el("text", { x: x(day), y: height - 6, "text-anchor": day === span ? "end" : "middle", class: "chart-label" }, String(day));
+  });
+  const line = (values) => values.map((value, index) => `${index ? "L" : "M"}${x(index + 1).toFixed(1)},${y(value).toFixed(1)}`).join("");
+  if (hasBefore) el("path", { d: line(previous), class: "line-before" });
+  if (budget > 0) el("line", { x1: left, x2: width - right, y1: y(budget), y2: y(budget), class: "line-limit" });
+  if (now.length) {
+    el("path", { d: `${line(now)}L${x(now.length).toFixed(1)},${y(0)}L${x(1)},${y(0)}Z`, class: "area-now" });
+    el("path", { d: line(now), class: "line-now" });
+    el("circle", { cx: x(now.length), cy: y(total), r: 4, class: "dot-now" });
+  }
+  const cross = el("line", { y1: top, y2: top + plotH, class: "crosshair", visibility: "hidden" });
+  const dotBefore = el("circle", { r: 4, class: "dot-before", visibility: "hidden" });
+  const dotNow = el("circle", { r: 4, class: "dot-now", visibility: "hidden" });
+  const hit = el("rect", { x: left, y: top, width: plotW, height: plotH, class: "chart-hit" });
+  const hide = () => {
+    tip.hidden = true;
+    [cross, dotBefore, dotNow].forEach((node) => node.setAttribute("visibility", "hidden"));
+  };
+  hit.addEventListener("pointerleave", hide);
+  hit.addEventListener("pointermove", (event) => {
+    const bounds = svg.getBoundingClientRect();
+    const px = (event.clientX - bounds.left) * width / bounds.width;
+    const day = Math.max(1, Math.min(span, Math.round((px - left) / plotW * (span - 1)) + 1));
+    const lines = [makeElement("strong", "", `${day}. gün`)];
+    cross.setAttribute("x1", x(day));
+    cross.setAttribute("x2", x(day));
+    cross.setAttribute("visibility", "visible");
+    [[dotNow, now, month], [dotBefore, hasBefore ? previous : [], before]].forEach(([dot, values, name]) => {
+      const value = values[day - 1];
+      dot.setAttribute("visibility", value === undefined ? "hidden" : "visible");
+      if (value === undefined) return;
+      dot.setAttribute("cx", x(day));
+      dot.setAttribute("cy", y(value));
+      lines.push(makeElement("span", "", `${monthWord(name)}: ${formatMoney(value)}`));
+    });
+    if (budget > 0) lines.push(makeElement("span", "", `Bütçe: ${formatMoney(budget)}`));
+    tip.replaceChildren(...lines);
+    tip.hidden = false;
+    const panel = box.parentElement.getBoundingClientRect();
+    const offset = event.clientX - panel.left;
+    tip.style.left = `${offset + 14 + tip.offsetWidth > panel.width ? Math.max(0, offset - tip.offsetWidth - 14) : offset + 14}px`;
+    tip.style.top = `${Math.max(0, event.clientY - panel.top - 20)}px`;
+  });
+  box.replaceChildren(svg);
+}
+
+new ResizeObserver((entries) => {
+  const width = Math.round(entries[0].contentRect.width);
+  if (!width || Math.abs(width - spendChartWidth) < 24 || !settings.household) return;
+  renderSpendChart();
+}).observe(document.getElementById("spend-chart"));
 
 function showToast(message) {
   const toast = byId("toast");
@@ -1868,7 +2141,6 @@ function resetForm() {
   populateFormOptions();
   byId("transaction-date").value = currentDateValue();
   byId("dialog-title").textContent = "İşlem ekle";
-  byId("dialog-eyebrow").textContent = "YENİ KAYIT";
   byId("transaction-amount").setCustomValidity("");
   byId("repeat-field").hidden = false;
   byId("refund-from").hidden = true;
@@ -1884,7 +2156,6 @@ function openDialog(transaction) {
   if (transaction && transaction.id) {
     editingId = transaction.id;
     byId("dialog-title").textContent = "İşlemi düzenle";
-    byId("dialog-eyebrow").textContent = "KAYIT DÜZENLEME";
     byId("repeat-field").hidden = true;
     const formType = isRefund(transaction) ? "refund" : transaction.type;
     byId("transaction-type").value = formType;
@@ -1942,6 +2213,19 @@ function optionsFor(rows, keepId, label) {
   return rows.filter((row) => row.active || row.id === keepId).map((row) => new Option(label(row), String(row.id)));
 }
 
+// Hesaplar türlerine göre gruplanır.
+function addAccountOptions(select, keepId) {
+  Object.entries(ACCOUNT_KIND_LABELS).forEach(([kind, label]) => {
+    const rows = settings.accounts.filter((account) => account.kind === kind);
+    const options = optionsFor(rows, keepId, (account) => account.name);
+    if (!options.length) return;
+    const group = document.createElement("optgroup");
+    group.label = label;
+    group.append(...options);
+    select.appendChild(group);
+  });
+}
+
 function applyTypeToForm(type, selectedCategoryId, transaction) {
   const categorySelect = byId("transaction-category");
   categorySelect.replaceChildren();
@@ -1952,8 +2236,7 @@ function applyTypeToForm(type, selectedCategoryId, transaction) {
   if (type === "refund") fillRefundOptions(transaction ? transaction.refundOf : null, transaction ? transaction.id : null);
   byId("repeat-field").hidden = Boolean(editingId) || type === "refund" || splitActive;
   if (type === "expense" || type === "refund") {
-    optionsFor(settings.categories.filter((c) => SPENDING_BEHAVIORS.has(c.behavior)), keep, (c) => `${c.name} · ${c.group_name}`)
-      .forEach((option) => categorySelect.add(option));
+    addExpenseCategories(categorySelect, keep);
   } else if (type === "income") {
     optionsFor(settings.categories.filter((c) => c.behavior === "income"), keep, (c) => c.name)
       .forEach((option) => categorySelect.add(option));
@@ -1976,8 +2259,19 @@ function applyTypeToForm(type, selectedCategoryId, transaction) {
 // --- Bölünmüş işlem ve iade ---
 let splitActive = false;
 
-function expenseCategoryOptions(keepId) {
-  return optionsFor(settings.categories.filter((c) => SPENDING_BEHAVIORS.has(c.behavior)), keepId, (c) => `${c.name} · ${c.group_name}`);
+// Harcama kategorileri grup başlıklarıyla listelenir.
+function addExpenseCategories(select, keepId) {
+  const groups = new Map();
+  settings.categories.filter((c) => SPENDING_BEHAVIORS.has(c.behavior) && (c.active || c.id === keepId)).forEach((category) => {
+    if (!groups.has(category.group_name)) groups.set(category.group_name, []);
+    groups.get(category.group_name).push(category);
+  });
+  groups.forEach((items, name) => {
+    const group = document.createElement("optgroup");
+    group.label = name;
+    items.forEach((category) => group.appendChild(new Option(category.name, String(category.id))));
+    select.appendChild(group);
+  });
 }
 
 function addSplitRow(categoryId, amount) {
@@ -1986,7 +2280,7 @@ function addSplitRow(categoryId, amount) {
   const select = document.createElement("select");
   select.className = "split-category";
   select.setAttribute("aria-label", `${index}. parça kategorisi`);
-  expenseCategoryOptions(categoryId).forEach((option) => select.add(option));
+  addExpenseCategories(select, categoryId);
   if (categoryId) select.value = String(categoryId);
   else select.selectedIndex = -1;
   const input = document.createElement("input");
@@ -1997,7 +2291,8 @@ function addSplitRow(categoryId, amount) {
   input.setAttribute("aria-label", `${index}. parça tutarı`);
   if (amount) input.value = formatSigned(amount);
   input.addEventListener("input", updateSplitRemaining);
-  const remove = makeElement("button", "icon-button split-remove", "×");
+  const remove = makeElement("button", "row-action danger split-remove");
+  remove.appendChild(icon("x"));
   remove.type = "button";
   remove.setAttribute("aria-label", `${index}. parçayı kaldır`);
   remove.addEventListener("click", () => {
@@ -2034,7 +2329,7 @@ function updateSplitRemaining() {
   const left = Math.round(((Number.isNaN(total) ? 0 : total) - used) * 100) / 100;
   const label = byId("split-remaining");
   label.textContent = left === 0 ? "Tamamı dağıtıldı" : left > 0 ? `Dağıtılmayan: ${formatMoney(left)}` : `Fazla: ${formatMoney(-left)}`;
-  label.className = left === 0 ? "amount-in" : "amount-out";
+  label.className = left === 0 ? "amount-in" : "over-text";
 }
 
 function setSplitMode(on, parts) {
@@ -2094,7 +2389,6 @@ async function deleteTransaction(transaction) {
     if (!response.ok) throw new Error("İşlem silinemedi.");
     transactions = transactions.filter((item) => item.id !== transaction.id && !(transaction.splitGroup && item.splitGroup === transaction.splitGroup));
     transactionsLoaded = true;
-    byId("transaction-data-source").textContent = transactions.length ? "SQLite kayıtları" : "Henüz kayıt yok";
     await loadSettings();
     renderSummary();
     showToast("İşlem silindi.");
@@ -2108,13 +2402,12 @@ function populateFormOptions(transaction) {
   const memberSelect = byId("transaction-member");
   memberSelect.replaceChildren();
   optionsFor(settings.members, transaction ? transaction.memberId : null, (m) => m.name).forEach((option) => memberSelect.add(option));
-  const accountLabel = (a) => `${a.name} · ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`;
   const accountSelect = byId("transaction-account");
   accountSelect.replaceChildren();
-  optionsFor(settings.accounts, transaction ? transaction.accountId : null, accountLabel).forEach((option) => accountSelect.add(option));
+  addAccountOptions(accountSelect, transaction ? transaction.accountId : null);
   const targetSelect = byId("transaction-target");
   targetSelect.replaceChildren(new Option("Hedef hesap seçin", ""));
-  optionsFor(settings.accounts, transaction ? transaction.targetAccountId : null, accountLabel).forEach((option) => targetSelect.add(option));
+  addAccountOptions(targetSelect, transaction ? transaction.targetAccountId : null);
   const ready = settings.members.some((m) => m.active) && settings.accounts.some((a) => a.active);
   byId("setup-hint").hidden = ready;
   byId("transaction-form").querySelector('button[type="submit"]').disabled = !ready;
@@ -2336,29 +2629,45 @@ byId("settings-track").addEventListener("change", toggleBalanceFields);
 byId("settings-behavior").addEventListener("change", toggleRate);
 ["settings-income", "settings-rate", "settings-opening", "settings-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
 
-document.querySelectorAll(".nav-link").forEach((button) => {
-  button.addEventListener("click", () => {
-    document.querySelectorAll(".nav-link").forEach((item) => {
-      item.classList.toggle("active", item === button);
-      if (item === button) item.setAttribute("aria-current", "page");
-      else item.removeAttribute("aria-current");
-    });
-    document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${button.dataset.page}`));
-    byId("breadcrumb-current").textContent = button.querySelector(".nav-label").textContent.trim();
-    if (button.dataset.page === "reports") loadReport();
+function showPage(name) {
+  document.querySelectorAll(".nav-link").forEach((item) => {
+    const active = item.dataset.page === name;
+    item.classList.toggle("active", active);
+    if (active) {
+      item.setAttribute("aria-current", "page");
+      byId("page-title").textContent = item.querySelector(".nav-label").textContent;
+    } else {
+      item.removeAttribute("aria-current");
+    }
   });
-});
+  document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${name}`));
+  byId("month-nav").hidden = !byId(`page-${name}`).hasAttribute("data-months");
+  closeMoreMenu();
+  if (name === "reports") loadReport();
+  window.scrollTo({ top: 0 });
+}
 
-document.querySelectorAll("[data-go]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const pageName = button.dataset.go;
-    document.querySelector(`.nav-link[data-page="${pageName}"]`).click();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  });
+function closeMoreMenu() {
+  byId("sidebar").classList.remove("more-open");
+  byId("nav-more").setAttribute("aria-expanded", "false");
+}
+
+document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => showPage(button.dataset.page)));
+document.querySelectorAll("[data-go]").forEach((button) => button.addEventListener("click", () => showPage(button.dataset.go)));
+byId("nav-more").addEventListener("click", () => {
+  const open = byId("sidebar").classList.toggle("more-open");
+  byId("nav-more").setAttribute("aria-expanded", String(open));
 });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeMoreMenu(); });
+
+function selectMonth(month) {
+  selectedMonth = month;
+  renderSummary();
+}
+byId("month-prev").addEventListener("click", () => selectMonth(monthShift(selectedMonth, -1)));
+byId("month-next").addEventListener("click", () => selectMonth(monthShift(selectedMonth, 1)));
 
 byId("open-transaction").addEventListener("click", () => openDialog());
-byId("open-transaction-secondary").addEventListener("click", () => openDialog());
 byId("close-dialog").addEventListener("click", closeDialog);
 byId("cancel-dialog").addEventListener("click", closeDialog);
 byId("transaction-dialog").addEventListener("cancel", (event) => {
@@ -2484,7 +2793,7 @@ function renderIncomeHistory(member) {
         } catch (error) {
           showToast(error.message);
         }
-      }, "edit-transaction history-remove"));
+      }));
     }
     box.appendChild(line);
   });
@@ -2506,7 +2815,8 @@ function renderIncomeCheck() {
     shown += 1;
     const row = makeElement("div", "income-row");
     const info = document.createElement("div");
-    info.appendChild(makeElement("strong", "", member.name));
+    const name = makeElement("strong", "", member.name);
+    info.appendChild(name);
     const parts = [`Beklenen ${formatMoney(expected)}`];
     if (extra) parts.push(`ek gelir ${formatMoney(extra)}`);
     info.appendChild(makeElement("small", "", parts.join(" · ")));
@@ -2516,8 +2826,8 @@ function renderIncomeCheck() {
     else if (Math.abs(regular - expected) < 0.005) tag = ["Tam", "status-tag ok-tag"];
     else tag = [regular > expected ? `${formatMoney(regular - expected)} fazla` : `${formatMoney(expected - regular)} eksik`, regular > expected ? "status-tag ok-tag" : "status-tag"];
     const amount = makeElement("strong", "amount-in", formatMoney(regular));
-    const status = makeElement("span", tag[1], tag[0]);
-    row.append(info, amount, status);
+    name.appendChild(makeElement("span", tag[1], tag[0]));
+    row.append(info, amount);
     body.appendChild(row);
   });
   byId("income-empty").hidden = shown > 0;
@@ -2576,7 +2886,7 @@ function renderYearClose(summary) {
     addCell(tr, `%${formatRate(row.rate_bp / 100)}`, "align-right");
     addCell(tr, formatMoney(row.allocated_minor / 100), "align-right");
     addCell(tr, formatMoney(row.spent_minor / 100), "align-right");
-    addCell(tr, formatMoneySigned(row.leftover_minor / 100), `align-right ${row.leftover_minor < 0 ? "amount-out" : "amount-in"}`);
+    addCell(tr, formatMoneySigned(row.leftover_minor / 100), `align-right ${row.leftover_minor < 0 ? "over-text" : "amount-in"}`);
     body.appendChild(tr);
   });
   if (!summary.categories.length) {
@@ -2587,7 +2897,7 @@ function renderYearClose(summary) {
   const button = byId("year-close-button");
   button.hidden = (!summary.closed && today < summary.closable_from) || (summary.closed && summary.next_year_closed);
   button.textContent = summary.closed ? `${year} yılını yeniden aç` : `${year} yılını kapat`;
-  button.className = summary.closed ? "button button-quiet" : "button button-primary";
+  button.className = summary.closed ? "btn" : "btn btn-primary";
   button.onclick = () => toggleYearClose(summary);
 }
 
@@ -2649,7 +2959,7 @@ async function loadBackups() {
       addCell(row, kind, "type-label");
       addCell(row, formatSize(backup.size), "align-right");
       const actions = document.createElement("td");
-      const download = makeElement("a", "backup-link", "İndir");
+      const download = makeElement("a", "text-action", "İndir");
       download.href = `/api/backups/${encodeURIComponent(backup.name)}`;
       download.setAttribute("download", backup.name);
       download.setAttribute("aria-label", `${when} yedeğini indir`);

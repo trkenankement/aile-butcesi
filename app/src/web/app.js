@@ -1695,7 +1695,7 @@ function renderMembers() {
     addCell(row, "Henüz hesap yok. \"Hesap ekle\" ile nakit, banka ve kart hesaplarını tanımlayın.", "empty-transactions").colSpan = 6;
     body.appendChild(row);
   }
-  settings.accounts.forEach((account) => {
+  const addAccountRow = (account) => {
     const row = document.createElement("tr");
     if (!account.active) row.classList.add("inactive-row");
     const nameCell = addCell(row, account.name, "plan-category");
@@ -1714,6 +1714,23 @@ function renderMembers() {
     if (controlsOwner(account.owner_member_id)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     row.appendChild(actions);
     body.appendChild(row);
+  };
+  // Hesaplar yan paneldeki gibi türe göre gruplanır; pasifler grubun sonunda, toplama girmez.
+  SIDE_GROUPS.forEach(([title, kinds]) => {
+    const rows = settings.accounts.filter((account) => kinds.includes(account.kind))
+      .sort((a, b) => Boolean(b.active) - Boolean(a.active));
+    if (!rows.length) return;
+    const head = makeElement("tr", "group-row");
+    const name = makeElement("th", "", title);
+    name.scope = "rowgroup";
+    head.appendChild(name);
+    for (let i = 0; i < 3; i += 1) head.appendChild(document.createElement("td"));  // dar ekranda sütunlarla birlikte gizlenir
+    const tracked = rows.filter((a) => a.active && !a.private && a.track_balance && typeof a.balance_minor === "number");
+    const total = tracked.reduce((sum, a) => sum + a.balance_minor, 0);
+    addCell(head, tracked.length ? formatMoneySigned(total / 100) : "", `align-right ${total < 0 ? "over-text" : ""}`);
+    head.appendChild(document.createElement("td"));
+    body.appendChild(head);
+    rows.forEach(addAccountRow);
   });
 }
 
@@ -1724,10 +1741,8 @@ function balanceText(account) {
     return { text: "İzlenmiyor", className: "type-label" };
   }
   const value = account.balance_minor / 100;
-  if (account.kind === "kredi_karti") {
-    return value < 0 ? { text: `Borç ${formatMoney(-value)}`, className: "amount-out" } : { text: formatMoney(value), className: "amount-in" };
-  }
-  return { text: formatMoney(value), className: value < 0 ? "amount-out over-text" : "" };
+  if (account.kind === "kredi_karti" && value < 0) return { text: `Borç ${formatMoney(-value)}`, className: "amount-out over-text" };
+  return { text: formatMoneySigned(value), className: value < 0 ? "amount-out over-text" : value > 0 ? "amount-in" : "" };
 }
 
 const FREQUENCY_LABELS = { weekly: "Her hafta", monthly: "Her ay", yearly: "Her yıl" };

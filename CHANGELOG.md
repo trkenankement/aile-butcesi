@@ -1,5 +1,10 @@
 # Değişiklik geçmişi
 
+## 1.9.0 (23 Aralık 2026)
+
+- Aile ve Hesaplar'da hesaplar ve kartlar türe göre gruplu, her grubun toplamıyla
+- Artı bakiye yeşil, eksi bakiye ve kart borcu kırmızı
+
 ## 1.8.0 (23 Aralık 2026)
 
 Şema sürümü 20.

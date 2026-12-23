@@ -281,6 +281,8 @@ button:disabled { cursor: default; }
 .amount-out { color: var(--ink); }
 .amount-transfer { color: var(--muted); }
 .table .amount-out.over-text, .over-text, td.amount-out.negative { color: var(--bad) !important; }
+.table > tbody > tr.group-row > th, .table > tbody > tr.group-row > td { background: #f3f5f8; font-weight: 600; font-size: 13.5px; }
+.table > tbody > tr.group-row > th { text-align: left; }
 .row-action { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); }
 .row-action:hover { background: #e9eef5; color: var(--ink); }
 .row-action.danger:hover { background: #fdeceb; color: var(--bad); }
@@ -535,8 +537,14 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
   .plan-table th:nth-child(2), .plan-table td:nth-child(2), .plan-table th:nth-child(4), .plan-table td:nth-child(4) { display: none; }
   .plan-table th, .plan-table td { padding-left: 8px; padding-right: 8px; }
   .plan-table .group-label { display: block; }
+  /* Hesap adı, bakiye ve düzenle sığsın; tür, sahibi ve ödeme günü gizlenir. */
+  .account-table th:nth-child(2), .account-table td:nth-child(2), .account-table th:nth-child(3), .account-table td:nth-child(3),
+  .account-table th:nth-child(4), .account-table td:nth-child(4) { display: none; }
+  .account-table tr.group-row > th:first-child { display: table-cell; }
   .plan-table td:first-child { white-space: normal; }
   .plan-table td:last-child, .plan-table th:last-child { padding-left: 0; padding-right: 4px; width: 1%; }
+  .account-table th:first-child, .account-table td:first-child { white-space: normal; padding-left: 10px; padding-right: 6px; }
+  .account-table td:last-child, .account-table th:last-child { padding-left: 0; padding-right: 4px; width: 1%; }
   .app-toast { bottom: 76px; }
 
   .ledger thead { display: none; }

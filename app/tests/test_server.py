@@ -703,7 +703,7 @@ class TransactionApiTests(unittest.TestCase):
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
-                      "goals", "goal_entries", "member_shares"):
+                      "goals", "goal_entries", "member_shares", "year_rates"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
@@ -1154,6 +1154,36 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual([(t["id"], t["asset_id"], t["trade_type"]) for t in settings["trades"]], [(made["trade_id"], made["id"], "buy")])
         balance = next(a for a in settings["accounts"] if a["id"] == account["id"])["balance_minor"]
         self.assertEqual(balance, 1_000_000 - 250_500)
+
+    def test_rates_apply_from_their_year(self) -> None:
+        settings = lambda: self.json_request("GET", "/api/settings")[1]
+        category = next(c for c in settings()["categories"] if c["name"] == "Mutfak")
+        base = category["rate_bp"]
+        path = f"/api/categories/{category['id']}"
+        planned = lambda year: {row["category_id"]: row["rate_bp"] for row in self.json_request("GET", f"/api/years/{year}/close")[1]["categories"]}.get(category["id"], 0)
+        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_date="2027-02-01"))
+        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_date="2025-02-01"))
+        self.assertEqual(self.json_request("PUT", path, {"rate_bp": base - 100, "year": 2027})[0], 200)
+        self.assertEqual(settings()["year_rates"], {"2027": {str(category["id"]): base - 100}})
+        self.assertEqual(next(c for c in settings()["categories"] if c["id"] == category["id"])["rate_bp"], base)
+        self.assertEqual((planned(2025), planned(2027)), (base, base - 100))
+        # Aynı oranla yeniden kaydetmek yeni satır açmaz.
+        self.assertEqual(self.json_request("PUT", path, {"name": "Mutfak", "rate_bp": base - 100, "year": 2029})[0], 200)
+        self.assertEqual(list(settings()["year_rates"]), ["2027"])
+        # Toplam %100'ü aşamaz; reddedilen değişiklik kaydedilmez.
+        status, error = self.json_request("PUT", path, {"rate_bp": 9000, "year": 2028})
+        self.assertEqual(status, 400, error)
+        self.assertEqual(list(settings()["year_rates"]), ["2027"])
+        # Sonradan eklenen kategori önceki yıllarda pay almaz.
+        self.assertEqual(self.json_request("PUT", path, {"rate_bp": 0, "year": 2028})[0], 200)
+        status, made = self.json_request("POST", "/api/categories", {"name": "Evcil hayvan", "group_name": "Diğer", "behavior": "expense", "rate_bp": 100, "year": 2028})
+        self.assertEqual(status, 201, made)
+        new = next(c for c in settings()["categories"] if c["id"] == made["id"])
+        self.assertEqual((new["rate_bp"], settings()["year_rates"]["2028"][str(made["id"])]), (0, 100))
+        # Kapalı yılın oranı değiştirilemez.
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
+        self.assertEqual(self.json_request("PUT", path, {"rate_bp": 500, "year": 2025})[0], 409)
+        self.assertEqual(planned(2025), base)
 
     def test_price_request_can_be_sent(self) -> None:
         # Gerçek http_read ile istek gider; başlıklarda gönderilemeyen bir harf olsa burada düşer.

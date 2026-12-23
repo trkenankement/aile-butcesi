@@ -307,16 +307,16 @@
         <div id="goal-list"></div>
       </section>
 
-      <section class="page" id="page-plan" data-months>
-        <div class="toolbar"><h2 class="toolbar-title" id="plan-title">Yıllık plan</h2><button type="button" class="btn" id="category-note"><span data-icon="plus" class="icon-start"></span>Kategori ekle</button></div>
+      <section class="page" id="page-plan">
+        <div class="toolbar"><h2 class="toolbar-title" id="plan-title">Yıllık plan</h2><div class="toolbar-actions"><label class="year-select">Yıl<select id="plan-year" class="form-select"></select></label><button type="button" class="btn" id="category-note"><span data-icon="plus" class="icon-start"></span>Kategori ekle</button></div></div>
         <div class="card stat-strip three">
           <div class="stat"><div class="stat-label">Beklenen yıllık gelir</div><div class="stat-value" id="annual-income">—</div><div class="stat-note">Kaynak: <span id="plan-source"></span></div></div>
           <div class="stat"><div class="stat-label">Dağıtılan oran</div><div class="stat-value" id="rate-total">—</div><div class="stat-note" id="rate-note">Oran toplamı</div></div>
           <div class="stat"><div class="stat-label">Aylık ayrılan</div><div class="stat-value" id="monthly-allocation">—</div><div class="stat-note">Ek gelir hariç</div></div>
         </div>
         <section class="card">
-          <div class="card-header"><h2 class="card-title">Kategori hedefleri</h2><span class="card-meta">Yıllık hedef 12 aya eşit bölünür</span></div>
-          <div class="table-wrap"><table class="table table-vcenter"><thead><tr><th scope="col">Kategori</th><th scope="col">Davranış</th><th scope="col" class="align-right">Oran</th><th scope="col" class="align-right">Yıllık hedef</th><th scope="col" class="align-right">Aylık hedef</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="plan-categories"></tbody></table></div>
+          <div class="card-header"><h2 class="card-title">Kategori hedefleri</h2><span class="card-meta">Yıllık hedef 12 aya eşit bölünür. Bir yılda değiştirilen oran o yıldan itibaren geçerlidir.</span></div>
+          <div class="table-wrap"><table class="table table-vcenter plan-table"><thead><tr><th scope="col">Kategori</th><th scope="col">Davranış</th><th scope="col" class="align-right">Oran</th><th scope="col" class="align-right">Yıllık hedef</th><th scope="col" class="align-right">Aylık hedef</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="plan-categories"></tbody></table></div>
         </section>
         <section class="card" id="year-close-panel" hidden>
           <div class="card-header"><h2 class="card-title" id="year-close-title">Yıl sonu</h2><button type="button" class="btn btn-primary" id="year-close-button">Yılı kapat</button></div>
@@ -534,7 +534,8 @@
             <label>Davranış<select id="settings-behavior" name="behavior"><option value="expense">Harcama</option><option value="donation">Bağış / gider</option><option value="reserve">Tasarruf rezervi</option><option value="investment_allocation">Yatırım tahsisi</option><option value="personal_goal">Kişisel hedef</option><option value="income">Gelir türü</option></select></label>
           </div>
           <datalist id="settings-groups"></datalist>
-          <label id="settings-rate-field">Yıllık oran (%)<input id="settings-rate" name="rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 12 ya da 2,5"></label>
+          <label id="settings-rate-field"><span id="settings-rate-label">Yıllık oran (%)</span><input id="settings-rate" name="rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 12 ya da 2,5" aria-describedby="settings-rate-note"></label>
+          <p class="dialog-note" id="settings-rate-note"></p>
           <label class="checkbox-label" id="settings-family-field"><input type="checkbox" id="settings-is-family"> Bu kategorideki harcama aile harcamasıdır</label>
         </div>
         <div data-kind="goals">

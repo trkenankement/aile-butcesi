@@ -43,6 +43,10 @@ Aile Bütçesi/
 
 `accounts.saving_category_id`, bir aile hesabının (sahipsiz, kredi kartı olmayan) hangi birikim kategorisinin parasını tuttuğunu söyler (`reserve`, `investment_allocation`, `personal_goal`). Ayrılan tutar ayrıca saklanmaz: kutunun hesaplarına dışarıdan gelen transferler eksi dışarıya gidenlerdir (`GET /api/settings` içinde `savings`). Kutunun güncel tutarı hesap bakiyeleri ve aile yatırımlarının değeridir. `POST /api/kasa/distribute` birden çok transferi birlikte kaydeder.
 
+## Yıla özel oranlar (şema sürümü 20)
+
+`year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
+
 ## Uygulanan veri modeli (şema sürümü 13)
 
 | Tablo | Alanlar | Not |

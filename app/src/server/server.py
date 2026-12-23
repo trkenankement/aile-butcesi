@@ -40,9 +40,9 @@ BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite
 MAX_RESTORE_BYTES = 50 * 1024 * 1024
 EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "member_shares", "recurring", "transactions", "year_closings", "plan_rates",
+DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "year_rates", "member_shares", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries")
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.8.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -376,9 +376,33 @@ def investment_target(connection: sqlite3.Connection) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def effective_rates(connection: sqlite3.Connection, year: int) -> dict[int, int]:
+    """Yılın oranları: o yıl ya da daha önceki bir yıl için en son girilen; hiç girilmediyse kategorinin genel oranı."""
+    rates = {row["id"]: row["rate_bp"] for row in connection.execute("SELECT id, rate_bp FROM categories")}
+    for row in connection.execute("SELECT category_id, rate_bp FROM year_rates WHERE year <= ? ORDER BY year", (year,)):
+        rates[row["category_id"]] = row["rate_bp"]
+    return rates
+
+
+def check_rate_totals(connection: sqlite3.Connection, from_year: int | None) -> None:
+    """Değişiklikten etkilenen hiçbir açık yılda oranların toplamı %100'ü aşmamalı."""
+    closed = {row[0] for row in connection.execute("SELECT year FROM year_closings")}
+    listed = {row[0] for row in connection.execute("SELECT DISTINCT year FROM year_rates")}
+    if from_year is None:  # genel oran: yıla özel kaydı olmayan yılları etkiler
+        years = listed | {date.today().year} | ({min(listed) - 1} if listed else set())
+    else:
+        years = {from_year} | {year for year in listed if year > from_year}
+    active = [row[0] for row in connection.execute("SELECT id FROM categories WHERE active = 1 AND behavior <> 'income'")]
+    for year in sorted(years - closed):
+        rates = effective_rates(connection, year)
+        total = sum(rates[category_id] for category_id in active)
+        if total > 10000:
+            raise ApiError(400, f"{year} yılında oranların toplamı %100'ü aşıyor (%{total / 100:g}); önce başka bir oranı azaltın")
+
+
 def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]:
     """Yılın gerçekleşen geliri × kategori oranı ile harcamayı karşılaştırır.
-    Kapalı yılda dondurulmuş oranlar, açık yılda güncel oranlar kullanılır."""
+    Kapalı yılda dondurulmuş oranlar, açık yılda o yılın oranları kullanılır."""
     start, end = f"{year:04d}-01-01", f"{year:04d}-12-31"
     closing = connection.execute("SELECT * FROM year_closings WHERE year = ?", (year,)).fetchone()
     frozen = {row["category_id"]: row["rate_bp"] for row in connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,))}
@@ -391,11 +415,12 @@ def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]
         (start, end),
     )}
     rows = []
+    rates = effective_rates(connection, year)
     for category in connection.execute(
         "SELECT id, name, group_name, behavior, rate_bp, active FROM categories WHERE behavior IN ('expense', 'donation') ORDER BY sort_order, id"
     ):
         # Kapalı yılda yalnız dondurulan oranlar geçerlidir; açık yılda pasif kategorinin payı yoktur.
-        rate = frozen.get(category["id"], 0) if closing else (category["rate_bp"] if category["active"] else 0)
+        rate = frozen.get(category["id"], 0) if closing else (rates[category["id"]] if category["active"] else 0)
         spent = spent_by.get(category["id"], 0)
         if not rate and not spent:
             continue
@@ -580,10 +605,11 @@ def close_year(connection: sqlite3.Connection, year: int) -> dict[str, object]:
         (year, summary["income_minor"], summary["allocated_minor"], summary["spent_minor"], summary["leftover_minor"],
          summary["transfer_minor"], summary["target"]["id"]),
     )
-    connection.execute(
-        "INSERT INTO plan_rates (year, category_id, rate_bp)"
-        " SELECT ?, id, CASE WHEN active = 1 THEN rate_bp ELSE 0 END FROM categories WHERE behavior != 'income'", (year,)
-    )
+    rates = effective_rates(connection, year)
+    connection.executemany(
+        "INSERT INTO plan_rates (year, category_id, rate_bp) VALUES (?, ?, ?)",
+        [(year, row["id"], rates[row["id"]] if row["active"] else 0)
+         for row in connection.execute("SELECT id, active FROM categories WHERE behavior != 'income'").fetchall()])
     return year_summary(connection, year)
 
 
@@ -942,16 +968,23 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
     if behavior not in CATEGORY_BEHAVIORS:
         raise ApiError(400, "Kategori davranışı geçersiz")
     rate = clean_int(payload.get("rate_bp", current["rate_bp"] if current else 0), "Oran", 0, 10000)
+    active = clean_active(payload, current["active"] if current else 1)
+    # "year" gelirse oran o yıldan itibaren geçerlidir ve genel oran (önceki yıllar) değişmez.
+    year = payload.get("year")
+    year_rate = None
+    if year is not None:
+        clean_int(year, "Yıl", MIN_DATE.year, MAX_DATE.year)
     if behavior == "income":
         rate = 0
-    active = clean_active(payload, current["active"] if current else 1)
-    if active and behavior != "income":
-        others = connection.execute(
-            "SELECT COALESCE(SUM(rate_bp), 0) FROM categories WHERE active = 1 AND behavior <> 'income' AND id <> ?",
-            (current["id"] if current else 0,),
-        ).fetchone()[0]
-        if others + rate > 10000:
-            raise ApiError(400, f"Oranların toplamı %100'ü aşamaz (şu an diğerleri %{others / 100:g})")
+        if current is not None:
+            connection.execute("DELETE FROM year_rates WHERE category_id = ?", (current["id"],))
+    elif year is not None:
+        previous = effective_rates(connection, year)[current["id"]] if current else 0
+        if "rate_bp" in payload and rate != previous:
+            if connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year,)).fetchone():
+                raise ApiError(409, f"{year} yılı kapatıldı; oranını değiştirmek için önce yılı yeniden açın")
+            year_rate = (year, rate)
+        rate = current["rate_bp"] if current else 0
     if behavior not in SAVING_BEHAVIORS and current is not None:
         connection.execute("UPDATE accounts SET saving_category_id = NULL WHERE saving_category_id = ?", (current["id"],))
     if behavior == "income" and current is not None:
@@ -965,6 +998,9 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
     if family not in (True, False):
         raise ApiError(400, "is_family alanı true/false olmalıdır")
     return {
+        "_year_rate": year_rate,
+        # Yeniden etkinleştirmede oran bütün yıllara döner; hepsi denetlenir.
+        "_rate_year": None if current is not None and active and not current["active"] else year,
         "is_family": int(bool(family) and behavior in EXPENSE_BEHAVIORS),
         "name": name,
         "group_name": clean_name(payload.get("group_name", current["group_name"] if current else None), "Grup"),
@@ -2183,6 +2219,10 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
         plan_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
     result["plan_rates"] = plan_rates
+    year_rates: dict[str, dict[str, int]] = {}
+    for row in connection.execute("SELECT year, category_id, rate_bp FROM year_rates"):
+        year_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
+    result["year_rates"] = year_rates
     household = connection.execute("SELECT name, owner_name, setup_completed, auto_fx FROM household WHERE id = 1").fetchone()
     result["household"] = {"name": household["name"], "owner_name": household["owner_name"],
                            "setup_completed": bool(household["setup_completed"]), "auto_fx": bool(household["auto_fx"])} if household else \
@@ -2524,7 +2564,16 @@ class RequestHandler(BaseHTTPRequestHandler):
         remove_income_from = values.pop("_remove_income_from", None)
         was_active = values.pop("_was_active", True)
         rules = values.pop("_rules", None)
+        year_rate = values.pop("_year_rate", None)
+        rate_year = values.pop("_rate_year", None)
         columns = list(values)
+
+        def save_rate(category_id: int) -> None:
+            if year_rate is not None:
+                connection.execute(
+                    "INSERT INTO year_rates (year, category_id, rate_bp) VALUES (?, ?, ?)"
+                    " ON CONFLICT (year, category_id) DO UPDATE SET rate_bp = excluded.rate_bp", (year_rate[0], category_id, year_rate[1]))
+            check_rate_totals(connection, rate_year)
         if method == "POST":
             cursor = connection.execute(
                 f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values
@@ -2554,6 +2603,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True)
             if rules is not None:
                 save_scenario_rules(connection, cursor.lastrowid, rules)
+            if resource == "categories":
+                save_rate(cursor.lastrowid)
             return 201, result
         extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
         connection.execute(
@@ -2565,6 +2616,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                                remove_income_from, was_active, bool(values["active"]))
         if rules is not None:
             save_scenario_rules(connection, item_id, rules)
+        if resource == "categories":
+            save_rate(item_id)
         return 200, {"id": item_id}
 
     def read_json_body(self) -> object | None:

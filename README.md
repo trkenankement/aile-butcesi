@@ -1,4 +1,4 @@
-# Aile Bütçesi 1.7
+# Aile Bütçesi 1.8
 
 Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uygulama. Arayüz tarayıcıda `http://127.0.0.1:8765` adresinde açılır; kayıtlar bu bilgisayardaki SQLite dosyasında durur. Tüm işlemler elle girilir.
 
@@ -43,7 +43,7 @@ Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyası
 - **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü. Sağlık, yatırım ve hedef birikimlerinin güncel tutarı, plana göre bu ay ayrılan ve "Kalanı dağıt" ile bu hesaplara aktarma.
 - **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden okunur ve her hedefte hangisi olduğu yazar. Bütçedeki "Özel Hedefler" payı hedeflerin bu ay istediği tutarla karşılaştırılır.
 - **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
-- **Yıllık Plan:** gelirin kategorilere yüzdelerle dağıtılması; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
+- **Yıllık Plan:** yıl seçip gelirin kategorilere yüzdelerle dağıtılması (oranlar yıla özel, önceki yıllar değişmez); beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
 - **Aile ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
@@ -74,7 +74,7 @@ Aile Bütçesi/
 ├── app/
 │   ├── src/server/               # server.py (HTTP + SQLite), access.py (giriş ve görünürlük), demo.py
 │   ├── src/web/                  # index.html, app.js, session.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-019 şema dosyaları
+│   ├── migrations/               # 001-020 şema dosyaları
 │   └── tests/                    # birim ve API testleri
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi

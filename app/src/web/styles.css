@@ -452,6 +452,8 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .dialog-note { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
 .dialog-note:empty { display: none; }
 .dialog-subtitle { font-size: 15px; font-weight: 600; margin: 4px 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.year-select { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.year-select .form-select { width: auto; }
 .price-check { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; }
 .split-toggle { padding-left: 0; margin: -6px 0 10px; }
 .split-section { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin-bottom: 12px; }
@@ -529,6 +531,12 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
   .scenario-result, .year-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .scenario-result div:nth-child(3), .year-totals div:nth-child(3) { border-left: 0; }
   .year-table th:nth-child(2), .year-table td:nth-child(2), .year-table th:nth-child(3), .year-table td:nth-child(3) { display: none; }
+  /* Telefonda oran ve aylık hedef görünsün; davranış ve yıllık hedef gizlenir. */
+  .plan-table th:nth-child(2), .plan-table td:nth-child(2), .plan-table th:nth-child(4), .plan-table td:nth-child(4) { display: none; }
+  .plan-table th, .plan-table td { padding-left: 8px; padding-right: 8px; }
+  .plan-table .group-label { display: block; }
+  .plan-table td:first-child { white-space: normal; }
+  .plan-table td:last-child, .plan-table th:last-child { padding-left: 0; padding-right: 4px; width: 1%; }
   .app-toast { bottom: 76px; }
 
   .ledger thead { display: none; }

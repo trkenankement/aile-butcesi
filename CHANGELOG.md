@@ -1,5 +1,15 @@
 # Değişiklik geçmişi
 
+## 1.8.0 (23 Aralık 2026)
+
+Şema sürümü 20.
+
+- Yıllık Plan'da yıl seçme
+- Kategori oranları yıla özel: bir yılda değiştirilen oran o yıldan itibaren geçerlidir, önceki yıllar değişmez
+- Oranı önceki yıldan farklı olan kategoride geçen yılın oranı da görünür
+- Oranların toplamı her yıl için ayrı ayrı %100'ü aşamaz; kapatılan yılın oranı değiştirilemez
+- Telefonda plan tablosunda oran ve aylık hedef görünür
+
 ## 1.7.0 (23 Aralık 2026)
 
 - Düzeltme: TEFAS, Yahoo Finance ve CoinGecko'dan fiyat hiç alınamıyordu (istek başlığında Türkçe harf vardı, istek gönderilmeden düşüyordu)

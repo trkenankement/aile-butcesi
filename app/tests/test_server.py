@@ -4,7 +4,7 @@ import http.client
 import json
 import re
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 import sys
 import tempfile
 import threading
@@ -592,7 +592,7 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual([s["name"] for s in scenarios], ["İşsizlik"])
         self.assertEqual(len(scenarios[0]["rules"]), 5)
         # Kaydı olan eski dosyada ilk kurulum tamamlanmış sayılır.
-        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"], {"name": "Bizim Aile", "owner_name": "", "setup_completed": True})
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"], {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True})
         incomes = self.json_request("GET", "/api/settings")[1]["member_incomes"]
         self.assertEqual(sorted((r["effective_month"], r["monthly_income_minor"]) for r in incomes), [("2000-01", 4750000), ("2000-01", 5300000)])
 
@@ -859,12 +859,12 @@ class TransactionApiTests(unittest.TestCase):
 
     def test_household_and_first_run(self) -> None:
         household = lambda: self.json_request("GET", "/api/settings")[1]["household"]
-        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": False})
+        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": False, "auto_fx": True})
         status, body = self.json_request("PUT", "/api/household", {"name": " Kement Ailesi ", "owner_name": "Kenan"})
         self.assertEqual(status, 200, body)
-        self.assertEqual(household(), {"name": "Kement Ailesi", "owner_name": "Kenan", "setup_completed": False})
-        self.assertEqual(self.json_request("PUT", "/api/household", {"setup_completed": True})[0], 200)
-        self.assertEqual(household(), {"name": "Kement Ailesi", "owner_name": "Kenan", "setup_completed": True})
+        self.assertEqual(household(), {"name": "Kement Ailesi", "owner_name": "Kenan", "setup_completed": False, "auto_fx": True})
+        self.assertEqual(self.json_request("PUT", "/api/household", {"setup_completed": True, "auto_fx": True})[0], 200)
+        self.assertEqual(household(), {"name": "Kement Ailesi", "owner_name": "Kenan", "setup_completed": True, "auto_fx": True})
         for bad in ({"name": ""}, {"name": "x" * 41}, {"owner_name": "y" * 41}, {"owner_name": 5}, {"setup_completed": "evet"}, []):
             self.assertEqual(self.json_request("PUT", "/api/household", bad)[0], 400, bad)
         status, _ = self.request("PUT", "/api/household", {"name": "Başka"}, {"Sec-Fetch-Site": "cross-site"})
@@ -877,7 +877,7 @@ class TransactionApiTests(unittest.TestCase):
         # Aile satırı olmayan dosya geri yüklenince varsayılan satır kurulur.
         data["tables"]["household"] = []
         self.assertEqual(self.request("POST", "/api/restore", data)[0], 200)
-        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True})
+        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True})
         self.assertEqual(self.json_request("PUT", "/api/household", {"owner_name": "Kenan"})[0], 200)
 
     def test_year_report(self) -> None:
@@ -948,6 +948,61 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(server.APP_VERSION, newest)
         self.assertEqual(self.json_request("GET", "/api/settings")[1]["app_version"], newest)
         self.assertEqual(json.loads(self.request("GET", "/api/export")[1])["app_version"], newest)
+
+    def tcmb_xml(self, day: date, usd: str = "34.1234", unit_eur: str = "1") -> bytes:
+        return f"""<?xml version="1.0" encoding="UTF-8"?>
+<Tarih_Date Tarih="{day:%d.%m.%Y}" Date="{day:%m/%d/%Y}" Bulten_No="2026/240">
+<Currency CrossOrder="0" Kod="USD" CurrencyCode="USD"><Unit>1</Unit><Isim>ABD DOLARI</Isim><ForexBuying>{usd}</ForexBuying><ForexSelling>34.2000</ForexSelling></Currency>
+<Currency CrossOrder="9" Kod="EUR" CurrencyCode="EUR"><Unit>{unit_eur}</Unit><Isim>EURO</Isim><ForexBuying>36.5012</ForexBuying><ForexSelling>36.6000</ForexSelling></Currency>
+<Currency CrossOrder="10" Kod="GBP" CurrencyCode="GBP"><Unit>1</Unit><Isim>İNGİLİZ STERLİNİ</Isim><ForexBuying>43.1</ForexBuying><ForexSelling></ForexSelling></Currency>
+<Currency CrossOrder="3" Kod="JPY" CurrencyCode="JPY"><Unit>100</Unit><Isim>JAPON YENİ</Isim><ForexBuying>21.9</ForexBuying></Currency>
+</Tarih_Date>""".encode("utf-8")
+
+    def test_tcmb_rates(self) -> None:
+        original = server.read_tcmb_xml
+        self.addCleanup(setattr, server, "read_tcmb_xml", original)
+        server.TCMB_STATE.update(last_attempt=0.0, last_error=None, last_success=None)
+        day = date.today()
+        server.read_tcmb_xml = lambda: self.tcmb_xml(day)
+        status, body = self.json_request("POST", "/api/fx/tcmb")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["rates"], {"USD": 34_123_400, "EUR": 36_501_200, "GBP": 43_100_000})
+        latest = self.json_request("GET", "/api/portfolio")[1]["fx_latest"]
+        self.assertEqual(latest["USD"], {"rate_micro": 34_123_400, "rate_date": day.isoformat(), "source": "TCMB"})
+        # Kendiliğinden çağrı 3 saat içinde tekrar denemez; elle girilen aynı günün kuru korunur.
+        self.assertEqual(self.json_request("POST", "/api/fx/tcmb?auto=1")[1]["skipped"], "yakın zamanda denendi")
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": day.isoformat(), "rate_micro": 35_000_000})[0], 200)
+        server.read_tcmb_xml = lambda: self.tcmb_xml(day, usd="40.0")
+        self.assertEqual(self.json_request("POST", "/api/fx/tcmb")[0], 200)
+        latest = self.json_request("GET", "/api/portfolio")[1]["fx_latest"]
+        self.assertEqual((latest["USD"]["rate_micro"], latest["USD"]["source"]), (35_000_000, "elle"))
+        self.assertEqual(self.json_request("POST", "/api/fx/tcmb")[1]["kept_manual"], ["USD"])
+        # Kapatılınca kendiliğinden alınmaz; elle düğmeyle yine alınır.
+        server.TCMB_STATE["last_attempt"] = 0.0
+        self.assertEqual(self.json_request("PUT", "/api/household", {"auto_fx": False})[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/fx/tcmb?auto=1")[1]["skipped"], "kapalı")
+        self.assertFalse(self.json_request("GET", "/api/settings")[1]["household"]["auto_fx"])
+        self.assertEqual(self.json_request("PUT", "/api/household", {"auto_fx": "evet"})[0], 400)
+        # Birim 10 olan kur birime bölünür; bozuk, eski tarihli ya da ulaşılamayan dosya 502 döner ve veri değişmez.
+        server.read_tcmb_xml = lambda: self.tcmb_xml(day, unit_eur="10")
+        self.assertEqual(self.json_request("POST", "/api/fx/tcmb")[1]["rates"]["EUR"], 3_650_120)
+        def offline():
+            raise OSError("ağ yok")
+        def partial():
+            import http.client
+            raise http.client.IncompleteRead(b"")
+        doctype = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><Tarih_Date Tarih="01.01.2026"/>'
+        for reader in (lambda: b"<html>bakim</html>", lambda: b"not xml", partial, lambda: doctype,
+                       lambda: self.tcmb_xml(day, usd="NaN").replace(b"36.5012", b"Infinity").replace(b"43.1", b"-1"), lambda: self.tcmb_xml(day - timedelta(days=30)), offline,
+                       lambda: self.tcmb_xml(day + timedelta(days=2))):
+            server.read_tcmb_xml = reader
+            status, body = self.json_request("POST", "/api/fx/tcmb")
+            self.assertEqual(status, 502, body)
+        portfolio = self.json_request("GET", "/api/portfolio")[1]
+        self.assertTrue(portfolio["fx_auto"]["last_error"])
+        self.assertEqual(portfolio["fx_latest"]["EUR"]["rate_micro"], 3_650_120)
+        status, _ = self.request("POST", "/api/fx/tcmb", None, {"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 403)
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

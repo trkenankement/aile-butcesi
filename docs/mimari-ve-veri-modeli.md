@@ -35,7 +35,7 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 11)
+## Uygulanan veri modeli (şema sürümü 12)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -67,6 +67,8 @@ Senaryolar: normal aylık harcama = bu ayın beklenen düzenli geliri × kategor
 Bölünmüş işlem ve iade: `POST /api/transactions` gövdesinde `splits: [{category_id, amount_minor}]` (2-20 parça, toplam tutara eşit, yalnız gider, tekrar yok) her kategori için bir kayıt oluşturur; ortak alanlar (başlık, tarih, üye, hesap) aynıdır. Grubun bir parçası `splits` ile düzenlenir (yerinde güncellenir, tek parça kalınca sıradan işlem olur) ve silinince bütün grup silinir. İade `transaction_type: "refund"` ve artı tutarla gönderilir, eksi tutarlı gider olarak saklanır: kategori harcamasını düşürür, parayı hesaba geri koyar (kartta borcu azaltır). `refund_of` verilirse iadeler toplamı harcamayı aşamaz ve iade harcamadan önceye girilemez; iadesi olan harcamanın tutarı iadelerin altına düşürülemez, türü değişemez, ilk iadeden sonraya taşınamaz. Harcama silinirse iadeleri bağımsız iade olarak kalır. İade, girildiği ayın ve yılın harcamasından düşer.
 
 Yıllık rapor: `GET /api/reports/{yıl}` aylara göre gelir ve gider (iadeler düşülmüş, transferler hariç), kategori bazında plan (yılın gerçekleşen geliri × oran, kapalı yılda dondurulmuş oran), gerçekleşen ve önceki yıl, üyeler, iade sonrası net tutara göre en büyük 5 harcama ve yatırım alım/satım/temettü toplamlarını döner. Kategorisiz eski kayıtlar ve sonradan gider dışına çevrilen kategoriler "Diğer / kategorisiz" satırında toplanır; satırlar toplamı gider toplamına eşittir. `GET /api/reports/{yıl}.csv` aynı tabloyu Excel'in Türkçe ayarına uygun (noktalı virgül, virgüllü ondalık, UTF-8 BOM) indirir; formül gibi başlayan hücrelerin önüne kesme işareti konur.
+
+Döviz kurları: `POST /api/fx/tcmb` Merkez Bankası'nın `today.xml` dosyasından USD, EUR ve GBP döviz alış kurunu alır ve bültenin tarihiyle `fx_rates` tablosuna `TCMB` kaynağıyla yazar; aynı gün için elle girilmiş kur korunur. Sayfa açılınca ve açık kaldıkça saatte bir `?auto=1` ile istenir; sunucu başarılı alımdan sonra 3 saat, hatadan sonra 15 dakika içinde yeniden denemez, `household.auto_fx` kapalıysa hiç denemez. Bağlantı yoksa son kur kalır ve uyarı gösterilir. Dosya 512 KB ile sınırlıdır, varlık (entity) tanımı içeren XML reddedilir. `AILE_BUTCESI_TCMB_URL` ortam değişkeni test için başka bir adres verir.
 
 Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `Sec-Fetch-Site` farklıysa) 403 ile reddedilir.
 

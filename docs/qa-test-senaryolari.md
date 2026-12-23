@@ -1,5 +1,19 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 14: Merkez Bankası kurları
+
+Merkez Bankası'na bu test ortamından bağlanılamadığı için gerçek dosya biçiminde örnek bir bülten kullanıldı. Gerçek Chrome'da 13 kontrol, 0 hata; erişilebilirlik masaüstü ve mobilde temiz. Kod incelemesinde çıkan 8 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| FX-01 | Açılışta kurlar kendiliğinden alınır, dolar varlığın değeri yeni kurla hesaplanır | Geçti |
+| FX-02 | "Kurları şimdi al" yeni bülteni alır; aynı gün elle girilen kur korunur ve bildirimde söylenir | Geçti |
+| FX-03 | "Her gün kendiliğinden al" kapatılınca açılışta istek gitmez | Geçti |
+| FX-04 | Bağlantı yoksa son kur kalır, uyarı ve bildirim çıkar | Geçti |
+| FX-05 | Bozuk, eski ya da ileri tarihli bülten, yarım kalan yanıt, NaN/sonsuz değer, DOCTYPE içeren dosya reddedilir | Geçti (birim test) |
+
+Birim testleri 41/41, Python 3.11, 3.12 ve 3.13'te; önceki tüm turlar 0 hata.
+
 ## 23 Aralık 2026 turu 13: yıllık raporlar
 
 İki yıllık rastgele veriyle gerçek Chrome'da: 18 kontrol, 0 hata; erişilebilirlik taraması masaüstü ve mobilde temiz, mobilde yana taşma yok. Kod incelemesinde çıkan 9 bulgu düzeltildi.

@@ -434,9 +434,14 @@ async function submitSetup(event) {
     if (setupStep === 3) fillExisting("setup-accounts-existing", (settings.accounts || []).filter((a) => a.active), (a) => `${a.name} · ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`);
     setupError(error.message);
   } finally {
-    button.disabled = false;
+    if (!automatic) button.disabled = false;
   }
 }
+
+// Sayfa açık kaldıkça saatte bir denenir; sunucu gereksiz istekleri kendisi atlar (başarıda 3 saat, hatada 15 dakika).
+window.setInterval(() => {
+  if (settings.household && settings.household.auto_fx !== false) fetchTcmbRates(true);
+}, 60 * 60 * 1000);
 
 async function saveHousehold(body) {
   const response = await fetch("/api/household", {
@@ -869,7 +874,50 @@ async function loadPortfolio() {
   }
 }
 
+// --- Merkez Bankası kurları ---
+const FX_CODES = ["USD", "EUR", "GBP"];
+
+function renderFx() {
+  const latest = portfolioData.fx_latest || {};
+  const list = byId("fx-list");
+  list.replaceChildren(...FX_CODES.map((code) => {
+    const item = makeElement("div", "fx-item");
+    const rate = latest[code];
+    item.appendChild(makeElement("span", "fx-code", code));
+    item.appendChild(makeElement("strong", "", rate ? `₺${(rate.rate_micro / 1e6).toLocaleString("tr-TR", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}` : "—"));
+    item.appendChild(makeElement("small", "", rate ? `${formatDate(rate.rate_date)} · ${rate.source === "TCMB" ? "Merkez Bankası" : "elle"}` : "henüz kur yok"));
+    return item;
+  }));
+  byId("fx-auto").checked = !settings.household || settings.household.auto_fx !== false;
+  const status = portfolioData.fx_auto || {};
+  byId("fx-error").hidden = !status.last_error;
+  byId("fx-error").textContent = status.last_error ? `${status.last_error}. İnternet bağlantısını kontrol edip "Kurları şimdi al" ile yeniden deneyin ya da kuru elle girin.` : "";
+}
+
+async function fetchTcmbRates(automatic) {
+  const button = byId("fx-refresh");
+  if (!automatic) button.disabled = true;
+  try {
+    const response = await fetch(`/api/fx/tcmb${automatic ? "?auto=1" : ""}`, { method: "POST" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Kurlar alınamadı.");
+    if (result.rate_date) {
+      await loadPortfolio();
+      renderSummary();
+      const kept = (result.kept_manual || []).length ? ` Elle girdiğiniz ${result.kept_manual.join(", ")} kuru korundu.` : "";
+      if (!automatic) showToast(`Merkez Bankası kurları alındı (${formatDate(result.rate_date)}).${kept}`);
+    }
+  } catch (error) {
+    await loadPortfolio().catch(() => {});
+    renderSummary();
+    if (!automatic) showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function renderHoldings() {
+  renderFx();
   const body = byId("investment-rows");
   body.replaceChildren();
   const shown = portfolioData.assets.filter((asset) => asset.active || asset.quantity_micro);
@@ -911,7 +959,7 @@ function renderHoldings() {
   byId("realized-foot").textContent = `Gerçekleşen ${formatMoney(p.realized_minor / 100)} · temettü ${formatMoney(p.income_minor / 100)} · masraf ${formatMoney(p.fees_minor / 100)}`;
   byId("portfolio-foot").textContent = p.missing_price.length
     ? `Fiyatı girilmemiş: ${p.missing_price.join(", ")}`
-    : "Elle girilen son fiyat ve kurlara göre";
+    : "Son fiyat ve kurlara göre";
   const stale = p.assets.filter((asset) => asset.stale).length;
   byId("investment-foot").textContent = !p.assets.some((asset) => asset.quantity_micro)
     ? "Henüz varlık yok"
@@ -2612,6 +2660,17 @@ byId("scenario-close").addEventListener("click", () => byId("scenario-dialog").c
 window.addEventListener("beforeunload", (event) => {
   if (scenarioDirty()) event.preventDefault();
 });
+byId("fx-refresh").addEventListener("click", () => fetchTcmbRates(false));
+byId("fx-auto").addEventListener("change", async (event) => {
+  try {
+    await saveHousehold({ auto_fx: event.target.checked });
+    showToast(event.target.checked ? "Kurlar her gün kendiliğinden alınacak." : "Kurlar artık kendiliğinden alınmayacak; elle girebilirsiniz.");
+    if (event.target.checked) fetchTcmbRates(true);
+  } catch (error) {
+    event.target.checked = !event.target.checked;
+    showToast(error.message);
+  }
+});
 byId("add-asset").addEventListener("click", () => openInvestDialog("asset"));
 byId("add-trade").addEventListener("click", () => openInvestDialog("trade"));
 byId("add-price").addEventListener("click", () => openInvestDialog("price"));
@@ -2669,7 +2728,10 @@ byId("transaction-date").value = currentDateValue();
 byId("month-select").value = selectedMonth;
 renderSummary();
 loadSettings()
-  .then(async () => { resetForm(); loadBackups(); await loadPortfolio(); await loadPersistedTransactions(); maybeStartSetup(); })
+  .then(async () => {
+    resetForm(); loadBackups(); await loadPortfolio(); await loadPersistedTransactions(); maybeStartSetup();
+    if (!settings.household || settings.household.auto_fx !== false) fetchTcmbRates(true);
+  })
   .catch((error) => {
     console.error(error);
     byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";

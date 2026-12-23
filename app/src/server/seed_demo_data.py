@@ -246,6 +246,24 @@ def seed_months(seeder: Seeder) -> None:
     pay_card_statements(seeder, first)
 
 
+def seed_goals(seeder: Seeder) -> None:
+    """Aile ve kişisel birikim hedefleri: biri elle ayrılan tutarlarla, diğerleri hesap bakiyesinden izlenir."""
+    ahead = lambda months: day_in(month_start(seeder.today, months), 15).isoformat()
+    for name, member, target, target_date, account, monthly in (
+        ("Yaz tatili", None, 60000, ahead(6), None, 4000),
+        ("Acil durum fonu", None, 240000, ahead(12), EMERGENCY, 0),
+        ("Araba peşinatı", "Elif", 150000, ahead(18), ELIF_SAVINGS, 0),
+        ("Motosiklet ehliyeti", "Mert", 18000, ahead(4), None, 3000),
+    ):
+        goal = seeder.add("goals", {
+            "name": name, "member_id": seeder.members.get(member), "target_minor": tl(target), "target_date": target_date,
+            "account_id": seeder.accounts.get(account)})
+        for offset in range(-4, 1) if monthly else ():
+            when = seeder.when(offset, 5)
+            if when:
+                seeder.add("goal_entries", {"goal_id": goal, "amount_minor": tl(monthly), "entry_date": when.isoformat()})
+
+
 def pay_card_statements(seeder: Seeder, first: int) -> None:
     """Her son ödeme gününde kesim günündeki borç ödenir (bütün harcamalar girildikten sonra, eskiden yeniye)."""
     for offset in range(first, 1):
@@ -338,6 +356,7 @@ def seed_family_demo(today: date | None = None) -> int:
         seed_months(seeder)
         seed_recurring(seeder)
         seed_investments(seeder)
+        seed_goals(seeder)
         return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
 
 

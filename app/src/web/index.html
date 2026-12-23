@@ -23,6 +23,7 @@
         <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
         <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
         <button type="button" class="nav-link" data-page="kasa" data-primary><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
+        <button type="button" class="nav-link" data-page="goals"><span data-icon="target-arrow"></span><span class="nav-label">Hedefler</span></button>
         <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
         <button type="button" class="nav-link" data-page="plan"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
         <button type="button" class="nav-link" data-page="reports"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
@@ -200,6 +201,19 @@
         </div>
       </section>
 
+      <section class="page" id="page-goals">
+        <div class="toolbar">
+          <span class="toolbar-note">Hedefe ayrılan para harcama sayılmaz.</span>
+          <div class="toolbar-actions"><button type="button" class="btn" id="add-goal"><span data-icon="plus" class="icon-start"></span>Hedef ekle</button></div>
+        </div>
+        <div class="card stat-strip three" id="goal-totals">
+          <div class="stat"><div class="stat-label">Hedeflerde biriken</div><div class="stat-value" id="goals-saved">—</div><div class="stat-note" id="goals-saved-note"></div></div>
+          <div class="stat"><div class="stat-label">Hedeflerin toplamı</div><div class="stat-value" id="goals-target">—</div><div class="stat-note" id="goals-target-note"></div></div>
+          <div class="stat"><div class="stat-label">Bu ay ayrılması gereken</div><div class="stat-value" id="goals-monthly">—</div><div class="stat-note">Hedef tarihi girilenler için</div></div>
+        </div>
+        <div id="goal-list"></div>
+      </section>
+
       <section class="page" id="page-plan" data-months>
         <div class="toolbar"><h2 class="toolbar-title" id="plan-title">Yıllık plan</h2><button type="button" class="btn" id="category-note"><span data-icon="plus" class="icon-start"></span>Kategori ekle</button></div>
         <div class="card stat-strip three">
@@ -351,6 +365,19 @@
     </form>
   </dialog>
 
+  <dialog id="goal-entry-dialog" class="app-dialog" aria-labelledby="goal-entry-title">
+    <form id="goal-entry-form">
+      <div class="dialog-heading"><h2 id="goal-entry-title">Birikim ekle</h2><button type="button" class="btn-close" id="goal-entry-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <label>İşlem<select id="goal-entry-direction"><option value="1">Hedefe ayır</option><option value="-1">Hedeften geri al</option></select></label>
+        <div class="form-row"><label>Tutar (TL)<input id="goal-entry-amount" type="text" inputmode="decimal" autocomplete="off" required></label><label>Tarih<input id="goal-entry-date" type="date" min="2000-01-01" required></label></div>
+        <label>Not (isteğe bağlı)<input id="goal-entry-note" maxlength="80"></label>
+        <p class="dialog-note">Bu kayıt yalnız hedefi izler; hesaplardan para çıkarmaz.</p>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="goal-entry-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+
   <dialog id="settings-dialog" class="app-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
       <div class="dialog-heading"><h2 id="settings-title">Ekle</h2><button type="button" class="btn-close" id="settings-close" aria-label="Kapat"></button></div>
@@ -399,6 +426,15 @@
           </div>
           <datalist id="settings-groups"></datalist>
           <label id="settings-rate-field">Yıllık oran (%)<input id="settings-rate" name="rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 12 ya da 2,5"></label>
+        </div>
+        <div data-kind="goals">
+          <label>Kimin hedefi<select id="settings-goal-member" name="goal_member"></select></label>
+          <div class="form-row">
+            <label>Hedef tutar (TL)<input id="settings-goal-target" name="goal_target" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 60.000" required></label>
+            <label>Hedef tarihi (isteğe bağlı)<input id="settings-goal-date" name="goal_date" type="date" min="2000-01-01" max="2100-12-31"></label>
+          </div>
+          <label>Biriken tutar nereden okunsun<select id="settings-goal-account" name="goal_account"></select></label>
+          <p class="dialog-note">Hesap seçerseniz o hesabın bakiyesi sayılır. Seçmezseniz “Birikim ekle” ile elle girersiniz.</p>
         </div>
         <label id="settings-active-field" class="checkbox-label"><input id="settings-active" name="active" type="checkbox"> Etkin</label>
       </div>

@@ -2058,6 +2058,7 @@ function renderSummary() {
   renderRecurring();
   renderCards();
   renderKasa();
+  renderGoals();
   renderScenario();
   renderSideAccounts();
   renderSpendChart();
@@ -2415,6 +2416,161 @@ function renderKasa() {
       actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     list.appendChild(item);
   });
+}
+
+// ---- Birikim hedefleri ----
+const openGoalHistory = new Set();
+let goalEntryFor = null;
+
+function openGoalEntry(goal) {
+  goalEntryFor = goal;
+  const form = byId("goal-entry-form");
+  form.reset();
+  byId("goal-entry-amount").setCustomValidity("");
+  byId("goal-entry-title").textContent = goal.name;
+  byId("goal-entry-date").value = settings.today || currentDateValue();
+  byId("goal-entry-date").max = settings.today || currentDateValue();
+  if (goal.monthly_needed_minor) byId("goal-entry-amount").value = formatSigned(goal.monthly_needed_minor / 100);
+  const dialog = byId("goal-entry-dialog");
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+function closeGoalEntry() {
+  const dialog = byId("goal-entry-dialog");
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+  goalEntryFor = null;
+}
+
+// Hesaba bağlı hedefte birikim gerçek bir transferdir: form hedef hesaba hazır açılır.
+function transferToGoal(goal) {
+  const accounts = settings.accounts.filter((a) => a.active && a.id !== goal.account_id && a.kind !== "kredi_karti");
+  const source = goal.member_id
+    ? accounts.find((a) => a.owner_member_id === goal.member_id && a.kind === "banka") || accounts.find((a) => a.owner_member_id === goal.member_id)
+    : accounts.find((a) => a.kind === "ortak");
+  openDialog({ type: "transfer", memberId: goal.member_id, accountId: source && source.id, targetAccountId: goal.account_id,
+    amount: (goal.monthly_needed_minor || 0) / 100, title: `${goal.name} için birikim`.slice(0, 80), date: settings.today || currentDateValue() });
+}
+
+async function deleteGoalEntry(entry, goal) {
+  if (!window.confirm(`“${goal.name}” hedefindeki ${formatDate(entry.entry_date)} kaydı silinsin mi?`)) return;
+  try {
+    await sendSettings("DELETE", "goal_entries", entry.id);
+    await refreshAfterSettingsChange();
+    showToast("Kayıt silindi.");
+  } catch (error) {
+    showToast(`Silinemedi: ${error.message}`);
+  }
+}
+
+function goalNote(goal) {
+  const parts = [];
+  if (goal.account_id) {
+    const account = settings.accounts.find((a) => a.id === goal.account_id);
+    if (account) parts.push(`${account.name} bakiyesi`);
+  }
+  if (goal.target_date) parts.push(`hedef tarihi ${formatDate(goal.target_date)}`);
+  if (goal.saved_minor === null) parts.push("hesabın bakiyesi izlenmiyor");
+  else if (goal.monthly_needed_minor) parts.push(goal.months_left > 1 ? `ayda ${formatMoney(goal.monthly_needed_minor / 100)} ayırmak gerekiyor` : `kalan ${formatMoney(goal.remaining_minor / 100)} bu ay gerekiyor`);
+  else if (goal.remaining_minor) parts.push(`${formatMoney(goal.remaining_minor / 100)} kaldı`);
+  const text = parts.join(", ");
+  return text.charAt(0).toLocaleUpperCase("tr-TR") + text.slice(1);
+}
+
+function goalItem(goal) {
+  const item = makeElement("li", `goal-item${goal.active ? "" : " inactive-row"}`);
+  const saved = goal.saved_minor || 0;
+  const done = goal.saved_minor !== null && saved >= goal.target_minor;
+  const head = makeElement("div", "goal-head");
+  const name = makeElement("strong", "", goal.name);
+  if (!goal.active) name.appendChild(makeElement("span", "status-tag muted-tag", "Pasif"));
+  else if (done) name.appendChild(makeElement("span", "status-tag ok-tag", "Tamamlandı"));
+  else if (goal.overdue) name.appendChild(makeElement("span", "status-tag", "Süresi geçti"));
+  const amount = makeElement("span", "goal-amount", goal.saved_minor === null ? "—" : formatMoneySigned(saved / 100));
+  amount.appendChild(makeElement("small", "", ` / ${formatMoney(goal.target_minor / 100)}`));
+  head.append(name, amount);
+
+  const share = Math.max(0, Math.min(100, saved / goal.target_minor * 100));
+  const track = makeElement("div", "bar-track");
+  track.setAttribute("role", "progressbar");
+  track.setAttribute("aria-label", `${goal.name} ilerlemesi`);
+  track.setAttribute("aria-valuenow", String(Math.floor(share)));
+  const fill = makeElement("div", `bar-fill${done ? " done" : ""}`);
+  fill.style.width = `${share}%`;
+  track.appendChild(fill);
+
+  const foot = makeElement("div", "goal-foot");
+  foot.appendChild(makeElement("span", "card-muted", `%${Math.floor(share)}. ${goalNote(goal)}`));
+  const actions = makeElement("div", "card-actions");
+  if (goal.active && goal.account_id) actions.appendChild(actionButton("Para aktar", `${goal.name} hedefine para aktar`, () => transferToGoal(goal), "btn btn-sm"));
+  else if (goal.active) actions.appendChild(actionButton("Birikim ekle", `${goal.name} hedefine birikim ekle`, () => openGoalEntry(goal), "btn btn-sm"));
+  actions.appendChild(actionButton("Düzenle", `${goal.name} hedefini düzenle`, () => openSettingsDialog("goals", goal)));
+  foot.appendChild(actions);
+  item.append(head, track, foot);
+
+  const entries = goal.account_id ? [] : settings.goal_entries.filter((e) => e.goal_id === goal.id);
+  if (entries.length) {
+    const history = makeElement("details", "goal-history");
+    history.open = openGoalHistory.has(goal.id);
+    history.addEventListener("toggle", () => (history.open ? openGoalHistory.add(goal.id) : openGoalHistory.delete(goal.id)));
+    history.appendChild(makeElement("summary", "", `Geçmiş, ${entries.length} kayıt`));
+    const list = document.createElement("ul");
+    entries.forEach((entry) => {
+      const row = document.createElement("li");
+      row.append(makeElement("span", "card-muted", formatDate(entry.entry_date)),
+        makeElement("span", "", entry.note || (entry.amount_minor > 0 ? "Ayrıldı" : "Geri alındı")),
+        makeElement("strong", entry.amount_minor > 0 ? "amount-in" : "", `${entry.amount_minor > 0 ? "+" : "−"}${formatMoney(Math.abs(entry.amount_minor) / 100)}`),
+        actionButton("Sil", `${formatDate(entry.entry_date)} kaydını sil`, () => deleteGoalEntry(entry, goal), "text-action danger"));
+      list.appendChild(row);
+    });
+    history.appendChild(list);
+    item.appendChild(history);
+  }
+  return item;
+}
+
+function renderGoals() {
+  const box = byId("goal-list");
+  box.replaceChildren();
+  const goals = settings.goals || [];
+  const active = goals.filter((g) => g.active);
+  byId("goal-totals").hidden = !active.length;
+  const sum = (read) => active.reduce((total, goal) => total + (read(goal) || 0), 0) / 100;
+  if (active.length) {
+    const saved = sum((g) => g.saved_minor);
+    const target = sum((g) => g.target_minor);
+    byId("goals-saved").textContent = formatMoneySigned(saved);
+    byId("goals-saved-note").textContent = `${active.length} etkin hedef`;
+    byId("goals-target").textContent = formatMoney(target);
+    byId("goals-target-note").textContent = `${formatMoney(sum((g) => g.remaining_minor))} kaldı`;
+    byId("goals-monthly").textContent = formatMoney(sum((g) => g.monthly_needed_minor));
+  }
+  if (!goals.length) {
+    box.appendChild(makeElement("section", "card card-empty", "Henüz birikim hedefi yok. Tatil, acil durum fonu ya da kişisel bir alışveriş için “Hedef ekle” ile başlayın; tarih girerseniz ayda ne kadar ayırmanız gerektiğini gösteririz."));
+    return;
+  }
+  const groups = [["Aile", null], ...settings.members.map((m) => [m.name, m.id])];
+  groups.forEach(([title, memberId]) => {
+    const own = active.filter((g) => g.member_id === memberId);
+    if (!own.length) return;
+    const card = makeElement("section", "card");
+    const header = makeElement("div", "card-header");
+    header.appendChild(makeElement("h2", "card-title", title));
+    const list = makeElement("ul", "goal-list");
+    own.forEach((goal) => list.appendChild(goalItem(goal)));
+    card.append(header, list);
+    box.appendChild(card);
+  });
+  const archived = goals.filter((g) => !g.active);
+  if (archived.length) {
+    const card = makeElement("details", "card goal-archive");
+    card.appendChild(makeElement("summary", "", `Pasif hedefler (${archived.length})`));
+    const list = makeElement("ul", "goal-list");
+    archived.forEach((goal) => list.appendChild(goalItem(goal)));
+    card.appendChild(list);
+    box.appendChild(card);
+  }
 }
 
 // ---- Yan menüdeki hesap defteri ----
@@ -2950,7 +3106,8 @@ const SETTINGS_TITLES = {
   members: ["Üye ekle", "Üyeyi düzenle"],
   accounts: ["Hesap ekle", "Hesabı düzenle"],
   categories: ["Kategori ekle", "Kategoriyi düzenle"],
-  recurring: ["Tekrar eden işlem", "Tekrar eden işlemi düzenle"]
+  recurring: ["Tekrar eden işlem", "Tekrar eden işlemi düzenle"],
+  goals: ["Hedef ekle", "Hedefi düzenle"]
 };
 
 function parseRate(raw) {
@@ -3008,6 +3165,24 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-next-date").value = row.next_date;
     byId("settings-end-date").value = row.end_date || "";
     byId("settings-recurring-what").textContent = `${TYPE_LABELS[row.transaction_type]}, ${recurringDescription(row).what}`;
+  }
+  if (kind === "goals") {
+    const member = byId("settings-goal-member");
+    member.replaceChildren(new Option("Aile (ortak hedef)", ""));
+    settings.members.filter((m) => m.active || (row && m.id === row.member_id)).forEach((m) => member.add(new Option(m.name, String(m.id))));
+    member.value = row && row.member_id ? String(row.member_id) : "";
+    const account = byId("settings-goal-account");
+    account.replaceChildren(new Option("Elle gireceğim", ""));
+    settings.accounts.filter((a) => (a.active && a.track_balance && a.kind !== "kredi_karti") || (row && a.id === row.account_id)).forEach((a) => {
+      const taken = settings.goals.some((g) => g.active && g.account_id === a.id && (!row || g.id !== row.id));
+      const option = new Option(`${a.name} bakiyesi${taken ? " (başka hedefte)" : ""}`, String(a.id));
+      option.disabled = taken;
+      account.add(option);
+    });
+    account.value = row && row.account_id ? String(row.account_id) : "";
+    byId("settings-goal-target").value = row ? formatSigned(row.target_minor / 100) : "";
+    byId("settings-goal-target").setCustomValidity("");
+    byId("settings-goal-date").value = row && row.target_date ? row.target_date : "";
   }
   if (kind === "categories") {
     const groups = [...new Set(settings.categories.map((c) => c.group_name))];
@@ -3138,6 +3313,18 @@ byId("settings-form").addEventListener("submit", async (event) => {
     body.next_date = byId("settings-next-date").value;
     body.end_date = byId("settings-end-date").value || null;
   }
+  if (kind === "goals") {
+    const target = parseAmount(byId("settings-goal-target").value);
+    if (!(target > 0)) {
+      byId("settings-goal-target").setCustomValidity("Tutarı 60.000 ya da 60.000,00 biçiminde, sıfırdan büyük girin.");
+      byId("settings-goal-target").reportValidity();
+      return;
+    }
+    body.target_minor = Math.round(target * 100);
+    body.target_date = byId("settings-goal-date").value || null;
+    body.member_id = byId("settings-goal-member").value ? Number(byId("settings-goal-member").value) : null;
+    body.account_id = byId("settings-goal-account").value ? Number(byId("settings-goal-account").value) : null;
+  }
   if (kind === "categories") {
     body.group_name = byId("settings-group").value.trim();
     body.behavior = byId("settings-behavior").value;
@@ -3180,6 +3367,33 @@ byId("settings-dialog").addEventListener("cancel", (event) => {
   event.preventDefault();
   closeSettingsDialog();
 });
+byId("add-goal").addEventListener("click", () => openSettingsDialog("goals", null));
+byId("goal-entry-cancel").addEventListener("click", closeGoalEntry);
+byId("goal-entry-close").addEventListener("click", closeGoalEntry);
+byId("goal-entry-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeGoalEntry();
+});
+byId("goal-entry-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!goalEntryFor) return;
+  const amount = parseAmount(byId("goal-entry-amount").value);
+  if (!(amount > 0)) {
+    byId("goal-entry-amount").setCustomValidity("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+    byId("goal-entry-amount").reportValidity();
+    return;
+  }
+  const direction = Number(byId("goal-entry-direction").value);
+  try {
+    await sendSettings("POST", "goal_entries", null, { goal_id: goalEntryFor.id, amount_minor: Math.round(amount * 100) * direction,
+      entry_date: byId("goal-entry-date").value, note: byId("goal-entry-note").value.trim() });
+    closeGoalEntry();
+    await refreshAfterSettingsChange();
+    showToast(direction > 0 ? "Birikim hedefe eklendi." : "Birikim hedeften düşüldü.");
+  } catch (error) {
+    showToast(`Kaydedilemedi: ${error.message}`);
+  }
+});
 byId("kasa-add-account").addEventListener("click", () => openSettingsDialog("accounts", null, { kind: "ortak" }));
 byId("settings-kind").addEventListener("change", () => {
   togglePaymentDay();
@@ -3187,7 +3401,7 @@ byId("settings-kind").addEventListener("change", () => {
 });
 byId("settings-track").addEventListener("change", toggleBalanceFields);
 byId("settings-behavior").addEventListener("change", toggleRate);
-["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
+["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
 
 function showPage(name) {
   document.querySelectorAll(".nav-link").forEach((item) => {

@@ -36,7 +36,7 @@ MAX_RESTORE_BYTES = 50 * 1024 * 1024
 EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
 DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates",
-               "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules")
+               "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries")
 APP_VERSION = "1.2.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
@@ -727,6 +727,86 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
     values["_remove_income_from"] = clean_month(remove, "Silinecek gelir ayı") if remove is not None else None
     values["_was_active"] = bool(current["active"]) if current is not None else True
     return values
+
+
+def validate_goal(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    member = payload.get("member_id", current["member_id"] if current else None)
+    if member is not None:
+        clean_int(member, "Üye", 1, 2**62)
+        if connection.execute("SELECT 1 FROM members WHERE id = ?", (member,)).fetchone() is None:
+            raise ApiError(400, "Hedefin üyesi bulunamadı")
+    account = payload.get("account_id", current["account_id"] if current else None)
+    active = clean_active(payload, current["active"] if current else 1)
+    if account is not None:
+        clean_int(account, "Hesap", 1, 2**62)
+        row = connection.execute("SELECT kind, track_balance FROM accounts WHERE id = ?", (account,)).fetchone()
+        if row is None or row["kind"] == "kredi_karti" or not row["track_balance"]:
+            raise ApiError(400, "Hedefe yalnız bakiyesi izlenen, kredi kartı olmayan bir hesap bağlanabilir")
+        # Bir hesabın parası iki hedefte birden sayılmaz.
+        other = connection.execute("SELECT name FROM goals WHERE account_id = ? AND active = 1 AND id IS NOT ?",
+                                   (account, current["id"] if current else None)).fetchone()
+        if active and other is not None:
+            raise ApiError(400, f"Bu hesap \"{other['name']}\" hedefine bağlı")
+    target_date = payload.get("target_date", current["target_date"] if current else None)
+    return {
+        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "member_id": member,
+        "target_minor": clean_int(payload.get("target_minor", current["target_minor"] if current else None),
+                                  "Hedef tutar", 1, MAX_AMOUNT_MINOR),
+        "target_date": None if target_date in (None, "") else clean_date(target_date, "Hedef tarihi"),
+        "account_id": account,
+        "active": active,
+    }
+
+
+def validate_goal_entry(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    goal_id = clean_int(payload.get("goal_id", current["goal_id"] if current else None), "Hedef", 1, 2**62)
+    goal = connection.execute("SELECT account_id FROM goals WHERE id = ?", (goal_id,)).fetchone()
+    if goal is None:
+        raise ApiError(400, "Hedef bulunamadı")
+    if goal["account_id"] is not None:
+        raise ApiError(400, "Hesaba bağlı hedefte birikim hesabın bakiyesinden okunur")
+    amount = clean_int(payload.get("amount_minor", current["amount_minor"] if current else None), "Tutar",
+                       -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
+    if not amount:
+        raise ApiError(400, "Tutar sıfır olamaz")
+    others = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id IS NOT ?",
+                                (goal_id, current["id"] if current else None)).fetchone()[0]
+    if others + amount < 0:
+        raise ApiError(400, "Hedefte bu kadar birikim yok")
+    note = payload.get("note", current["note"] if current else "")
+    if not isinstance(note, str) or len(note.strip()) > 80:
+        raise ApiError(400, "Not en çok 80 karakter olabilir")
+    return {
+        "goal_id": goal_id,
+        "entry_date": clean_date(payload.get("entry_date", current["entry_date"] if current else None), "Tarih", future_ok=False),
+        "amount_minor": amount,
+        "note": note.strip(),
+    }
+
+
+def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dict[str, object]:
+    """Hedefte biriken, kalan ve hedef tarihine yetişmek için ayda ayrılması gereken tutar."""
+    if goal["account_id"] is None:
+        saved = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ?",
+                                   (goal["id"],)).fetchone()[0]
+    else:
+        account = dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (goal["account_id"],)).fetchone())
+        saved = None if account["kind"] == "kredi_karti" else account_balance(connection, account, today.isoformat())
+    remaining = None if saved is None else max(0, goal["target_minor"] - saved)
+    months_left = monthly = None
+    overdue = False
+    if goal["target_date"] and remaining:
+        target = date.fromisoformat(goal["target_date"])
+        overdue = target < today
+        if not overdue:
+            # Bu ay içindeki hedef için kalanın tamamı gerekir.
+            months_left = max(1, (target.year - today.year) * 12 + target.month - today.month)
+            monthly = -(-remaining // months_left)
+    return {"saved_minor": saved, "remaining_minor": remaining, "months_left": months_left,
+            "monthly_needed_minor": monthly, "overdue": overdue}
 
 
 def next_month(month: str) -> str:
@@ -1738,11 +1818,12 @@ def investment_cash(connection: sqlite3.Connection, account_id: int, start: str,
 RESOURCES = {
     "members": ("members", validate_member,
                 "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"
-                " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id) + (SELECT COUNT(*) FROM assets WHERE owner_member_id = :id)"),
+                " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id) + (SELECT COUNT(*) FROM assets WHERE owner_member_id = :id)"
+                " + (SELECT COUNT(*) FROM goals WHERE member_id = :id)"),
     "accounts": ("accounts", validate_account,
                  "SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id)"
                  " + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR target_account_id = :id)"
-                 " + (SELECT COUNT(*) FROM assets WHERE account_id = :id)"),
+                 " + (SELECT COUNT(*) FROM assets WHERE account_id = :id) + (SELECT COUNT(*) FROM goals WHERE account_id = :id)"),
     "categories": ("categories", validate_category,
                    "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)"
                    " + (SELECT COUNT(*) FROM plan_rates WHERE category_id = :id) + (SELECT COUNT(*) FROM year_closings WHERE target_category_id = :id)"),
@@ -1752,6 +1833,8 @@ RESOURCES = {
                "SELECT (SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id) + (SELECT COUNT(*) FROM asset_prices WHERE asset_id = :id)"),
     "trades": ("investment_trades", validate_trade, "SELECT 0"),
     "scenarios": ("scenarios", validate_scenario, "SELECT 0"),
+    "goals": ("goals", validate_goal, "SELECT COUNT(*) FROM goal_entries WHERE goal_id = :id"),
+    "goal_entries": ("goal_entries", validate_goal_entry, "SELECT 0"),
 }
 
 
@@ -1912,7 +1995,8 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     for key, (table, _, usage_sql) in RESOURCES.items():
         order = {"categories": "sort_order, id", "recurring": "active DESC, next_date, id",
                  "investment_trades": "trade_date DESC, id DESC", "assets": "active DESC, name",
-                 "scenarios": "id"}.get(table, "id")
+                 "scenarios": "id", "goals": "active DESC, target_date IS NULL, target_date, id",
+                 "goal_entries": "entry_date DESC, id DESC"}.get(table, "id")
         rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
         for row in rows:
             if "active" in row:
@@ -1926,6 +2010,8 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
             if table == "scenarios":
                 row["rules"] = {str(rule["category_id"]): rule["cut_bp"] for rule in connection.execute(
                     "SELECT category_id, cut_bp FROM scenario_rules WHERE scenario_id = ?", (row["id"],))}
+            if table == "goals":
+                row.update(goal_summary(connection, row, date.fromisoformat(today)))
             if table == "investment_trades":
                 row["cash_try_minor"] = to_try(trade_cash_minor(row), row["fx_rate_micro"])
             if table == "accounts":

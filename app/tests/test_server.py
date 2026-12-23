@@ -639,6 +639,53 @@ class TransactionApiTests(unittest.TestCase):
         flags = {a["name"]: a["is_kasa"] for a in settings["accounts"]}
         self.assertEqual((flags["Ev kasası"], flags["Kart"], flags["Kenar"], flags["E banka"]), (True, False, True, False))
 
+    def test_goal_progress_from_entries_and_monthly_need(self) -> None:
+        today = date.today()
+        target = server.day_of_month(today.year, today.month + 4, 15).isoformat()
+        status, goal = self.json_request("POST", "/api/goals", {"name": "Tatil", "target_minor": 100_000, "target_date": target})
+        self.assertEqual(status, 201, goal)
+        row = lambda: next(g for g in self.json_request("GET", "/api/settings")[1]["goals"] if g["id"] == goal["id"])
+
+        def entry(amount: int, when: str = today.isoformat()) -> tuple[int, dict]:
+            return self.json_request("POST", "/api/goal_entries", {"goal_id": goal["id"], "amount_minor": amount, "entry_date": when})
+
+        self.assertEqual(entry(50_001)[0], 201)
+        status, withdrawal = entry(-20_000)
+        self.assertEqual(status, 201)
+        self.assertEqual((row()["saved_minor"], row()["remaining_minor"], row()["months_left"], row()["monthly_needed_minor"]),
+                         (30_001, 69_999, 4, 17_500))
+        for amount, when in ((-30_002, today.isoformat()), (0, today.isoformat()),
+                             (100, (today + timedelta(days=1)).isoformat())):
+            self.assertEqual(entry(amount, when)[0], 400, (amount, when))
+        self.assertEqual(self.request("DELETE", f"/api/goal_entries/{withdrawal['id']}")[0], 200)
+        self.assertEqual(row()["saved_minor"], 50_001)
+        self.assertEqual(self.json_request("PUT", f"/api/goals/{goal['id']}", {"target_minor": 50_000})[0], 200)
+        self.assertEqual((row()["remaining_minor"], row()["monthly_needed_minor"]), (0, None))
+        self.assertEqual(self.json_request("PUT", f"/api/goals/{goal['id']}", {"target_minor": 90_000, "target_date": "2020-01-01"})[0], 200)
+        self.assertEqual((row()["overdue"], row()["monthly_needed_minor"]), (True, None))
+        # Kaydı olan hedef silinmez, pasifleştirilir.
+        self.assertTrue(self.json_request("DELETE", f"/api/goals/{goal['id']}")[1]["deactivated"])
+        self.assertFalse(row()["active"])
+
+    def test_goal_linked_to_account_reads_its_balance_once(self) -> None:
+        def account(name: str, kind: str = "birikim", **extra: object) -> int:
+            return self.json_request("POST", "/api/accounts", {"name": name, "kind": kind, **extra})[1]["id"]
+
+        savings = account("Kenar", track_balance=True, opening_balance_minor=10_000, opening_date="2026-01-01")
+        untracked = account("İzlenmeyen")
+        card = account("Kart", "kredi_karti", track_balance=True, opening_balance_minor=-500, opening_date="2026-01-01")
+        for bad in (untracked, card, 999):
+            self.assertEqual(self.json_request("POST", "/api/goals", {"name": "X", "target_minor": 1, "account_id": bad})[0], 400, bad)
+        status, goal = self.json_request("POST", "/api/goals", {"name": "Fon", "target_minor": 40_000, "account_id": savings})
+        self.assertEqual(status, 201, goal)
+        row = self.json_request("GET", "/api/settings")[1]["goals"][0]
+        self.assertEqual((row["saved_minor"], row["remaining_minor"], row["monthly_needed_minor"]), (10_000, 30_000, None))
+        self.assertEqual(self.json_request("POST", "/api/goals", {"name": "İkinci", "target_minor": 1, "account_id": savings})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/goal_entries",
+                                           {"goal_id": goal["id"], "amount_minor": 1, "entry_date": "2026-01-02"})[0], 400)
+        self.assertTrue(self.json_request("DELETE", f"/api/accounts/{savings}")[1]["deactivated"])
+        self.assertTrue(self.json_request("DELETE", f"/api/goals/{goal['id']}")[1]["deleted_id"])
+
     def test_member_expected_kasa_contribution_is_optional(self) -> None:
         member = self.json_request("GET", "/api/settings")[1]["members"][0]["id"]
         value = lambda: self.json_request("GET", "/api/settings")[1]["members"][0]["kasa_expected_minor"]
@@ -655,7 +702,8 @@ class TransactionApiTests(unittest.TestCase):
         seed_demo_data.seed_demo_data()
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
-        for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household"):
+        for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
+                      "goals", "goal_entries"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")

@@ -1,5 +1,11 @@
 # Değişiklik geçmişi
 
+## 1.2.0 (23 Aralık 2026)
+
+- Fon fiyatları TEFAS'tan, hisse ve ETF fiyatları Yahoo Finance'ten, kripto fiyatları CoinGecko'dan alınır; kaynak ve kod varlık başına seçilir (#16)
+- Otomatik fiyatlar 6 ondalığa kadar gösterilir ve hesaplanır
+- Düzeltme: kurulum sihirbazında "İleri" düğmesi ilk kayıttan sonra kapalı kalıyordu
+
 ## 1.1.0 (23 Aralık 2026)
 
 - Merkez Bankası günlük döviz kurları (USD, EUR, GBP) kendiliğinden alınır; elle girilen kur korunur (#15)

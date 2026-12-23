@@ -434,13 +434,13 @@ async function submitSetup(event) {
     if (setupStep === 3) fillExisting("setup-accounts-existing", (settings.accounts || []).filter((a) => a.active), (a) => `${a.name} · ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`);
     setupError(error.message);
   } finally {
-    if (!automatic) button.disabled = false;
+    button.disabled = false;
   }
 }
 
 // Sayfa açık kaldıkça saatte bir denenir; sunucu gereksiz istekleri kendisi atlar (başarıda 3 saat, hatada 15 dakika).
 window.setInterval(() => {
-  if (settings.household && settings.household.auto_fx !== false) fetchTcmbRates(true);
+  if (settings.household && settings.household.auto_fx !== false) fetchMarket(true);
 }, 60 * 60 * 1000);
 
 async function saveHousehold(body) {
@@ -863,6 +863,45 @@ const ASSET_TYPE_LABELS = { hisse: "Hisse", fon: "Fon", etf: "ETF", altin: "Alt�
 const TRADE_LABELS = { buy: "Alım", sell: "Satış", dividend: "Temettü / faiz", fee: "Masraf" };
 const formatQuantity = (micro) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 6 }).format(micro / 1e6);
 const formatNative = (minor, currency) => new Intl.NumberFormat("tr-TR", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
+// Birim fiyat × 10^10 olarak gelir. Kuruşa denk gelen 2, fon fiyatı 6, çok ucuz kripto 6 anlamlı basamağa kadar ondalıkla gösterilir.
+function formatUnitPrice(scaled, currency) {
+  const value = scaled / 1e10;
+  let digits = 2;
+  if (scaled % 1e8) digits = value >= 1 ? 6 : Math.min(10, Math.max(6, 5 - Math.floor(Math.log10(value))));
+  return new Intl.NumberFormat("tr-TR", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value);
+}
+const PRICE_SOURCE_HINTS = {
+  elle: "Fiyatı \"Fiyat / kur gir\" ile siz girersiniz.",
+  tefas: "TEFAS'taki fon kodu, örneğin AFT. Fiyat her iş günü akşamı yayımlanır.",
+  yahoo: "Yahoo Finance sembolü: Borsa İstanbul hissesi için sonuna .IS ekleyin (THYAO.IS), yurt dışı için VOO gibi. Para birimi varlıkla aynı olmalı.",
+  coingecko: "CoinGecko'daki kimlik, örneğin bitcoin, ethereum. Fiyat varlığın para biriminde alınır."
+};
+const COINGECKO_IDS = { BTC: "bitcoin", ETH: "ethereum", USDT: "tether", BNB: "binancecoin", SOL: "solana", XRP: "ripple", ADA: "cardano", DOGE: "dogecoin", AVAX: "avalanche-2", USDC: "usd-coin" };
+const DEFAULT_PRICE_SOURCE = { fon: "tefas", hisse: "yahoo", etf: "yahoo", kripto: "coingecko" };
+
+function suggestedPriceCode(source) {
+  const symbol = byId("asset-symbol").value.trim().toUpperCase();
+  if (!symbol) return "";
+  if (source === "tefas") return symbol;
+  if (source === "yahoo") return byId("asset-currency").value === "TRY" && !symbol.includes(".") ? `${symbol}.IS` : symbol;
+  if (source === "coingecko") return COINGECKO_IDS[symbol] || symbol.toLowerCase();
+  return "";
+}
+
+function applyPriceSource(fillCode) {
+  const source = byId("asset-price-source").value;
+  const code = byId("asset-price-code");
+  byId("asset-code-field").hidden = source === "elle";
+  code.disabled = source === "elle";
+  code.required = source !== "elle";
+  code.placeholder = { tefas: "Örn. AFT", yahoo: "Örn. THYAO.IS", coingecko: "Örn. bitcoin" }[source] || "";
+  // Kod boşsa ya da hâlâ önceki öneriyse sembol, para birimi ya da kaynak değişince yeniden önerilir.
+  if (fillCode && source !== "elle" && (!code.value.trim() || code.value === code.dataset.suggested)) {
+    code.value = suggestedPriceCode(source);
+    code.dataset.suggested = code.value;
+  }
+  byId("asset-source-note").textContent = PRICE_SOURCE_HINTS[source];
+}
 
 async function loadPortfolio() {
   try {
@@ -874,7 +913,7 @@ async function loadPortfolio() {
   }
 }
 
-// --- Merkez Bankası kurları ---
+// --- Merkez Bankası kurları ve varlık fiyatları ---
 const FX_CODES = ["USD", "EUR", "GBP"];
 
 function renderFx() {
@@ -890,29 +929,61 @@ function renderFx() {
   }));
   byId("fx-auto").checked = !settings.household || settings.household.auto_fx !== false;
   const status = portfolioData.fx_auto || {};
-  byId("fx-error").hidden = !status.last_error;
-  byId("fx-error").textContent = status.last_error ? `${status.last_error}. İnternet bağlantısını kontrol edip "Kurları şimdi al" ile yeniden deneyin ya da kuru elle girin.` : "";
+  const prices = portfolioData.prices_auto || {};
+  const messages = [];
+  if (status.last_error) messages.push(`${status.last_error}. İnternet bağlantısını kontrol edip yeniden deneyin ya da kuru elle girin.`);
+  (prices.failed || []).forEach((item) => messages.push(`${item.name}: fiyat alınamadı (${item.error}).`));
+  byId("fx-error").hidden = !messages.length;
+  byId("fx-error").textContent = messages.join(" ");
 }
 
-async function fetchTcmbRates(automatic) {
+async function postMarket(path, automatic) {
+  const response = await fetch(`${path}${automatic ? "?auto=1" : ""}`, { method: "POST" });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Alınamadı.");
+  return result;
+}
+
+let marketFetches = 0;
+
+async function fetchMarket(automatic) {
   const button = byId("fx-refresh");
-  if (!automatic) button.disabled = true;
+  marketFetches += 1;
+  button.disabled = true;  // kendiliğinden alım sürerken ikinci istek gönderilmez
+  const messages = [];
+  let changed = false;
   try {
-    const response = await fetch(`/api/fx/tcmb${automatic ? "?auto=1" : ""}`, { method: "POST" });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || "Kurlar alınamadı.");
-    if (result.rate_date) {
-      await loadPortfolio();
-      renderSummary();
-      const kept = (result.kept_manual || []).length ? ` Elle girdiğiniz ${result.kept_manual.join(", ")} kuru korundu.` : "";
-      if (!automatic) showToast(`Merkez Bankası kurları alındı (${formatDate(result.rate_date)}).${kept}`);
+    try {
+      const rates = await postMarket("/api/fx/tcmb", automatic);
+      if (rates.rate_date) {
+        changed = true;
+        const kept = (rates.kept_manual || []).length ? ` Elle girdiğiniz ${rates.kept_manual.join(", ")} kuru korundu.` : "";
+        messages.push(`Merkez Bankası kurları alındı (${formatDate(rates.rate_date)}).${kept}`);
+      }
+    } catch (error) {
+      changed = true;
+      messages.push(error.message);
     }
-  } catch (error) {
-    await loadPortfolio().catch(() => {});
-    renderSummary();
-    if (!automatic) showToast(error.message);
+    try {
+      const prices = await postMarket("/api/prices/fetch", automatic);
+      if (!prices.skipped) {
+        changed = true;
+        if (prices.updated.length) messages.push(`${prices.updated.length} varlığın fiyatı güncellendi.`);
+        if (prices.kept_manual.length) messages.push(`Elle girdiğiniz ${prices.kept_manual.join(", ")} fiyatı korundu.`);
+        if (prices.failed.length) messages.push(`${prices.failed.map((item) => item.name).join(", ")} için fiyat alınamadı.`);
+      }
+    } catch (error) {
+      changed = true;
+      messages.push(error.message);
+    }
+    if (changed) {
+      await loadPortfolio().catch(() => {});
+      renderSummary();
+    }
+    if (!automatic && messages.length) showToast(messages.join(" "));
   } finally {
-    button.disabled = false;
+    marketFetches -= 1;
+    if (!marketFetches) button.disabled = false;
   }
 }
 
@@ -941,7 +1012,8 @@ function renderHoldings() {
     addCell(row, formatMoney(asset.cost_minor / 100), "align-right");
     const valueCell = addCell(row, asset.value_minor === null ? "Fiyat yok" : formatMoney(asset.value_minor / 100), "align-right");
     if (asset.price_date) {
-      const note = `${formatNative(asset.price_minor, asset.currency)} · ${formatDate(asset.price_date)}${asset.price_source === "son işlem" ? " (son işlem)" : ""}`;
+      const origin = asset.price_source === "son işlem" ? " (son işlem)" : asset.price_source && asset.price_source !== "elle" ? ` · ${asset.price_source}` : "";
+      const note = `${formatUnitPrice(asset.price_e10, asset.currency)} · ${formatDate(asset.price_date)}${origin}`;
       valueCell.appendChild(makeElement("small", "price-meta", note));
     }
     if (asset.stale) valueCell.appendChild(makeElement("span", "status-tag", "fiyat eski"));
@@ -1047,6 +1119,11 @@ function openInvestDialog(mode, row) {
     byId("asset-owner").value = asset && asset.owner_member_id ? String(asset.owner_member_id) : "";
     byId("asset-account").value = asset && asset.account_id ? String(asset.account_id) : "";
     byId("asset-active").checked = asset ? Boolean(asset.active) : true;
+    byId("asset-price-source").value = asset ? asset.price_source || "elle" : DEFAULT_PRICE_SOURCE[byId("asset-type").value] || "elle";
+    byId("asset-price-code").value = asset && asset.price_code ? asset.price_code : "";
+    byId("asset-price-code").dataset.suggested = "";
+    byId("asset-price-source").dataset.touched = asset ? "1" : "";
+    applyPriceSource(false);
     byId("asset-active-field").hidden = !asset;
     if (asset) {
       byId("invest-delete").hidden = !asset.active;
@@ -1140,7 +1217,9 @@ async function submitInvest(event) {
         symbol: byId("asset-symbol").value.trim() || null,
         asset_type: byId("asset-type").value,
         owner_member_id: byId("asset-owner").value ? Number(byId("asset-owner").value) : null,
-        account_id: byId("asset-account").value ? Number(byId("asset-account").value) : null
+        account_id: byId("asset-account").value ? Number(byId("asset-account").value) : null,
+        price_source: byId("asset-price-source").value,
+        price_code: byId("asset-price-source").value === "elle" ? null : byId("asset-price-code").value.trim()
       };
       if (!byId("asset-currency").disabled) body.currency = byId("asset-currency").value;
       if (id) body.active = byId("asset-active").checked;
@@ -2660,12 +2739,24 @@ byId("scenario-close").addEventListener("click", () => byId("scenario-dialog").c
 window.addEventListener("beforeunload", (event) => {
   if (scenarioDirty()) event.preventDefault();
 });
-byId("fx-refresh").addEventListener("click", () => fetchTcmbRates(false));
+byId("fx-refresh").addEventListener("click", () => fetchMarket(false));
+byId("asset-price-source").addEventListener("change", () => {
+  byId("asset-price-source").dataset.touched = "1";
+  applyPriceSource(true);
+});
+byId("asset-type").addEventListener("change", () => {
+  // Yeni varlıkta kaynak elle seçilmediyse türe uygun kaynak önerilir.
+  if (byId("asset-price-source").dataset.touched) return;
+  byId("asset-price-source").value = DEFAULT_PRICE_SOURCE[byId("asset-type").value] || "elle";
+  applyPriceSource(true);
+});
+byId("asset-symbol").addEventListener("change", () => applyPriceSource(true));
+byId("asset-currency").addEventListener("change", () => applyPriceSource(true));
 byId("fx-auto").addEventListener("change", async (event) => {
   try {
     await saveHousehold({ auto_fx: event.target.checked });
-    showToast(event.target.checked ? "Kurlar her gün kendiliğinden alınacak." : "Kurlar artık kendiliğinden alınmayacak; elle girebilirsiniz.");
-    if (event.target.checked) fetchTcmbRates(true);
+    showToast(event.target.checked ? "Kurlar ve fiyatlar her gün kendiliğinden alınacak." : "Kurlar ve fiyatlar artık kendiliğinden alınmayacak; elle girebilirsiniz.");
+    if (event.target.checked) fetchMarket(true);
   } catch (error) {
     event.target.checked = !event.target.checked;
     showToast(error.message);
@@ -2730,7 +2821,7 @@ renderSummary();
 loadSettings()
   .then(async () => {
     resetForm(); loadBackups(); await loadPortfolio(); await loadPersistedTransactions(); maybeStartSetup();
-    if (!settings.household || settings.household.auto_fx !== false) fetchTcmbRates(true);
+    if (!settings.household || settings.household.auto_fx !== false) fetchMarket(true);
   })
   .catch((error) => {
     console.error(error);

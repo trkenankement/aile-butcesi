@@ -8,9 +8,14 @@ import os
 import re
 import sqlite3
 import tempfile
+import threading
+import time
+import urllib.request
+import xml.etree.ElementTree as ElementTree
+from decimal import Decimal, InvalidOperation
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -30,7 +35,7 @@ EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
 DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules")
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -1227,9 +1232,116 @@ def upsert_fx(connection: sqlite3.Connection, payload: object) -> dict[str, obje
     rate_date = clean_date(payload.get("rate_date"), "Kur tarihi", future_ok=False)
     rate = clean_int(payload.get("rate_micro"), "Kur", 1, MAX_AMOUNT_MINOR)
     connection.execute(
-        "INSERT INTO fx_rates (currency, rate_date, rate_micro) VALUES (?, ?, ?)"
-        " ON CONFLICT (currency, rate_date) DO UPDATE SET rate_micro = excluded.rate_micro", (currency, rate_date, rate))
+        "INSERT INTO fx_rates (currency, rate_date, rate_micro, source) VALUES (?, ?, ?, 'elle')"
+        " ON CONFLICT (currency, rate_date) DO UPDATE SET rate_micro = excluded.rate_micro, source = excluded.source", (currency, rate_date, rate))
     return {"currency": currency, "rate_date": rate_date}
+
+
+# Merkez Bankası günlük kurları: hafta sonu ve tatilde son iş gününün dosyası gelir.
+# Test ve çevrimdışı deneme için ortam değişkeniyle başka bir adres (ör. file://) verilebilir.
+TCMB_URL = os.environ.get("AILE_BUTCESI_TCMB_URL", "https://www.tcmb.gov.tr/kurlar/today.xml")
+TCMB_SOURCE = "TCMB"
+TCMB_MAX_BYTES = 512 * 1024
+TCMB_AUTO_INTERVAL = 3 * 60 * 60  # başarılı alımdan sonra kendiliğinden deneme en fazla 3 saatte bir
+TCMB_RETRY_INTERVAL = 15 * 60  # başarısız denemeden sonra 15 dakikada bir
+TURKEY_TZ = timezone(timedelta(hours=3))  # Türkiye 2016'dan beri yaz saati uygulamıyor
+TCMB_STATE: dict[str, object] = {"last_attempt": 0.0, "last_error": None, "last_success": None, "running": False}
+TCMB_LOCK = threading.Lock()
+
+
+def read_tcmb_xml() -> bytes:
+    """today.xml dosyasını indirir (testlerde değiştirilir)."""
+    request = urllib.request.Request(TCMB_URL, headers={"User-Agent": "aile-butcesi"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        body = response.read(TCMB_MAX_BYTES + 1)
+    if len(body) > TCMB_MAX_BYTES:
+        raise ValueError("yanıt beklenenden büyük")
+    return body
+
+
+def parse_tcmb(body: bytes) -> tuple[str, dict[str, int]]:
+    """Kur tarihini ve USD, EUR, GBP için döviz alış kurunu (1 birim = TL, milyonda bir) döner."""
+    # Varlık (entity) tanımı içeren dosya ayrıştırılmaz; Merkez Bankası dosyasında yoktur.
+    if b"<!DOCTYPE" in body.upper() or b"<!ENTITY" in body.upper():
+        raise ValueError("kur dosyası beklenmeyen biçimde")
+    root = ElementTree.fromstring(body)
+    raw_date = root.get("Tarih") or ""
+    try:
+        rate_date = datetime.strptime(raw_date, "%d.%m.%Y").date()
+    except ValueError:
+        raise ValueError("kur dosyasında tarih okunamadı") from None
+    today = datetime.now(TURKEY_TZ).date()
+    if rate_date > today or rate_date < today - timedelta(days=14):
+        raise ValueError("kur dosyasının tarihi beklenen aralıkta değil")
+    rates: dict[str, int] = {}
+    for currency in root.iter("Currency"):
+        code = currency.get("CurrencyCode") or currency.get("Kod")
+        if code not in ("USD", "EUR", "GBP"):
+            continue
+        try:
+            unit = int((currency.findtext("Unit") or "1").strip())
+            value = Decimal((currency.findtext("ForexBuying") or "").strip())
+        except (ValueError, InvalidOperation):
+            continue
+        if unit <= 0 or not value.is_finite() or value <= 0:
+            continue
+        micro = int((value * MICRO / unit).to_integral_value())
+        if 0 < micro <= MAX_AMOUNT_MINOR:
+            rates[code] = micro
+    if not rates:
+        raise ValueError("kur dosyasında USD, EUR ya da GBP bulunamadı")
+    return rate_date.isoformat(), rates
+
+
+def fetch_tcmb(automatic: bool) -> dict[str, object]:
+    """Kurları alır ve kaydeder. Kendiliğinden çağrı kapalıysa hiç, yakın zamanda denendiyse yeniden denenmez.
+    İndirme kilit dışında yapılır; aynı anda ikinci bir alım başlatılmaz."""
+    with TCMB_LOCK:
+        if TCMB_STATE["running"]:
+            if automatic:
+                return {"skipped": "alım sürüyor", **tcmb_status()}
+            raise ApiError(409, "Kurlar şu anda alınıyor; birkaç saniye sonra yeniden deneyin.")
+        if automatic:
+            with database() as connection:
+                row = connection.execute("SELECT auto_fx FROM household WHERE id = 1").fetchone()
+            if row is not None and not row["auto_fx"]:
+                return {"skipped": "kapalı", **tcmb_status()}
+            interval = TCMB_RETRY_INTERVAL if TCMB_STATE["last_error"] else TCMB_AUTO_INTERVAL
+            if time.time() - float(TCMB_STATE["last_attempt"]) < interval:
+                return {"skipped": "yakın zamanda denendi", **tcmb_status()}
+        TCMB_STATE["last_attempt"] = time.time()
+        TCMB_STATE["running"] = True
+    try:
+        try:
+            rate_date, rates = parse_tcmb(read_tcmb_xml())
+        except Exception as error:  # ağ, HTTP, ayrıştırma: hepsi aynı kullanıcı mesajına iner
+            TCMB_STATE["last_error"] = f"Merkez Bankası kurları alınamadı ({type(error).__name__})"
+            raise ApiError(502, "Merkez Bankası kurları alınamadı; internet bağlantısını kontrol edip yeniden deneyin. "
+                                "Kurları elle de girebilirsiniz.") from None
+        kept_manual = []
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                for currency, rate in rates.items():
+                    # Aynı gün için elle girilmiş kur korunur.
+                    cursor = connection.execute(
+                        "INSERT INTO fx_rates (currency, rate_date, rate_micro, source) VALUES (?, ?, ?, ?)"
+                        " ON CONFLICT (currency, rate_date) DO UPDATE SET rate_micro = excluded.rate_micro, source = excluded.source"
+                        " WHERE fx_rates.source <> 'elle'", (currency, rate_date, rate, TCMB_SOURCE))
+                    if cursor.rowcount == 0:
+                        kept_manual.append(currency)
+        except sqlite3.Error:
+            TCMB_STATE["last_error"] = "Kurlar kaydedilemedi (veritabanı meşgul)"
+            raise ApiError(503, "Kurlar alındı ama kaydedilemedi; birkaç saniye sonra yeniden deneyin.") from None
+        TCMB_STATE["last_error"] = None
+        TCMB_STATE["last_success"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        return {"rate_date": rate_date, "rates": rates, "kept_manual": kept_manual, **tcmb_status()}
+    finally:
+        TCMB_STATE["running"] = False
+
+
+def tcmb_status() -> dict[str, object]:
+    return {"last_error": TCMB_STATE["last_error"], "last_success": TCMB_STATE["last_success"]}
 
 
 def portfolio(connection: sqlite3.Connection, today: str) -> dict[str, object]:
@@ -1300,6 +1412,11 @@ def portfolio(connection: sqlite3.Connection, today: str) -> dict[str, object]:
         "missing_price": [row["name"] for row in held if row["value_minor"] is None],
         "latest_price_date": max((row["price_date"] for row in held if row["price_date"]), default=None),
         "stale_days": STALE_PRICE_DAYS,
+        "fx_latest": {row["currency"]: {"rate_micro": row["rate_micro"], "rate_date": row["rate_date"], "source": row["source"]}
+                      for row in connection.execute(
+                          "SELECT f.currency, f.rate_micro, f.rate_date, f.source FROM fx_rates f WHERE f.rate_date ="
+                          " (SELECT MAX(rate_date) FROM fx_rates g WHERE g.currency = f.currency)")},
+        "fx_auto": tcmb_status(),
     }
 
 
@@ -1393,10 +1510,10 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
         plan_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
     result["plan_rates"] = plan_rates
-    household = connection.execute("SELECT name, owner_name, setup_completed FROM household WHERE id = 1").fetchone()
+    household = connection.execute("SELECT name, owner_name, setup_completed, auto_fx FROM household WHERE id = 1").fetchone()
     result["household"] = {"name": household["name"], "owner_name": household["owner_name"],
-                           "setup_completed": bool(household["setup_completed"])} if household else \
-        {"name": "Bizim Aile", "owner_name": "", "setup_completed": True}
+                           "setup_completed": bool(household["setup_completed"]), "auto_fx": bool(household["auto_fx"])} if household else \
+        {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True}
     result["today"] = today
     result["app_version"] = APP_VERSION
     return result
@@ -1413,12 +1530,15 @@ def save_household(connection: sqlite3.Connection, payload: object) -> dict[str,
     completed = payload.get("setup_completed", bool(current["setup_completed"]) if current else False)
     if not isinstance(completed, bool):
         raise ApiError(400, "setup_completed true ya da false olmalıdır")
+    auto_fx = payload.get("auto_fx", bool(current["auto_fx"]) if current else True)
+    if not isinstance(auto_fx, bool):
+        raise ApiError(400, "auto_fx true ya da false olmalıdır")
     connection.execute(
-        "INSERT INTO household (id, name, owner_name, setup_completed, updated_at) VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "INSERT INTO household (id, name, owner_name, setup_completed, auto_fx, updated_at) VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT (id) DO UPDATE SET name = excluded.name, owner_name = excluded.owner_name,"
-        " setup_completed = excluded.setup_completed, updated_at = excluded.updated_at",
-        (name, owner.strip(), int(completed)))
-    return {"name": name, "owner_name": owner.strip(), "setup_completed": completed}
+        " setup_completed = excluded.setup_completed, auto_fx = excluded.auto_fx, updated_at = excluded.updated_at",
+        (name, owner.strip(), int(completed), int(auto_fx)))
+    return {"name": name, "owner_name": owner.strip(), "setup_completed": completed, "auto_fx": auto_fx}
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -1724,6 +1844,9 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        if path == "/api/fx/tcmb":
+            self.tcmb_action()
+            return
         if path in ("/api/prices", "/api/fx"):
             self.market_action(path)
             return
@@ -1773,6 +1896,18 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(200, restore_from("sqlite", target.read_bytes(), dry_run))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
+
+    def tcmb_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True  # gövde kullanılmaz
+        automatic = urlparse(self.path).query == "auto=1"
+        try:
+            body = fetch_tcmb(automatic)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
 
     def household_action(self) -> None:
         if not self.host_allowed() or not self.same_origin():

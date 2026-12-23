@@ -1,5 +1,9 @@
 # Değişiklik geçmişi
 
+## 1.1.0 (23 Aralık 2026)
+
+- Merkez Bankası günlük döviz kurları (USD, EUR, GBP) kendiliğinden alınır; elle girilen kur korunur (#15)
+
 ## 1.0.0 (23 Aralık 2026)
 
 İlk tam sürüm. Şema sürümü 11; eski veritabanları açılışta yedeklenip kendiliğinden taşınır.

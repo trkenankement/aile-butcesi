@@ -1,4 +1,4 @@
-# Aile Bütçesi 1.0
+# Aile Bütçesi 1.1
 
 Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uygulama. Arayüz tarayıcıda `http://127.0.0.1:8765` adresinde açılır; kayıtlar bu bilgisayardaki SQLite dosyasında durur. Tüm işlemler elle girilir.
 
@@ -13,7 +13,7 @@ Kayıtlar `local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama her gün i
 - **Genel Bakış:** ayın bütçesi, kalan tutar, kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
 - **İşlemler:** gelir, gider, hesap transferi ve iade; bir ödemeyi birden çok kategoriye bölme; aylık, haftalık ya da yıllık tekrar (hiçbir zaman kendiliğinden kaydedilmez, onay bekler).
 - **Yıllık Plan:** gelirin kategorilere yüzdelerle dağıtılması; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
-- **Yatırımlar:** varlıklar, alım, satım, temettü ve masraf; elle fiyat ve döviz kuru; ortalama maliyet ve kâr/zarar.
+- **Yatırımlar:** varlıklar, alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru, elle fiyat; ortalama maliyet ve kâr/zarar.
 - **Üyeler ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (ödeme günü, borç), aile ayarları, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
 - **Senaryolar:** gelir düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği.
@@ -58,5 +58,5 @@ Aile Bütçesi/
 
 ## Sonraki aşamalar
 
-1. Otomatik fiyat ve kur güncellemesi (sağlayıcı seçimi bekleniyor; şimdilik elle girilir).
+1. Fon, hisse ve kripto fiyatlarının TEFAS, Yahoo Finance ve CoinGecko'dan alınması.
 2. Kullanıcı onayıyla Home Assistant eklentisi olarak paketleme ve orada deneme.

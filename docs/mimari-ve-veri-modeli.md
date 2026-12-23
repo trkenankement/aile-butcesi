@@ -35,10 +35,11 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 10)
+## Uygulanan veri modeli (şema sürümü 11)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
+| `household` | tek satır: aile adı, kurulumu yapan kişinin adı, ilk kurulum bitti mi | Kaydı olan veritabanında göç kurulumu tamamlanmış sayar. Boş veritabanında ilk açılışta 4 adımlı kurulum (aile, üyeler, hesaplar, oranlar) açılır; "Sonra" o oturum için kapatır. `PUT /api/household` |
 | `members` | ad, düzenli aylık gelir (kuruş), etkin | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
 | `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
 | `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart ödeme günü, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |

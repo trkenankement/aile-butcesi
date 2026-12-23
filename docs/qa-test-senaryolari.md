@@ -1,5 +1,21 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 12: aile adı ve ilk kurulum
+
+Boş veritabanıyla gerçek Chrome'da: 31 kontrol, 0 hata; erişilebilirlik taraması masaüstü, mobil ve kurulum penceresinde temiz. Kod incelemesinde çıkan 6 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| SET-01 | Boş veritabanında kurulum kendiliğinden açılır; aile adı zorunlu, kenar çubuğu ve üst çubuk aile adını gösterir | Geçti |
+| SET-02 | Üyeler adımı kurulumu yapanın adıyla başlar; hatalı gelir reddedilir, boş satır atlanır, geri dönünce üye iki kez eklenmez | Geçti |
+| SET-03 | Hesaplar adımı ortak banka ve nakit önerir; bakiye girilen hesapta takip açılır, kartta tutar borç, ödeme günü kaydedilir | Geçti |
+| SET-04 | Oranlar adımı grup toplamlarını gösterir; "Kurulumu bitir" sonrası yeniden açılışta pencere gelmez | Geçti |
+| SET-05 | "Aile ayarları" yalnız aile adı ve kişi adını değiştirir | Geçti |
+| SET-06 | "Sonra" pencereyi kapatır; eksik kurulumda üst çubuktaki "Kurulumu tamamla" ile açılır | Geçti |
+| SET-07 | Ekranda sabit "Bizim Aile", "örnek veriler", "Yerel prototip" yazısı kalmaz | Geçti |
+
+Birim testleri 38/38, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo, bölünmüş işlem) 0 hata. Kenan'ın veritabanının kopyası 0 sürümünden 11'e taşındı: 26 işlem aynı, kurulum tamamlanmış sayıldı, aile adı "Bizim Aile" (Aile ayarlarından değiştirilir).
+
 ## 23 Aralık 2026 turu 11: bölünmüş işlem ve iade
 
 Kredi kartıyla gerçek Chrome'da: 30 kontrol, 0 hata; erişilebilirlik taraması pencerede ve işlemler sayfasında temiz, mobilde pencere ve liste taşmıyor. Kod incelemesinde çıkan 8 bulgu düzeltildi.

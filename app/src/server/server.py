@@ -26,7 +26,7 @@ BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite
 MAX_RESTORE_BYTES = 50 * 1024 * 1024
 EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates",
+DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules")
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
@@ -267,6 +267,8 @@ def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connecti
             if not has_data_tables(work):
                 raise ApiError(400, "Bu veritabanında Aile Bütçesi kayıtları yok")
             apply_migrations(work)
+        # Aile satırı olmayan (elle düzenlenmiş) dosyada varsayılan satır kurulur; kurulum tamamlanmış sayılır.
+        work.execute("INSERT OR IGNORE INTO household (id, name, setup_completed) VALUES (1, 'Bizim Aile', 1)")
         # Senaryo kuralı yalnız harcama kategorilerine ait olabilir; elle düzenlenmiş dosyadaki gelir kuralları atılır.
         work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")
         check_restored(work)
@@ -1261,8 +1263,31 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
         plan_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
     result["plan_rates"] = plan_rates
+    household = connection.execute("SELECT name, owner_name, setup_completed FROM household WHERE id = 1").fetchone()
+    result["household"] = {"name": household["name"], "owner_name": household["owner_name"],
+                           "setup_completed": bool(household["setup_completed"])} if household else \
+        {"name": "Bizim Aile", "owner_name": "", "setup_completed": True}
     result["today"] = today
     return result
+
+
+def save_household(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
+    payload = require_object(payload)
+    current = connection.execute("SELECT * FROM household WHERE id = 1").fetchone()
+    name = clean_name(payload.get("name", current["name"] if current else "Bizim Aile"), "Aile adı")
+    owner = payload.get("owner_name", current["owner_name"] if current else "")
+    owner = "" if owner is None else owner
+    if not isinstance(owner, str) or len(owner.strip()) > NAME_LIMIT:
+        raise ApiError(400, f"Ad en fazla {NAME_LIMIT} karakter olmalıdır")
+    completed = payload.get("setup_completed", bool(current["setup_completed"]) if current else False)
+    if not isinstance(completed, bool):
+        raise ApiError(400, "setup_completed true ya da false olmalıdır")
+    connection.execute(
+        "INSERT INTO household (id, name, owner_name, setup_completed, updated_at) VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)"
+        " ON CONFLICT (id) DO UPDATE SET name = excluded.name, owner_name = excluded.owner_name,"
+        " setup_completed = excluded.setup_completed, updated_at = excluded.updated_at",
+        (name, owner.strip(), int(completed)))
+    return {"name": name, "owner_name": owner.strip(), "setup_completed": completed}
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -1605,7 +1630,25 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
 
+    def household_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                body = save_household(connection, payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
+
     def do_PUT(self) -> None:
+        if urlparse(self.path).path == "/api/household":
+            self.household_action()
+            return
         self.write("PUT")
 
     def do_DELETE(self) -> None:

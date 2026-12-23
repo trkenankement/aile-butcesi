@@ -580,7 +580,7 @@ class TransactionApiTests(unittest.TestCase):
         seed_demo_data.seed_demo_data()
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
-        for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules"):
+        for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
@@ -590,6 +590,8 @@ class TransactionApiTests(unittest.TestCase):
         scenarios = self.json_request("GET", "/api/settings")[1]["scenarios"]
         self.assertEqual([s["name"] for s in scenarios], ["İşsizlik"])
         self.assertEqual(len(scenarios[0]["rules"]), 5)
+        # Kaydı olan eski dosyada ilk kurulum tamamlanmış sayılır.
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"], {"name": "Bizim Aile", "owner_name": "", "setup_completed": True})
         incomes = self.json_request("GET", "/api/settings")[1]["member_incomes"]
         self.assertEqual(sorted((r["effective_month"], r["monthly_income_minor"]) for r in incomes), [("2000-01", 4750000), ("2000-01", 5300000)])
 
@@ -853,6 +855,29 @@ class TransactionApiTests(unittest.TestCase):
         # Harcama silinince iadeler kalır, bağlantısı düşer.
         self.assertIn("deleted_id", self.json_request("DELETE", f"/api/transactions/{original}")[1])
         self.assertTrue(all(r["refund_of"] is None for r in self.json_request("GET", "/api/transactions")[1]))
+
+    def test_household_and_first_run(self) -> None:
+        household = lambda: self.json_request("GET", "/api/settings")[1]["household"]
+        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": False})
+        status, body = self.json_request("PUT", "/api/household", {"name": " Kement Ailesi ", "owner_name": "Kenan"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(household(), {"name": "Kement Ailesi", "owner_name": "Kenan", "setup_completed": False})
+        self.assertEqual(self.json_request("PUT", "/api/household", {"setup_completed": True})[0], 200)
+        self.assertEqual(household(), {"name": "Kement Ailesi", "owner_name": "Kenan", "setup_completed": True})
+        for bad in ({"name": ""}, {"name": "x" * 41}, {"owner_name": "y" * 41}, {"owner_name": 5}, {"setup_completed": "evet"}, []):
+            self.assertEqual(self.json_request("PUT", "/api/household", bad)[0], 400, bad)
+        status, _ = self.request("PUT", "/api/household", {"name": "Başka"}, {"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 403)
+        self.assertEqual(household()["name"], "Kement Ailesi")
+        self.assertEqual(self.request("POST", "/api/household", {"name": "x"})[0], 404)
+        # Dışa aktarılan dosya aile bilgisini taşır.
+        data = json.loads(self.request("GET", "/api/export")[1])
+        self.assertEqual(data["tables"]["household"][0]["name"], "Kement Ailesi")
+        # Aile satırı olmayan dosya geri yüklenince varsayılan satır kurulur.
+        data["tables"]["household"] = []
+        self.assertEqual(self.request("POST", "/api/restore", data)[0], 200)
+        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True})
+        self.assertEqual(self.json_request("PUT", "/api/household", {"owner_name": "Kenan"})[0], 200)
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

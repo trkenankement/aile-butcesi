@@ -19,6 +19,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--ink); background: var(--canvas); }
+[hidden] { display: none !important; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 .app-shell { min-height: 100vh; }
@@ -56,6 +57,13 @@ button { cursor: pointer; }
 .breadcrumbs { display: flex; align-items: center; gap: 9px; color: #69716d; font-size: 11px; }
 .breadcrumbs strong { color: #46534b; font-weight: 600; }
 .top-actions { display: flex; align-items: center; gap: 16px; }
+button.demo-badge { cursor: pointer; font-family: inherit; }
+.transaction-dialog.setup-dialog { width: min(620px, calc(100vw - 24px)); }
+.setup-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)) 28px; gap: 8px; align-items: end; padding: 8px 0; border-bottom: 1px solid #f0f2f0; }
+.setup-row .icon-button { margin-bottom: 18px; }
+.transaction-dialog .setup-row label { margin-bottom: 4px; }
+.setup-existing, .setup-summary { margin: 0 0 10px; padding: 0; list-style: none; }
+.setup-existing li, .setup-summary li { padding: 6px 9px; margin-bottom: 4px; background: #f6f8f6; border-radius: 7px; color: #4d5a51; font-size: 12px; }
 .demo-badge { font-size: 12px; color: #7c6b3f; background: #faf4e5; border: 1px solid #f0e5c7; padding: 7px 10px; border-radius: 20px; }
 .demo-badge span { display: inline-block; width: 6px; height: 6px; background: #d29b31; border-radius: 50%; margin: 0 5px 1px 0; }
 .button { border: 1px solid transparent; border-radius: 8px; padding: 10px 14px; font-size: 11px; font-weight: 700; transition: .15s; }
@@ -221,7 +229,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .main-content { margin-left: 0; padding: 0 14px 84px; }
   .topbar { height: 56px; }
   .breadcrumbs { font-size: 12px; }
-  .demo-badge { display: none; }
+  .demo-badge:not(button) { display: none; }
   .top-actions { gap: 0; }
   .topbar .button { padding: 8px 10px; font-size: 12px; }
   .page { padding-top: 22px; }

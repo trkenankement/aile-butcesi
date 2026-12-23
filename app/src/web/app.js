@@ -36,6 +36,7 @@ const isSpending = (category) => SPENDING_BEHAVIORS.has(category.behavior);
 
 function applySettings(data) {
   settings = data;
+  renderHousehold();
   members = data.members.map((member) => ({ ...member, income: member.monthly_income_minor / 100 }));
   categories = data.categories
     .filter((category) => category.behavior !== "income")
@@ -178,6 +179,280 @@ async function loadPersistedTransactions() {
     byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";
     console.error("Kalıcı işlem kayıtları yüklenemedi.", error);
   }
+}
+
+// --- Aile bilgisi ve ilk kurulum ---
+const initialOf = (text) => (Array.from((text || "").trim())[0] || "·").toLocaleUpperCase("tr-TR");
+
+function renderHousehold() {
+  const household = settings.household || { name: "Bizim Aile", owner_name: "", setup_completed: true };
+  byId("household-name").textContent = household.name;
+  byId("household-avatar").textContent = initialOf(household.name);
+  byId("breadcrumb-household").textContent = household.name;
+  const activeMembers = (settings.members || []).filter((member) => member.active).length;
+  const activeAccounts = (settings.accounts || []).filter((account) => account.active).length;
+  byId("household-meta").textContent = activeMembers || activeAccounts ? `${activeMembers} üye · ${activeAccounts} hesap` : "Hane bütçesi";
+  byId("profile-name").textContent = household.owner_name || "Kurulum sahibi";
+  byId("profile-avatar").textContent = initialOf(household.owner_name);
+  // Üye ve hesap tanımlandıysa kurulum sihirbazı gerekmez; düğme yalnız eksik kurulumda görünür.
+  byId("setup-resume").hidden = household.setup_completed || (activeMembers > 0 && activeAccounts > 0);
+  document.title = `${household.name} · Aile Bütçesi`;
+}
+
+let setupStep = 1;
+let setupMode = "wizard";
+
+function setupError(message) {
+  byId("setup-error").textContent = message;
+  byId("setup-error").hidden = !message;
+}
+
+function setupRow(container, fields) {
+  const row = makeElement("div", "setup-row");
+  fields.forEach((field) => row.appendChild(field));
+  const remove = makeElement("button", "icon-button", "×");
+  remove.type = "button";
+  remove.setAttribute("aria-label", "Satırı kaldır");
+  remove.addEventListener("click", () => row.remove());
+  row.appendChild(remove);
+  byId(container).appendChild(row);
+  return row;
+}
+
+function labelled(text, control) {
+  const label = makeElement("label", "", text);
+  label.appendChild(control);
+  return label;
+}
+
+function addSetupMember(name = "") {
+  const nameInput = document.createElement("input");
+  nameInput.className = "setup-member-name";
+  nameInput.maxLength = 40;
+  nameInput.value = name;
+  const income = document.createElement("input");
+  income.className = "setup-member-income";
+  income.inputMode = "decimal";
+  income.autocomplete = "off";
+  income.placeholder = "Örn. 45.000";
+  setupRow("setup-members", [labelled("Ad", nameInput), labelled("Aylık gelir (TL)", income)]);
+}
+
+function setupMemberOptions(select) {
+  select.replaceChildren(new Option("Ortak", ""));
+  (settings.members || []).filter((member) => member.active).forEach((member) => select.add(new Option(member.name, String(member.id))));
+}
+
+function addSetupAccount(name = "", kind = "banka") {
+  const nameInput = document.createElement("input");
+  nameInput.className = "setup-account-name";
+  nameInput.maxLength = 40;
+  nameInput.value = name;
+  const kindSelect = document.createElement("select");
+  kindSelect.className = "setup-account-kind";
+  Object.entries(ACCOUNT_KIND_LABELS).forEach(([value, label]) => kindSelect.add(new Option(label, value)));
+  kindSelect.value = kind;
+  const owner = document.createElement("select");
+  owner.className = "setup-account-owner";
+  setupMemberOptions(owner);
+  const balance = document.createElement("input");
+  balance.className = "setup-account-balance";
+  balance.inputMode = "decimal";
+  balance.autocomplete = "off";
+  const day = document.createElement("input");
+  day.className = "setup-account-day";
+  day.type = "number";
+  day.min = "1";
+  day.max = "31";
+  const balanceLabel = labelled("Bugünkü bakiye (TL)", balance);
+  const dayLabel = labelled("Kart ödeme günü", day);
+  const applyKind = () => {
+    const card = kindSelect.value === "kredi_karti";
+    dayLabel.hidden = !card;
+    balanceLabel.firstChild.textContent = card ? "Güncel kart borcu (TL)" : "Bugünkü bakiye (TL)";
+    balance.placeholder = card ? "Borç yoksa boş" : "Boş bırakılabilir";
+  };
+  kindSelect.addEventListener("change", applyKind);
+  applyKind();
+  setupRow("setup-accounts", [labelled("Hesap adı", nameInput), labelled("Tür", kindSelect), labelled("Sahibi", owner), balanceLabel, dayLabel]);
+}
+
+function fillExisting(listId, rows, text) {
+  const list = byId(listId);
+  list.replaceChildren(...rows.map((row) => makeElement("li", "", text(row))));
+  list.hidden = !rows.length;
+}
+
+function showSetupStep(step) {
+  setupStep = step;
+  const wizard = setupMode === "wizard";
+  document.querySelectorAll("#setup-form [data-step]").forEach((section) => { section.hidden = Number(section.dataset.step) !== step; });
+  byId("setup-step-label").textContent = wizard ? `ADIM ${step} / 4` : "AİLE";
+  byId("setup-title").textContent = !wizard ? "Aile ayarları"
+    : ["Hoş geldiniz", "Aile üyeleri", "Hesaplar ve kartlar", "Bütçe oranları"][step - 1];
+  byId("setup-back").hidden = !wizard || step === 1;
+  byId("setup-skip").hidden = !wizard;
+  byId("setup-next").textContent = !wizard ? "Kaydet" : step === 4 ? "Kurulumu bitir" : "İleri";
+  setupError("");
+  const activeMembers = (settings.members || []).filter((member) => member.active);
+  const activeAccounts = (settings.accounts || []).filter((account) => account.active);
+  if (step === 2) {
+    fillExisting("setup-members-existing", activeMembers, (member) => `${member.name} · ${formatMoney(member.monthly_income_minor / 100)}`);
+    if (!byId("setup-members").children.length && !activeMembers.length) addSetupMember(byId("setup-owner").value.trim());
+  }
+  if (step === 3) {
+    fillExisting("setup-accounts-existing", activeAccounts, (account) => `${account.name} · ${ACCOUNT_KIND_LABELS[account.kind] || account.kind}`);
+    byId("setup-accounts").querySelectorAll(".setup-account-owner").forEach((select) => {
+      const value = select.value;
+      setupMemberOptions(select);
+      select.value = value;
+    });
+    if (!byId("setup-accounts").children.length && !activeAccounts.length) {
+      addSetupAccount("Ortak banka hesabı", "ortak");
+      addSetupAccount("Nakit", "nakit");
+    }
+  }
+  if (step === 4) {
+    const groups = new Map();
+    categories.filter((category) => category.active).forEach((category) => groups.set(category.group, (groups.get(category.group) || 0) + category.rate));
+    const total = [...groups.values()].reduce((sum, rate) => sum + rate, 0);
+    const lines = [...groups.entries()].map(([group, rate]) => makeElement("li", "", `${group}: %${Number(rate.toFixed(2))}`));
+    if (total < 100) lines.push(makeElement("li", "", `Dağıtılmayan: %${Number((100 - total).toFixed(2))}`));
+    byId("setup-categories").replaceChildren(...lines);
+  }
+  const focus = document.querySelector(`#setup-form [data-step="${step}"] input`);
+  if (focus) focus.focus();
+}
+
+function openSetup(mode) {
+  setupMode = mode;
+  const household = settings.household || {};
+  byId("setup-family").value = household.name || "";
+  byId("setup-owner").value = household.owner_name || "";
+  byId("setup-members").replaceChildren();
+  byId("setup-accounts").replaceChildren();
+  const dialog = byId("setup-dialog");
+  if (!dialog.open) dialog.showModal();
+  showSetupStep(1);
+}
+
+async function saveSetupMembers() {
+  const rows = [...byId("setup-members").children];
+  const pending = [];
+  for (const row of rows) {
+    const name = row.querySelector(".setup-member-name").value.trim();
+    const raw = row.querySelector(".setup-member-income").value.trim();
+    if (!name && !raw) {
+      row.remove();
+      continue;
+    }
+    if (!name) throw new Error("Geliri girilen satıra ad yazın.");
+    const income = raw ? parseAmount(raw) : 0;
+    if (Number.isNaN(income)) throw new Error(`${name} için geliri 1.234,56 biçiminde girin.`);
+    pending.push({ row, body: { name, monthly_income_minor: Math.round(income * 100) } });
+  }
+  if (!pending.length && !(settings.members || []).some((member) => member.active)) throw new Error("En az bir üye ekleyin.");
+  for (const { row, body } of pending) {
+    await sendSettings("POST", "members", null, body);
+    row.remove();
+  }
+}
+
+async function saveSetupAccounts() {
+  const rows = [...byId("setup-accounts").children];
+  const pending = [];
+  for (const row of rows) {
+    const name = row.querySelector(".setup-account-name").value.trim();
+    const raw = row.querySelector(".setup-account-balance").value.trim();
+    if (!name && !raw) {
+      row.remove();
+      continue;
+    }
+    if (!name) throw new Error("Bakiyesi girilen satıra hesap adı yazın.");
+    const negative = raw.startsWith("-") || raw.startsWith("−");
+    const positive = raw.startsWith("+");
+    const amount = raw ? parseAmount(raw.replace(/^[-−+]/, "")) : null;
+    if (Number.isNaN(amount)) throw new Error(`${name} için bakiyeyi 1.234,56 biçiminde girin.`);
+    const kind = row.querySelector(".setup-account-kind").value;
+    const owner = row.querySelector(".setup-account-owner").value;
+    const body = { name, kind, owner_member_id: owner ? Number(owner) : null, track_balance: amount !== null };
+    if (kind === "kredi_karti") {
+      const dayRaw = row.querySelector(".setup-account-day").value.trim();
+      const day = Number(dayRaw);
+      if (dayRaw && (!Number.isInteger(day) || day < 1 || day > 31)) throw new Error(`${name} için ödeme günü 1 ile 31 arasında olmalıdır.`);
+      if (dayRaw) body.payment_day = day;
+    }
+    if (amount !== null) {
+      // Kartta işaretsiz tutar borçtur; fazla ödeme "+" ile girilir.
+      const minor = Math.round(amount * 100);
+      body.opening_balance_minor = (kind === "kredi_karti" && !positive) || negative ? -minor : minor;
+      body.opening_date = settings.today || currentDateValue();
+    }
+    pending.push({ row, body });
+  }
+  if (!pending.length && !(settings.accounts || []).some((account) => account.active)) throw new Error("En az bir hesap ekleyin.");
+  for (const { row, body } of pending) {
+    await sendSettings("POST", "accounts", null, body);
+    row.remove();
+  }
+}
+
+async function submitSetup(event) {
+  event.preventDefault();
+  const button = byId("setup-next");
+  button.disabled = true;
+  try {
+    if (setupStep === 1) {
+      const name = byId("setup-family").value.trim();
+      if (!name) throw new Error("Aile adını yazın.");
+      await saveHousehold({ name, owner_name: byId("setup-owner").value.trim() });
+      if (setupMode !== "wizard") {
+        byId("setup-dialog").close();
+        showToast("Aile bilgisi güncellendi.");
+        return;
+      }
+    } else if (setupStep === 2) {
+      await saveSetupMembers();
+      await loadSettings();
+    } else if (setupStep === 3) {
+      await saveSetupAccounts();
+      await loadSettings();
+    } else {
+      await saveHousehold({ setup_completed: true });
+      byId("setup-dialog").close();
+      await refreshAfterSettingsChange();
+      showToast("Kurulum tamamlandı. İlk harcamayı \"İşlem ekle\" ile girebilirsiniz.");
+      return;
+    }
+    showSetupStep(setupStep + 1);
+  } catch (error) {
+    await loadSettings().catch(() => {});
+    renderSummary();
+    // Kaydedilenler formdan çıkar; "mevcut" listesi yeniden çizilir ki kaybolmuş gibi görünmesin.
+    if (setupStep === 2) fillExisting("setup-members-existing", (settings.members || []).filter((m) => m.active), (m) => `${m.name} · ${formatMoney(m.monthly_income_minor / 100)}`);
+    if (setupStep === 3) fillExisting("setup-accounts-existing", (settings.accounts || []).filter((a) => a.active), (a) => `${a.name} · ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`);
+    setupError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveHousehold(body) {
+  const response = await fetch("/api/household", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Kaydedilemedi.");
+  settings.household = result;
+  renderHousehold();
+}
+
+// Kurulum yalnız hiç kayıt yokken kendiliğinden açılır; kayıt varsa üst çubuktaki "Kurulumu tamamla" ile açılır.
+function maybeStartSetup() {
+  const empty = !(settings.members || []).length && !(settings.accounts || []).length && !transactions.length;
+  if (settings.household && !settings.household.setup_completed && empty && !sessionStorage.getItem("setup-later")) openSetup("wizard");
 }
 
 const byId = (id) => document.getElementById(id);
@@ -2163,6 +2438,20 @@ byId("invest-delete").addEventListener("click", async () => {
     investError(error.message);
   }
 });
+byId("setup-form").addEventListener("submit", submitSetup);
+byId("setup-back").addEventListener("click", () => showSetupStep(Math.max(1, setupStep - 1)));
+byId("setup-add-member").addEventListener("click", () => addSetupMember());
+byId("setup-add-account").addEventListener("click", () => addSetupAccount());
+const leaveSetup = () => {
+  if (setupMode === "wizard") sessionStorage.setItem("setup-later", "1");
+  byId("setup-dialog").close();
+  renderSummary();
+};
+byId("setup-skip").addEventListener("click", leaveSetup);
+byId("setup-close").addEventListener("click", leaveSetup);
+byId("setup-dialog").addEventListener("cancel", () => { if (setupMode === "wizard") sessionStorage.setItem("setup-later", "1"); });
+byId("setup-resume").addEventListener("click", () => openSetup("wizard"));
+byId("family-settings").addEventListener("click", () => openSetup("family"));
 byId("member-note").addEventListener("click", () => openSettingsDialog("members"));
 byId("account-note").addEventListener("click", () => openSettingsDialog("accounts"));
 byId("category-note").addEventListener("click", () => openSettingsDialog("categories"));
@@ -2179,7 +2468,7 @@ byId("transaction-date").value = currentDateValue();
 byId("month-select").value = selectedMonth;
 renderSummary();
 loadSettings()
-  .then(async () => { resetForm(); loadBackups(); await loadPortfolio(); return loadPersistedTransactions(); })
+  .then(async () => { resetForm(); loadBackups(); await loadPortfolio(); await loadPersistedTransactions(); maybeStartSetup(); })
   .catch((error) => {
     console.error(error);
     byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";

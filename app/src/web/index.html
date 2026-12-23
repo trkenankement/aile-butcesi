@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7f3">
-  <title>Aile Bütçesi — Yerel prototip</title>
+  <title>Aile Bütçesi</title>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
 </head>
@@ -13,11 +13,11 @@
     <aside class="sidebar">
       <a class="brand" href="#" aria-label="Aile Bütçesi ana sayfa">
         <span class="brand-mark">a</span>
-        <span><strong>Aile Bütçesi</strong><small>Yerel prototip</small></span>
+        <span><strong>Aile Bütçesi</strong><small>Yerel aile bütçesi</small></span>
       </a>
       <div class="household-switch">
-        <span class="household-avatar">A</span>
-        <span><strong>Bizim Aile</strong><small>Hane bütçesi</small></span>
+        <span class="household-avatar" id="household-avatar" aria-hidden="true">A</span>
+        <span><strong id="household-name">Bizim Aile</strong><small id="household-meta">Hane bütçesi</small></span>
         
       </div>
       <nav class="main-nav" aria-label="Ana menü">
@@ -31,15 +31,15 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="local-note"><span class="status-dot"></span><span><strong>Bu bilgisayarda</strong><small>Yerel sunucu · SQLite kayıt</small></span></div>
-        <div class="profile"><span class="profile-avatar">K</span><span><strong>Kurulum sahibi</strong><small>Görünürlük ayarları yakında</small></span></div>
+        <div class="profile"><span class="profile-avatar" id="profile-avatar" aria-hidden="true">·</span><span><strong id="profile-name">Kurulum sahibi</strong><small>Kurulumu yapan</small></span></div>
       </div>
     </aside>
 
     <main class="main-content">
       <header class="topbar">
-        <div class="breadcrumbs"><span>Bizim Aile</span><span>/</span><strong id="breadcrumb-current">Genel Bakış</strong></div>
+        <div class="breadcrumbs"><span id="breadcrumb-household">Bizim Aile</span><span>/</span><strong id="breadcrumb-current">Genel Bakış</strong></div>
         <div class="top-actions">
-          <span class="demo-badge"><span></span> Taslak · örnek veriler</span>
+          <button type="button" class="demo-badge" id="setup-resume" hidden><span></span> Kurulumu tamamla</button>
           <button type="button" class="button button-primary" id="open-transaction"><span aria-hidden="true">＋</span> İşlem ekle</button>
         </div>
       </header>
@@ -155,7 +155,7 @@
       </section>
 
       <section class="page" id="page-members">
-        <div class="page-heading"><div><p class="eyebrow">HANE</p><h1>Üyeler ve hesaplar</h1><p class="subtitle">Düzenli gelirleri, kartları ve nakit hesaplarını kişilere bağlayın.</p></div><div class="heading-actions"><button type="button" class="button button-secondary" id="account-note">＋ Hesap ekle</button><button type="button" class="button button-secondary" id="member-note">＋ Üye ekle</button></div></div>
+        <div class="page-heading"><div><p class="eyebrow">HANE</p><h1>Üyeler ve hesaplar</h1><p class="subtitle">Düzenli gelirleri, kartları ve nakit hesaplarını kişilere bağlayın.</p></div><div class="heading-actions"><button type="button" class="button button-secondary" id="family-settings">Aile ayarları</button><button type="button" class="button button-secondary" id="account-note">＋ Hesap ekle</button><button type="button" class="button button-secondary" id="member-note">＋ Üye ekle</button></div></div>
         <div class="member-grid" id="member-list"></div>
         <section class="panel"><div class="panel-heading"><div><h2>Hesaplar ve kartlar</h2><p>İşlem eklerken bu listeden seçilir. Kullanılmış hesap silinmez, pasifleştirilir.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">HESAP</th><th scope="col">TÜR</th><th scope="col">SAHİBİ</th><th scope="col">KART ÖDEME GÜNÜ</th><th scope="col" class="align-right">BAKİYE</th><th scope="col">EYLEM</th></tr></thead><tbody id="account-rows"></tbody></table></div></section>
         <section class="panel" id="data-panel"><div class="panel-heading"><div><h2>Veri ve yedek</h2><p>Kayıtlar yalnız bu bilgisayarda durur. Yedeği ayrı bir diske ya da buluta da kopyalayın.</p></div></div>
@@ -179,7 +179,7 @@
         <section class="panel" id="scenario-empty" hidden><p class="empty-state">Henüz senaryo yok. "Yeni senaryo" ile gelirin ne kadar düşeceğini ve hangi kategorilerin kısılacağını planlayın.</p></section>
       </section>
 
-      <footer class="app-footer"><span>Yerel taslak · v0.1</span><span>Gerçek veriler yerine örnek veriler kullanın.</span></footer>
+      <footer class="app-footer"><span>Aile Bütçesi · yerel sürüm</span><span>Kayıtlar bu bilgisayardaki SQLite dosyasında durur.</span></footer>
     </main>
   </div>
 
@@ -287,6 +287,35 @@
       <p class="dialog-note">Kategori kararlarını senaryo sayfasındaki listeden verirsiniz. Yeni senaryoda hepsi korunur.</p>
       <p class="inline-notice" id="scenario-error" hidden role="alert"></p>
       <div class="dialog-actions"><button type="button" class="button button-quiet" id="scenario-delete" hidden>Sil</button><button type="button" class="button button-quiet" id="scenario-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+  <dialog class="transaction-dialog setup-dialog" id="setup-dialog" aria-labelledby="setup-title">
+    <form id="setup-form" novalidate>
+      <div class="dialog-heading"><div><p class="eyebrow" id="setup-step-label">ADIM 1 / 4</p><h2 id="setup-title">Hoş geldiniz</h2></div><button type="button" class="icon-button" id="setup-close" aria-label="Kapat">×</button></div>
+      <div data-step="1">
+        <p class="dialog-note">Aile Bütçesi kayıtları yalnız bu bilgisayarda tutar. Birkaç adımda aileyi, üyeleri ve hesapları tanımlayalım; hepsi sonradan değiştirilebilir.</p>
+        <label>Aile adı<input id="setup-family" maxlength="40" placeholder="Örn. Yılmaz Ailesi"></label>
+        <label>Sizin adınız<input id="setup-owner" maxlength="40" placeholder="Kurulumu yapan kişi"></label>
+      </div>
+      <div data-step="2">
+        <p class="dialog-note">Bütçeye dahil kişileri ve düzenli aylık gelirlerini girin. Geliri olmayan üye için tutarı boş bırakın.</p>
+        <ul class="setup-existing" id="setup-members-existing"></ul>
+        <div id="setup-members"></div>
+        <button type="button" class="text-button" id="setup-add-member">＋ Üye ekle</button>
+      </div>
+      <div data-step="3">
+        <p class="dialog-note">Harcamaların çıktığı hesapları ve kartları girin. Açılış bakiyesi girerseniz bakiye takip edilir; boş bırakılabilir.</p>
+        <ul class="setup-existing" id="setup-accounts-existing"></ul>
+        <div id="setup-accounts"></div>
+        <button type="button" class="text-button" id="setup-add-account">＋ Hesap ekle</button>
+      </div>
+      <div data-step="4">
+        <p class="dialog-note">Gelir, aşağıdaki oranlarla kategorilere dağıtılır. Oranları Yıllık Plan'da değiştirebilir, yeni kategori ekleyebilirsiniz.</p>
+        <ul class="setup-summary" id="setup-categories"></ul>
+        <p class="dialog-note">Uygulama her gün ilk açılışta yedek alır. Üyeler ve Hesaplar sayfasındaki "Veri ve yedek" bölümünden dışa aktarıp başka bir diske kopyalayın.</p>
+      </div>
+      <p class="inline-notice" id="setup-error" hidden role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button button-quiet" id="setup-skip">Sonra</button><button type="button" class="button button-quiet" id="setup-back">Geri</button><button type="submit" class="button button-primary" id="setup-next">İleri</button></div>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -1,48 +1,51 @@
-# Aile Bütçesi — masaüstü çalışma taslağı
+# Aile Bütçesi 1.0
 
-Bu proje şu anda masaüstündeki bu klasörde geliştirilecek ve yerel bilgisayarda denenecek. Home Assistant'a henüz kurulmayacak. İhtiyaçlar ve uygulama doğrulandıktan sonra Home Assistant'a taşınması ayrıca ele alınacak.
+Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uygulama. Arayüz tarayıcıda `http://127.0.0.1:8765` adresinde açılır; kayıtlar bu bilgisayardaki SQLite dosyasında durur. Tüm işlemler elle girilir.
 
-- Uygulama bilgisayarda yerel çalışır; arayüz tarayıcıda `localhost` üzerinden açılır.
-- Docker, Home Assistant OS veya GitHub yayını bu aşamada kullanılmaz.
-- Banka bağlantısı yok; tüm finansal işlemler elle girilir.
-- İlk denemelerde sentetik veri kullanılır.
-- Gerçek finansal veri yerel veri dizininde tutulur; kaynak koduna ve test verisine eklenmez.
+## Çalıştırma
 
-## Prototipi çalıştırma
+Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın (ya da `python app/src/server/server.py`) ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Port varsayılan olarak 8765'tir; `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş veritabanında ilk açılışta 4 adımlı kurulum gelir: aile adı, üyeler ve aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
 
- Python 3 kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Elle eklenen işlemler `local-data/aile-butcesi.sqlite3` dosyasına kaydedilir. Uygulama her gün ilk açılışta ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır; Üyeler ve hesaplar sayfasındaki "Veri ve yedek" bölümünden elle yedek alınabilir, JSON olarak dışa aktarılabilir ve geri yüklenebilir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
+Kayıtlar `local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama her gün ilk açılışta ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır (en yeni 30 otomatik yedek tutulur). "Üyeler ve Hesaplar > Veri ve yedek" bölümünden elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
 
- İşlemler arayüzden eklenir, düzenlenir ve silinir. Tutar Türkçe biçimde girilebilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" türüyle, kaynak ve hedef hesap seçilerek girilir.
+## Neler var
 
-Üyeler, hesaplar ve kartlar "Üyeler ve Hesaplar" sayfasından; kategoriler ve yıllık oranlar "Yıllık Plan" sayfasından eklenir ve düzenlenir.
+- **Genel Bakış:** ayın bütçesi, kalan tutar, kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
+- **İşlemler:** gelir, gider, hesap transferi ve iade; bir ödemeyi birden çok kategoriye bölme; aylık, haftalık ya da yıllık tekrar (hiçbir zaman kendiliğinden kaydedilmez, onay bekler).
+- **Yıllık Plan:** gelirin kategorilere yüzdelerle dağıtılması; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
+- **Yatırımlar:** varlıklar, alım, satım, temettü ve masraf; elle fiyat ve döviz kuru; ortalama maliyet ve kâr/zarar.
+- **Üyeler ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (ödeme günü, borç), aile ayarları, yedek ve geri yükleme.
+- **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
+- **Senaryolar:** gelir düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği.
 
-Testler: proje kökünde `python -m unittest discover -s app/tests`.
+Tutarlar Türkçe biçimde girilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" ile girilir; gider olarak iki kez sayılmaz.
 
-Boş yerel veritabanına Elif ve Mert için 24 sentetik harcama ve 2 maaş kaydı eklemek üzere `python app\src\server\seed_demo_data.py` çalıştırın. Komut veritabanı boş değilse hiçbir kaydı değiştirmez. Veri `sample-data/demo-household.json` dosyasındadır.
+## Güvenlik
+
+Sunucu yalnız `127.0.0.1` üzerinde dinler, başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
+
+## Test
+
+Proje kökünde `python -m unittest discover -s app/tests`. Boş yerel veritabanına sentetik iki üye ve örnek kayıtlar eklemek için `python app/src/server/seed_demo_data.py` (veritabanı boş değilse hiçbir şeyi değiştirmez). Tarayıcı testlerinin sonuçları [QA test senaryoları](docs/qa-test-senaryolari.md) belgesindedir. Değişiklik geçmişi [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
 
 ## Klasör yapısı
 
 ```text
 Aile Bütçesi/
 ├── README.md
-├── docs/
-│   ├── gereksinimler.md
-│   ├── mimari-ve-veri-modeli.md
-│   ├── is-akislari.md
-│   └── karar-listesi.md
+├── CHANGELOG.md
+├── run-local.ps1                 # Windows'ta başlatma betiği
+├── docs/                         # gereksinimler, mimari, iş akışları, kararlar, QA sonuçları
 ├── app/
-│   ├── src/domain/
-│   ├── src/server/
-│   ├── src/web/
-│   ├── migrations/
-│   └── tests/
-├── local-data/                   # Yerel veritabanı; kaynak kontrolüne alınmaz
+│   ├── src/server/               # server.py (HTTP + SQLite), seed_demo_data.py
+│   ├── src/web/                  # index.html, app.js, styles.css
+│   ├── migrations/               # 001-011 şema dosyaları
+│   └── tests/                    # birim ve API testleri
+├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi
 └── deployment/
-    └── home-assistant-addon/      # Sonraki aşama; şimdilik kullanılmaz
+    └── home-assistant-addon/     # Sonraki aşama; şimdilik kullanılmaz
 ```
-
-`app/` altındaki klasörler masaüstü prototipinin hedef yapısıdır. `deployment/home-assistant-addon/` gelecekteki paketleme içindir; şu an uygulamayı HA üstünde çalıştırmaz.
 
 ## Belgeler
 
@@ -51,12 +54,9 @@ Aile Bütçesi/
 - [İş akışları](docs/is-akislari.md)
 - [Karar listesi](docs/karar-listesi.md)
 - [QA test senaryolari ve sonuclari](docs/qa-test-senaryolari.md)
+- [Değişiklik geçmişi](CHANGELOG.md)
 
-## Aşamalar
+## Sonraki aşamalar
 
-1. İş kurallarını ve açık kararları kesinleştir.
-2. Masaüstünde yerel çalışan mobil uyumlu arayüzü geliştir.
-3. Sentetik veriyle hesaplamaları ve kullanıcı akışlarını dene.
-4. Yerel SQLite verisi, yedekleme ve dışa aktarmayı doğrula.
-5. Kullanıcı onayıyla HA dağıtımına uygun paketlemeyi hazırla.
-6. Home Assistant'ta ayrıca kurup dene; ancak bu aşama tamamlanana kadar HA'ya kurulum yok.
+1. Otomatik fiyat ve kur güncellemesi (sağlayıcı seçimi bekleniyor; şimdilik elle girilir).
+2. Kullanıcı onayıyla Home Assistant eklentisi olarak paketleme ve orada deneme.

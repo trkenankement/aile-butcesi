@@ -197,6 +197,7 @@ function renderHousehold() {
   // Üye ve hesap tanımlandıysa kurulum sihirbazı gerekmez; düğme yalnız eksik kurulumda görünür.
   byId("setup-resume").hidden = household.setup_completed || (activeMembers > 0 && activeAccounts > 0);
   document.title = `${household.name} · Aile Bütçesi`;
+  if (settings.app_version) byId("app-version").textContent = `Aile Bütçesi ${settings.app_version} · yerel sürüm`;
 }
 
 let setupStep = 1;

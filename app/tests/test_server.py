@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import sqlite3
 from datetime import date
 import sys
@@ -940,6 +941,13 @@ class TransactionApiTests(unittest.TestCase):
         self.assertTrue(all(len(r) == len(rows[0]) for r in rows))
         self.assertEqual(self.request("GET", "/api/reports/1999")[0], 400)
         self.assertEqual(self.request("GET", "/api/reports/20x5")[0], 404)
+
+    def test_app_version_matches_changelog(self) -> None:
+        changelog = (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
+        newest = re.search(r"^## (\d+\.\d+\.\d+)", changelog, re.MULTILINE).group(1)
+        self.assertEqual(server.APP_VERSION, newest)
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["app_version"], newest)
+        self.assertEqual(json.loads(self.request("GET", "/api/export")[1])["app_version"], newest)
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

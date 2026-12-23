@@ -1,5 +1,21 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 11: bölünmüş işlem ve iade
+
+Kredi kartıyla gerçek Chrome'da: 30 kontrol, 0 hata; erişilebilirlik taraması pencerede ve işlemler sayfasında temiz, mobilde pencere ve liste taşmıyor. Kod incelemesinde çıkan 8 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| SPL-01 | "Kategorilere böl" ilk parçayı mevcut kategori ve tutarla açar; dağıtılmayan ya da fazla tutar gösterilir, eksik dağıtım kaydedilmez | Geçti |
+| SPL-02 | Üç parça kaydedilir, listede "Bölünmüş 1/3" etiketiyle görünür | Geçti |
+| SPL-03 | Parça düzenlenir, kaldırılır; tek parça kalınca sıradan işleme döner, ilk kimlik korunur | Geçti |
+| SPL-04 | Bölünmüş işlemin bir parçası silinince onayla bütün parçalar silinir | Geçti |
+| REF-01 | Harcamada "İade gir" iade formunu harcama, kategori, hesap, açıklama ve kalan tutarla doldurur | Geçti |
+| REF-02 | İade listede "İade" etiketi ve artı tutarla görünür; kart borcu ve kategori harcaması net tutarla hesaplanır | Geçti |
+| REF-03 | İadeler toplamı harcamayı aşamaz; iadesi olan harcama iadelerin altına indirilemez, türü ve tarihi korunur | Geçti (Chrome + birim test) |
+
+Birim testleri 37/37, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo) 0 hata. Kenan'ın veritabanının kopyası 0 sürümünden 10'a taşındı: 26 işlem ve toplam tutar aynı.
+
 ## 23 Aralık 2026 turu 10: senaryo ayarları
 
 İki üye, banka, kredi kartı ve yatırım hesabıyla gerçek Chrome'da: 40 kontrol, 0 hata; erişilebilirlik taraması masaüstü, mobil ve pencerede temiz. Kod incelemesinde çıkan 7 bulgu düzeltildi.

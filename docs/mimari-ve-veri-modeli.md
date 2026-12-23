@@ -35,7 +35,7 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 9)
+## Uygulanan veri modeli (şema sürümü 10)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -43,7 +43,7 @@ Aile Bütçesi/
 | `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
 | `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart ödeme günü, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |
 | `categories` | ad, grup, davranış (expense, donation, reserve, investment_allocation, personal_goal, income), oran (baz puan), sıra, etkin | Gider/bağış dışındaki tahsisler kalan bütçeye girmez; etkin oranların toplamı %100'ü aşamaz |
-| `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id`, `recurring_id` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir |
+| `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id`, `recurring_id`, `split_group`, `refund_of` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir. Bölünmüş giderin parçaları aynı `split_group` (ilk parçanın kimliği) değerini taşır. İade eksi tutarlı giderdir; `refund_of` iadesi yapılan harcamayı gösterir |
 | `recurring` | başlık, tür, tutar, üye, hesap, hedef hesap, kategori, sıklık (weekly, monthly, yearly), sabit gün, sonraki tarih, bitiş tarihi, etkin | Hiçbir zaman kendiliğinden kaydedilmez. Sonraki tarihi 7 gün içinde ya da geçmişte olan etkin kurallar Genel Bakış'ta "Kaydet" ve "Atla" ile çıkar. Aylık ve yıllıkta sabit gün ay sonuna sıkıştırılır (31 → 30 Kasım → 31 Aralık). Bitiş tarihi geçilince kural pasifleşir |
 | `year_closings` | yıl, kapanış zamanı, gerçekleşen gelir, harcama ve bağış tahsisi, harcanan, kalan, aktarılan, hedef kategori | Kalan = Σ(yılın geliri × oran − harcama), aşımlar dahil. Pozitifse sonraki yılın genel yatırım tahsisine ("Yatırım") eklenir; bütçe kaydıdır, hesaplar arasında para taşımaz. Kapalı yıla işlem eklenemez, düzenlenemez, silinemez; yıl yeniden açılabilir (sonraki yıl kapalıysa önce o açılır) |
 | `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
@@ -62,6 +62,8 @@ Aylık kategori hedefleri: içinde bulunulan ve gelecek aylarda her üyenin maa�
 Yatırımlar: maliyet TL'ye işlem günü kuruyla çevrilen ortalama maliyettir, alım masrafı maliyete eklenir; satışta satılan payın maliyeti düşer, fark gerçekleşen kâr/zarardır. Güncel değer son girilen fiyat × son kurdur; son işlemden eski fiyat yerine son işlem fiyatı, 7 günden eski fiyat ya da kur "fiyat eski" olarak işaretlenir. Hesaba bağlı varlıkta alım, satış, temettü ve masraf o hesabın bakiyesine yansır; bütçedeki yatırım tahsisi ayrıdır. Tutarlar tam sayıyla hesaplanır, yarımlar sıfırdan uzağa yuvarlanır. API: `GET /api/portfolio`, `POST /api/{assets|trades}`, `PUT` ve `DELETE /api/{assets|trades}/{id}`, `POST /api/prices`, `POST /api/fx`.
 
 Senaryolar: normal aylık harcama = bu ayın beklenen düzenli geliri × kategorinin güncel oranı (seçili aydan bağımsız). Senaryo geliri = gelir × (1 − düşüş) + ek gelir; senaryo harcaması = Σ normal × (1 − kesinti). Açık varsa, bakiyesi izlenen hesapların toplamı (kart borcu düşülür, yatırım hesapları hariç) açığa bölünerek kaç ay yeteceği gösterilir. Senaryo normal planı ve bütçeyi değiştirmez. API: `POST /api/scenarios` (`rules`: `[{category_id, cut_bp}]`), `PUT` (rules verilirse tüm kurallar değişir), `DELETE /api/scenarios/{id}`.
+
+Bölünmüş işlem ve iade: `POST /api/transactions` gövdesinde `splits: [{category_id, amount_minor}]` (2-20 parça, toplam tutara eşit, yalnız gider, tekrar yok) her kategori için bir kayıt oluşturur; ortak alanlar (başlık, tarih, üye, hesap) aynıdır. Grubun bir parçası `splits` ile düzenlenir (yerinde güncellenir, tek parça kalınca sıradan işlem olur) ve silinince bütün grup silinir. İade `transaction_type: "refund"` ve artı tutarla gönderilir, eksi tutarlı gider olarak saklanır: kategori harcamasını düşürür, parayı hesaba geri koyar (kartta borcu azaltır). `refund_of` verilirse iadeler toplamı harcamayı aşamaz ve iade harcamadan önceye girilemez; iadesi olan harcamanın tutarı iadelerin altına düşürülemez, türü değişemez, ilk iadeden sonraya taşınamaz. Harcama silinirse iadeleri bağımsız iade olarak kalır. İade, girildiği ayın ve yılın harcamasından düşer.
 
 Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `Sec-Fetch-Site` farklıysa) 403 ile reddedilir.
 

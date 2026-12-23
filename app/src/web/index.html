@@ -186,16 +186,23 @@
   <dialog id="transaction-dialog" class="transaction-dialog" aria-labelledby="dialog-title">
     <form id="transaction-form">
       <div class="dialog-heading"><div><p class="eyebrow" id="dialog-eyebrow">YENİ KAYIT</p><h2 id="dialog-title">İşlem ekle</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Kapat">×</button></div>
-      <label>İşlem türü<select name="type" id="transaction-type"><option value="expense">Gider</option><option value="income">Gelir / ek gelir</option><option value="transfer">Hesap transferi</option></select></label>
+      <label>İşlem türü<select name="type" id="transaction-type"><option value="expense">Gider</option><option value="income">Gelir / ek gelir</option><option value="transfer">Hesap transferi</option><option value="refund">İade (harcamadan geri gelen)</option></select></label>
       <div class="form-row"><label>Tutar (TL)<input id="transaction-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 1.234,56" pattern="[0-9.,\s]+" required></label><label>Tarih<input id="transaction-date" name="date" type="date" required></label></div>
-      <label><span id="category-label-text">Kategori</span><select name="category" id="transaction-category"></select></label>
+      <label id="refund-of-field" hidden>İadesi yapılan harcama (isteğe bağlı)<select id="transaction-refund-of"></select></label>
+      <label id="category-field"><span id="category-label-text">Kategori</span><select name="category" id="transaction-category"></select></label>
+      <div class="split-section" id="split-section" hidden>
+        <p class="split-title">Kategorilere bölünmüş tutar</p>
+        <div id="split-rows"></div>
+        <div class="split-footer"><button type="button" class="text-button" id="split-add">＋ Parça ekle</button><span id="split-remaining" aria-live="polite"></span></div>
+      </div>
+      <button type="button" class="text-button split-toggle" id="split-toggle">Kategorilere böl</button>
       <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
       <label id="target-field" hidden>Hedef hesap<select id="transaction-target" name="target_account"></select></label>
       <p id="setup-hint" class="inline-notice" hidden>Önce Üyeler ve Hesaplar sayfasından en az bir üye ve bir hesap ekleyin.</p>
       <label>Açıklama<input id="transaction-description" name="description" maxlength="80" placeholder="Örn. Market alışverişi"></label>
       <label id="repeat-field">Tekrarla<select id="transaction-repeat" name="repeat"><option value="none">Tekrarlanmaz</option><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>
       <p class="dialog-note">Elle eklenen işlemler bu bilgisayardaki SQLite veritabanına kaydedilir. Kredi kartı ekstre ödemesini ve hesaplar arası aktarımı "Hesap transferi" olarak girin; gider olarak iki kez sayılmaz.</p>
-      <div class="dialog-actions"><button type="button" class="button button-quiet" id="cancel-dialog">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+      <div class="dialog-actions"><button type="button" class="button button-quiet" id="refund-from" hidden>İade gir</button><button type="button" class="button button-quiet" id="cancel-dialog">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
     </form>
   </dialog>
 

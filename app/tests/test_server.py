@@ -582,6 +582,8 @@ class TransactionApiTests(unittest.TestCase):
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules"):
             data["tables"].pop(table)
+        for row in data["tables"]["transactions"]:
+            row.pop("split_group"), row.pop("refund_of")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
@@ -763,6 +765,94 @@ class TransactionApiTests(unittest.TestCase):
         self.assertIn("deleted_id", self.json_request("DELETE", f"/api/scenarios/{created['id']}")[1])
         with server.database() as connection:
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM scenario_rules WHERE scenario_id = ?", (created["id"],)).fetchone()[0], 0)
+
+    def test_split_transactions(self) -> None:
+        settings = self.json_request("GET", "/api/settings")[1]
+        cat = {c["name"]: c["id"] for c in settings["categories"]}
+        member = self.json_request("POST", "/api/members", {"name": "Ece"})[1]["id"]
+        account = self.json_request("POST", "/api/accounts", {"name": "Kart", "kind": "kredi_karti", "track_balance": True, "opening_date": "2025-01-01"})[1]["id"]
+        base = {"title": "Hipermarket", "transaction_date": "2026-03-10", "transaction_type": "expense", "member_id": member, "account_id": account}
+        status, body = self.json_request("POST", "/api/transactions", {**base, "amount_minor": 30000, "splits": [
+            {"category_id": cat["Mutfak"], "amount_minor": 20000}, {"category_id": cat["Ev İçi Diğer Giderler"], "amount_minor": 10000}]})
+        self.assertEqual(status, 201, body)
+        self.assertEqual(len(body["ids"]), 2)
+        rows = lambda: [r for r in self.json_request("GET", "/api/transactions")[1] if r["split_group"] == body["split_group"]]
+        self.assertEqual(sorted((r["category"], r["amount_minor"]) for r in rows()), [("Ev İçi Diğer Giderler", 10000), ("Mutfak", 20000)])
+        # Toplam tutmazsa, tek parça yeni işlemde, gelir ya da tekrar ile reddedilir.
+        for bad in ({**base, "amount_minor": 1, "splits": [{"category_id": cat["Mutfak"], "amount_minor": 20000}, {"category_id": cat["Kedi"], "amount_minor": 1}]},
+                    {**base, "splits": [{"category_id": cat["Mutfak"], "amount_minor": 1}]},
+                    {**base, "repeat": "monthly", "splits": [{"category_id": cat["Mutfak"], "amount_minor": 1}, {"category_id": cat["Kedi"], "amount_minor": 1}]},
+                    {**base, "transaction_type": "income", "splits": [{"category_id": cat["Mutfak"], "amount_minor": 1}, {"category_id": cat["Kedi"], "amount_minor": 1}]},
+                    {**base, "splits": [{"category_id": cat["Mutfak"], "amount_minor": 0}, {"category_id": cat["Kedi"], "amount_minor": 1}]}):
+            self.assertEqual(self.json_request("POST", "/api/transactions", bad)[0], 400, bad)
+        # Grubun parçası splits olmadan düzenlenemez; splits ile yerinde güncellenir, ilk kimlik korunur.
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{body['ids'][1]}", {**base, "amount_minor": 5, "category_id": cat["Mutfak"]})[0], 400)
+        status, edited = self.json_request("PUT", f"/api/transactions/{body['ids'][1]}", {**base, "transaction_date": "2026-03-11", "splits": [
+            {"category_id": cat["Mutfak"], "amount_minor": 15000}, {"category_id": cat["Kedi"], "amount_minor": 5000}, {"category_id": cat["Faturalar"], "amount_minor": 2500}]})
+        self.assertEqual(status, 200, edited)
+        self.assertEqual(edited["ids"][:2], body["ids"])
+        self.assertEqual(len(rows()), 3)
+        self.assertTrue(all(r["transaction_date"] == "2026-03-11" for r in rows()))
+        # Kart bakiyesi parçaların toplamı kadar.
+        balance = next(a for a in self.json_request("GET", "/api/settings")[1]["accounts"] if a["id"] == account)["balance_minor"]
+        self.assertEqual(balance, -22500)
+        # Tek parçaya inince sıradan işlem olur.
+        status, single = self.json_request("PUT", f"/api/transactions/{body['ids'][0]}", {**base, "splits": [{"category_id": cat["Mutfak"], "amount_minor": 22500}]})
+        self.assertEqual((status, single["split_group"]), (200, None))
+        remaining = [r for r in self.json_request("GET", "/api/transactions")[1] if r["id"] in edited["ids"]]
+        self.assertEqual([(r["id"], r["amount_minor"], r["split_group"]) for r in remaining], [(body["ids"][0], 22500, None)])
+        # Sıradan işlem bölünebilir; grubun bir parçası silinince bütün grup silinir.
+        status, again = self.json_request("PUT", f"/api/transactions/{body['ids'][0]}", {**base, "splits": [
+            {"category_id": cat["Mutfak"], "amount_minor": 12500}, {"category_id": cat["Kedi"], "amount_minor": 10000, "title": "Kedi maması"}]})
+        self.assertEqual(status, 200, again)
+        self.assertIn("Kedi maması", [r["title"] for r in rows() or self.json_request("GET", "/api/transactions")[1]])
+        status, deleted = self.json_request("DELETE", f"/api/transactions/{again['ids'][1]}")
+        self.assertEqual(sorted(deleted["deleted_ids"]), sorted(again["ids"]))
+        self.assertEqual([r for r in self.json_request("GET", "/api/transactions")[1] if r["id"] in again["ids"]], [])
+
+    def test_refunds(self) -> None:
+        settings = self.json_request("GET", "/api/settings")[1]
+        cat = {c["name"]: c["id"] for c in settings["categories"]}
+        member = self.json_request("POST", "/api/members", {"name": "Ece"})[1]["id"]
+        account = self.json_request("POST", "/api/accounts", {"name": "Kart", "kind": "kredi_karti", "track_balance": True, "opening_date": "2025-01-01"})[1]["id"]
+        base = {"member_id": member, "account_id": account, "category_id": cat["Kişisel Bakım"]}
+        original = self.json_request("POST", "/api/transactions", {**base, "title": "Ayakkabı", "transaction_date": "2025-11-10", "transaction_type": "expense", "amount_minor": 100000})[1]["id"]
+        refund = {**base, "title": "Ayakkabı iadesi", "transaction_date": "2025-11-20", "transaction_type": "refund", "refund_of": original}
+        status, first = self.json_request("POST", "/api/transactions", {**refund, "amount_minor": 60000})
+        self.assertEqual(status, 201, first)
+        row = next(r for r in self.json_request("GET", "/api/transactions")[1] if r["id"] == first["id"])
+        self.assertEqual((row["transaction_type"], row["amount_minor"], row["refund_of"]), ("expense", -60000, original))
+        self.assertEqual(self.json_request("POST", "/api/transactions", {**refund, "amount_minor": 40001})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/transactions", {**refund, "amount_minor": 40000})[0], 201)
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{first['id']}", {**refund, "amount_minor": 60001})[0], 400)
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{first['id']}", {**refund, "amount_minor": 50000})[0], 200)
+        for bad in ({**refund, "amount_minor": 1, "transaction_date": "2025-11-01"},
+                    {**refund, "amount_minor": 1, "refund_of": first["id"]},
+                    {**refund, "amount_minor": 1, "refund_of": 99999},
+                    {**refund, "amount_minor": 1, "transaction_type": "expense"},
+                    {**refund, "amount_minor": 1, "refund_of": None, "category_id": cat["Yatırım"]}):
+            self.assertEqual(self.json_request("POST", "/api/transactions", bad)[0], 400, bad)
+        # Bağımsız iade (refund_of yok) de girilebilir; hesap bakiyesi ve yıl özeti net tutarla hesaplanır.
+        self.assertEqual(self.json_request("POST", "/api/transactions", {**refund, "refund_of": None, "amount_minor": 5000})[0], 201)
+        balance = next(a for a in self.json_request("GET", "/api/settings")[1]["accounts"] if a["id"] == account)["balance_minor"]
+        self.assertEqual(balance, -100000 + 50000 + 40000 + 5000)
+        summary = self.json_request("GET", "/api/years/2025/close")[1]
+        self.assertEqual(summary["spent_minor"], 100000 - 95000)
+        self.assertEqual(self.json_request("POST", "/api/recurring", {**base, "title": "x", "transaction_type": "refund", "amount_minor": 1, "frequency": "monthly", "next_date": "2026-01-01"})[0], 400)
+        # İadesi olan harcama iadelerin altına indirilemez, türü değişmez, iadeden sonraya taşınamaz, kendine iade olamaz.
+        expense = {**base, "title": "Ayakkabı", "transaction_date": "2025-11-10", "transaction_type": "expense"}
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{original}", {**expense, "amount_minor": 89999})[0], 409)
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{original}", {**expense, "amount_minor": 90000})[0], 200)
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{original}", {**expense, "amount_minor": 100000, "transaction_date": "2025-11-25"})[0], 409)
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{original}", {**refund, "amount_minor": 1, "refund_of": None})[0], 409)
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{original}", {**expense, "amount_minor": 100000, "splits": [
+            {"category_id": cat["Kişisel Bakım"], "amount_minor": 50000}, {"category_id": cat["Kedi"], "amount_minor": 50000}]})[0], 409)
+        other = self.json_request("POST", "/api/transactions", {**expense, "amount_minor": 1000})[1]["id"]
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{other}", {**refund, "amount_minor": 1000, "refund_of": other})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/transactions", {**refund, "amount_minor": 1, "repeat": "monthly"})[0], 400)
+        # Harcama silinince iadeler kalır, bağlantısı düşer.
+        self.assertIn("deleted_id", self.json_request("DELETE", f"/api/transactions/{original}")[1])
+        self.assertTrue(all(r["refund_of"] is None for r in self.json_request("GET", "/api/transactions")[1]))
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

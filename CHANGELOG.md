@@ -1,5 +1,18 @@
 # Değişiklik geçmişi
 
+## 1.3.0 (23 Aralık 2026)
+
+Şema sürümü 17; eski veritabanları açılışta yedeklenip kendiliğinden taşınır.
+
+- Yeni arayüz: Tabler üzerine yan menülü tasarım, güne göre gruplanan işlem listesi, telefonda alt menü
+- İşlemlerde arama ve hesap, üye, kategori, tür, tarih, tutar filtreleri
+- Kartlar sayfası: hesap kesim dönemi, son ekstre, limit, dönem grafiği ve kategori kırılımı
+- Taksitli alışveriş
+- Aile Kasası: katkılar, beklenen tutar, kasadan çıkanlar, altı aylık döküm
+- Birikim hedefleri
+- Benim Sayfam: kişi bazında gelir, harcama, kasaya katkı, varlıklar, kartlar, hedefler
+- Dolu deneme verisi: `python app/src/server/demo.py`
+
 ## 1.2.0 (23 Aralık 2026)
 
 - Fon fiyatları TEFAS'tan, hisse ve ETF fiyatları Yahoo Finance'ten, kripto fiyatları CoinGecko'dan alınır; kaynak ve kod varlık başına seçilir (#16)

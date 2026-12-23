@@ -16,7 +16,7 @@ Gerçek kayıtlarınıza dokunmadan denemek için proje kökünde:
 python app/src/server/demo.py
 ```
 
-`http://127.0.0.1:8766` adresinde ortak ev hesabı, iki kredi kartı, birikim hesapları, tekrar eden ödemeler ve yatırımları olan örnek bir aile açılır. Tarihler bugüne göre üretilir; adlar, tutarlar ve fiyatlar uydurmadır. Kayıtlar `local-data/deneme/` klasöründe durur. Baştan kurmak için sunucuyu durdurup `--yenile` ekleyin.
+`http://127.0.0.1:8766` adresinde ortak ev hesabı, iki kredi kartı, taksitli alışverişler, birikim hesapları ve hedefleri, tekrar eden ödemeler ve yatırımları olan örnek bir aile açılır. Tarihler bugüne göre üretilir; adlar, tutarlar ve fiyatlar uydurmadır. Kayıtlar `local-data/deneme/` klasöründe durur. Baştan kurmak için sunucuyu durdurup `--yenile` ekleyin.
 
 ## Neler var
 
@@ -26,6 +26,7 @@ python app/src/server/demo.py
 - **Taksitli alışveriş:** toplam tutar ve taksit sayısı girilir; her ayın taksiti o ayın harcamasıdır, kalan taksitler kart limitinden düşer.
 - **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü.
 - **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden okunur.
+- **Benim Sayfam:** seçilen kişinin geliri, kişisel harcaması, kasaya katkısı, hesapları ve yatırımları, kartları ve hedefleri. Kasadan ödenen aile harcaması kişisel harcamaya ikinci kez yazılmaz.
 - **Yıllık Plan:** gelirin kategorilere yüzdelerle dağıtılması; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlıklar, alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
 - **Aile ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.

@@ -13,7 +13,7 @@
 | 2 Taksitli alışveriş | Hazır |
 | 3 Aile kasası | Hazır |
 | 4 Birikim hedefleri | Hazır |
-| 5 | Sırada |
+| 5 Benim sayfam | Hazır |
 
 ## Şu an neredeyiz
 

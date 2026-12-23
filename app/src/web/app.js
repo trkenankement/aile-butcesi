@@ -2059,6 +2059,7 @@ function renderSummary() {
   renderCards();
   renderKasa();
   renderGoals();
+  renderMe();
   renderScenario();
   renderSideAccounts();
   renderSpendChart();
@@ -2571,6 +2572,143 @@ function renderGoals() {
     card.appendChild(list);
     box.appendChild(card);
   }
+}
+
+// ---- Benim sayfam ----
+// Giriş sistemi olmadığı için "ben" seçimi bu tarayıcıda hatırlanır.
+const MEMBER_KEY = "aile-butcesi.kisi";
+let myMemberId = null;
+try {
+  myMemberId = Number(localStorage.getItem(MEMBER_KEY)) || null;
+} catch {
+  // Depolama kapalıysa seçim yalnız bu oturumda tutulur.
+}
+
+function currentMember() {
+  const active = settings.members.filter((m) => m.active);
+  return active.find((m) => m.id === myMemberId) || active.find((m) => m.name === (settings.household || {}).owner_name) || active[0] || null;
+}
+
+function selectMember(id) {
+  myMemberId = id;
+  try {
+    localStorage.setItem(MEMBER_KEY, String(id));
+  } catch {
+    // Seçim kalıcı olmaz; sayfa yine çalışır.
+  }
+  renderMe();
+}
+
+function valueRow(label, note, value, className = "") {
+  const item = document.createElement("li");
+  const who = makeElement("div", "kasa-who");
+  who.appendChild(makeElement("span", "", label));
+  if (note) who.appendChild(makeElement("small", "card-muted", note));
+  item.append(who, makeElement("span", `kasa-amount ${className}`, value));
+  return item;
+}
+
+function renderMyWealth(member) {
+  const list = byId("me-wealth");
+  list.replaceChildren();
+  // Kasa sayılan hesap aileye aittir; kişisel toplama katılmaz.
+  const owned = settings.accounts.filter((a) => a.owner_member_id === member.id && !a.is_kasa && (a.active || a.balance_minor));
+  const accounts = owned.filter((a) => a.kind !== "kredi_karti");
+  const assets = portfolioData.assets.filter((a) => a.owner_member_id === member.id && a.quantity_micro);
+  accounts.forEach((account) => {
+    const balance = balanceText(account);
+    list.appendChild(valueRow(account.name, ACCOUNT_KIND_LABELS[account.kind], balance.text, balance.className));
+  });
+  assets.forEach((asset) => list.appendChild(valueRow(asset.name, ASSET_TYPE_LABELS[asset.asset_type],
+    asset.value_minor === null ? "Fiyat yok" : formatMoney(asset.value_minor / 100))));
+  const cardBalance = owned.filter((a) => a.kind === "kredi_karti" && a.track_balance).reduce((sum, a) => sum + a.balance_minor, 0);
+  if (cardBalance) list.appendChild(valueRow(cardBalance < 0 ? "Kart borcu" : "Kartta fazla ödeme", null, formatMoneySigned(cardBalance / 100), cardBalance < 0 ? "over-text" : ""));
+  if (!list.children.length) {
+    list.appendChild(makeElement("li", "card-muted", "Size ait hesap ya da yatırım yok. Hesap ve varlık düzenlerken sahibi olarak adınızı seçin."));
+    return;
+  }
+  const total = accounts.reduce((sum, a) => sum + (a.balance_minor || 0), 0) + assets.reduce((sum, a) => sum + (a.value_minor || 0), 0) + cardBalance;
+  const row = valueRow("Net toplam", null, formatMoneySigned(total / 100));
+  row.className = "value-total";
+  list.appendChild(row);
+}
+
+function renderMyCards(member) {
+  const list = byId("me-cards");
+  list.replaceChildren();
+  const cards = settings.accounts.filter((a) => a.owner_member_id === member.id && a.card && a.active);
+  cards.forEach((account) => {
+    const card = account.card;
+    const note = card.remaining_minor
+      ? `Açık dönem harcaması. Son ekstreden ${formatMoney(card.remaining_minor / 100)} ödenecek${card.due_date ? `, son ödeme ${formatDate(card.due_date)}` : ""}`
+      : "Açık dönem harcaması. Ödenecek ekstre yok";
+    list.appendChild(valueRow(account.name, note, formatMoney(card.period_spent_minor / 100)));
+  });
+  if (!cards.length) list.appendChild(makeElement("li", "card-muted", "Adınıza kayıtlı kredi kartı yok."));
+}
+
+function renderMe() {
+  const member = currentMember();
+  byId("me-empty").hidden = Boolean(member);
+  byId("me-content").hidden = !member;
+  const active = settings.members.filter((m) => m.active);
+  const picker = byId("me-picker");
+  picker.hidden = active.length < 2;
+  const focused = picker.contains(document.activeElement);
+  picker.replaceChildren(...active.map((m) => {
+    const selected = member && m.id === member.id;
+    const button = makeElement("button", `btn${selected ? " active" : ""}`, m.name);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(Boolean(selected)));
+    button.addEventListener("click", () => selectMember(m.id));
+    return button;
+  }));
+  if (focused) picker.querySelector('[aria-pressed="true"]')?.focus();
+  if (!member) return;
+
+  const month = selectedMonth;
+  const monthly = transactionsForSelectedMonth();
+  const sum = (rows) => rows.reduce((total, t) => total + t.amount, 0);
+  const income = sum(monthly.filter((t) => t.type === "income" && t.memberId === member.id));
+  // Kişisel harcama: kendi hesap ve kartlarından ya da sahipsiz hesaptan (nakit) adına girilenler.
+  // Kasadan ödenen aile harcaması sayılmaz; o para kasaya katkı olarak zaten düşülmüştür.
+  const accounts = new Map(settings.accounts.map((a) => [a.id, a]));
+  const expenses = monthly.filter((t) => {
+    if (t.type !== "expense") return false;
+    const account = accounts.get(t.accountId);
+    if (account && account.is_kasa) return false;
+    return account && account.owner_member_id ? account.owner_member_id === member.id : t.memberId === member.id;
+  });
+  const fromKasa = sum(monthly.filter((t) => t.type === "expense" && t.memberId === member.id && accounts.get(t.accountId)?.is_kasa));
+  const kasa = kasaMonth(month);
+  const given = (kasa.contributions[String(member.id)] || 0) / 100;
+  const taken = (kasa.withdrawals[String(member.id)] || 0) / 100;
+  const incomeRows = (settings.member_incomes || []).filter((r) => r.member_id === member.id && r.effective_month <= month);
+  const expected = incomeRows.length ? incomeRows[incomeRows.length - 1].monthly_income_minor / 100 : 0;
+
+  byId("me-income-label").textContent = `${monthWord(month)} geliri`;
+  byId("me-income").textContent = formatMoney(income);
+  byId("me-income-note").textContent = expected ? `Beklenen düzenli ${formatMoney(expected)}` : "Düzenli gelir girilmemiş";
+  byId("me-spent-label").textContent = `${monthWord(month)} kişisel harcaması`;
+  byId("me-spent").textContent = formatMoney(sum(expenses));
+  byId("me-spent-note").textContent = fromKasa ? `Kasadan girdiğiniz ${formatMoney(fromKasa)} hariç` : "Kendi hesap, kart ve nakdinizden";
+  byId("me-kasa").textContent = formatMoney(given);
+  byId("me-kasa-note").textContent = member.kasa_expected_minor ? `Beklenen ${formatMoney(member.kasa_expected_minor / 100)}` : "Serbest katkı";
+  const left = Math.round((income - sum(expenses) - given + taken) * 100) / 100;
+  byId("me-left").textContent = formatMoneySigned(left);
+  byId("me-left").classList.toggle("negative", left < 0);
+
+  renderMyWealth(member);
+  renderMyCards(member);
+
+  const totals = new Map();
+  expenses.forEach((t) => totals.set(t.category, (totals.get(t.category) || 0) + t.amount));
+  byId("me-spending").replaceChildren(totals.size ? splitList(topCategories([...totals].sort((a, b) => b[1] - a[1])))
+    : makeElement("p", "card-muted", "Bu ay kişisel harcamanız yok."));
+
+  const goals = byId("me-goals");
+  const mine = (settings.goals || []).filter((g) => g.active && g.member_id === member.id);
+  goals.replaceChildren(...(mine.length ? mine.map(goalItem) : [makeElement("li", "goal-item card-muted", "Kişisel hedefiniz yok. “Hedef ekle” ile bir tane oluşturun.")]));
 }
 
 // ---- Yan menüdeki hesap defteri ----
@@ -3170,7 +3308,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     const member = byId("settings-goal-member");
     member.replaceChildren(new Option("Aile (ortak hedef)", ""));
     settings.members.filter((m) => m.active || (row && m.id === row.member_id)).forEach((m) => member.add(new Option(m.name, String(m.id))));
-    member.value = row && row.member_id ? String(row.member_id) : "";
+    member.value = row ? String(row.member_id || "") : String(defaults.member || "");
     const account = byId("settings-goal-account");
     account.replaceChildren(new Option("Elle gireceğim", ""));
     settings.accounts.filter((a) => (a.active && a.track_balance && a.kind !== "kredi_karti") || (row && a.id === row.account_id)).forEach((a) => {
@@ -3366,6 +3504,11 @@ byId("settings-close").addEventListener("click", closeSettingsDialog);
 byId("settings-dialog").addEventListener("cancel", (event) => {
   event.preventDefault();
   closeSettingsDialog();
+});
+byId("me-add-goal").addEventListener("click", () => openSettingsDialog("goals", null, { member: currentMember()?.id }));
+byId("me-transactions").addEventListener("click", () => {
+  const member = currentMember();
+  if (member) showTransactions({ member: String(member.id) });
 });
 byId("add-goal").addEventListener("click", () => openSettingsDialog("goals", null));
 byId("goal-entry-cancel").addEventListener("click", closeGoalEntry);

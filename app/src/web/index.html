@@ -20,6 +20,7 @@
       </div>
       <nav class="main-nav" id="main-nav" aria-label="Ana menü">
         <button type="button" class="nav-link active" data-page="overview" data-primary aria-current="page"><span data-icon="home"></span><span class="nav-label">Genel Bakış</span></button>
+        <button type="button" class="nav-link" data-page="me"><span data-icon="user-circle"></span><span class="nav-label">Benim Sayfam</span></button>
         <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
         <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
         <button type="button" class="nav-link" data-page="kasa" data-primary><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
@@ -195,6 +196,41 @@
               <section class="card">
                 <div class="card-header"><h2 class="card-title">Kasa hesapları</h2></div>
                 <ul class="kasa-list" id="kasa-accounts"></ul>
+              </section>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-me" data-months>
+        <section class="card card-empty" id="me-empty" hidden>Önce Aile ve Hesaplar sayfasından bir üye ekleyin.</section>
+        <div class="btn-group member-picker" id="me-picker" role="group" aria-label="Kimin sayfası"></div>
+        <div id="me-content">
+          <div class="card stat-strip">
+            <div class="stat"><div class="stat-label" id="me-income-label">Gelir</div><div class="stat-value" id="me-income">—</div><div class="stat-note" id="me-income-note"></div></div>
+            <div class="stat"><div class="stat-label" id="me-spent-label">Harcama</div><div class="stat-value" id="me-spent">—</div><div class="stat-note" id="me-spent-note"></div></div>
+            <div class="stat"><div class="stat-label">Kasaya katkı</div><div class="stat-value" id="me-kasa">—</div><div class="stat-note" id="me-kasa-note"></div></div>
+            <div class="stat"><div class="stat-label">Gelirden kalan</div><div class="stat-value" id="me-left">—</div><div class="stat-note">Kişisel harcama ve kasa katkısı düşülünce</div></div>
+          </div>
+          <div class="overview-grid">
+            <div class="column">
+              <section class="card">
+                <div class="card-header"><h2 class="card-title">Varlıklarım</h2><span class="card-meta">Bugün itibarıyla</span></div>
+                <ul class="value-list" id="me-wealth"></ul>
+              </section>
+              <section class="card">
+                <div class="card-header"><h2 class="card-title">Hedeflerim</h2><button type="button" class="btn btn-link btn-sm" id="me-add-goal">Hedef ekle</button></div>
+                <ul class="goal-list" id="me-goals"></ul>
+              </section>
+            </div>
+            <div class="column">
+              <section class="card">
+                <div class="card-header"><h2 class="card-title">Nereye harcadım</h2><button type="button" class="btn btn-link btn-sm" id="me-transactions">İşlemlerimi gör</button></div>
+                <div class="card-body" id="me-spending"></div>
+              </section>
+              <section class="card">
+                <div class="card-header"><h2 class="card-title">Kartlarım</h2><button type="button" class="btn btn-link btn-sm" data-go="cards">Kartlar</button></div>
+                <ul class="value-list" id="me-cards"></ul>
               </section>
             </div>
           </div>

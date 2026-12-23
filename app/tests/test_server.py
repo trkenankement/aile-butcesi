@@ -703,15 +703,18 @@ class TransactionApiTests(unittest.TestCase):
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
-                      "goals", "goal_entries"):
+                      "goals", "goal_entries", "member_shares"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
             row.pop("installment_group"), row.pop("installment_no"), row.pop("installment_count")
+        for table in ("transactions", "categories", "recurring"):
+            for row in data["tables"][table]:
+                row.pop("is_family")
         for row in data["tables"]["accounts"]:
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa")
         for row in data["tables"]["members"]:
-            row.pop("kasa_expected_minor")
+            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("share_details"), row.pop("share_wealth")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
@@ -1381,6 +1384,158 @@ class TransactionApiTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             seed_demo_data.seed_family_demo()
+
+
+class PrivacyTests(unittest.TestCase):
+    """Giriş, paylaşım tercihi ve başkasının kayıtlarını görememe."""
+    tearDown = TransactionApiTests.tearDown
+
+    def setUp(self) -> None:
+        TransactionApiTests.setUp(self)
+        server.access.SESSIONS.clear()
+        with server.database() as connection:
+            connection.execute("UPDATE accounts SET owner_member_id = 1, track_balance = 1, opening_date = '2000-01-01' WHERE name = 'Elif vadesiz'")
+            connection.execute("UPDATE accounts SET is_kasa = 1 WHERE name = 'Ortak hesap'")
+            self.personal = connection.execute("SELECT id FROM categories WHERE name = 'Kişisel Bakım'").fetchone()[0]
+            self.kitchen = connection.execute("SELECT id FROM categories WHERE name = 'Mutfak'").fetchone()[0]
+        self.elif_cookie = self.login(1)
+        self.mert_cookie = self.login(2)
+
+    def call(self, method: str, path: str, payload: object | None = None, cookie: str | None = None):
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"Content-Type": "application/json"} if body is not None else {}
+        if cookie:
+            headers["Cookie"] = cookie
+        connection = http.client.HTTPConnection("127.0.0.1", self.port)
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read()
+        issued = (response.getheader("Set-Cookie") or "").split(";")[0]
+        connection.close()
+        return response.status, json.loads(data) if data.startswith((b"{", b"[")) else data, issued
+
+    def login(self, member_id: int, pin: str | None = None) -> str:
+        status, body, cookie = self.call("POST", "/api/session", {"member_id": member_id, "pin": pin})
+        self.assertEqual(status, 200, body)
+        return cookie
+
+    def add(self, cookie: str | None, **fields: object) -> tuple[int, dict]:
+        payload = TransactionApiTests.valid_transaction(**fields)
+        for key in ("category", "account_name", "member_name"):
+            payload.pop(key, None)
+        return self.call("POST", "/api/transactions", payload, cookie)[:2]
+
+    def test_personal_lines_are_hidden_but_totals_remain(self) -> None:
+        own = {"member_id": 1, "account_id": 2}
+        self.assertEqual(self.add(self.elif_cookie, title="Kuaför", amount_minor=50_000, category_id=self.personal, **own)[0], 201)
+        self.assertEqual(self.add(self.elif_cookie, title="Cilt bakımı", amount_minor=20_000, category_id=self.personal, **own)[0], 201)
+        self.assertEqual(self.add(self.elif_cookie, title="Pazar", amount_minor=30_000, category_id=self.kitchen, **own)[0], 201)
+        mine = self.call("GET", "/api/transactions", cookie=self.elif_cookie)[1]
+        self.assertEqual(sorted(t["title"] for t in mine), ["Cilt bakımı", "Kuaför", "Pazar"])
+        rows = self.call("GET", "/api/transactions", cookie=self.mert_cookie)[1]
+        self.assertEqual(sorted(t["title"] for t in rows), ["Ayrıntısı gizli harcamalar", "Pazar"])
+        hidden = next(t for t in rows if t.get("private"))
+        self.assertEqual((hidden["amount_minor"], hidden["category_id"], hidden["member_id"], hidden["account_id"]),
+                         (70_000, self.personal, 1, None))
+        settings = self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]
+        self.assertEqual(sum(day["amount_minor"] for day in settings["hidden_daily"]), 70_000)
+        account = next(a for a in settings["accounts"] if a["name"] == "Elif vadesiz")
+        self.assertTrue(account["private"])
+        self.assertIsNone(account["balance_minor"])
+        top = self.call("GET", f"/api/reports/{date.today().year}", cookie=self.mert_cookie)[1]["top_expenses"]
+        self.assertNotIn("Kuaför", [t["title"] for t in top])
+
+    def test_sharing_opens_chosen_categories_and_wealth(self) -> None:
+        self.add(self.elif_cookie, title="Kuaför", amount_minor=50_000, category_id=self.personal, member_id=1, account_id=2)
+        status = self.call("PUT", "/api/me", {"share_details": "categories", "share_categories": [self.personal]}, self.elif_cookie)[0]
+        self.assertEqual(status, 200)
+        rows = self.call("GET", "/api/transactions", cookie=self.mert_cookie)[1]
+        self.assertEqual([t["title"] for t in rows], ["Kuaför"])
+        self.assertEqual(self.call("PUT", "/api/me", {"share_details": "none", "share_wealth": True}, self.elif_cookie)[0], 200)
+        rows = self.call("GET", "/api/transactions", cookie=self.mert_cookie)[1]
+        self.assertTrue(rows[0]["private"])
+        account = next(a for a in self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]["accounts"] if a["name"] == "Elif vadesiz")
+        self.assertEqual(account["balance_minor"], -50_000)
+
+    def test_others_records_cannot_be_changed(self) -> None:
+        status, created = self.add(self.elif_cookie, title="Kuaför", category_id=self.personal, member_id=1, account_id=2)
+        self.assertEqual(status, 201, created)
+        payload = {"title": "x", "transaction_date": date.today().isoformat(), "amount_minor": 1, "transaction_type": "expense",
+                   "member_id": 2, "account_id": 1, "category_id": self.personal}
+        self.assertEqual(self.call("PUT", f"/api/transactions/{created['id']}", payload, self.mert_cookie)[0], 403)
+        self.assertEqual(self.call("DELETE", f"/api/transactions/{created['id']}", cookie=self.mert_cookie)[0], 403)
+        self.assertEqual(self.add(self.mert_cookie, category_id=self.personal, member_id=2, account_id=2)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/accounts/2", {"owner_member_id": 2}, self.mert_cookie)[0], 403)
+        goal = {"name": "Tatil", "member_id": 1, "target_minor": 100_000}
+        self.assertEqual(self.call("POST", "/api/goals", goal, self.mert_cookie)[0], 403)
+        self.assertEqual(self.call("POST", "/api/goals", goal, self.elif_cookie)[0], 201)
+        self.assertEqual(self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]["goals"], [])
+        self.assertEqual(self.call("PUT", "/api/members/1", {"name": "Başka"}, self.mert_cookie)[0], 403)
+
+    def test_pin_locks_data_and_admin_can_reset(self) -> None:
+        self.assertEqual(self.call("GET", "/api/settings")[0], 200)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "12a4"}, self.mert_cookie)[0], 400)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "4821"}, self.mert_cookie)[0], 200)
+        self.assertEqual(self.call("GET", "/api/settings")[0], 401)
+        self.assertEqual(self.call("GET", "/api/transactions")[0], 401)
+        self.assertEqual(self.call("GET", "/api/export")[0], 401)
+        self.assertEqual(self.call("DELETE", "/api/members/2")[0], 401)
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": 2})[0], 401)
+        mert = self.login(2, "4821")
+        member = next(m for m in self.call("GET", "/api/settings", cookie=mert)[1]["members"] if m["id"] == 2)
+        self.assertTrue(member["has_pin"])
+        self.assertNotIn("pin_hash", member)
+        self.assertEqual(self.call("GET", "/api/export", cookie=mert)[0], 403)
+        self.assertEqual(self.call("POST", "/api/backups", cookie=mert)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": None, "current_pin": "0000"}, mert)[0], 401)
+        for _ in range(4):
+            self.assertEqual(self.call("POST", "/api/session", {"member_id": 2, "pin": "0000"})[0], 401)
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": 2, "pin": "4821"})[0], 429)
+        self.assertEqual(self.call("DELETE", "/api/members/2/pin", cookie=mert)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "1357"}, self.elif_cookie)[0], 200)
+        self.assertEqual(self.call("DELETE", "/api/members/2/pin", cookie=self.elif_cookie)[0], 200)
+        # Sıfırlanan üyenin açık oturumu kapanır; yöneticinin PIN'i olduğu için veri kilitli kalır.
+        self.assertEqual(self.call("GET", "/api/settings", cookie=mert)[0], 401)
+        self.assertEqual(self.call("GET", "/api/settings", cookie=self.login(2))[0], 200)
+
+    def test_admin_without_pin_cannot_open_others_data(self) -> None:
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "4821"}, self.mert_cookie)[0], 200)
+        # Yönetici (Elif) PIN'siz: hesabına herkes girebildiği için tüm veriye ve PIN'lere dokunamaz.
+        self.assertEqual(self.call("GET", "/api/export", cookie=self.elif_cookie)[0], 403)
+        self.assertEqual(self.call("DELETE", "/api/members/2/pin", cookie=self.elif_cookie)[0], 403)
+        self.assertEqual(self.call("GET", "/api/backups", cookie=self.elif_cookie)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "1357"}, self.elif_cookie)[0], 200)
+        self.assertEqual(self.call("GET", "/api/export", cookie=self.elif_cookie)[0], 200)
+
+    def test_shared_account_cannot_be_claimed_to_reveal_lines(self) -> None:
+        with server.database() as connection:
+            connection.execute("INSERT INTO accounts (name, kind) VALUES ('Nakit', 'nakit')")
+            cash = connection.execute("SELECT id FROM accounts WHERE name = 'Nakit'").fetchone()[0]
+        self.assertEqual(self.add(self.mert_cookie, title="Harçlık", category_id=self.personal, member_id=2, account_id=cash)[0], 201)
+        self.assertEqual(self.call("PUT", f"/api/accounts/{cash}", {"owner_member_id": 1}, self.elif_cookie)[0], 403)
+        self.assertEqual(self.call("PUT", f"/api/accounts/{cash}", {"is_kasa": True}, self.elif_cookie)[0], 403)
+        self.assertEqual(self.call("PUT", f"/api/accounts/{cash}", {"name": "Cüzdan"}, self.elif_cookie)[0], 200)
+
+    def test_split_with_hidden_part_cannot_be_changed(self) -> None:
+        payload = {"title": "Alışveriş", "transaction_date": date.today().isoformat(), "transaction_type": "expense",
+                   "member_id": 2, "account_id": 3,
+                   "splits": [{"category_id": self.kitchen, "amount_minor": 100}, {"category_id": self.personal, "amount_minor": 200}]}
+        status, created = self.call("POST", "/api/transactions", payload, self.mert_cookie)[:2]
+        self.assertEqual(status, 201, created)
+        with server.database() as connection:
+            connection.execute("UPDATE transactions SET account_id = NULL, is_family = CASE WHEN category_id = ? THEN 1 ELSE 0 END",
+                               (self.kitchen,))
+        self.assertEqual(self.call("DELETE", f"/api/transactions/{created['ids'][0]}", cookie=self.elif_cookie)[0], 403)
+        self.assertEqual(self.call("DELETE", f"/api/transactions/{created['ids'][0]}", cookie=self.mert_cookie)[0], 200)
+
+    def test_family_flag_defaults_and_contribution(self) -> None:
+        self.add(self.elif_cookie, title="Pazar", amount_minor=30_000, category_id=self.kitchen, member_id=1, account_id=2)
+        self.add(self.elif_cookie, title="Hediye", amount_minor=10_000, category_id=self.personal, member_id=1, account_id=2, is_family=True)
+        self.add(self.elif_cookie, title="Kasadan", amount_minor=5_000, category_id=self.personal, member_id=1, account_id=3, is_family=False)
+        family = {t["title"]: t["is_family"] for t in self.call("GET", "/api/transactions", cookie=self.elif_cookie)[1]}
+        self.assertEqual(family, {"Pazar": 1, "Hediye": 1, "Kasadan": 1})
+        month = self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]["kasa"][-1]
+        self.assertEqual(month["family_paid"], {"1": 40_000})
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@
 | 3 Aile kasası | Hazır |
 | 4 Birikim hedefleri | Hazır |
 | 5 Benim sayfam | Hazır |
-| 7 Paylaşım tercihi ve girişin kendisi | Geri bildirim turu G1, G2 |
+| 7 Paylaşım tercihi ve girişin kendisi | Hazır (geri bildirim turu G1, G2) |
 | 6 Telefonlardan erişim | Geri bildirim turundan sonra |
 
 ## Geri bildirim turu 1 (23 Aralık 2026)
@@ -23,8 +23,8 @@ Deneme sonrası yorumlardan çıkan işler; bu sırayla yapılır, sonra listede
 
 | # | İş | Kapsam | Durum |
 |---|---|---|---|
-| G1 | Giriş ve kişiye özel görünüm | Açılışta "kim kullanıyor", isteğe bağlı PIN; Benim Sayfam ve Kartlar yalnız giriş yapanın; birden çok kart ayrı ayrı | Sırada |
-| G2 | Aile ve kişisel harcama, paylaşım | Splitwise'daki gibi ayrım; kategori toplamları herkese açık, kişisel satırlar sahibi açmadıkça gizli; Genel Bakış'ta kim nereye harcadı | Sırada |
+| G1 | Giriş ve kişiye özel görünüm | Açılışta "kim kullanıyor", isteğe bağlı PIN; Benim Sayfam ve Kartlar yalnız giriş yapanın; birden çok kart ayrı ayrı | Hazır |
+| G2 | Aile ve kişisel harcama, paylaşım | Splitwise'daki gibi ayrım; kategori toplamları herkese açık, kişisel satırlar sahibi açmadıkça gizli; Genel Bakış'ta kim nereye harcadı | Hazır |
 | G3 | Aile Kasası | Sağlık, yatırım ve hedef birikimleri, aile yatırımları, ay sonunda kalanı dağıtma | Sırada |
 | G4 | Hedefler | Aile ve kişi hedefleri ayrı; bütçedeki "Özel Hedefler" payıyla bağ; biriken tutarın kaynağı anlaşılır | Sırada |
 | G5 | Yatırımlar | Varlık eklerken ilk alım (adet, fiyat, komisyon); bağlı hesabın anlatımı; fiyat kodu kontrolü | Sırada |
@@ -32,7 +32,7 @@ Deneme sonrası yorumlardan çıkan işler; bu sırayla yapılır, sonra listede
 | G7 | Aile ve Hesaplar | Hesaplar türe göre gruplu; eksi bakiye kırmızı | Sırada |
 | G8 | Senaryolar | Kişi bazında gelir kaybı; senaryo devrede işareti | Sırada |
 
-G1 ve G2 için varsayımlar: temel ihtiyaçlar (kira, mutfak, fatura) aile harcaması sayılır ve herkes görür, işlem bazında değiştirilebilir; gelirler herkese açıktır; yönetici de başkasının kişisel satırlarını görmez.
+G1 ve G2 için varsayımlar: temel ihtiyaçlar (kira, mutfak, fatura) aile harcaması sayılır ve herkes görür, işlem bazında değiştirilebilir; gelirler herkese açıktır; yönetici de başkasının kişisel satırlarını görmez. PIN isteğe bağlıdır; biri belirleyince herkesten giriş istenir. Birikim, yatırım, hedef ve kartlar başkasına yalnız sahibi isterse görünür. Gizlilik uygulama içindir: bilgisayardaki veritabanı ve yedekleri açabilen her şeyi okur.
 
 ## Başlangıçtaki durum (sürüm 1.2.0)
 

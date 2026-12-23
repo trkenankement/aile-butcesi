@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
@@ -15,12 +16,16 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 from decimal import Decimal, InvalidOperation
+from http.cookies import CookieError, SimpleCookie
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlparse
+
+import access
+from access import ApiError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 WEB_ROOT = PROJECT_ROOT / "app" / "src" / "web"
@@ -35,9 +40,9 @@ BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite
 MAX_RESTORE_BYTES = 50 * 1024 * 1024
 EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates",
+DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "member_shares", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries")
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -63,19 +68,13 @@ TRANSACTION_QUERY = """
         COALESCE(a.name, t.account_name) AS account_name, t.account_id,
         COALESCE(ta.name, t.target_account_name) AS target_account_name, t.target_account_id,
         t.transaction_date, t.amount_minor, t.transaction_type, t.recurring_id, t.split_group, t.refund_of,
-        t.installment_group, t.installment_no, t.installment_count
+        t.installment_group, t.installment_no, t.installment_count, t.is_family
     FROM transactions t
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN members m ON m.id = t.member_id
     LEFT JOIN accounts a ON a.id = t.account_id
     LEFT JOIN accounts ta ON ta.id = t.target_account_id
 """
-
-
-class ApiError(Exception):
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status = status
 
 
 @contextmanager
@@ -305,6 +304,8 @@ def restore_from(kind: str, body: bytes, dry_run: bool) -> dict[str, object]:
             result["backup"] = create_backup("geri-yukleme-oncesi").name
             with database() as connection:
                 work.backup(connection)
+            # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
+            access.SESSIONS.clear()
             return result
         finally:
             work.close()
@@ -432,7 +433,7 @@ def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]
     return result
 
 
-def year_report(connection: sqlite3.Connection, year: int) -> dict[str, object]:
+def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer | None = None) -> dict[str, object]:
     """Yıllık rapor: aylara göre gelir ve gider (iadeler düşülmüş), kategori bazında plan, gerçekleşen
     ve önceki yıl, üyeler, en büyük harcamalar ve yatırıma giden net tutar. Transferler sayılmaz."""
     start, end = f"{year:04d}-01-01", f"{year:04d}-12-31"
@@ -501,10 +502,15 @@ def year_report(connection: sqlite3.Connection, year: int) -> dict[str, object]:
             "SELECT * FROM (" + TRANSACTION_QUERY.replace("t.refund_of", "t.refund_of, t.amount_minor + COALESCE("
             "(SELECT SUM(r.amount_minor) FROM transactions r WHERE r.refund_of = t.id), 0) AS net_minor") +
             " WHERE t.transaction_type = 'expense' AND t.amount_minor > 0 AND t.transaction_date BETWEEN ? AND ?)"
-            " WHERE net_minor > 0 ORDER BY net_minor DESC, transaction_date LIMIT 5", (start, end)):
-        top.append(dict(row))
+            " WHERE net_minor > 0 ORDER BY net_minor DESC, transaction_date", (start, end)):
+        if viewer is None or viewer.sees_movement(row):
+            top.append(dict(row))
+        if len(top) == 5:
+            break
     invested = {"buy_minor": 0, "sell_minor": 0, "income_minor": 0, "fee_minor": 0}
     for trade in connection.execute("SELECT * FROM investment_trades WHERE trade_date BETWEEN ? AND ?", (start, end)):
+        if viewer is not None and not viewer.sees_asset(trade["asset_id"]):
+            continue
         gross = to_try(trade_gross_minor(trade), trade["fx_rate_micro"])
         fee = to_try(trade["fee_minor"], trade["fx_rate_micro"])
         amount = to_try(trade["amount_minor"], trade["fx_rate_micro"])
@@ -683,6 +689,16 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if existing is not None:
         ensure_refunds_fit(connection, existing["id"], amount if transaction_type == "expense" and not refund else 0, transaction_date)
 
+    # Aile harcamasını herkes görür. Verilmezse kategorinin varsayılanı; kasadan ödenen her zaman aileye aittir.
+    family = 0
+    if transaction_type == "expense":
+        requested = payload.get("is_family", keep("is_family"))
+        if requested is None:
+            requested = category["is_family"]
+        if requested not in (True, False):
+            raise ApiError(400, "is_family alanı true/false olmalıdır")
+        family = 1 if account["is_kasa"] else int(requested)
+
     return {
         "title": title,
         "transaction_date": transaction_date,
@@ -695,6 +711,7 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         "target_account_name": target["name"] if target else None,
         "category_id": category["id"] if category else None,
         "category": category["name"] if category else "Transfer",
+        "is_family": family,
     }
 
 
@@ -931,7 +948,11 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
     if sort_order is None:
         sort_order = connection.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM categories WHERE behavior <> 'income'").fetchone()[0]
     clean_int(sort_order, "Sıra", 0, 1_000_000)
+    family = payload.get("is_family", bool(current["is_family"]) if current else False)
+    if family not in (True, False):
+        raise ApiError(400, "is_family alanı true/false olmalıdır")
     return {
+        "is_family": int(bool(family) and behavior in EXPENSE_BEHAVIORS),
         "name": name,
         "group_name": clean_name(payload.get("group_name", current["group_name"] if current else None), "Grup"),
         "behavior": behavior,
@@ -1147,7 +1168,8 @@ def save_installments(connection: sqlite3.Connection, payload: object, current: 
     return (201 if current is None else 200), {"id": ids[0], "ids": ids, "installment_group": group_id}
 
 
-RECURRING_TX_FIELDS = ("title", "amount_minor", "transaction_type", "member_id", "account_id", "target_account_id", "category_id")
+RECURRING_TX_FIELDS = ("title", "amount_minor", "transaction_type", "member_id", "account_id", "target_account_id", "category_id",
+                       "is_family")
 
 
 def validate_recurring(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
@@ -1724,11 +1746,13 @@ def prices_status() -> dict[str, object]:
     return {"last_error": PRICE_STATE["last_error"], "last_success": PRICE_STATE["last_success"], "failed": PRICE_STATE["failed"]}
 
 
-def portfolio(connection: sqlite3.Connection, today: str) -> dict[str, object]:
+def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer | None = None) -> dict[str, object]:
     """Ortalama maliyet yöntemiyle varlık bazında adet, maliyet, değer ve kâr/zarar (TL)."""
     today_date = date.fromisoformat(today)
     rows = []
     for asset in connection.execute("SELECT * FROM assets ORDER BY active DESC, name"):
+        if viewer is not None and not viewer.sees_asset(asset["id"]):
+            continue
         quantity = cost = realized = income = fees = 0
         last_trade_price = last_trade_date = last_trade_fx = None
         trades = connection.execute("SELECT * FROM investment_trades WHERE asset_id = ? ORDER BY trade_date, id", (asset["id"],)).fetchall()
@@ -1951,7 +1975,8 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
 
     def month_entry(month: str) -> dict:
         return months.setdefault(month, {"month": month, "contributions": {}, "withdrawals": {}, "spent_minor": 0,
-                                         "card_paid_minor": 0, "moved_minor": 0, "categories": {}, "balance_minor": None})
+                                         "card_paid_minor": 0, "moved_minor": 0, "categories": {}, "balance_minor": None,
+                                         "family_paid": {}})
 
     def add(totals: dict, key: str, amount: int) -> None:
         totals[key] = totals.get(key, 0) + amount
@@ -1977,6 +2002,14 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
             else:
                 entry["moved_minor"] += amount
 
+    # Üyenin kendi hesabından ya da kartından ödediği aile harcaması (kasaya katkıdan ayrı gösterilir).
+    for row in connection.execute(
+            "SELECT t.transaction_date, t.amount_minor, COALESCE(a.owner_member_id, t.member_id) AS payer"
+            " FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id"
+            " WHERE t.transaction_type = 'expense' AND t.is_family = 1 AND COALESCE(a.is_kasa, 0) = 0 AND t.transaction_date <= ?",
+            (today,)):
+        add(month_entry(row["transaction_date"][:7])["family_paid"], str(row["payer"] or 0), row["amount_minor"])
+
     month = min(months, default=today[:7])
     while month <= today[:7]:
         entry = month_entry(month)
@@ -1989,7 +2022,7 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
     return [months[month] for month in sorted(months)]
 
 
-def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
+def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None = None) -> dict[str, object]:
     result = {}
     today = date.today().isoformat()
     for key, (table, _, usage_sql) in RESOURCES.items():
@@ -2003,6 +2036,13 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
                 row["active"] = bool(row["active"])
             row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
             created = row.pop("created_at", None)
+            if table == "members":
+                row["has_pin"] = row.pop("pin_hash") is not None
+                row["share_wealth"] = bool(row["share_wealth"])
+                row["share_categories"] = [share[0] for share in connection.execute(
+                    "SELECT category_id FROM member_shares WHERE member_id = ? ORDER BY category_id", (row["id"],))]
+            if table == "categories":
+                row["is_family"] = bool(row["is_family"])
             if table == "accounts":
                 row["created_on"] = (created or "")[:10] or None
             if table == "recurring":
@@ -2041,7 +2081,54 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
         {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True}
     result["today"] = today
     result["app_version"] = APP_VERSION
+    result["viewer_id"] = viewer.id if viewer else None
+    result["is_admin"] = viewer.is_admin if viewer else True
+    result["hidden_daily"] = []
+    if viewer is not None:
+        access.filter_settings(viewer, result)
+        rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " WHERE t.transaction_type = 'expense'")]
+        daily = access.hidden_totals(viewer, rows)[2]
+        result["hidden_daily"] = [{"date": day, "amount_minor": daily[day]} for day in sorted(daily)]
     return result
+
+
+def session_info(connection: sqlite3.Connection, viewer: access.Viewer | None) -> dict[str, object]:
+    return {
+        "locked": access.is_locked(connection),
+        "member_id": viewer.id if viewer else None,
+        "family": (connection.execute("SELECT name FROM household WHERE id = 1").fetchone() or ["Bizim Aile"])[0],
+        "members": [{"id": row["id"], "name": row["name"], "has_pin": row["pin_hash"] is not None}
+                    for row in connection.execute("SELECT id, name, pin_hash FROM members WHERE active = 1 ORDER BY id")],
+    }
+
+
+def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: object) -> dict[str, object]:
+    """Üyenin yalnız kendisinin değiştirebildiği ayarlar: paylaşım tercihi ve PIN."""
+    payload = require_object(payload)
+    current = connection.execute("SELECT * FROM members WHERE id = ?", (viewer.id,)).fetchone()
+    details = payload.get("share_details", current["share_details"])
+    if details not in ("none", "categories", "all"):
+        raise ApiError(400, "Paylaşım seçimi none, categories ya da all olmalıdır")
+    wealth = payload.get("share_wealth", bool(current["share_wealth"]))
+    if wealth not in (True, False):
+        raise ApiError(400, "share_wealth alanı true/false olmalıdır")
+    connection.execute("UPDATE members SET share_details = ?, share_wealth = ? WHERE id = ?", (details, int(wealth), viewer.id))
+    if "share_categories" in payload:
+        chosen = payload["share_categories"]
+        if not isinstance(chosen, list) or any(isinstance(c, bool) or not isinstance(c, int) for c in chosen):
+            raise ApiError(400, "share_categories kategori kimliklerinden oluşan liste olmalıdır")
+        known = {row[0] for row in connection.execute("SELECT id FROM categories WHERE behavior IN ('expense', 'donation')")}
+        if set(chosen) - known:
+            raise ApiError(400, "Kategori bulunamadı")
+        connection.execute("DELETE FROM member_shares WHERE member_id = ?", (viewer.id,))
+        connection.executemany("INSERT INTO member_shares (member_id, category_id) VALUES (?, ?)",
+                               [(viewer.id, category) for category in sorted(set(chosen))])
+    if "pin" in payload:
+        if current["pin_hash"] is not None:
+            access.SESSIONS.require_pin(viewer.id, payload.get("current_pin"), current["pin_hash"])
+        stored = None if payload["pin"] is None else access.hash_pin(payload["pin"])
+        connection.execute("UPDATE members SET pin_hash = ? WHERE id = ?", (stored, viewer.id))
+    return {"id": viewer.id}
 
 
 def save_household(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
@@ -2067,12 +2154,127 @@ def save_household(connection: sqlite3.Connection, payload: object) -> dict[str,
 
 
 class RequestHandler(BaseHTTPRequestHandler):
-    def send_json(self, status: int, payload: object) -> None:
+    def session_token(self) -> str | None:
+        try:
+            cookie = SimpleCookie(self.headers.get("Cookie") or "").get(f"ab_oturum_{PORT}")
+        except CookieError:
+            return None
+        return cookie.value if cookie else None
+
+    def current_viewer(self, connection: sqlite3.Connection) -> access.Viewer | None:
+        member = access.SESSIONS.member_for(self.session_token())
+        if member is None or connection.execute("SELECT 1 FROM members WHERE id = ? AND active = 1", (member,)).fetchone() is None:
+            return None
+        return access.Viewer(connection, member)
+
+    def authorized(self, path: str) -> bool:
+        """PIN kullanılıyorsa veri yolları oturum ister; yedek ve dışa aktarma yalnız yöneticiye açıktır."""
+        if not path.startswith("/api/") or path == "/api/session":
+            return True
+        with database() as connection:
+            viewer = self.current_viewer(connection)
+            locked = access.is_locked(connection)
+        if viewer is None and locked:
+            self.close_connection = True
+            self.send_json(401, {"error": "Önce giriş yapın", "login": True})
+            return False
+        if viewer is None:
+            return True
+        data_file = path in ("/api/export", "/api/restore") or path.startswith("/api/backups")
+        if data_file and not viewer.is_admin:
+            self.close_connection = True
+            self.send_json(403, {"error": "Yedek ve dışa aktarma yalnız yöneticiye açıktır"})
+            return False
+        # Verinin tamamını okuyan ya da değiştiren istekler: PIN kullanılıyorsa yöneticide de PIN olmalı.
+        if data_file and locked and path != "/api/backups":
+            with database() as connection:
+                protected = access.has_pin(connection, viewer.id)
+            if not protected:
+                self.close_connection = True
+                self.send_json(403, {"error": access.ADMIN_NEEDS_PIN})
+                return False
+        return True
+
+    def session_action(self, method: str) -> None:
+        if not self.host_allowed() or (method != "GET" and not self.same_origin()):
+            return
+        cookie = f"ab_oturum_{PORT}={{}}; HttpOnly; SameSite=Strict; Path=/"
+        if method == "DELETE":
+            access.SESSIONS.drop(self.session_token())
+            self.close_connection = True
+            self.send_json(200, {"member_id": None}, {"Set-Cookie": cookie.format("") + "; Max-Age=0"})
+            return
+        if method == "GET":
+            with database() as connection:
+                self.send_json(200, session_info(connection, self.current_viewer(connection)))
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            member_id = require_object(payload).get("member_id")
+            with database() as connection:
+                row = connection.execute("SELECT id, pin_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone() \
+                    if isinstance(member_id, int) and not isinstance(member_id, bool) else None
+            if row is None:
+                raise ApiError(400, "Üye bulunamadı")
+            if row["pin_hash"] is not None:
+                access.SESSIONS.require_pin(row["id"], payload.get("pin"), row["pin_hash"])
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        access.SESSIONS.drop(self.session_token())
+        self.send_json(200, {"member_id": row["id"]}, {"Set-Cookie": cookie.format(access.SESSIONS.create(row["id"]))})
+
+    def me_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                viewer = self.current_viewer(connection)
+                if viewer is None:
+                    raise ApiError(401, "Önce giriş yapın")
+                body = save_me(connection, viewer, payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        if "pin" in payload:
+            access.SESSIONS.drop_member(viewer.id, keep=self.session_token())
+        self.send_json(200, body)
+
+    def pin_reset(self, member_id: int) -> None:
+        """Yönetici, PIN'ini unutan üyenin PIN'ini kaldırır."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True
+        with database() as connection:
+            viewer = self.current_viewer(connection)
+            if viewer is None or not viewer.is_admin:
+                self.send_json(403, {"error": "PIN sıfırlamak yalnız yöneticiye açıktır"})
+                return
+            # PIN'siz yönetici hesabına herkes girebilir; o zaman başkasının PIN'i kaldırılamamalı.
+            if not access.has_pin(connection, viewer.id):
+                self.send_json(403, {"error": access.ADMIN_NEEDS_PIN})
+                return
+            changed = connection.execute("UPDATE members SET pin_hash = NULL WHERE id = ?", (member_id,)).rowcount
+        if not changed:
+            self.send_json(404, {"error": "Üye bulunamadı"})
+            return
+        access.SESSIONS.drop_member(member_id, keep=self.session_token())
+        self.send_json(200, {"id": member_id})
+
+    def send_json(self, status: int, payload: object, headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -2143,7 +2345,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                status, body = self.apply(connection, method, resource, item_id, payload)
+                status, body = self.apply(connection, method, resource, item_id, payload, self.current_viewer(connection))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
@@ -2153,8 +2355,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_json(status, body)
 
     @staticmethod
-    def apply(connection: sqlite3.Connection, method: str, resource: str, item_id: int | None, payload: object) -> tuple[int, dict]:
+    def apply(connection: sqlite3.Connection, method: str, resource: str, item_id: int | None, payload: object,
+              viewer: access.Viewer | None = None) -> tuple[int, dict]:
         if resource.startswith("recurring/"):
+            rule = connection.execute("SELECT * FROM recurring WHERE id = ?", (item_id,)).fetchone()
+            if rule is not None:
+                access.check_write(connection, viewer, method, resource, rule, payload)
             return post_recurring(connection, item_id, require_object(payload), resource.endswith("skip"))
         table = "transactions" if resource == "transactions" else RESOURCES[resource][0]
         current = None
@@ -2164,6 +2370,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise ApiError(404, "Kayıt bulunamadı")
             if resource == "transactions":
                 ensure_year_open(connection, current["transaction_date"])
+        access.check_write(connection, viewer, method, resource, current, payload)
 
         if resource == "transactions" and method != "DELETE":
             installments = payload.get("installments") if isinstance(payload, dict) else None
@@ -2273,14 +2480,23 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not self.host_allowed():
             return
         path = urlparse(self.path).path
+        if path == "/api/session":
+            self.session_action("GET")
+            return
+        if not self.authorized(path):
+            return
         if path == "/api/transactions":
             with database() as connection:
-                rows = connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date DESC, t.id DESC").fetchall()
-            self.send_json(200, [dict(row) for row in rows])
+                rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date DESC, t.id DESC")]
+                viewer = self.current_viewer(connection)
+            if viewer is not None:
+                shown, totals, _ = access.hidden_totals(viewer, rows)
+                rows = shown + totals
+            self.send_json(200, rows)
             return
         if path == "/api/settings":
             with database() as connection:
-                self.send_json(200, load_settings(connection))
+                self.send_json(200, load_settings(connection, self.current_viewer(connection)))
             return
         year = self.year_route(path)
         if year is not None:
@@ -2294,7 +2510,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "Yıl 2000-2100 aralığında olmalıdır"})
                 return
             with database() as connection:
-                report = year_report(connection, report_year)
+                report = year_report(connection, report_year, self.current_viewer(connection))
             if match.group(2):
                 self.send_download(report_csv(report), "text/csv; charset=utf-8", f"aile-butcesi-rapor-{report_year}.csv")
             else:
@@ -2302,7 +2518,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/portfolio":
             with database() as connection:
-                self.send_json(200, portfolio(connection, date.today().isoformat()))
+                self.send_json(200, portfolio(connection, date.today().isoformat(), self.current_viewer(connection)))
             return
         if path == "/api/export":
             with database() as connection:
@@ -2384,6 +2600,11 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        if path == "/api/session":
+            self.session_action("POST")
+            return
+        if not self.authorized(path):
+            return
         if path in ("/api/fx/tcmb", "/api/prices/fetch"):
             self.tcmb_action(path)
             return
@@ -2466,13 +2687,29 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_json(200, body)
 
     def do_PUT(self) -> None:
-        if urlparse(self.path).path == "/api/household":
+        path = urlparse(self.path).path
+        if not self.authorized(path):
+            return
+        if path == "/api/me":
+            self.me_action()
+            return
+        if path == "/api/household":
             self.household_action()
             return
         self.write("PUT")
 
     def do_DELETE(self) -> None:
-        year = self.year_route(urlparse(self.path).path)
+        path = urlparse(self.path).path
+        if path == "/api/session":
+            self.session_action("DELETE")
+            return
+        if not self.authorized(path):
+            return
+        reset = re.fullmatch(r"/api/members/([0-9]{1,9})/pin", path)
+        if reset:
+            self.pin_reset(int(reset.group(1)))
+            return
+        year = self.year_route(path)
         if year is not None:
             self.year_action(year, "DELETE")
             return
@@ -2498,5 +2735,16 @@ def run() -> None:
         server.server_close()
 
 
+def reset_pin(name: str) -> None:
+    """Yönetici PIN'ini unutursa: python app/src/server/server.py --pin-sifirla "Ad" """
+    initialize_database()
+    with database() as connection:
+        changed = connection.execute("UPDATE members SET pin_hash = NULL WHERE name = ?", (name,)).rowcount
+    print(f"{name} adlı üyenin PIN'i kaldırıldı." if changed else f"{name} adlı üye bulunamadı.")
+
+
 if __name__ == "__main__":
-    run()
+    if sys.argv[1:2] == ["--pin-sifirla"] and len(sys.argv) == 3:
+        reset_pin(sys.argv[2])
+    else:
+        run()

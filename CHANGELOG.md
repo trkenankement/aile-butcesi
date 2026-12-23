@@ -1,5 +1,16 @@
 # Değişiklik geçmişi
 
+## 1.4.0 (23 Aralık 2026)
+
+Şema sürümü 18; eski veritabanları açılışta yedeklenip kendiliğinden taşınır.
+
+- Açılışta "kim kullanıyor" ekranı; isteğe bağlı 4-8 rakamlı PIN, yöneticinin PIN sıfırlaması ve `server.py --pin-sifirla "Ad"`
+- Aile harcaması ve kişisel harcama ayrımı; kira, mutfak, fatura gibi kategoriler baştan aile harcaması sayılır
+- Kişisel harcama satırlarını paylaşmak kişinin seçimi: hiç, seçilen kategoriler ya da hepsi; paylaşılmayanlar aylık kategori toplamı olarak görünür
+- Genel Bakış'ta "kim nereye harcadı" tablosu
+- Benim Sayfam ve Kartlar giriş yapanın; başkasının birikim, yatırım, hedef ve kartları yalnız o isterse görünür; birden çok kart ayrı ayrı seçilir
+- Başka üyenin kayıtlarını yalnız kendisi değiştirir; dışa aktarma ve geri yükleme yalnız yöneticiye açık
+
 ## 1.3.0 (23 Aralık 2026)
 
 Şema sürümü 17; eski veritabanları açılışta yedeklenip kendiliğinden taşınır.

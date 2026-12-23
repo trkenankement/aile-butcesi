@@ -357,6 +357,10 @@ def seed_family_demo(today: date | None = None) -> int:
         seed_recurring(seeder)
         seed_investments(seeder)
         seed_goals(seeder)
+        # Mert spor harcamalarının satırlarını açar; Elif yalnız kategori toplamlarını paylaşır.
+        connection.execute("UPDATE members SET share_details = 'categories' WHERE id = ?", (seeder.members["Mert"],))
+        connection.execute("INSERT INTO member_shares (member_id, category_id) VALUES (?, ?)",
+                           (seeder.members["Mert"], seeder.categories["Hobi/Spor Aktiviteleri"]))
         return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
 
 

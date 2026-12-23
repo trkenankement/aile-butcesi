@@ -9,9 +9,24 @@
   <link rel="stylesheet" href="vendor/tabler.min.css">
   <link rel="stylesheet" href="styles.css">
   <script src="icons.js" defer></script>
+  <script src="session.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
+  <div class="login-screen" id="login" hidden>
+    <div class="login-box">
+      <p class="card-muted" id="login-family"></p>
+      <h1 id="login-title">Kim kullanıyor?</h1>
+      <div class="login-members" id="login-members"></div>
+      <form id="login-form" hidden>
+        <label>PIN<input class="form-control" id="login-pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" required></label>
+        <div class="login-actions"><button type="button" class="btn" id="login-back">Geri</button><button type="submit" class="btn btn-primary">Giriş yap</button></div>
+        <p class="card-muted">PIN'inizi unuttuysanız ailenin yöneticisi Benim Sayfam'dan kaldırabilir.</p>
+      </form>
+      <p class="notice danger" id="login-error" hidden role="alert"></p>
+    </div>
+  </div>
+
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="side-head">
@@ -36,6 +51,7 @@
       <div class="side-foot">
         <span class="side-avatar round" id="profile-avatar" aria-hidden="true">·</span>
         <span class="side-family"><strong id="profile-name">Kurulum sahibi</strong><small>Kayıtlar bu bilgisayarda</small></span>
+        <button type="button" class="side-switch" id="switch-user" hidden>Değiştir</button>
       </div>
     </aside>
 
@@ -69,6 +85,12 @@
                 <p class="chart-summary" id="spend-summary"></p>
                 <div class="chart-box"><div id="spend-chart"></div><div class="chart-tooltip" id="spend-tooltip" hidden></div></div>
               </div>
+            </section>
+
+            <section class="card" id="who-card">
+              <div class="card-header"><h2 class="card-title" id="who-title">Kim nereye harcadı</h2><span class="card-meta">Kategoriye tıklayınca işlemler açılır</span></div>
+              <div class="table-wrap" tabindex="0" role="region" aria-labelledby="who-title"><table class="table who-table" id="who-spent"></table></div>
+              <p class="card-body card-muted" id="who-empty" hidden>Bu ay henüz kayıt yok.</p>
             </section>
 
             <section class="card">
@@ -165,6 +187,7 @@
           <div class="stat"><div class="stat-label">Açık dönem harcaması</div><div class="stat-value" id="cards-period">—</div><div class="stat-note">Henüz kesilmemiş ekstreler</div></div>
           <div class="stat"><div class="stat-label">Kullanılabilir limit</div><div class="stat-value" id="cards-available">—</div><div class="stat-note" id="cards-available-note"></div></div>
         </div>
+        <div class="btn-group member-picker" id="card-picker" role="group" aria-label="Gösterilen kart" hidden></div>
         <div id="card-list"></div>
       </section>
 
@@ -209,31 +232,57 @@
           <div class="card stat-strip">
             <div class="stat"><div class="stat-label" id="me-income-label">Gelir</div><div class="stat-value" id="me-income">—</div><div class="stat-note" id="me-income-note"></div></div>
             <div class="stat"><div class="stat-label" id="me-spent-label">Harcama</div><div class="stat-value" id="me-spent">—</div><div class="stat-note" id="me-spent-note"></div></div>
-            <div class="stat"><div class="stat-label">Kasaya katkı</div><div class="stat-value" id="me-kasa">—</div><div class="stat-note" id="me-kasa-note"></div></div>
-            <div class="stat"><div class="stat-label">Gelirden kalan</div><div class="stat-value" id="me-left">—</div><div class="stat-note">Kişisel harcama ve kasa katkısı düşülünce</div></div>
+            <div class="stat"><div class="stat-label">Aileye katkı</div><div class="stat-value" id="me-kasa">—</div><div class="stat-note" id="me-kasa-note"></div></div>
+            <div class="stat"><div class="stat-label">Gelirden kalan</div><div class="stat-value" id="me-left">—</div><div class="stat-note">Kişisel harcama ve aile katkısı düşülünce</div></div>
           </div>
+          <p class="notice" id="me-closed" hidden></p>
           <div class="overview-grid">
             <div class="column">
-              <section class="card">
-                <div class="card-header"><h2 class="card-title">Varlıklarım</h2><span class="card-meta">Bugün itibarıyla</span></div>
+              <section class="card me-private">
+                <div class="card-header"><h2 class="card-title" id="me-wealth-title">Varlıklarım</h2><span class="card-meta">Bugün itibarıyla</span></div>
                 <ul class="value-list" id="me-wealth"></ul>
               </section>
-              <section class="card">
-                <div class="card-header"><h2 class="card-title">Hedeflerim</h2><button type="button" class="btn btn-link btn-sm" id="me-add-goal">Hedef ekle</button></div>
+              <section class="card me-private">
+                <div class="card-header"><h2 class="card-title" id="me-goals-title">Hedeflerim</h2><button type="button" class="btn btn-link btn-sm" id="me-add-goal">Hedef ekle</button></div>
                 <ul class="goal-list" id="me-goals"></ul>
               </section>
             </div>
             <div class="column">
               <section class="card">
-                <div class="card-header"><h2 class="card-title">Nereye harcadım</h2><button type="button" class="btn btn-link btn-sm" id="me-transactions">İşlemlerimi gör</button></div>
+                <div class="card-header"><h2 class="card-title" id="me-spending-title">Nereye harcadım</h2><button type="button" class="btn btn-link btn-sm" id="me-transactions">İşlemleri gör</button></div>
                 <div class="card-body" id="me-spending"></div>
               </section>
-              <section class="card">
-                <div class="card-header"><h2 class="card-title">Kartlarım</h2><button type="button" class="btn btn-link btn-sm" data-go="cards">Kartlar</button></div>
+              <section class="card me-private">
+                <div class="card-header"><h2 class="card-title" id="me-cards-title">Kartlarım</h2><button type="button" class="btn btn-link btn-sm" data-go="cards" id="me-cards-link">Kartlar</button></div>
                 <ul class="value-list" id="me-cards"></ul>
               </section>
             </div>
           </div>
+          <section class="card" id="me-sharing" hidden>
+            <div class="card-header"><h2 class="card-title">Paylaşım ve güvenlik</h2><button type="button" class="btn btn-link btn-sm" id="logout">Çıkış yap</button></div>
+            <div class="card-body sharing-grid">
+              <form id="share-form">
+                <fieldset>
+                  <legend>Kişisel harcamalarımın satırları</legend>
+                  <label class="checkbox-label"><input type="radio" name="share_details" value="none"> Diğerleri yalnız kategori toplamını görsün</label>
+                  <label class="checkbox-label"><input type="radio" name="share_details" value="categories"> Seçtiğim kategorilerde satırları da görsün</label>
+                  <div class="share-categories" id="share-categories" hidden></div>
+                  <label class="checkbox-label"><input type="radio" name="share_details" value="all"> Bütün satırları görsün</label>
+                </fieldset>
+                <label class="checkbox-label"><input type="checkbox" id="share-wealth"> Birikim, yatırım, hedef ve kartlarımı da görsün</label>
+                <p class="card-muted">Aile harcamaları, gelirler ve aile kasası herkese açıktır.</p>
+                <button type="submit" class="btn btn-primary btn-sm">Paylaşımı kaydet</button>
+              </form>
+              <form id="pin-form">
+                <p id="pin-status"></p>
+                <label id="pin-current-field">Şimdiki PIN<input class="form-control" type="password" id="pin-current" inputmode="numeric" autocomplete="current-password" maxlength="8"></label>
+                <label>Yeni PIN (4-8 rakam)<input class="form-control" type="password" id="pin-new" inputmode="numeric" autocomplete="new-password" maxlength="8"></label>
+                <p class="card-muted">Banka ya da kart PIN'inizi kullanmayın. Biri PIN belirleyince uygulama herkesten giriş ister.</p>
+                <div class="card-actions"><button type="submit" class="btn btn-sm" id="pin-save">PIN belirle</button><button type="button" class="btn btn-sm" id="pin-remove" hidden>PIN'i kaldır</button></div>
+                <div class="pin-admin" id="pin-admin"></div>
+              </form>
+            </div>
+          </section>
         </div>
       </section>
 
@@ -387,6 +436,7 @@
         </div>
         <button type="button" class="btn btn-link btn-sm split-toggle" id="split-toggle">Kategorilere böl</button>
         <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
+        <label class="checkbox-label" id="family-field"><input type="checkbox" id="transaction-family"> Aile harcaması (satırını herkes görür)</label>
         <div id="installment-field" hidden>
           <label>Taksit<select id="transaction-installments"><option value="1">Tek çekim</option><option value="2">2 taksit</option><option value="3">3 taksit</option><option value="4">4 taksit</option><option value="5">5 taksit</option><option value="6">6 taksit</option><option value="8">8 taksit</option><option value="9">9 taksit</option><option value="10">10 taksit</option><option value="12">12 taksit</option><option value="18">18 taksit</option><option value="24">24 taksit</option><option value="36">36 taksit</option></select></label>
           <p class="dialog-note" id="installment-hint" aria-live="polite"></p>
@@ -462,6 +512,7 @@
           </div>
           <datalist id="settings-groups"></datalist>
           <label id="settings-rate-field">Yıllık oran (%)<input id="settings-rate" name="rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 12 ya da 2,5"></label>
+          <label class="checkbox-label" id="settings-family-field"><input type="checkbox" id="settings-is-family"> Bu kategorideki harcama aile harcamasıdır</label>
         </div>
         <div data-kind="goals">
           <label>Kimin hedefi<select id="settings-goal-member" name="goal_member"></select></label>

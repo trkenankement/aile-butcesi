@@ -35,6 +35,10 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
+## Giriş ve görünürlük (şema sürümü 18)
+
+`members.pin_hash` (PBKDF2-SHA512, tuzlu), `members.share_details` (`none`, `categories`, `all`), `members.share_wealth`, `member_shares` (paylaşılan kategoriler) ve `categories`, `transactions`, `recurring` üzerinde `is_family`. Kurallar `app/src/server/access.py` içindedir ve sunucuda uygulanır: veri yanıtları giriş yapana göre süzülür, paylaşılmayan kişisel harcamalar ay, üye ve kategori toplamı olarak döner, yazma istekleri sahipliğe göre denetlenir. Oturumlar bellekte tutulur (`GET`, `POST`, `DELETE /api/session`; `HttpOnly`, `SameSite=Strict` çerez), 5 yanlış PIN 60 saniye bekletir. `PUT /api/me` paylaşımı ve PIN'i, `DELETE /api/members/{id}/pin` yöneticinin sıfırlamasını yapar.
+
 ## Uygulanan veri modeli (şema sürümü 13)
 
 | Tablo | Alanlar | Not |

@@ -1,10 +1,24 @@
-# Aile Bütçesi 1.2
+# Aile Bütçesi 1.4
 
 Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uygulama. Arayüz tarayıcıda `http://127.0.0.1:8765` adresinde açılır; kayıtlar bu bilgisayardaki SQLite dosyasında durur. Tüm işlemler elle girilir.
 
 ## Çalıştırma
 
 Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın (ya da `python app/src/server/server.py`) ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Port varsayılan olarak 8765'tir; `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş veritabanında ilk açılışta 4 adımlı kurulum gelir: aile adı, üyeler ve aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
+
+## Giriş, PIN ve paylaşım
+
+Birden çok üye varsa uygulama açılışta kimin kullandığını sorar. PIN isteğe bağlıdır ve "Benim Sayfam > Paylaşım ve güvenlik" bölümünden belirlenir; biri PIN belirlediğinde uygulama herkesten giriş ister. PIN'siz bir adı seçen herkes o sayfayı açabilir. Banka ya da kart PIN'inizi kullanmayın.
+
+- Aile harcamaları, gelirler ve aile kasası herkese açıktır.
+- Kişisel harcamaların kategori toplamı herkese görünür; satırları yalnız sahibi paylaşırsa görünür.
+- Birikim, yatırım, hedef ve kartlar yalnız sahibi paylaşırsa başkalarına görünür.
+- İlk üye yöneticidir: üye PIN'lerini sıfırlar, dışa aktarır ve geri yükler. Yönetici başkasının paylaşmadığı satırları uygulamada göremez. PIN kullanılıyorsa bu yetkiler için yöneticinin de PIN'i olmalıdır.
+- Yönetici PIN'ini unutursa sunucunun çalıştığı bilgisayarda: `python app/src/server/server.py --pin-sifirla "Ad"`.
+
+Bu gizlilik uygulama içindir: bilgisayardaki veritabanı, yedek ve dışa aktarılan dosyaları açabilen kişi her şeyi okuyabilir.
+
+## Kayıtlar
 
 Kayıtlar `local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama her gün ilk açılışta ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
 
@@ -22,13 +36,13 @@ Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyası
 
 ## Neler var
 
-- **Genel Bakış:** ayın bütçesi, kalan tutar, harcama akışı grafiği (bu ay, geçen ay, bütçe), kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
+- **Genel Bakış:** ayın bütçesi, kalan tutar, harcama akışı grafiği (bu ay, geçen ay, bütçe), kim nereye harcadı tablosu, kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
 - **İşlemler:** açıklama, hesap ya da kart, kişi, kategori, tür, tarih ve tutara göre arama ve filtre; gelir, gider, hesap transferi ve iade; bir ödemeyi birden çok kategoriye bölme; aylık, haftalık ya da yıllık tekrar (hiçbir zaman kendiliğinden kaydedilmez, onay bekler).
 - **Kartlar:** kart başına hesap kesim dönemine göre harcama, son ekstrenin ödenme durumu, limit ve kullanılabilir tutar, altı dönemlik grafik, kategori ve kişi kırılımı, süren taksitler.
 - **Taksitli alışveriş:** toplam tutar ve taksit sayısı girilir; her ayın taksiti o ayın harcamasıdır, kalan taksitler kart limitinden düşer.
 - **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü.
 - **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden okunur.
-- **Benim Sayfam:** seçilen kişinin geliri, kişisel harcaması, kasaya katkısı, hesapları ve yatırımları, kartları ve hedefleri. Kasadan ödenen aile harcaması kişisel harcamaya ikinci kez yazılmaz.
+- **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
 - **Yıllık Plan:** gelirin kategorilere yüzdelerle dağıtılması; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlıklar, alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
 - **Aile ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
@@ -58,9 +72,9 @@ Aile Bütçesi/
 ├── run-local.ps1                 # Windows'ta başlatma betiği
 ├── docs/                         # gereksinimler, mimari, iş akışları, kararlar, QA sonuçları
 ├── app/
-│   ├── src/server/               # server.py (HTTP + SQLite), demo.py, seed_demo_data.py
-│   ├── src/web/                  # index.html, app.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-017 şema dosyaları
+│   ├── src/server/               # server.py (HTTP + SQLite), access.py (giriş ve görünürlük), demo.py
+│   ├── src/web/                  # index.html, app.js, session.js, styles.css, icons.js, vendor/
+│   ├── migrations/               # 001-018 şema dosyaları
 │   └── tests/                    # birim ve API testleri
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi

@@ -299,6 +299,13 @@ tbody tr:last-child td { border-bottom: 0; }
 .due-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
 .small-button { padding: 7px 12px; font-size: 12px; min-height: 32px; }
 .repeat-tag { margin-left: 6px; color: var(--green-dark); font-weight: 700; }
+.kind-tag { margin-left: 6px; padding: 2px 6px; border-radius: 10px; background: #eef3ef; color: #4f6155; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.split-toggle { margin: -4px 0 12px; }
+.split-section { border: 1px solid #e3e9e4; border-radius: 9px; padding: 10px; margin-bottom: 13px; }
+.split-title { margin: 0 0 8px; color: #606d64; font-size: 12px; font-weight: 700; }
+.split-row { display: grid; grid-template-columns: 1fr 110px 28px; gap: 8px; align-items: center; margin-bottom: 8px; }
+.transaction-dialog .split-row select, .transaction-dialog .split-row input { margin-top: 0; }
+.split-footer { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; }
 
 .data-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 12px; }
 .data-actions .button { text-decoration: none; }

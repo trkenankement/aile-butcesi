@@ -51,7 +51,7 @@ TRANSACTION_QUERY = """
         COALESCE(m.name, t.member_name) AS member_name, t.member_id,
         COALESCE(a.name, t.account_name) AS account_name, t.account_id,
         COALESCE(ta.name, t.target_account_name) AS target_account_name, t.target_account_id,
-        t.transaction_date, t.amount_minor, t.transaction_type, t.recurring_id
+        t.transaction_date, t.amount_minor, t.transaction_type, t.recurring_id, t.split_group, t.refund_of
     FROM transactions t
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN members m ON m.id = t.member_id
@@ -463,6 +463,12 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         raise ApiError(400, "Tutar izin verilen üst sınırı aşıyor")
 
     transaction_type = payload["transaction_type"]
+    # İade, eksi tutarlı gider olarak saklanır; istemci "refund" türüyle ve artı tutarla gönderir.
+    refund = transaction_type == "refund"
+    if refund:
+        transaction_type = "expense"
+        if payload.get("repeat") not in (None, "", "none"):
+            raise ApiError(400, "İade tekrar eden kurala bağlanamaz")
     if transaction_type not in TRANSACTION_TYPES:
         raise ApiError(400, "Geçersiz işlem türü")
 
@@ -510,10 +516,32 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         if category["behavior"] not in allowed:
             raise ApiError(400, "Kategori bu işlem türüne uygun değil")
 
+    refund_of = None
+    if refund:
+        refund_of = payload.get("refund_of")
+        if refund_of is not None:
+            original = connection.execute("SELECT * FROM transactions WHERE id = ?", (refund_of,)).fetchone() \
+                if isinstance(refund_of, int) and not isinstance(refund_of, bool) else None
+            if original is None or original["transaction_type"] != "expense" or original["amount_minor"] <= 0 \
+                    or (existing is not None and original["id"] == existing["id"]):
+                raise ApiError(400, "İadesi yapılan harcama bulunamadı")
+            if transaction_date < original["transaction_date"]:
+                raise ApiError(400, "İade, harcamadan önceki bir tarihe girilemez")
+            refunded = connection.execute(
+                "SELECT COALESCE(SUM(-amount_minor), 0) FROM transactions WHERE refund_of = ? AND id IS NOT ?",
+                (refund_of, existing["id"] if existing is not None else None)).fetchone()[0]
+            if refunded + amount > original["amount_minor"]:
+                raise ApiError(400, "İadeler toplamı harcama tutarını aşamaz")
+    elif payload.get("refund_of") is not None:
+        raise ApiError(400, "refund_of yalnız iadede kullanılır")
+    if existing is not None:
+        ensure_refunds_fit(connection, existing["id"], amount if transaction_type == "expense" and not refund else 0, transaction_date)
+
     return {
         "title": title,
         "transaction_date": transaction_date,
-        "amount_minor": amount,
+        "amount_minor": -amount if refund else amount,
+        "refund_of": refund_of,
         "transaction_type": transaction_type,
         "member_id": member["id"], "member_name": member["name"],
         "account_id": account["id"], "account_name": account["name"],
@@ -743,6 +771,77 @@ def parse_iso_date(value: object, label: str) -> date:
     return parsed
 
 
+MAX_SPLITS = 20
+
+
+def ensure_refunds_fit(connection: sqlite3.Connection, transaction_id: int, new_amount: int, new_date: str | None) -> None:
+    """İadesi girilmiş harcama, iadeler toplamının altına düşürülemez, türü değişemez, ilk iadeden sonraya taşınamaz.
+    Harcama silinirse iadeleri bağımsız iade olarak kalır (refund_of boşalır)."""
+    refunded, earliest = connection.execute(
+        "SELECT COALESCE(SUM(-amount_minor), 0), MIN(transaction_date) FROM transactions WHERE refund_of = ?", (transaction_id,)).fetchone()
+    if earliest is None:
+        return
+    if new_amount < refunded:
+        raise ApiError(409, "Bu harcamaya girilmiş iadeler var; tutarı iadeler toplamının altına düşürülemez ya da türü değiştirilemez")
+    if new_date is not None and new_date > earliest:
+        raise ApiError(409, "Bu harcamaya girilmiş iadeler var; tarihi ilk iadeden sonraya taşınamaz")
+
+
+def save_split(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> tuple[int, dict]:
+    """Bölünmüş gider: ortak alanlar (başlık, tarih, üye, hesap) ve kategori başına tutarlar.
+    Var olan grup yerinde güncellenir; tek parça kalırsa sıradan işleme döner."""
+    payload = require_object(payload)
+    splits = payload.get("splits")
+    if not isinstance(splits, list) or not 1 <= len(splits) <= MAX_SPLITS or (current is None and len(splits) < 2):
+        raise ApiError(400, f"Bölünmüş işlem 2-{MAX_SPLITS} parça olmalıdır")
+    if payload.get("transaction_type") != "expense":
+        raise ApiError(400, "Yalnız gider kategorilere bölünebilir")
+    if payload.get("repeat") not in (None, "", "none"):
+        raise ApiError(400, "Bölünmüş işlem tekrar eden kurala bağlanamaz")
+    group = []
+    if current is not None:
+        group = [dict(row) for row in connection.execute(
+            "SELECT * FROM transactions WHERE id = ? OR (split_group IS NOT NULL AND split_group = ?) ORDER BY id",
+            (current["id"], current["split_group"]))]
+        if any(row["amount_minor"] < 0 or row["transaction_type"] != "expense" for row in group):
+            raise ApiError(400, "İade ya da gider olmayan işlem bölünemez")
+    parts = []
+    for index, split in enumerate(splits):
+        if not isinstance(split, dict):
+            raise ApiError(400, "Her parça nesne olmalıdır")
+        part = {**payload, "category_id": split.get("category_id"), "amount_minor": split.get("amount_minor")}
+        part.pop("splits", None)
+        part.pop("refund_of", None)
+        part.pop("category", None)
+        if split.get("title") not in (None, ""):
+            part["title"] = split["title"]
+        keep_row = group[index] if index < len(group) else None
+        parts.append(validate_transaction(connection, part, keep_row))
+    total = sum(part["amount_minor"] for part in parts)
+    if "amount_minor" in payload and payload["amount_minor"] != total:
+        raise ApiError(400, "Parçaların toplamı işlem tutarına eşit olmalıdır")
+    if total > MAX_AMOUNT_MINOR:
+        raise ApiError(400, "Tutar izin verilen üst sınırı aşıyor")
+    ids = []
+    for index, values in enumerate(parts):
+        columns = list(values)
+        if index < len(group):
+            connection.execute(
+                f"UPDATE transactions SET {', '.join(f'{c} = :{c}' for c in columns)}, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
+                {**values, "id": group[index]["id"]})
+            ids.append(group[index]["id"])
+        else:
+            cursor = connection.execute(
+                f"INSERT INTO transactions ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values)
+            ids.append(cursor.lastrowid)
+    for row in group[len(parts):]:
+        connection.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
+    split_group = ids[0] if len(ids) > 1 else None
+    connection.execute(f"UPDATE transactions SET split_group = ? WHERE id IN ({', '.join('?' * len(ids))})",
+                       (split_group, *ids))
+    return (201 if current is None else 200), {"id": ids[0], "ids": ids, "split_group": split_group}
+
+
 RECURRING_TX_FIELDS = ("title", "amount_minor", "transaction_type", "member_id", "account_id", "target_account_id", "category_id")
 
 
@@ -755,6 +854,8 @@ def validate_recurring(connection: sqlite3.Connection, payload: object, current:
         if name_field in payload:
             tx[name_field] = payload[name_field]
     tx["transaction_date"] = next_date.isoformat()
+    if tx.get("transaction_type") not in TRANSACTION_TYPES:
+        raise ApiError(400, "Tekrar eden kural gelir, gider ya da transfer olmalıdır")
     # Kural tanımı kapalı yıla kayıt yazmaz; kayıt "Kaydet" ile oluşurken yıl yine denetlenir.
     values = validate_transaction(connection, tx, current, check_year=False)
     frequency = merged.get("frequency")
@@ -1263,6 +1364,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             if resource == "transactions":
                 ensure_year_open(connection, current["transaction_date"])
 
+        if resource == "transactions" and method != "DELETE" and (
+                (isinstance(payload, dict) and "splits" in payload) or (current is not None and current["split_group"] is not None)):
+            if not (isinstance(payload, dict) and "splits" in payload):
+                raise ApiError(400, "Bölünmüş işlem parçalarıyla birlikte düzenlenir (splits)")
+            return save_split(connection, payload, current)
+        if method == "DELETE" and resource == "transactions" and current["split_group"] is not None:
+            ids = [row[0] for row in connection.execute("SELECT id FROM transactions WHERE split_group = ?", (current["split_group"],))]
+            connection.execute("DELETE FROM transactions WHERE split_group = ?", (current["split_group"],))
+            return 200, {"deleted_id": item_id, "deleted_ids": ids}
         if method == "DELETE" and resource == "trades":
             ensure_year_open(connection, current["trade_date"])
             check_positions([dict(row) for row in connection.execute(

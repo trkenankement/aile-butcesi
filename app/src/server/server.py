@@ -26,7 +26,7 @@ BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite
 MAX_RESTORE_BYTES = 50 * 1024 * 1024
 EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("members", "accounts", "categories", "recurring", "transactions")
+DATA_TABLES = ("members", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates")
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -171,7 +171,7 @@ def daily_backup() -> None:
 def export_data(connection: sqlite3.Connection) -> dict[str, object]:
     tables = {}
     for table in DATA_TABLES:
-        tables[table] = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY id")]
+        tables[table] = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid")]
     return {
         "app": "aile-butcesi",
         "format": EXPORT_FORMAT,
@@ -209,10 +209,13 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
     apply_migrations(work, upto=version)
     work.execute("PRAGMA foreign_keys = OFF")
     work.execute("BEGIN")
+    present = [t for t in DATA_TABLES if work.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (t,)).fetchone()[0]]
+    if set(tables) - set(present):
+        raise ApiError(400, "Dosyadaki tablo listesi şema sürümüyle uyuşmuyor")
     # Göçlerin eklediği varsayılan kategoriler dosyadakiyle değiştirilir.
-    for table in reversed(DATA_TABLES):
+    for table in reversed(present):
         work.execute(f"DELETE FROM {table}")
-    for table in DATA_TABLES:
+    for table in present:
         rows = tables.get(table, [])
         if not isinstance(rows, list):
             raise ApiError(400, f"{table} tablosu liste olmalıdır")
@@ -220,7 +223,7 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
         for row in rows:
             if not isinstance(row, dict) or not row or set(row) - set(declared):
                 raise ApiError(400, f"{table} tablosunda tanınmayan alan var")
-            if not isinstance(row.get("id"), int) or isinstance(row.get("id"), bool) or row["id"] <= 0:
+            if "id" in declared and (not isinstance(row.get("id"), int) or isinstance(row.get("id"), bool) or row["id"] <= 0):
                 raise ApiError(400, f"{table} tablosunda geçersiz kimlik var")
             for column, value in row.items():
                 expected = int if "INT" in declared[column] else str
@@ -336,7 +339,112 @@ def resolve(connection: sqlite3.Connection, table: str, payload: dict, id_field:
     return row
 
 
-def validate_transaction(connection: sqlite3.Connection, payload: object, existing: sqlite3.Row | None = None) -> dict[str, object]:
+def ensure_year_open(connection: sqlite3.Connection, iso_date: str) -> None:
+    year = int(iso_date[:4])
+    if connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year,)).fetchone():
+        raise ApiError(409, f"{year} yılı kapatıldı; bu yıla kayıt eklemek ya da değiştirmek için önce yılı yeniden açın")
+
+
+def investment_target(connection: sqlite3.Connection) -> sqlite3.Row | None:
+    """Yıl sonu kalanının aktarılacağı genel yatırım kategorisi."""
+    return connection.execute(
+        "SELECT id, name FROM categories WHERE behavior = 'investment_allocation' AND active = 1"
+        " ORDER BY CASE WHEN name = 'Yatırım' THEN 0 ELSE 1 END, sort_order, id LIMIT 1"
+    ).fetchone()
+
+
+def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]:
+    """Yılın gerçekleşen geliri × kategori oranı ile harcamayı karşılaştırır.
+    Kapalı yılda dondurulmuş oranlar, açık yılda güncel oranlar kullanılır."""
+    start, end = f"{year:04d}-01-01", f"{year:04d}-12-31"
+    closing = connection.execute("SELECT * FROM year_closings WHERE year = ?", (year,)).fetchone()
+    frozen = {row["category_id"]: row["rate_bp"] for row in connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,))}
+    income = connection.execute(
+        "SELECT COALESCE(SUM(amount_minor), 0) FROM transactions WHERE transaction_type = 'income' AND transaction_date BETWEEN ? AND ?",
+        (start, end),
+    ).fetchone()[0]
+    spent_by = {row[0]: row[1] for row in connection.execute(
+        "SELECT category_id, SUM(amount_minor) FROM transactions WHERE transaction_type = 'expense' AND transaction_date BETWEEN ? AND ? GROUP BY category_id",
+        (start, end),
+    )}
+    rows = []
+    for category in connection.execute(
+        "SELECT id, name, group_name, behavior, rate_bp, active FROM categories WHERE behavior IN ('expense', 'donation') ORDER BY sort_order, id"
+    ):
+        # Kapalı yılda yalnız dondurulan oranlar geçerlidir; açık yılda pasif kategorinin payı yoktur.
+        rate = frozen.get(category["id"], 0) if closing else (category["rate_bp"] if category["active"] else 0)
+        spent = spent_by.get(category["id"], 0)
+        if not rate and not spent:
+            continue
+        allocated = round(income * rate / 10000)
+        rows.append({"category_id": category["id"], "name": category["name"], "group": category["group_name"], "rate_bp": rate,
+                     "allocated_minor": allocated, "spent_minor": spent, "leftover_minor": allocated - spent})
+    allocated_total = sum(r["allocated_minor"] for r in rows)
+    spent_total = sum(r["spent_minor"] for r in rows)
+    leftover = allocated_total - spent_total
+    target = investment_target(connection)
+    previous = connection.execute("SELECT transfer_minor FROM year_closings WHERE year = ?", (year - 1,)).fetchone()
+    result: dict[str, object] = {
+        "year": year,
+        "closed": closing is not None,
+        "closed_at": closing["closed_at"] if closing else None,
+        "income_minor": income,
+        "allocated_minor": allocated_total,
+        "spent_minor": spent_total,
+        "leftover_minor": leftover,
+        "transfer_minor": max(leftover, 0),
+        "target": dict(target) if target else None,
+        "carried_in_minor": previous["transfer_minor"] if previous else 0,
+        "categories": rows,
+        "next_year_closed": connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year + 1,)).fetchone() is not None,
+        "due_recurring": connection.execute(
+            "SELECT COUNT(*) FROM recurring WHERE active = 1 AND next_date <= ?", (end,)
+        ).fetchone()[0],
+        "closable_from": f"{year:04d}-12-31",
+    }
+    if closing:
+        # Kapanışta kaydedilen rakamlar esastır; sonradan değişen kategori adları yalnız etiketi etkiler.
+        for key in ("income_minor", "allocated_minor", "spent_minor", "leftover_minor", "transfer_minor"):
+            result[key] = closing[key]
+        stored_target = connection.execute("SELECT id, name FROM categories WHERE id = ?", (closing["target_category_id"],)).fetchone()
+        result["target"] = dict(stored_target) if stored_target else None
+    return result
+
+
+def close_year(connection: sqlite3.Connection, year: int) -> dict[str, object]:
+    today = date.today()
+    if year > today.year or (year == today.year and today < date(year, 12, 31)):
+        raise ApiError(400, f"{year} yılı en erken 31 Aralık'ta kapatılabilir")
+    if connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year,)).fetchone():
+        raise ApiError(409, f"{year} yılı zaten kapatılmış")
+    summary = year_summary(connection, year)
+    if summary["target"] is None:
+        raise ApiError(400, "Kalanın aktarılacağı etkin bir yatırım tahsisi kategorisi yok")
+    connection.execute(
+        "INSERT INTO year_closings (year, income_minor, allocated_minor, spent_minor, leftover_minor, transfer_minor, target_category_id)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (year, summary["income_minor"], summary["allocated_minor"], summary["spent_minor"], summary["leftover_minor"],
+         summary["transfer_minor"], summary["target"]["id"]),
+    )
+    connection.execute(
+        "INSERT INTO plan_rates (year, category_id, rate_bp)"
+        " SELECT ?, id, CASE WHEN active = 1 THEN rate_bp ELSE 0 END FROM categories WHERE behavior != 'income'", (year,)
+    )
+    return year_summary(connection, year)
+
+
+def reopen_year(connection: sqlite3.Connection, year: int) -> dict[str, object]:
+    if not connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year,)).fetchone():
+        raise ApiError(404, f"{year} yılı kapatılmamış")
+    if connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year + 1,)).fetchone():
+        raise ApiError(409, f"Önce {year + 1} yılını yeniden açın; devreden tutar ona bağlı")
+    connection.execute("DELETE FROM plan_rates WHERE year = ?", (year,))
+    connection.execute("DELETE FROM year_closings WHERE year = ?", (year,))
+    return year_summary(connection, year)
+
+
+def validate_transaction(connection: sqlite3.Connection, payload: object, existing: sqlite3.Row | None = None,
+                         check_year: bool = True) -> dict[str, object]:
     payload = require_object(payload)
     for field in ("title", "transaction_date", "amount_minor", "transaction_type"):
         if field not in payload:
@@ -365,6 +473,8 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         raise ApiError(400, "Tarih YYYY-MM-DD biçiminde olmalıdır")
     if not MIN_DATE <= parsed_date <= MAX_DATE:
         raise ApiError(400, "Tarih 2000-2100 aralığında olmalıdır")
+    if check_year:
+        ensure_year_open(connection, transaction_date)
 
     keep = (lambda field: existing[field] if existing is not None else None)
     member = resolve(connection, "members", payload, "member_id", "member_name", "Üye", keep("member_id"))
@@ -531,7 +641,8 @@ def validate_recurring(connection: sqlite3.Connection, payload: object, current:
         if name_field in payload:
             tx[name_field] = payload[name_field]
     tx["transaction_date"] = next_date.isoformat()
-    values = validate_transaction(connection, tx, current)
+    # Kural tanımı kapalı yıla kayıt yazmaz; kayıt "Kaydet" ile oluşurken yıl yine denetlenir.
+    values = validate_transaction(connection, tx, current, check_year=False)
     frequency = merged.get("frequency")
     if frequency not in FREQUENCIES:
         raise ApiError(400, "Tekrar sıklığı weekly, monthly ya da yearly olmalıdır")
@@ -593,7 +704,8 @@ RESOURCES = {
                  "SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id)"
                  " + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR target_account_id = :id)"),
     "categories": ("categories", validate_category,
-                   "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)"),
+                   "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)"
+                   " + (SELECT COUNT(*) FROM plan_rates WHERE category_id = :id) + (SELECT COUNT(*) FROM year_closings WHERE target_category_id = :id)"),
     "recurring": ("recurring", validate_recurring,
                   "SELECT COUNT(*) FROM transactions WHERE recurring_id = :id"),
 }
@@ -637,6 +749,11 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
                 row["balance_minor"] = account_balance(connection, row, today)
                 row["track_balance"] = bool(row["track_balance"])
         result[key] = rows
+    result["closings"] = [dict(row) for row in connection.execute("SELECT * FROM year_closings ORDER BY year")]
+    plan_rates: dict[str, dict[str, int]] = {}
+    for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
+        plan_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
+    result["plan_rates"] = plan_rates
     result["today"] = today
     return result
 
@@ -659,6 +776,17 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def same_origin(self) -> bool:
+        """Başka bir siteden gelen form ya da betik isteklerini reddeder (tarayıcı Origin gönderir)."""
+        origin = self.headers.get("Origin")
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        host = (self.headers.get("Host") or "").strip().lower()
+        if fetch_site in ("cross-site", "same-site") or (origin and urlparse(origin).netloc.lower() != host):
+            self.close_connection = True
+            self.send_json(403, {"error": "Bu istek uygulamanın kendi sayfasından gelmedi"})
+            return False
+        return True
 
     def host_allowed(self) -> bool:
         host = (self.headers.get("Host") or "").strip().lower()
@@ -687,7 +815,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         return (f"recurring/{action}" if action else parts[1]), int(parts[2])
 
     def write(self, method: str) -> None:
-        if not self.host_allowed():
+        if not self.host_allowed() or not self.same_origin():
             return
         route = self.route()
         if route is None:
@@ -726,6 +854,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             current = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (item_id,)).fetchone()
             if current is None:
                 raise ApiError(404, "Kayıt bulunamadı")
+            if resource == "transactions":
+                ensure_year_open(connection, current["transaction_date"])
 
         if method == "DELETE":
             if resource != "transactions":
@@ -804,6 +934,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             with database() as connection:
                 self.send_json(200, load_settings(connection))
             return
+        year = self.year_route(path)
+        if year is not None:
+            with database() as connection:
+                self.send_json(200, year_summary(connection, year))
+            return
         if path == "/api/export":
             with database() as connection:
                 data = export_data(connection)
@@ -844,8 +979,33 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    @staticmethod
+    def year_route(path: str) -> int | None:
+        parts = path.strip("/").split("/")
+        if len(parts) == 4 and parts[:2] == ["api", "years"] and parts[3] == "close" and parts[2].isdecimal() and len(parts[2]) == 4:
+            year = int(parts[2])
+            return year if MIN_DATE.year <= year <= MAX_DATE.year else None
+        return None
+
+    def year_action(self, year: int, method: str) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True  # gövde kullanılmaz
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                body = close_year(connection, year) if method == "POST" else reopen_year(connection, year)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
+
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        year = self.year_route(path)
+        if year is not None:
+            self.year_action(year, "POST")
+            return
         if path in ("/api/backups", "/api/restore") or (path.startswith("/api/backups/") and path.endswith("/restore")):
             self.data_action(path)
             return
@@ -853,7 +1013,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def data_action(self, path: str) -> None:
         """Yedek alma ve geri yükleme. Geri yüklemeden önce mevcut veri her zaman yedeklenir."""
-        if not self.host_allowed():
+        if not self.host_allowed() or not self.same_origin():
             return
         query = urlparse(self.path).query
         dry_run = query == "dry_run=1"
@@ -893,6 +1053,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.write("PUT")
 
     def do_DELETE(self) -> None:
+        year = self.year_route(urlparse(self.path).path)
+        if year is not None:
+            self.year_action(year, "DELETE")
+            return
         self.write("DELETE")
 
     def log_message(self, format: str, *args: object) -> None:

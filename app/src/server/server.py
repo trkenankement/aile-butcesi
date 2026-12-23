@@ -3,10 +3,12 @@ from __future__ import annotations
 import calendar
 import json
 import os
+import re
 import sqlite3
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -17,6 +19,14 @@ MIGRATIONS_DIR = PROJECT_ROOT / "app" / "migrations"
 # Veri dizini ortam değişkeniyle seçilir; HA add-on'da örneğin /data verilir.
 DATA_DIR = Path(os.environ.get("AILE_BUTCESI_DATA_DIR") or PROJECT_ROOT / "local-data")
 DATABASE_PATH = DATA_DIR / "aile-butcesi.sqlite3"
+# Otomatik yedeklerden en yeni bu kadarı tutulur; elle alınan yedeklere dokunulmaz.
+AUTO_BACKUP_KEEP = 30
+BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite3$")
+# Dışa aktarma dosyası ve yedek yükleme için üst sınır.
+MAX_RESTORE_BYTES = 50 * 1024 * 1024
+EXPORT_FORMAT = 1
+# Tablolar yabancı anahtar sırasıyla yazılır.
+DATA_TABLES = ("members", "accounts", "categories", "recurring", "transactions")
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -80,14 +90,200 @@ def migration_files() -> list[tuple[int, Path]]:
     return files
 
 
-def initialize_database() -> None:
+def latest_version() -> int:
+    files = migration_files()
+    return files[-1][0] if files else 0
+
+
+def apply_migrations(connection: sqlite3.Connection, upto: int | None = None) -> None:
     """Sürümlü şemayı uygular. Her dosya bir kez çalışır; sürüm PRAGMA user_version'da tutulur."""
+    current = connection.execute("PRAGMA user_version").fetchone()[0]
+    for version, path in migration_files():
+        if version <= current or (upto is not None and version > upto):
+            continue
+        connection.executescript("BEGIN;\n" + path.read_text(encoding="utf-8") + f"\nPRAGMA user_version = {version};\nCOMMIT;")
+
+
+def has_data_tables(connection: sqlite3.Connection) -> bool:
+    return connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'transactions'").fetchone()[0] > 0
+
+
+def initialize_database() -> None:
+    """Şemayı günceller. Var olan veritabanı yeni sürüme taşınmadan önce otomatik yedeklenir."""
     with database() as connection:
         current = connection.execute("PRAGMA user_version").fetchone()[0]
-        for version, path in migration_files():
-            if version <= current:
-                continue
-            connection.executescript("BEGIN;\n" + path.read_text(encoding="utf-8") + f"\nPRAGMA user_version = {version};\nCOMMIT;")
+        if current < latest_version() and has_data_tables(connection):
+            create_backup(f"goc-oncesi-v{current}", connection)
+        apply_migrations(connection)
+
+
+def backup_dir() -> Path:
+    # Veri dizinine göre hesaplanır (testler ve HA add-on veri dizinini değiştirebilir).
+    return DATA_DIR / "yedekler"
+
+
+def backup_files() -> list[Path]:
+    folder = backup_dir()
+    if not folder.is_dir():
+        return []
+    return sorted((p for p in folder.iterdir() if p.is_file() and BACKUP_NAME.match(p.name)), key=lambda p: p.name, reverse=True)
+
+
+def create_backup(reason: str, connection: sqlite3.Connection | None = None) -> Path:
+    """SQLite'ın yedekleme API'siyle tutarlı bir kopya alır (yazma sürerken bile)."""
+    folder = backup_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = folder / f"aile-butcesi-{stamp}-{reason}.sqlite3"
+    counter = 1
+    while target.exists():
+        counter += 1
+        target = folder / f"aile-butcesi-{stamp}-{counter}-{reason}.sqlite3"
+    destination = sqlite3.connect(target)
+    try:
+        if connection is None:
+            with database() as source:
+                source.backup(destination)
+        else:
+            connection.backup(destination)
+    finally:
+        destination.close()
+    prune_backups()
+    return target
+
+
+def prune_backups() -> None:
+    automatic = [p for p in backup_files() if not p.name.endswith("-elle.sqlite3")]
+    for old in automatic[AUTO_BACKUP_KEEP:]:
+        old.unlink(missing_ok=True)
+
+
+def daily_backup() -> None:
+    """Uygulama açılırken o gün henüz yedek yoksa bir kopya alır."""
+    today = datetime.now().strftime("%Y%m%d")
+    if not DATABASE_PATH.exists() or any(p.name.startswith(f"aile-butcesi-{today}-") for p in backup_files()):
+        return
+    with database() as connection:
+        if connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] or connection.execute("SELECT COUNT(*) FROM members").fetchone()[0]:
+            create_backup("gunluk", connection)
+
+
+def export_data(connection: sqlite3.Connection) -> dict[str, object]:
+    tables = {}
+    for table in DATA_TABLES:
+        tables[table] = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY id")]
+    return {
+        "app": "aile-butcesi",
+        "format": EXPORT_FORMAT,
+        "schema_version": connection.execute("PRAGMA user_version").fetchone()[0],
+        "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "tables": tables,
+    }
+
+
+def counts(connection: sqlite3.Connection) -> dict[str, int]:
+    return {table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in DATA_TABLES}
+
+
+def check_restored(connection: sqlite3.Connection) -> None:
+    if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+        raise ApiError(400, "Dosya bozuk görünüyor (bütünlük kontrolü geçmedi)")
+    if connection.execute("PRAGMA foreign_key_check").fetchall():
+        raise ApiError(400, "Dosyada birbirine bağlanamayan kayıtlar var (üye, hesap ya da kategori eksik)")
+    if connection.execute("PRAGMA user_version").fetchone()[0] != latest_version():
+        raise ApiError(400, "Dosya bu uygulamanın sürümüne taşınamadı")
+
+
+def build_from_export(payload: object, work: sqlite3.Connection) -> None:
+    """Dışa aktarma dosyasını boş bir veritabanına yazar: önce dosyanın şema sürümüne kadar göç,
+    kayıtlar, sonra kalan göçler. Böylece eski sürümde alınmış dosyalar da geri yüklenebilir."""
+    data = require_object(payload)
+    if data.get("app") != "aile-butcesi" or data.get("format") != EXPORT_FORMAT:
+        raise ApiError(400, "Bu dosya Aile Bütçesi dışa aktarma dosyası değil")
+    version = data.get("schema_version")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 5 or version > latest_version():
+        raise ApiError(400, "Dosyanın şema sürümü bu uygulamayla uyumlu değil")
+    tables = data.get("tables")
+    if not isinstance(tables, dict) or set(tables) - set(DATA_TABLES):
+        raise ApiError(400, "Dosyadaki tablo listesi tanınmadı")
+    apply_migrations(work, upto=version)
+    work.execute("PRAGMA foreign_keys = OFF")
+    work.execute("BEGIN")
+    # Göçlerin eklediği varsayılan kategoriler dosyadakiyle değiştirilir.
+    for table in reversed(DATA_TABLES):
+        work.execute(f"DELETE FROM {table}")
+    for table in DATA_TABLES:
+        rows = tables.get(table, [])
+        if not isinstance(rows, list):
+            raise ApiError(400, f"{table} tablosu liste olmalıdır")
+        declared = {row[1]: (row[2] or "").upper() for row in work.execute(f"PRAGMA table_info({table})")}
+        for row in rows:
+            if not isinstance(row, dict) or not row or set(row) - set(declared):
+                raise ApiError(400, f"{table} tablosunda tanınmayan alan var")
+            if not isinstance(row.get("id"), int) or isinstance(row.get("id"), bool) or row["id"] <= 0:
+                raise ApiError(400, f"{table} tablosunda geçersiz kimlik var")
+            for column, value in row.items():
+                expected = int if "INT" in declared[column] else str
+                if value is not None and (type(value) is not expected):
+                    raise ApiError(400, f"{table} tablosunda geçersiz değer var ({column})")
+                if column.endswith("_date") and value is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                    raise ApiError(400, f"{table} tablosunda geçersiz tarih var ({column})")
+            columns = list(row)
+            try:
+                work.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})", [row[c] for c in columns])
+            except sqlite3.IntegrityError:
+                raise ApiError(400, f"{table} tablosunda kurallara uymayan ya da yinelenen kayıt var") from None
+    work.execute("COMMIT")
+    work.execute("PRAGMA foreign_keys = ON")
+    apply_migrations(work)
+
+
+def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connection:
+    """Yüklenen dosyayı geçici bir veritabanında hazırlar ve doğrular; asıl veriye dokunmaz."""
+    if kind == "json":
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ApiError(400, "Geçersiz JSON dosyası") from None
+    elif not body.startswith(b"SQLite format 3\x00"):
+        raise ApiError(400, "Bu dosya bir SQLite veritabanı değil")
+    else:
+        work_path.write_bytes(body)
+    work = sqlite3.connect(work_path, isolation_level=None)
+    try:
+        if kind == "json":
+            build_from_export(payload, work)
+        else:
+            version = work.execute("PRAGMA user_version").fetchone()[0]
+            if version > latest_version():
+                raise ApiError(400, "Bu yedek uygulamanın daha yeni bir sürümüyle alınmış")
+            if not has_data_tables(work):
+                raise ApiError(400, "Bu veritabanında Aile Bütçesi kayıtları yok")
+            apply_migrations(work)
+        check_restored(work)
+    except sqlite3.DatabaseError:
+        work.close()
+        raise ApiError(400, "Dosya okunamadı ya da kurallara uymayan kayıt içeriyor") from None
+    except BaseException:
+        work.close()
+        raise
+    work.row_factory = sqlite3.Row
+    return work
+
+
+def restore_from(kind: str, body: bytes, dry_run: bool) -> dict[str, object]:
+    with tempfile.TemporaryDirectory() as folder:
+        work = prepare_restore(kind, body, Path(folder) / "geri-yukleme.sqlite3")
+        try:
+            result: dict[str, object] = {"counts": counts(work)}
+            if dry_run:
+                return result
+            result["backup"] = create_backup("geri-yukleme-oncesi").name
+            with database() as connection:
+                work.backup(connection)
+            return result
+        finally:
+            work.close()
 
 
 def turkish_fold(value: str) -> str:
@@ -455,6 +651,15 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_download(self, body: bytes, content_type: str, filename: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def host_allowed(self) -> bool:
         host = (self.headers.get("Host") or "").strip().lower()
         if host.startswith("["):
@@ -599,6 +804,25 @@ class RequestHandler(BaseHTTPRequestHandler):
             with database() as connection:
                 self.send_json(200, load_settings(connection))
             return
+        if path == "/api/export":
+            with database() as connection:
+                data = export_data(connection)
+            body = json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8")
+            self.send_download(body, "application/json; charset=utf-8", f"aile-butcesi-{date.today().isoformat()}.json")
+            return
+        if path == "/api/backups":
+            self.send_json(200, [
+                {"name": p.name, "size": p.stat().st_size, "manual": p.name.endswith("-elle.sqlite3")} for p in backup_files()
+            ])
+            return
+        if path.startswith("/api/backups/"):
+            name = path.rsplit("/", 1)[1]
+            target = backup_dir() / name
+            if not BACKUP_NAME.match(name) or not target.is_file():
+                self.send_json(404, {"error": "Yedek bulunamadı"})
+                return
+            self.send_download(target.read_bytes(), "application/vnd.sqlite3", name)
+            return
 
         if path == "/":
             path = "/index.html"
@@ -621,7 +845,49 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
+        path = urlparse(self.path).path
+        if path in ("/api/backups", "/api/restore") or (path.startswith("/api/backups/") and path.endswith("/restore")):
+            self.data_action(path)
+            return
         self.write("POST")
+
+    def data_action(self, path: str) -> None:
+        """Yedek alma ve geri yükleme. Geri yüklemeden önce mevcut veri her zaman yedeklenir."""
+        if not self.host_allowed():
+            return
+        query = urlparse(self.path).query
+        dry_run = query == "dry_run=1"
+        try:
+            if path == "/api/backups":
+                self.close_connection = True  # gövde kullanılmaz; bağlantı kapatılarak okunmadan bırakılır
+                self.send_json(201, {"name": create_backup("elle").name})
+                return
+            if path == "/api/restore":
+                content_type = self.headers.get_content_type()
+                kinds = {"application/json": "json", "application/vnd.sqlite3": "sqlite", "application/octet-stream": "sqlite"}
+                if content_type not in kinds:
+                    self.close_connection = True
+                    self.send_json(415, {"error": "Dosya .json ya da .sqlite3 olmalıdır"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    length = -1
+                if length <= 0 or length > MAX_RESTORE_BYTES:
+                    self.close_connection = True
+                    self.send_json(413 if length > 0 else 400, {"error": "Dosya boş ya da 50 MB'tan büyük"})
+                    return
+                body = self.rfile.read(length)
+                self.send_json(200, restore_from(kinds[content_type], body, dry_run))
+                return
+            name = path.split("/")[3]
+            target = backup_dir() / name
+            if not BACKUP_NAME.match(name) or not target.is_file():
+                self.send_json(404, {"error": "Yedek bulunamadı"})
+                return
+            self.send_json(200, restore_from("sqlite", target.read_bytes(), dry_run))
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
 
     def do_PUT(self) -> None:
         self.write("PUT")
@@ -636,9 +902,11 @@ class RequestHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     initialize_database()
+    daily_backup()
     server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
     print(f"Aile Bütçesi: http://{HOST}:{PORT}")
     print("Veritabanı:", DATABASE_PATH)
+    print("Yedekler:", backup_dir())
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -1,5 +1,23 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 5: yedek ve geri yükleme
+
+Gerçek Chrome'da, yüklenen ilk sürüm veritabanının (şema 0, 26 kayıt) kopyasıyla başlandı: 25 kontrol, 0 hata. Önceki turun uçtan uca betiği (Firefly III tarzı veri) bu dalda yeniden çalıştırıldı.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| BAK-01 | Eski veritabanı açılınca önce "Şema güncellemesinden önce" yedeği alınır; yedek şema 0'da ve 26 kayıtlı | Geçti |
+| BAK-02 | "Şimdi yedek al" listeye "Elle alınan" ekler; listeden indirilen dosya açılır | Geçti |
+| BAK-03 | "Dışa aktar (JSON)" tüm tabloları indirir | Geçti |
+| BAK-04 | JSON, listedeki yedek ve indirilen .sqlite3 dosyasından geri yükleme kayıtları birebir geri getirir | Geçti |
+| BAK-05 | Onay penceresi dosyadaki sayıları gösterir; "Vazgeç" hiçbir şeyi değiştirmez | Geçti |
+| BAK-06 | Geri yüklemeden önce o anki veri yedeklenir | Geçti |
+| BAK-07 | Bozuk dosya (olmayan üye, yazıyla tutar, yanlış tarih, bilinmeyen alan, yinelenen kimlik, yanlış davranış, bozuk JSON/SQLite) reddedilir; veri ve yedek listesi değişmez | Geçti |
+| BAK-08 | En yeni 30 otomatik yedek tutulur, elle alınanlar silinmez | Geçti |
+| A11Y-05 | Veri ve yedek bölümü axe-core temiz, dosya seçici klavyeyle odaklanır, 375 px'te taşma yok | Geçti |
+
+Birim testleri 24/24, Python 3.11, 3.12 ve 3.13'te.
+
 ## 22 Aralık 2026 turu 4: tekrar eden işlemler
 
 Turu 3'teki uçtan uca betiğe tekrar eden işlemler eklendi: işlem formunda "Tekrarla" seçildi, vadesi gelenler Genel Bakış'tan kaydedildi ve atlandı, kural düzenlendi ve silindi. Her adımdan sonra ekrandaki rakamlar yeniden hesapla karşılaştırıldı.

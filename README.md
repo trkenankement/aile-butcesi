@@ -49,6 +49,7 @@ Aile Bütçesi/
 
 ## Belgeler
 
+- [Yol haritası (onay bekliyor)](docs/yol-haritasi.md)
 - [Gereksinimler](docs/gereksinimler.md)
 - [Mimari ve veri modeli](docs/mimari-ve-veri-modeli.md)
 - [İş akışları](docs/is-akislari.md)

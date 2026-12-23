@@ -188,7 +188,8 @@ def seed_accounts(seeder: Seeder) -> None:
         seeder.accounts[name] = seeder.add("accounts", {
             "name": name, "kind": kind, "owner_member_id": owner, "payment_day": payment_day,
             "statement_day": statement_day, "credit_limit_minor": None if limit is None else tl(limit),
-            "track_balance": True, "opening_balance_minor": tl(balance), "opening_date": opening})
+            "track_balance": True, "opening_balance_minor": tl(balance), "opening_date": opening,
+            "is_kasa": name in (KASA, EMERGENCY)})
 
 
 def seed_months(seeder: Seeder) -> None:
@@ -201,7 +202,8 @@ def seed_months(seeder: Seeder) -> None:
 
         # Kasaya katkı, nakit çekme ve birikime ayrılanlar
         seeder.record(offset, 2, "transfer", "Kasaya katkı", tl(24000), "Elif", ELIF_BANK, target=KASA)
-        seeder.record(offset, 2, "transfer", "Kasaya katkı", tl(28000), "Mert", MERT_BANK, target=KASA)
+        # Bu ay Mert'in katkısı beklenenden eksik: kasa sayfasındaki durum etiketi görülsün.
+        seeder.record(offset, 2, "transfer", "Kasaya katkı", tl(28000 if offset else 25000), "Mert", MERT_BANK, target=KASA)
         seeder.record(offset, 1, "transfer", "Nakit çekme", tl(6000), "Elif", KASA, target=CASH)
         seeder.record(offset, 3, "transfer", "Acil durum birikimine", tl(8000), "Elif", KASA, target=EMERGENCY)
         seeder.record(offset, 3, "transfer", "Kişisel birikim", tl(6000), "Elif", ELIF_BANK, target=ELIF_SAVINGS)
@@ -330,6 +332,8 @@ def seed_family_demo(today: date | None = None) -> int:
             seeder.members[name] = seeder.add("members", {"name": name, "monthly_income_minor": tl(income)})
         RequestHandler.apply(connection, "PUT", "members", seeder.members["Elif"], {
             "monthly_income_minor": tl(47500), "income_from": month_start(today, -2).strftime("%Y-%m")})
+        for name, expected in (("Elif", 24000), ("Mert", 28000)):
+            RequestHandler.apply(connection, "PUT", "members", seeder.members[name], {"kasa_expected_minor": tl(expected)})
         seed_accounts(seeder)
         seed_months(seeder)
         seed_recurring(seeder)

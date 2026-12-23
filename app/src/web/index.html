@@ -22,6 +22,7 @@
         <button type="button" class="nav-link active" data-page="overview" data-primary aria-current="page"><span data-icon="home"></span><span class="nav-label">Genel Bakış</span></button>
         <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
         <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
+        <button type="button" class="nav-link" data-page="kasa" data-primary><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
         <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
         <button type="button" class="nav-link" data-page="plan"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
         <button type="button" class="nav-link" data-page="reports"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
@@ -163,6 +164,40 @@
           <div class="stat"><div class="stat-label">Kullanılabilir limit</div><div class="stat-value" id="cards-available">—</div><div class="stat-note" id="cards-available-note"></div></div>
         </div>
         <div id="card-list"></div>
+      </section>
+
+      <section class="page" id="page-kasa" data-months>
+        <section class="card card-empty" id="kasa-empty" hidden>Henüz aile kasası yok. Ortak hesabınızı düzenleyip “Aile kasası sayılır” kutusunu işaretleyin ya da yeni bir ortak hesap ekleyin. <button type="button" class="text-action" id="kasa-add-account">Hesap ekle</button></section>
+        <div id="kasa-content">
+          <div class="card stat-strip">
+            <div class="stat"><div class="stat-label">Kasadaki para</div><div class="stat-value" id="kasa-balance">—</div><div class="stat-note" id="kasa-balance-note"></div></div>
+            <div class="stat"><div class="stat-label" id="kasa-in-label">Yatırılan</div><div class="stat-value" id="kasa-in">—</div><div class="stat-note" id="kasa-in-note"></div></div>
+            <div class="stat"><div class="stat-label" id="kasa-out-label">Çıkan</div><div class="stat-value" id="kasa-out">—</div><div class="stat-note" id="kasa-out-note"></div></div>
+            <div class="stat"><div class="stat-label" id="kasa-year-label">Bu yıl yatırılan</div><div class="stat-value" id="kasa-year">—</div><div class="stat-note" id="kasa-year-note"></div></div>
+          </div>
+          <div class="overview-grid">
+            <div class="column">
+              <section class="card">
+                <div class="card-header"><h2 class="card-title" id="kasa-members-title">Katkılar</h2><button type="button" class="btn btn-link btn-sm" data-go="members">Beklenen tutarları ayarla</button></div>
+                <ul class="kasa-list kasa-members" id="kasa-members"></ul>
+              </section>
+              <section class="card">
+                <div class="card-header"><h2 class="card-title">Son 6 ay</h2></div>
+                <div class="table-wrap"><table class="table kasa-history" id="kasa-history"></table></div>
+              </section>
+            </div>
+            <div class="column">
+              <section class="card">
+                <div class="card-header"><h2 class="card-title">Kasadan nereye gitti</h2></div>
+                <div class="card-body" id="kasa-outflows"></div>
+              </section>
+              <section class="card">
+                <div class="card-header"><h2 class="card-title">Kasa hesapları</h2></div>
+                <ul class="kasa-list" id="kasa-accounts"></ul>
+              </section>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="page" id="page-plan" data-months>
@@ -325,6 +360,7 @@
           <label>Düzenli aylık gelir (TL)<input id="settings-income" name="income" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 47.500,00"></label>
           <label id="settings-income-from-field">Bu gelir hangi aydan geçerli<input id="settings-income-from" name="income_from" type="month" min="2000-01" max="2100-12"></label>
           <div class="income-history" id="settings-income-history" hidden></div>
+          <label>Aile kasasına aylık beklenen katkı (TL)<input id="settings-kasa-expected" name="kasa_expected" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılırsa serbest"></label>
         </div>
         <div data-kind="accounts">
           <div class="form-row">
@@ -338,6 +374,7 @@
             </div>
             <label>Kart limiti (TL)<input id="settings-limit" name="limit" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılabilir"></label>
           </div>
+          <label class="checkbox-label" id="settings-kasa-field"><input id="settings-is-kasa" name="is_kasa" type="checkbox"> Aile kasası sayılır</label>
           <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
           <div id="settings-balance-fields" class="form-row">
             <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>

@@ -11,7 +11,8 @@
 | 9 Arama ve filtre | Hazır |
 | 1 Kart ekranı | Hazır |
 | 2 Taksitli alışveriş | Hazır |
-| 3, 4, 5 | Sırada |
+| 3 Aile kasası | Hazır |
+| 4, 5 | Sırada |
 
 ## Şu an neredeyiz
 

@@ -577,6 +577,80 @@ class TransactionApiTests(unittest.TestCase):
         self.assertIn("deleted_id", self.json_request("DELETE", f"/api/members/{created['id']}")[1])
         self.assertEqual(history(), [])
 
+    def test_kasa_months_split_contributions_spending_and_withdrawals(self) -> None:
+        first = date.today().replace(day=1)
+        start = (first - timedelta(days=1)).replace(day=1)
+        day = lambda number: start.replace(day=number).isoformat()
+        members = {m["name"]: m["id"] for m in self.json_request("GET", "/api/settings")[1]["members"]}
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["kasa"], [])
+
+        def account(name: str, kind: str, owner: str | None = None, **extra: object) -> int:
+            body = {"name": name, "kind": kind, "owner_member_id": members.get(owner), **extra}
+            status, created = self.json_request("POST", "/api/accounts", body)
+            self.assertEqual(status, 201, created)
+            return created["id"]
+
+        pot = account("Ev kasası", "ortak", track_balance=True, opening_balance_minor=10_000, opening_date=start.isoformat())
+        elif_bank, mert_bank = account("E banka", "banka", "Elif"), account("M banka", "banka", "Mert")
+        card, cash, savings = account("Kart", "kredi_karti", is_kasa=True), account("Cüzdan", "nakit"), account("Kenar", "birikim")
+
+        def add(kind: str, amount: int, source: int, target: int | None = None, member: str = "Elif", when: str = day(5)) -> int:
+            body = self.valid_transaction(transaction_type=kind, amount_minor=amount, account_id=source, member_id=members[member],
+                                          target_account_id=target, transaction_date=when)
+            body.pop("member_name"), body.pop("account_name")
+            if kind == "income":
+                body["category"] = "Ek gelir"
+            status, created = self.json_request("POST", "/api/transactions", body)
+            self.assertEqual(status, 201, created)
+            return created["id"]
+
+        # Kaynağın sahibi kaydı girenden önce gelir; sahipsiz kaynakta işlemdeki üye yazılır.
+        add("transfer", 1_000, elif_bank, pot, member="Mert")
+        add("transfer", 2_000, mert_bank, pot, member="Mert")
+        add("income", 300, pot, member="Mert")
+        add("transfer", 50, cash, pot)
+        expense = add("expense", 400, pot)
+        refund = self.valid_transaction(transaction_type="refund", amount_minor=100, account_id=pot, refund_of=expense,
+                                        transaction_date=day(6))
+        refund.pop("account_name")
+        self.assertEqual(self.request("POST", "/api/transactions", refund)[0], 201)
+        add("transfer", 200, pot, card)
+        add("transfer", 150, pot, elif_bank)
+        add("transfer", 500, pot, savings)
+        add("expense", 999, pot, when=(date.today() + timedelta(days=1)).isoformat())
+
+        months = {m["month"]: m for m in self.json_request("GET", "/api/settings")[1]["kasa"]}
+        self.assertEqual(sorted(months), [start.strftime("%Y-%m"), first.strftime("%Y-%m")])
+        month = months[start.strftime("%Y-%m")]
+        self.assertEqual(month["contributions"], {str(members["Elif"]): 1_050, str(members["Mert"]): 2_300})
+        self.assertEqual(month["withdrawals"], {str(members["Elif"]): 150})
+        self.assertEqual((month["spent_minor"], month["card_paid_minor"], month["moved_minor"]), (300, 200, 500))
+        self.assertEqual(month["categories"], {"Mutfak": 300})
+        self.assertEqual(month["balance_minor"], 12_500 - 300)
+        self.assertEqual(months[first.strftime("%Y-%m")]["balance_minor"], 12_200)
+        self.assertEqual(months[first.strftime("%Y-%m")]["contributions"], {})
+
+        # Birikim hesabı da kasa sayılınca aradaki transfer iç hareket olur ve bakiyeye dahildir.
+        self.assertEqual(self.json_request("PUT", f"/api/accounts/{savings}", {"is_kasa": True, "track_balance": True,
+                                                                              "opening_date": start.isoformat()})[0], 200)
+        settings = self.json_request("GET", "/api/settings")[1]
+        month = settings["kasa"][0]
+        self.assertEqual((month["moved_minor"], month["balance_minor"]), (0, 12_700))
+        flags = {a["name"]: a["is_kasa"] for a in settings["accounts"]}
+        self.assertEqual((flags["Ev kasası"], flags["Kart"], flags["Kenar"], flags["E banka"]), (True, False, True, False))
+
+    def test_member_expected_kasa_contribution_is_optional(self) -> None:
+        member = self.json_request("GET", "/api/settings")[1]["members"][0]["id"]
+        value = lambda: self.json_request("GET", "/api/settings")[1]["members"][0]["kasa_expected_minor"]
+        self.assertIsNone(value())
+        self.assertEqual(self.json_request("PUT", f"/api/members/{member}", {"kasa_expected_minor": 250_000})[0], 200)
+        self.assertEqual(value(), 250_000)
+        self.assertEqual(self.json_request("PUT", f"/api/members/{member}", {"name": "Elif K."})[0], 200)
+        self.assertEqual(value(), 250_000)
+        self.assertEqual(self.json_request("PUT", f"/api/members/{member}", {"kasa_expected_minor": -1})[0], 400)
+        self.assertEqual(self.json_request("PUT", f"/api/members/{member}", {"kasa_expected_minor": None})[0], 200)
+        self.assertIsNone(value())
+
     def test_restore_of_older_export_seeds_income_history(self) -> None:
         seed_demo_data.seed_demo_data()
         data = json.loads(self.request("GET", "/api/export")[1])
@@ -587,13 +661,18 @@ class TransactionApiTests(unittest.TestCase):
             row.pop("split_group"), row.pop("refund_of")
             row.pop("installment_group"), row.pop("installment_no"), row.pop("installment_count")
         for row in data["tables"]["accounts"]:
-            row.pop("statement_day"), row.pop("credit_limit_minor")
+            row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa")
+        for row in data["tables"]["members"]:
+            row.pop("kasa_expected_minor")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
         scenarios = self.json_request("GET", "/api/settings")[1]["scenarios"]
         self.assertEqual([s["name"] for s in scenarios], ["İşsizlik"])
         self.assertEqual(len(scenarios[0]["rules"]), 5)
+        # Eski dosyadaki ortak hesap aile kasası sayılır.
+        accounts = self.json_request("GET", "/api/settings")[1]["accounts"]
+        self.assertEqual({a["kind"] == "ortak" for a in accounts if a["is_kasa"]}, {True})
         # Kaydı olan eski dosyada ilk kurulum tamamlanmış sayılır.
         self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"], {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True})
         incomes = self.json_request("GET", "/api/settings")[1]["member_incomes"]

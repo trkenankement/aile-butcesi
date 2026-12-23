@@ -1544,6 +1544,7 @@ function renderMembers() {
     const row = document.createElement("tr");
     if (!account.active) row.classList.add("inactive-row");
     const nameCell = addCell(row, account.name, "plan-category");
+    if (account.is_kasa) nameCell.appendChild(makeElement("span", "kind-tag", "Kasa"));
     if (!account.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
     addCell(row, ACCOUNT_KIND_LABELS[account.kind] || account.kind, "type-label");
     const owner = members.find((member) => member.id === account.owner_member_id);
@@ -2056,6 +2057,7 @@ function renderSummary() {
   renderDue();
   renderRecurring();
   renderCards();
+  renderKasa();
   renderScenario();
   renderSideAccounts();
   renderSpendChart();
@@ -2139,6 +2141,28 @@ function periodChart(account, selected) {
   return chart;
 }
 
+// En büyük beş kalem; birden fazla kalem artıyorsa kalanı tek satırda toplanır.
+function topCategories(rows) {
+  if (rows.length <= 6) return rows;
+  return [...rows.slice(0, 5), [`Diğer ${rows.length - 5} kategori`, rows.slice(5).reduce((sum, [, amount]) => sum + amount, 0)]];
+}
+
+// [ad, tutar (TL)] satırlarını en büyüğe göre oranlı çubuklarla listeler.
+function splitList(rows) {
+  const largest = Math.max(1, ...rows.map(([, amount]) => amount));
+  const list = makeElement("ul", "split-list");
+  rows.forEach(([name, amount]) => {
+    const item = document.createElement("li");
+    const track = makeElement("span", "bar-track");
+    const fill = makeElement("span", "bar-fill");
+    fill.style.width = `${Math.max(0, Math.min(100, amount / largest * 100))}%`;
+    track.appendChild(fill);
+    item.append(makeElement("span", "", name), track, makeElement("strong", "", formatMoney(amount)));
+    list.appendChild(item);
+  });
+  return list;
+}
+
 function periodBreakdown(account, period) {
   const rows = transactions.filter((t) => t.accountId === account.id && (t.type === "expense" || t.type === "transfer")
     && t.date >= period.start && t.date <= period.end);
@@ -2155,21 +2179,7 @@ function periodBreakdown(account, period) {
     return [...totals].sort((a, b) => b[1] - a[1]);
   };
   const categoriesUsed = sumBy((t) => (t.type === "transfer" ? "Karttan aktarma" : t.category));
-  const largest = Math.max(1, ...categoriesUsed.map(([, amount]) => amount));
-  const list = makeElement("ul", "split-list");
-  const shown = categoriesUsed.slice(0, 5);
-  const rest = categoriesUsed.slice(5).reduce((sum, [, amount]) => sum + amount, 0);
-  if (categoriesUsed.length > 5) shown.push([`Diğer ${categoriesUsed.length - 5} kategori`, rest]);
-  shown.forEach(([name, amount]) => {
-    const item = document.createElement("li");
-    const track = makeElement("span", "bar-track");
-    const fill = makeElement("span", "bar-fill");
-    fill.style.width = `${Math.max(0, Math.min(100, amount / largest * 100))}%`;
-    track.appendChild(fill);
-    item.append(makeElement("span", "", name), track, makeElement("strong", "", formatMoney(amount)));
-    list.appendChild(item);
-  });
-  box.appendChild(list);
+  box.appendChild(splitList(topCategories(categoriesUsed)));
   const people = sumBy((t) => t.member).map(([name, amount]) => `${name} ${formatMoney(amount)}`).join(", ");
   box.appendChild(makeElement("p", "card-muted", `Harcayan: ${people}`));
   return box;
@@ -2249,7 +2259,7 @@ function renderCards() {
   byId("card-totals").hidden = !cards.length;
   if (!cards.length) {
     const empty = makeElement("section", "card card-empty", "Henüz kredi kartı yok. ");
-    empty.appendChild(actionButton("Kart ekle", "Kart ekle", () => openSettingsDialog("accounts", null)));
+    empty.appendChild(actionButton("Kart ekle", "Kart ekle", () => openSettingsDialog("accounts", null, { kind: "kredi_karti" })));
     list.appendChild(empty);
     return;
   }
@@ -2269,6 +2279,142 @@ function renderCards() {
     const again = [...list.querySelectorAll(".period-bar")].find((b) => b.getAttribute("aria-label") === focused);
     if (again) again.focus();
   }
+}
+
+// ---- Aile kasası ----
+const sumValues = (totals) => Object.values(totals).reduce((sum, value) => sum + value, 0);
+const kasaOut = (entry) => entry.spent_minor + entry.card_paid_minor + entry.moved_minor + sumValues(entry.withdrawals);
+const kasaMonth = (month) => (settings.kasa || []).find((entry) => entry.month === month)
+  || { month, contributions: {}, withdrawals: {}, spent_minor: 0, card_paid_minor: 0, moved_minor: 0, categories: {}, balance_minor: null };
+
+function kasaStatus(member, given, month) {
+  if (!member || !member.kasa_expected_minor) return null;
+  const current = (settings.today || currentDateValue()).slice(0, 7);
+  if (given >= member.kasa_expected_minor) return makeElement("span", "status-tag ok-tag", "Tam");
+  if (month > current) return null;
+  const missing = formatMoney((member.kasa_expected_minor - given) / 100);
+  return month < current ? makeElement("span", "status-tag", `${missing} eksik`) : makeElement("span", "status-tag muted-tag", `${missing} bekleniyor`);
+}
+
+// Kasaya katkı formunu kişinin kendi hesabından kasaya transfer olarak doldurur.
+function addContribution(member, given) {
+  const today = settings.today || currentDateValue();
+  const accounts = settings.accounts.filter((a) => a.active);
+  const target = accounts.find((a) => a.is_kasa && a.kind === "ortak") || accounts.find((a) => a.is_kasa);
+  const own = accounts.filter((a) => !a.is_kasa && a.owner_member_id === member.id && a.kind !== "kredi_karti");
+  const source = own.find((a) => a.kind === "banka") || own[0];
+  const missing = (member.kasa_expected_minor || 0) - given;
+  openDialog({ type: "transfer", memberId: member.id, accountId: source && source.id, targetAccountId: target && target.id,
+    amount: missing > 0 ? missing / 100 : 0, title: "Kasaya katkı", date: selectedMonth === today.slice(0, 7) ? today : `${selectedMonth}-01` });
+}
+
+function renderKasaMembers(ids, entry, yearEntries) {
+  const list = byId("kasa-members");
+  list.replaceChildren();
+  ids.forEach((id) => {
+    const member = settings.members.find((m) => String(m.id) === id);
+    const given = entry.contributions[id] || 0;
+    const taken = entry.withdrawals[id] || 0;
+    const item = document.createElement("li");
+    const who = makeElement("div", "kasa-who");
+    const name = makeElement("strong", "", member ? member.name : "Diğer girişler");
+    const tag = kasaStatus(member, given, entry.month);
+    if (tag) name.appendChild(tag);
+    const notes = [];
+    if (member && member.kasa_expected_minor) notes.push(`Beklenen ${formatMoney(member.kasa_expected_minor / 100)}`);
+    notes.push(`${entry.month.slice(0, 4)} toplamı ${formatMoney(yearEntries.reduce((sum, e) => sum + (e.contributions[id] || 0), 0) / 100)}`);
+    if (taken) notes.push(`bu ay ${formatMoney(taken / 100)} geri aldı`);
+    who.append(name, makeElement("small", "card-muted", notes.join(", ")));
+    item.append(who, makeElement("strong", "kasa-amount", formatMoney(given / 100)));
+    if (member && member.active) item.appendChild(actionButton("Katkı ekle", `${member.name} için kasaya katkı ekle`, () => addContribution(member, given), "btn btn-sm"));
+    else item.appendChild(makeElement("span"));
+    list.appendChild(item);
+  });
+}
+
+function renderKasaHistory(ids) {
+  const table = byId("kasa-history");
+  const first = (settings.kasa || []).length ? settings.kasa[0].month : selectedMonth;
+  const months = Array.from({ length: 6 }, (_, index) => monthShift(selectedMonth, -index)).filter((m) => m >= first);
+  const columns = ids.filter((id) => months.some((m) => kasaMonth(m).contributions[id]));
+  const head = document.createElement("tr");
+  ["Ay", ...columns.map((id) => (settings.members.find((m) => String(m.id) === id) || { name: "Diğer" }).name), "Çıkan", "Ay sonu kasa"]
+    .forEach((label, index) => head.appendChild(makeElement("th", index ? "align-right" : "", label)));
+  const thead = document.createElement("thead");
+  thead.appendChild(head);
+  const body = document.createElement("tbody");
+  const money = (minor) => (minor ? wholeMoney.format(minor / 100) : "—");
+  months.forEach((month) => {
+    const entry = kasaMonth(month);
+    const row = document.createElement("tr");
+    addCell(row, `${shortMonth.format(asDate(`${month}-01`))} ${month.slice(0, 4)}`, "plan-category");
+    columns.forEach((id) => addCell(row, money(entry.contributions[id]), "align-right"));
+    addCell(row, money(kasaOut(entry)), "align-right");
+    addCell(row, entry.balance_minor === null ? "—" : `${entry.balance_minor < 0 ? "−" : ""}${wholeMoney.format(Math.abs(entry.balance_minor) / 100)}`, "align-right");
+    body.appendChild(row);
+  });
+  if (!months.length) {
+    const row = document.createElement("tr");
+    addCell(row, "Bu aydan önce kasa hareketi yok.", "empty-transactions").colSpan = columns.length + 3;
+    body.appendChild(row);
+  }
+  table.replaceChildren(thead, body);
+}
+
+function renderKasaOutflows(entry) {
+  const box = byId("kasa-outflows");
+  const rows = topCategories(Object.entries(entry.categories).sort((a, b) => b[1] - a[1]));
+  if (entry.card_paid_minor) rows.push(["Kart ödemeleri", entry.card_paid_minor]);
+  if (sumValues(entry.withdrawals)) rows.push(["Üyelere geri dönen", sumValues(entry.withdrawals)]);
+  if (entry.moved_minor) rows.push(["Diğer hesaplara", entry.moved_minor]);
+  box.replaceChildren(rows.length ? splitList(rows.map(([name, minor]) => [name, minor / 100]))
+    : makeElement("p", "card-muted", "Bu ay kasadan para çıkmadı."));
+}
+
+function renderKasa() {
+  const accounts = settings.accounts.filter((account) => account.is_kasa);
+  byId("kasa-empty").hidden = accounts.length > 0;
+  byId("kasa-content").hidden = !accounts.length;
+  if (!accounts.length) return;
+  const month = selectedMonth;
+  const year = month.slice(0, 4);
+  const entry = kasaMonth(month);
+  const yearEntries = (settings.kasa || []).filter((e) => e.month.startsWith(year));
+
+  const tracked = accounts.filter((a) => a.track_balance);
+  byId("kasa-balance").textContent = tracked.length ? formatMoneySigned(tracked.reduce((sum, a) => sum + a.balance_minor, 0) / 100) : "—";
+  byId("kasa-balance-note").textContent = !tracked.length ? "Kasa hesaplarında bakiye izlenmiyor"
+    : tracked.length === accounts.length ? `${accounts.length} hesapta, bugün itibarıyla` : `Bakiyesi izlenen ${tracked.length} hesapta`;
+  const expected = settings.members.filter((m) => m.active).reduce((sum, m) => sum + (m.kasa_expected_minor || 0), 0);
+  byId("kasa-in-label").textContent = `${monthWord(month)} ayında yatırılan`;
+  byId("kasa-in").textContent = formatMoney(sumValues(entry.contributions) / 100);
+  byId("kasa-in-note").textContent = expected ? `Beklenen ${formatMoney(expected / 100)}` : "Katkılar serbest";
+  byId("kasa-out-label").textContent = `${monthWord(month)} ayında çıkan`;
+  byId("kasa-out").textContent = formatMoney(kasaOut(entry) / 100);
+  byId("kasa-out-note").textContent = `${formatMoney(entry.spent_minor / 100)} harcama`;
+  byId("kasa-year-label").textContent = `${year} yılında yatırılan`;
+  byId("kasa-year").textContent = formatMoney(yearEntries.reduce((sum, e) => sum + sumValues(e.contributions), 0) / 100);
+  byId("kasa-year-note").textContent = `Aynı yıl çıkan ${formatMoney(yearEntries.reduce((sum, e) => sum + kasaOut(e), 0) / 100)}`;
+
+  // Etkin üyeler, ardından o yıl hareketi olan diğerleri ("0": üyesi bilinmeyen girişler).
+  const ids = settings.members.filter((m) => m.active).map((m) => String(m.id));
+  yearEntries.forEach((e) => [...Object.keys(e.contributions), ...Object.keys(e.withdrawals)].forEach((id) => { if (!ids.includes(id)) ids.push(id); }));
+  byId("kasa-members-title").textContent = `${monthWord(month)} katkıları`;
+  renderKasaMembers(ids, entry, yearEntries);
+  renderKasaHistory(ids);
+  renderKasaOutflows(entry);
+
+  const list = byId("kasa-accounts");
+  list.replaceChildren();
+  accounts.forEach((account) => {
+    const item = document.createElement("li");
+    const name = makeElement("div", "kasa-who");
+    name.append(makeElement("strong", "", account.name), makeElement("small", "card-muted", `${ACCOUNT_KIND_LABELS[account.kind]}${account.active ? "" : ", pasif"}`));
+    const balance = balanceText(account);
+    item.append(name, makeElement("span", `kasa-amount ${balance.className}`, balance.text),
+      actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    list.appendChild(item);
+  });
 }
 
 // ---- Yan menüdeki hesap defteri ----
@@ -2814,7 +2960,7 @@ function parseRate(raw) {
   return value <= 100 ? Math.round(value * 100) : NaN;
 }
 
-function openSettingsDialog(kind, row) {
+function openSettingsDialog(kind, row, defaults = {}) {
   settingsEditing = { kind, id: row ? row.id : null };
   const form = byId("settings-form");
   form.reset();
@@ -2836,12 +2982,15 @@ function openSettingsDialog(kind, row) {
     byId("settings-income-from").value = row ? (settings.today || currentDateValue()).slice(0, 7) : "";
     byId("settings-income-from-field").hidden = !row;
     renderIncomeHistory(row);
+    byId("settings-kasa-expected").value = row && row.kasa_expected_minor ? formatSigned(row.kasa_expected_minor / 100) : "";
+    byId("settings-kasa-expected").setCustomValidity("");
   }
   if (kind === "accounts") {
     const owner = byId("settings-owner");
     owner.replaceChildren(new Option("Ortak (kişiye ait değil)", ""));
     settings.members.filter((m) => m.active || (row && m.id === row.owner_member_id)).forEach((m) => owner.add(new Option(m.name, String(m.id))));
-    byId("settings-kind").value = row ? row.kind : "banka";
+    byId("settings-kind").value = row ? row.kind : defaults.kind || "banka";
+    byId("settings-is-kasa").checked = row ? Boolean(row.is_kasa) : byId("settings-kind").value === "ortak";
     owner.value = row && row.owner_member_id ? String(row.owner_member_id) : "";
     byId("settings-payment-day").value = row && row.payment_day ? String(row.payment_day) : "";
     byId("settings-statement-day").value = row && row.statement_day ? String(row.statement_day) : "";
@@ -2890,6 +3039,7 @@ function toggleBalanceFields() {
 
 function togglePaymentDay() {
   byId("settings-card-fields").hidden = byId("settings-kind").value !== "kredi_karti";
+  byId("settings-kasa-field").hidden = ["kredi_karti", "yatirim"].includes(byId("settings-kind").value);
 }
 
 function toggleRate() {
@@ -2936,6 +3086,14 @@ byId("settings-form").addEventListener("submit", async (event) => {
       body.monthly_income_minor = newIncome;
       if (id && byId("settings-income-from").value) body.income_from = byId("settings-income-from").value;
     }
+    const rawExpected = byId("settings-kasa-expected").value.trim();
+    const expected = rawExpected ? parseAmount(rawExpected) : 0;
+    if (Number.isNaN(expected)) {
+      byId("settings-kasa-expected").setCustomValidity("Tutarı 24.000 ya da 24.000,00 biçiminde girin.");
+      byId("settings-kasa-expected").reportValidity();
+      return;
+    }
+    body.kasa_expected_minor = expected ? Math.round(expected * 100) : null;
   }
   if (kind === "accounts") {
     body.kind = byId("settings-kind").value;
@@ -2951,6 +3109,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
       return;
     }
     body.credit_limit_minor = limit === null ? null : Math.round(limit * 100);
+    body.is_kasa = !byId("settings-kasa-field").hidden && byId("settings-is-kasa").checked;
     body.track_balance = byId("settings-track").checked;
     if (body.track_balance) {
       const raw = byId("settings-opening").value.trim();
@@ -3021,10 +3180,14 @@ byId("settings-dialog").addEventListener("cancel", (event) => {
   event.preventDefault();
   closeSettingsDialog();
 });
-byId("settings-kind").addEventListener("change", togglePaymentDay);
+byId("kasa-add-account").addEventListener("click", () => openSettingsDialog("accounts", null, { kind: "ortak" }));
+byId("settings-kind").addEventListener("change", () => {
+  togglePaymentDay();
+  if (settingsEditing && !settingsEditing.id) byId("settings-is-kasa").checked = byId("settings-kind").value === "ortak";
+});
 byId("settings-track").addEventListener("change", toggleBalanceFields);
 byId("settings-behavior").addEventListener("change", toggleRate);
-["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
+["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
 
 function showPage(name) {
   document.querySelectorAll(".nav-link").forEach((item) => {

@@ -52,6 +52,7 @@ ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"} | {
 TEXT_LIMITS = {"title": 80}
 NAME_LIMIT = 40
 ACCOUNT_KINDS = {"nakit", "banka", "ortak", "kredi_karti", "birikim", "yatirim"}
+KASA_KINDS = {"nakit", "banka", "ortak", "birikim"}  # aile kasası sayılabilen hesap türleri
 CATEGORY_BEHAVIORS = {"expense", "donation", "reserve", "investment_allocation", "personal_goal", "income"}
 EXPENSE_BEHAVIORS = {"expense", "donation"}
 MAX_AMOUNT_MINOR = 9_000_000_000_000_000
@@ -714,6 +715,11 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
                                           "Aylık gelir", 0, MAX_AMOUNT_MINOR),
         "active": clean_active(payload, current["active"] if current else 1),
     }
+    # Aile kasasına aylık beklenen katkı isteğe bağlıdır; boş ya da 0 "serbest" demektir.
+    expected = payload.get("kasa_expected_minor", current["kasa_expected_minor"] if current else None)
+    if expected is not None:
+        clean_int(expected, "Beklenen kasa katkısı", 0, MAX_AMOUNT_MINOR)
+    values["kasa_expected_minor"] = expected or None
     # Gelirin hangi aydan itibaren geçerli olduğu; yeni üyede varsayılan tüm geçmiş, düzenlemede bu ay.
     default_month = FIRST_MONTH if current is None else date.today().strftime("%Y-%m")
     values["_income_from"] = clean_month(payload.get("income_from") or default_month, "Gelirin geçerli olduğu ay")
@@ -785,6 +791,10 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         clean_int(limit, "Kart limiti", 0, MAX_AMOUNT_MINOR)
     if kind != "kredi_karti":
         day = statement_day = limit = None
+    # Yeni ortak hesap kendiliğinden aile kasası sayılır.
+    kasa = payload.get("is_kasa", bool(current["is_kasa"]) if current else kind == "ortak")
+    if not isinstance(kasa, bool):
+        raise ApiError(400, "is_kasa alanı true/false olmalıdır")
     track = payload.get("track_balance", bool(current["track_balance"]) if current else False)
     if not isinstance(track, bool):
         raise ApiError(400, "track_balance alanı true/false olmalıdır")
@@ -807,6 +817,7 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         "payment_day": day,
         "statement_day": statement_day,
         "credit_limit_minor": limit,
+        "is_kasa": int(kasa and kind in KASA_KINDS),
         "track_balance": int(track),
         "opening_balance_minor": opening,
         "opening_date": opening_date,
@@ -1837,6 +1848,64 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dic
     }
 
 
+def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, object]]:
+    """Aile kasasının ay ay dökümü, ilk kasa hareketinden bu aya.
+
+    Katkı: kasa dışı hesaptan kasaya transfer (kaynak hesabın sahibine, sahibi yoksa işlemdeki üyeye yazılır)
+    ve kasaya doğrudan girilen gelir. Kasadan bir üyenin kendi hesabına dönen para o üyenin geri aldığıdır.
+    Kasa hesapları arasındaki transfer ve ileri tarihli kayıtlar sayılmaz. Üye bilinmiyorsa anahtar "0"dır."""
+    accounts = {row["id"]: dict(row) for row in connection.execute("SELECT * FROM accounts")}
+    kasa = [account for account in accounts.values() if account["is_kasa"]]
+    if not kasa:
+        return []
+    ids = [account["id"] for account in kasa]
+    marks = ", ".join("?" * len(ids))
+    rows = connection.execute(
+        "SELECT t.*, COALESCE(c.name, t.category) AS category_name FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
+        f" WHERE t.transaction_date <= ? AND (t.account_id IN ({marks}) OR t.target_account_id IN ({marks}))",
+        (today, *ids, *ids)).fetchall()
+    months: dict[str, dict] = {}
+
+    def month_entry(month: str) -> dict:
+        return months.setdefault(month, {"month": month, "contributions": {}, "withdrawals": {}, "spent_minor": 0,
+                                         "card_paid_minor": 0, "moved_minor": 0, "categories": {}, "balance_minor": None})
+
+    def add(totals: dict, key: str, amount: int) -> None:
+        totals[key] = totals.get(key, 0) + amount
+
+    for row in rows:
+        entry = month_entry(row["transaction_date"][:7])
+        amount, source, target = row["amount_minor"], row["account_id"], row["target_account_id"]
+        if row["transaction_type"] == "income" and source in ids:
+            add(entry["contributions"], str(row["member_id"] or 0), amount)
+        elif row["transaction_type"] == "expense" and source in ids:
+            entry["spent_minor"] += amount
+            add(entry["categories"], row["category_name"], amount)
+        elif row["transaction_type"] == "transfer" and (source in ids) != (target in ids):
+            if target in ids:
+                owner = accounts.get(source, {}).get("owner_member_id")
+                add(entry["contributions"], str(owner or row["member_id"] or 0), amount)
+                continue
+            other = accounts.get(target, {})
+            if other.get("kind") == "kredi_karti":
+                entry["card_paid_minor"] += amount
+            elif other.get("owner_member_id"):
+                add(entry["withdrawals"], str(other["owner_member_id"]), amount)
+            else:
+                entry["moved_minor"] += amount
+
+    month = min(months, default=today[:7])
+    while month <= today[:7]:
+        entry = month_entry(month)
+        year, number = int(month[:4]), int(month[5:])
+        end = min(day_of_month(year, number, 31).isoformat(), today)
+        tracked = [a for a in kasa if a["track_balance"] and (a["opening_date"] or "") <= end]
+        if tracked:
+            entry["balance_minor"] = sum(account_balance(connection, a, end) for a in tracked)
+        month = next_month(month)
+    return [months[month] for month in sorted(months)]
+
+
 def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     result = {}
     today = date.today().isoformat()
@@ -1862,6 +1931,7 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
             if table == "accounts":
                 row["balance_minor"] = account_balance(connection, row, today)
                 row["track_balance"] = bool(row["track_balance"])
+                row["is_kasa"] = bool(row["is_kasa"])
                 if row["kind"] == "kredi_karti":
                     row["card"] = card_summary(connection, row, date.fromisoformat(today))
         result[key] = rows
@@ -1873,6 +1943,7 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
         valid = [row for row in result["member_incomes"] if row["member_id"] == member["id"] and row["effective_month"] <= this_month]
         if valid:
             member["monthly_income_minor"] = valid[-1]["monthly_income_minor"]
+    result["kasa"] = kasa_summary(connection, today)
     result["closings"] = [dict(row) for row in connection.execute("SELECT * FROM year_closings ORDER BY year")]
     plan_rates: dict[str, dict[str, int]] = {}
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):

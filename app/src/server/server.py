@@ -2164,7 +2164,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} - {format % args}")
 
 
-if __name__ == "__main__":
+def run() -> None:
     initialize_database()
     daily_backup()
     server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
@@ -2177,3 +2177,7 @@ if __name__ == "__main__":
         pass
     finally:
         server.server_close()
+
+
+if __name__ == "__main__":
+    run()

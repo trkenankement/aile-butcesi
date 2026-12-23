@@ -1,6 +1,14 @@
-# Yol haritası (onay bekliyor)
+# Yol haritası
 
-23 Aralık 2026, sürüm 1.2.0 üzerinden hazırlandı. Onaylanmadan hiçbir madde geliştirilmez. Maddeleri numarasıyla seçebilir, çıkarabilir, sırasını değiştirebilirsiniz.
+23 Aralık 2026, sürüm 1.2.0 üzerinden hazırlandı ve onaylandı. Maddeleri numarasıyla çıkarabilir ya da sırasını değiştirebilirsiniz.
+
+## Durum
+
+| İş | Durum |
+|---|---|
+| Yeni tasarım (Tabler tabanlı) | Hazır |
+| 22 Dolu deneme verisi | Hazır |
+| 9, 1, 2, 3, 4, 5 | Sırada |
 
 ## Şu an neredeyiz
 
@@ -83,7 +91,7 @@ Boyut: **K** küçük, **O** orta, **B** büyük.
 
 ## Yerelde deneme
 
-Gerçek kayıtlarınıza dokunmayan ayrı bir klasörle çalıştırın (Python 3.11+).
+Gerçek kayıtlarınıza dokunmayan örnek aileyle çalıştırın (Python 3.11+).
 
 ```bash
 git clone https://github.com/trkenankement/aile-butcesi.git
@@ -91,24 +99,11 @@ cd aile-butcesi
 git checkout claude/admiring-babbage-f1v7u9
 ```
 
-Windows (PowerShell):
-
-```powershell
-$env:AILE_BUTCESI_DATA_DIR = "$PWD\local-data\deneme"
-$env:AILE_BUTCESI_PORT = "8766"
-python app/src/server/seed_demo_data.py
-python app/src/server/server.py
-```
-
-macOS / Linux:
-
 ```bash
-export AILE_BUTCESI_DATA_DIR=local-data/deneme AILE_BUTCESI_PORT=8766
-python3 app/src/server/seed_demo_data.py
-python3 app/src/server/server.py
+python app/src/server/demo.py
 ```
 
-`http://127.0.0.1:8766` adresini açın; kurulum sihirbazı gelirse "Sonra" deyin. Deneme bitince terminali kapatın, böylece bu ayarlar gerçek kullanıma taşınmaz. Sonraki sürümleri denemek için `git pull`, sunucuyu durdurup yeniden başlatın.
+macOS ve Linux'ta `python` yerine `python3` yazın. `http://127.0.0.1:8766` adresini açın. Sonraki sürümleri denemek için sunucuyu durdurun (Ctrl+C), `git pull` yapıp yeniden başlatın; örnek aileyi baştan kurmak için komuta `--yenile` ekleyin.
 
 Geri bildirim için ekran görüntüsünün üstünü işaretleyip madde numarasıyla yazmanız yeterli.
 

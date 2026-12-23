@@ -6,15 +6,25 @@ Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uyg
 
 Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın (ya da `python app/src/server/server.py`) ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Port varsayılan olarak 8765'tir; `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş veritabanında ilk açılışta 4 adımlı kurulum gelir: aile adı, üyeler ve aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
 
-Kayıtlar `local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama her gün ilk açılışta ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır (en yeni 30 otomatik yedek tutulur). "Üyeler ve Hesaplar > Veri ve yedek" bölümünden elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
+Kayıtlar `local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama her gün ilk açılışta ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
+
+## Deneme: uydurma bir aileyle
+
+Gerçek kayıtlarınıza dokunmadan denemek için proje kökünde:
+
+```bash
+python app/src/server/demo.py
+```
+
+`http://127.0.0.1:8766` adresinde ortak ev hesabı, iki kredi kartı, birikim hesapları, tekrar eden ödemeler ve yatırımları olan örnek bir aile açılır. Tarihler bugüne göre üretilir; adlar, tutarlar ve fiyatlar uydurmadır. Kayıtlar `local-data/deneme/` klasöründe durur. Baştan kurmak için sunucuyu durdurup `--yenile` ekleyin.
 
 ## Neler var
 
-- **Genel Bakış:** ayın bütçesi, kalan tutar, kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
+- **Genel Bakış:** ayın bütçesi, kalan tutar, harcama akışı grafiği (bu ay, geçen ay, bütçe), kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
 - **İşlemler:** gelir, gider, hesap transferi ve iade; bir ödemeyi birden çok kategoriye bölme; aylık, haftalık ya da yıllık tekrar (hiçbir zaman kendiliğinden kaydedilmez, onay bekler).
 - **Yıllık Plan:** gelirin kategorilere yüzdelerle dağıtılması; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlıklar, alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
-- **Üyeler ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (ödeme günü, borç), aile ayarları, yedek ve geri yükleme.
+- **Aile ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (ödeme günü, borç), aile ayarları, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
 - **Senaryolar:** gelir düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği.
 
@@ -26,7 +36,11 @@ Sunucu yalnız `127.0.0.1` üzerinde dinler, başka bir siteden gelen yazma iste
 
 ## Test
 
-Proje kökünde `python -m unittest discover -s app/tests`. Boş yerel veritabanına sentetik iki üye ve örnek kayıtlar eklemek için `python app/src/server/seed_demo_data.py` (veritabanı boş değilse hiçbir şeyi değiştirmez). Tarayıcı testlerinin sonuçları [QA test senaryoları](docs/qa-test-senaryolari.md) belgesindedir. Değişiklik geçmişi [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
+Proje kökünde `python -m unittest discover -s app/tests`. Tarayıcı testlerinin sonuçları [QA test senaryoları](docs/qa-test-senaryolari.md) belgesindedir. Değişiklik geçmişi [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
+
+## Arayüz bileşenleri
+
+Arayüz [Tabler](https://github.com/tabler/tabler) (MIT) üzerine kuruludur; simgeler [Tabler Icons](https://github.com/tabler/tabler-icons) (MIT), yazı tipi [Source Sans 3](https://github.com/adobe-fonts/source-sans) (OFL). Dosyalar `app/src/web/` içinde durur, internet gerekmez; lisans metinleri `app/src/web/vendor/` klasöründedir.
 
 ## Klasör yapısı
 
@@ -37,9 +51,9 @@ Aile Bütçesi/
 ├── run-local.ps1                 # Windows'ta başlatma betiği
 ├── docs/                         # gereksinimler, mimari, iş akışları, kararlar, QA sonuçları
 ├── app/
-│   ├── src/server/               # server.py (HTTP + SQLite), seed_demo_data.py
-│   ├── src/web/                  # index.html, app.js, styles.css
-│   ├── migrations/               # 001-011 şema dosyaları
+│   ├── src/server/               # server.py (HTTP + SQLite), demo.py, seed_demo_data.py
+│   ├── src/web/                  # index.html, app.js, styles.css, icons.js, vendor/
+│   ├── migrations/               # 001-013 şema dosyaları
 │   └── tests/                    # birim ve API testleri
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi

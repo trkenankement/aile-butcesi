@@ -1136,6 +1136,30 @@ class TransactionApiTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             seed_demo_data.seed_demo_data()
 
+    def test_family_demo_is_consistent_and_only_fills_an_empty_database(self) -> None:
+        # setUp'ın üye ve hesapları var; örnek aile boş veritabanı ister.
+        with self.assertRaises(RuntimeError):
+            seed_demo_data.seed_family_demo()
+        server.DATABASE_PATH = server.DATA_DIR / "aile.sqlite3"
+        count = seed_demo_data.seed_family_demo()
+        self.assertGreater(count, 150)
+
+        settings = self.json_request("GET", "/api/settings")[1]
+        self.assertTrue(settings["household"]["setup_completed"])
+        self.assertEqual([member["name"] for member in settings["members"]], ["Elif", "Mert"])
+        balances = {account["name"]: account["balance_minor"] for account in settings["accounts"]}
+        for account in settings["accounts"]:
+            if account["kind"] != "kredi_karti":
+                self.assertGreater(balances[account["name"]], 0, account["name"])
+        rows = json.loads(self.request("GET", "/api/transactions")[1])
+        today = date.today().isoformat()
+        self.assertEqual(len(rows), count)
+        self.assertFalse([row for row in rows if row["transaction_date"] > today])
+        self.assertTrue(settings["assets"] and settings["trades"] and settings["recurring"])
+
+        with self.assertRaises(RuntimeError):
+            seed_demo_data.seed_family_demo()
+
 
 if __name__ == "__main__":
     unittest.main()

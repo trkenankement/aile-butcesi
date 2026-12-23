@@ -76,7 +76,8 @@ button:disabled { cursor: default; }
 .month-nav .btn:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .month-nav input { width: 164px; height: 36px; border-radius: 0; border-left: 0; border-right: 0; }
 
-.page { display: none; max-width: 1320px; }
+/* Tabler'ın .page sınıfı min-height: 100% verir; alt bilgiyi sayfa dışına iter. */
+.page { display: none; max-width: 1320px; min-height: 0; }
 .page.active { display: block; }
 .card { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: none; background: var(--surface); margin-bottom: 16px; min-width: 0; }
 .card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 16px; min-height: 48px; border-bottom: 1px solid var(--line); background: transparent; }

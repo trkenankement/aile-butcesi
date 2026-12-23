@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import calendar
 import json
-from datetime import date
+import random
+from datetime import date, timedelta
 from pathlib import Path
 
-from server import ApiError, TRANSACTION_TYPES, database, initialize_database, sync_member_income, validate_transaction
+from server import (ApiError, RequestHandler, TRANSACTION_TYPES, database, initialize_database, save_household,
+                    sync_member_income, upsert_fx, upsert_price, validate_transaction)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATASET_PATH = PROJECT_ROOT / "sample-data" / "demo-household.json"
+NOT_EMPTY = "Yerel veritabanı boş değil; örnek veriler eklenmedi"
 
 
 def seed_demo_data() -> int:
+    """Testlerin kullandığı küçük, sabit tarihli veri kümesi."""
     dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
     members = dataset.get("members")
     transactions = dataset.get("transactions")
@@ -34,7 +39,7 @@ def seed_demo_data() -> int:
     with database() as connection:
         existing_count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         if existing_count:
-            raise RuntimeError("Yerel veritabanı boş değil; örnek veriler eklenmedi")
+            raise RuntimeError(NOT_EMPTY)
         for member in members:
             connection.execute(
                 "INSERT INTO members (name, monthly_income_minor) VALUES (?, ?) "
@@ -58,9 +63,266 @@ def seed_demo_data() -> int:
     return len(transactions)
 
 
+# ---------------------------------------------------------------------------
+# Dolu örnek aile: tarihler bugüne göre üretilir, son altı ay dolu görünür.
+# Bütün adlar, tutarlar ve fiyatlar uydurmadır.
+
+HISTORY_MONTHS = 6
+
+
+def tl(amount: float) -> int:
+    return round(amount * 100)
+
+
+def month_start(today: date, offset: int) -> date:
+    index = today.year * 12 + today.month - 1 + offset
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def day_in(start: date, day: int) -> date:
+    return start.replace(day=min(day, calendar.monthrange(start.year, start.month)[1]))
+
+
+def next_after(today: date, day: int) -> date:
+    """Bugünden sonraki ilk `day` günü."""
+    this_month = day_in(month_start(today, 0), day)
+    return this_month if this_month > today else day_in(month_start(today, 1), day)
+
+
+class Seeder:
+    """Kayıtları API ile aynı doğrulamalardan geçirerek ekler."""
+
+    def __init__(self, connection, today: date) -> None:
+        self.connection = connection
+        self.today = today
+        self.random = random.Random(2026)
+        self.members: dict[str, int] = {}
+        self.accounts: dict[str, int] = {}
+        self.categories = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM categories")}
+        self.card_spending: dict[tuple[str, int], int] = {}
+
+    def add(self, resource: str, payload: dict) -> int:
+        _, body = RequestHandler.apply(self.connection, "POST", resource, None, payload)
+        return body["id"]
+
+    def vary(self, amount: float) -> int:
+        """Tutarı en fazla %12 oynatır, çeyrek liraya yuvarlar."""
+        return round(amount * self.random.uniform(0.88, 1.12) * 4) * 25
+
+    def when(self, offset: int, day: int) -> date | None:
+        value = day_in(month_start(self.today, offset), day)
+        return value if value <= self.today else None
+
+    def record(self, offset: int, day: int, kind: str, title: str, amount: int, member: str, account: str,
+               category: str | None = None, target: str | None = None, **extra: object) -> int | None:
+        value = self.when(offset, day)
+        if value is None:
+            return None
+        payload = {"title": title, "transaction_date": value.isoformat(), "amount_minor": amount, "transaction_type": kind,
+                   "member_id": self.members[member], "account_id": self.accounts[account], **extra}
+        if category:
+            payload["category_id"] = self.categories[category]
+        if target:
+            payload["target_account_id"] = self.accounts[target]
+        if kind in ("expense", "refund") and account.endswith("kredi kartı"):
+            key = (account, offset)
+            self.card_spending[key] = self.card_spending.get(key, 0) + (-amount if kind == "refund" else amount)
+        return self.add("transactions", payload)
+
+
+KASA, ELIF_BANK, MERT_BANK = "Ortak ev hesabı", "Elif maaş hesabı", "Mert maaş hesabı"
+ELIF_CARD, MERT_CARD, CASH = "Elif kredi kartı", "Mert kredi kartı", "Nakit"
+EMERGENCY, ELIF_SAVINGS, BROKER = "Acil durum birikimi", "Elif birikim hesabı", "Yatırım hesabı"
+
+# (gün, başlık, kategori, tutar TL, hesap, üye, sabit mi)
+MONTHLY_EXPENSES = (
+    (1, "Harçlık", "Harçlık", 1500, CASH, "Elif", True),
+    (15, "Harçlık", "Harçlık", 1500, CASH, "Mert", True),
+    (3, "Ev kirası", "Kira ve Aidat", 17500, KASA, "Elif", True),
+    (5, "Apartman aidatı", "Kira ve Aidat", 2400, KASA, "Mert", True),
+    (2, "Haftalık market", "Mutfak", 2600, KASA, "Mert", False),
+    (6, "Pazar alışverişi", "Mutfak", 900, CASH, "Elif", False),
+    (9, "Market alışverişi", "Mutfak", 2200, ELIF_CARD, "Elif", False),
+    (13, "Kasap", "Mutfak", 1750, KASA, "Mert", False),
+    (20, "Haftalık market", "Mutfak", 2650, MERT_CARD, "Mert", False),
+    (22, "Manav", "Mutfak", 720, CASH, "Elif", False),
+    (8, "Elektrik faturası", "Faturalar", 1450, KASA, "Elif", False),
+    (12, "Su faturası", "Faturalar", 620, KASA, "Elif", False),
+    (18, "Telefon faturaları", "Faturalar", 890, KASA, "Mert", False),
+    (5, "Akaryakıt", "Ulaşım ve Araç", 1900, MERT_CARD, "Mert", False),
+    (19, "Akaryakıt", "Ulaşım ve Araç", 1800, MERT_CARD, "Mert", False),
+    (11, "Toplu taşıma kartı", "Ulaşım ve Araç", 600, CASH, "Elif", True),
+    (7, "Temizlik malzemeleri", "Ev İçi Diğer Giderler", 950, ELIF_CARD, "Elif", False),
+    (4, "Kurs ücreti", "Eğitim", 1600, KASA, "Mert", True),
+    (8, "Kedi maması ve kumu", "Kedi", 1150, ELIF_CARD, "Elif", False),
+    (10, "Kuaför", "Kişisel Bakım", 950, ELIF_CARD, "Elif", False),
+    (17, "Saç kesimi", "Kişisel Bakım", 430, CASH, "Mert", False),
+    (14, "Sinema biletleri", "Tatil ve Eğlence", 560, MERT_CARD, "Mert", False),
+    (6, "Akşam yemeği", "Dışarda Yemek", 1400, MERT_CARD, "Mert", False),
+    (16, "Öğle yemeği", "Dışarda Yemek", 520, ELIF_CARD, "Elif", False),
+    (21, "Kahve ve tatlı", "Dışarda Yemek", 380, CASH, "Elif", False),
+    (3, "Spor salonu üyeliği", "Hobi/Spor Aktiviteleri", 1400, ELIF_CARD, "Elif", True),
+    (16, "Yüzme havuzu", "Hobi/Spor Aktiviteleri", 680, MERT_CARD, "Mert", False),
+    (5, "Burs bağışı", "Burs", 1500, ELIF_BANK, "Elif", True),
+    (21, "Dijital abonelik", "Tatil ve Eğlence", 229.99, ELIF_CARD, "Elif", True),
+    (26, "İnternet", "Faturalar", 649, KASA, "Elif", True),
+)
+# Doğalgaz faturası mevsime göre değişir (ocak..aralık).
+GAS_BY_MONTH = (2600, 2400, 1900, 1300, 800, 500, 420, 400, 480, 900, 1600, 2150)
+
+
+def seed_accounts(seeder: Seeder) -> None:
+    opening = month_start(seeder.today, -(HISTORY_MONTHS - 1)).isoformat()
+    elif_id, mert_id = seeder.members["Elif"], seeder.members["Mert"]
+    for name, kind, owner, balance, payment_day in (
+        (KASA, "ortak", None, 18000, None),
+        (ELIF_BANK, "banka", elif_id, 14000, None),
+        (MERT_BANK, "banka", mert_id, 11000, None),
+        (ELIF_CARD, "kredi_karti", elif_id, -8450, 10),
+        (MERT_CARD, "kredi_karti", mert_id, -9820, 27),
+        (CASH, "nakit", None, 2500, None),
+        (EMERGENCY, "birikim", None, 120000, None),
+        (ELIF_SAVINGS, "birikim", elif_id, 35000, None),
+        (BROKER, "yatirim", None, 45000, None),
+    ):
+        seeder.accounts[name] = seeder.add("accounts", {
+            "name": name, "kind": kind, "owner_member_id": owner, "payment_day": payment_day,
+            "track_balance": True, "opening_balance_minor": tl(balance), "opening_date": opening})
+
+
+def seed_months(seeder: Seeder) -> None:
+    first = -(HISTORY_MONTHS - 1)
+    for offset in range(first, 1):
+        month = month_start(seeder.today, offset)
+        raised = offset >= -2
+        seeder.record(offset, 1, "income", "Maaş", tl(47500 if raised else 46000), "Elif", ELIF_BANK, "Düzenli gelir")
+        seeder.record(offset, 1, "income", "Maaş", tl(53000), "Mert", MERT_BANK, "Düzenli gelir")
+
+        # Kasaya katkı, nakit çekme ve birikime ayrılanlar
+        seeder.record(offset, 2, "transfer", "Kasaya katkı", tl(24000), "Elif", ELIF_BANK, target=KASA)
+        seeder.record(offset, 2, "transfer", "Kasaya katkı", tl(28000), "Mert", MERT_BANK, target=KASA)
+        seeder.record(offset, 1, "transfer", "Nakit çekme", tl(6000), "Elif", KASA, target=CASH)
+        seeder.record(offset, 3, "transfer", "Acil durum birikimine", tl(8000), "Elif", KASA, target=EMERGENCY)
+        seeder.record(offset, 3, "transfer", "Kişisel birikim", tl(6000), "Elif", ELIF_BANK, target=ELIF_SAVINGS)
+        seeder.record(offset, 3, "transfer", "Yatırım için", tl(10000), "Mert", MERT_BANK, target=BROKER)
+
+        for day, title, category, amount, account, member, fixed in MONTHLY_EXPENSES:
+            seeder.record(offset, day, "expense", title, tl(amount) if fixed else seeder.vary(amount),
+                          member, account, category)
+        seeder.record(offset, 15, "expense", "Doğalgaz faturası", seeder.vary(GAS_BY_MONTH[month.month - 1]),
+                      "Mert", KASA, "Faturalar")
+        if offset % 2:
+            seeder.record(offset, 19, "expense", "Kozmetik", seeder.vary(1150), "Elif", ELIF_CARD, "Kişisel Bakım")
+            seeder.record(offset, 23, "expense", "Mutfak eşyası", seeder.vary(1350), "Elif", ELIF_CARD, "Ev İçi Diğer Giderler")
+        else:
+            seeder.record(offset, 18, "expense", "Konser biletleri", seeder.vary(1900), "Mert", MERT_CARD, "Tatil ve Eğlence")
+
+    # Ara sıra olan kayıtlar
+    seeder.record(-4, 12, "expense", "Tatil (otel ve yol)", tl(21400), "Mert", MERT_CARD, "Tatil ve Eğlence")
+    seeder.record(-2, 16, "income", "Serbest iş ödemesi", tl(6500), "Elif", ELIF_BANK, "Ek gelir")
+    coat = seeder.record(-1, 8, "expense", "Kışlık mont", tl(3200), "Elif", ELIF_CARD, "Kişisel Bakım")
+    if coat:
+        seeder.record(-1, 14, "refund", "Mont fiyat farkı iadesi", tl(600), "Elif", ELIF_CARD, "Kişisel Bakım", refund_of=coat)
+    seeder.record(0, 19, "expense", "Mutfak musluğu tamiri", tl(940), "Mert", KASA, "Ev İçi Diğer Giderler")
+    split_date = seeder.when(0, 11)
+    if split_date:
+        parts = (("Mutfak", 1850), ("Kedi", 420), ("Ev İçi Diğer Giderler", 385.5))
+        RequestHandler.apply(seeder.connection, "POST", "transactions", None, {
+            "title": "Büyük market alışverişi", "transaction_date": split_date.isoformat(), "transaction_type": "expense",
+            "member_id": seeder.members["Elif"], "account_id": seeder.accounts[KASA],
+            "splits": [{"category_id": seeder.categories[name], "amount_minor": tl(amount)} for name, amount in parts]})
+
+    # Kart ekstresi: bir önceki ayın bütün kart harcaması ödenir (o yüzden en sonda).
+    for offset in range(first, 1):
+        for card, bank, member, day, opening_debt in ((ELIF_CARD, ELIF_BANK, "Elif", 10, 8450),
+                                                      (MERT_CARD, MERT_BANK, "Mert", 27, 9820)):
+            due = tl(opening_debt) if offset == first else seeder.card_spending.get((card, offset - 1), 0)
+            if due > 0:
+                seeder.record(offset, day, "transfer", "Kart ekstresi ödemesi", due, member, bank, target=card)
+
+
+def seed_recurring(seeder: Seeder) -> None:
+    for title, amount, category, account, member, day in (
+        ("Ev kirası", 17500, "Kira ve Aidat", KASA, "Elif", 3),
+        ("İnternet", 649, "Faturalar", KASA, "Elif", 26),
+        ("Dijital abonelik", 229.99, "Tatil ve Eğlence", ELIF_CARD, "Elif", 21),
+    ):
+        seeder.add("recurring", {
+            "title": title, "amount_minor": tl(amount), "transaction_type": "expense",
+            "category_id": seeder.categories[category], "member_id": seeder.members[member],
+            "account_id": seeder.accounts[account], "frequency": "monthly",
+            "next_date": next_after(seeder.today, day).isoformat()})
+
+
+def seed_investments(seeder: Seeder) -> None:
+    yesterday = seeder.today - timedelta(days=1)
+    # Döviz kuru geçmişi (uydurma): her ay başı ve dün.
+    usd = (39.4, 40.1, 40.9, 41.6, 42.3, 42.8)
+    for offset, rate in zip(range(-(HISTORY_MONTHS - 1), 1), usd):
+        day = min(month_start(seeder.today, offset), yesterday)
+        upsert_fx(seeder.connection, {"currency": "USD", "rate_date": day.isoformat(), "rate_micro": round(rate * 1e6)})
+    upsert_fx(seeder.connection, {"currency": "USD", "rate_date": yesterday.isoformat(), "rate_micro": 43_100_000})
+
+    # ad, sembol, tür, para birimi, sahip, hesap, ay başı fiyatları (son değer güncel), alımlar (ay, gün, adet, fiyat, kur)
+    assets = (
+        ("Örnek Hisse Senedi Fonu", "ORF", "fon", "TRY", "Mert", BROKER, (4.20, 4.45, 4.62, 4.98, 5.21, 5.40, 5.61),
+         tuple((offset, 4, 1200, price, 1) for offset, price in zip(range(-5, 1), (4.21, 4.47, 4.63, 4.99, 5.22, 5.41)))),
+        ("BIST örnek hisse", "ORNK", "hisse", "TRY", "Mert", BROKER, (280, 291.5, 276, 302, 298, 305, 312.75),
+         ((-4, 9, 100, 291.5, 1), (-2, 9, 50, 301, 1))),
+        ("Gram altın", "ALTIN", "altin", "TRY", "Elif", None, (4100, 4380, 4700, 5200, 5450, 5750, 5980),
+         ((-5, 5, 25, 4100, 1), (-2, 6, 10, 5200, 1))),
+        ("ABD örnek ETF", "OETF", "etf", "USD", "Elif", None, (470, 478, 482, 495, 510, 522, 537.1),
+         ((-3, 11, 8, 482, 40.9),)),
+        ("Bitcoin", "BTC", "kripto", "USD", "Elif", None, (64000, 66500, 61000, 57000, 60500, 59000, 58500),
+         ((-3, 7, 0.015, 61000, 40.9),)),
+    )
+    for name, symbol, kind, currency, owner, account, prices, buys in assets:
+        asset_id = seeder.add("assets", {
+            "name": name, "symbol": symbol, "asset_type": kind, "currency": currency,
+            "owner_member_id": seeder.members[owner], "account_id": seeder.accounts[account] if account else None})
+        for offset, day, quantity, price, rate in buys:
+            value = seeder.when(offset, day)
+            if value is None:
+                continue
+            seeder.add("trades", {"asset_id": asset_id, "trade_type": "buy", "trade_date": value.isoformat(),
+                                  "quantity_micro": round(quantity * 1e6), "price_minor": tl(price),
+                                  "fx_rate_micro": round(rate * 1e6), "fee_minor": 0})
+        for offset, price in zip(range(-(HISTORY_MONTHS - 1), 1), prices):
+            day = min(month_start(seeder.today, offset), yesterday)
+            upsert_price(seeder.connection, {"asset_id": asset_id, "price_date": day.isoformat(), "price_minor": tl(price)})
+        upsert_price(seeder.connection, {"asset_id": asset_id, "price_date": yesterday.isoformat(), "price_minor": tl(prices[-1])})
+        dividend_date = seeder.when(-1, 20)
+        if symbol == "ORNK" and dividend_date:
+            seeder.add("trades", {"asset_id": asset_id, "trade_type": "dividend", "trade_date": dividend_date.isoformat(),
+                                  "amount_minor": tl(900), "fee_minor": 0})
+
+
+def seed_family_demo(today: date | None = None) -> int:
+    """İki kişilik örnek aile: ortak hesap, kartlar, birikim, tekrar eden ödemeler, yatırımlar.
+    Yalnız boş veritabanına ekler; eklenen işlem sayısını döner."""
+    today = today or date.today()
+    initialize_database()
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for table in ("transactions", "members", "accounts", "assets"):
+            if connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]:
+                raise RuntimeError(NOT_EMPTY)
+        seeder = Seeder(connection, today)
+        save_household(connection, {"name": "Yılmaz Ailesi", "owner_name": "Elif", "setup_completed": True})
+        for name, income in (("Elif", 46000), ("Mert", 53000)):
+            seeder.members[name] = seeder.add("members", {"name": name, "monthly_income_minor": tl(income)})
+        RequestHandler.apply(connection, "PUT", "members", seeder.members["Elif"], {
+            "monthly_income_minor": tl(47500), "income_from": month_start(today, -2).strftime("%Y-%m")})
+        seed_accounts(seeder)
+        seed_months(seeder)
+        seed_recurring(seeder)
+        seed_investments(seeder)
+        return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+
+
 if __name__ == "__main__":
     try:
-        count = seed_demo_data()
+        count = seed_family_demo()
     except (RuntimeError, ValueError, KeyError, ApiError) as error:
         raise SystemExit(str(error)) from error
-    print(f"{count} sentetik işlem iki örnek üye için SQLite'a eklendi.")
+    print(f"Örnek aile kuruldu: {count} uydurma işlem, kartlar, birikim hesapları ve yatırımlar eklendi.")

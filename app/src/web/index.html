@@ -300,6 +300,10 @@
           <div class="stat"><div class="stat-label">Hedeflerin toplamı</div><div class="stat-value" id="goals-target">—</div><div class="stat-note" id="goals-target-note"></div></div>
           <div class="stat"><div class="stat-label">Bu ay ayrılması gereken</div><div class="stat-value" id="goals-monthly">—</div><div class="stat-note">Hedef tarihi girilenler için</div></div>
         </div>
+        <section class="card" id="goal-share">
+          <div class="card-header"><h2 class="card-title">Bütçedeki hedef payı</h2><button type="button" class="btn btn-link btn-sm" data-go="kasa">Aile Kasası'na git</button></div>
+          <div class="card-body" id="goal-share-body"></div>
+        </section>
         <div id="goal-list"></div>
       </section>
 
@@ -539,7 +543,7 @@
             <label>Hedef tarihi (isteğe bağlı)<input id="settings-goal-date" name="goal_date" type="date" min="2000-01-01" max="2100-12-31"></label>
           </div>
           <label>Biriken tutar nereden okunsun<select id="settings-goal-account" name="goal_account"></select></label>
-          <p class="dialog-note">Hesap seçerseniz o hesabın bakiyesi sayılır. Seçmezseniz “Birikim ekle” ile elle girersiniz.</p>
+          <p class="dialog-note">Hesap seçerseniz biriken tutar o hesabın bakiyesidir; hesaba para aktardıkça artar. Elle girerseniz “Birikim ekle” ile yazdıklarınız toplanır, hesaplardan para çıkmaz.</p>
         </div>
         <label id="settings-active-field" class="checkbox-label"><input id="settings-active" name="active" type="checkbox"> Etkin</label>
       </div>

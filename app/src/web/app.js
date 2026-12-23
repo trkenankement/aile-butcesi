@@ -149,12 +149,12 @@ function regularIncomeBase() {
 // İçinde bulunulan ve gelecek aylarda her üye için: maaşı girildiyse girilen, girilmediyse beklenen tutar.
 // Geçmiş aylarda gelir girildiyse yalnız girilenler sayılır; hiç girilmediyse beklenen gelir kullanılır.
 // Ek gelirler her durumda üstüne eklenir.
-function budgetBase() {
-  const income = transactionsForSelectedMonth().filter((t) => t.type === "income");
-  const pastMonth = selectedMonth < (settings.today || currentDateValue()).slice(0, 7);
+function budgetBase(month = selectedMonth) {
+  const income = transactions.filter((t) => t.type === "income" && normalizeDate(t.date).slice(0, 7) === month);
+  const pastMonth = month < (settings.today || currentDateValue()).slice(0, 7);
   if (pastMonth) {
     const actual = income.reduce((sum, t) => sum + t.amount, 0);
-    return actual > 0 ? { amount: actual, planned: false } : { amount: expectedIncome(), planned: true };
+    return actual > 0 ? { amount: actual, planned: false } : { amount: expectedIncome(month), planned: true };
   }
   let amount = income.filter((t) => !isRegular(t)).reduce((sum, t) => sum + t.amount, 0);
   let planned = false;
@@ -162,7 +162,7 @@ function budgetBase() {
   members.forEach((member) => {
     counted.add(member.id);
     const regular = income.filter((t) => isRegular(t) && t.memberId === member.id).reduce((sum, t) => sum + t.amount, 0);
-    const expected = expectedIncomeFor(member, selectedMonth);
+    const expected = expectedIncomeFor(member, month);
     if (regular > 0) amount += regular;
     else if (expected > 0) { amount += expected; planned = true; }
   });
@@ -2723,15 +2723,21 @@ async function deleteGoalEntry(entry, goal) {
   }
 }
 
-function goalNote(goal) {
-  const parts = [];
+// Biriken tutarın nereden okunduğu her hedefte açıkça yazar.
+function goalSource(goal) {
   if (goal.account_id) {
     const account = settings.accounts.find((a) => a.id === goal.account_id);
-    if (account) parts.push(`${account.name} bakiyesi`);
+    const name = account ? `“${account.name}”` : "bağlı hesap";
+    return goal.saved_minor === null ? `Biriken hesaplanamıyor: ${name} bakiyesi izlenmiyor.` : `Biriken: ${name} bakiyesi.`;
   }
+  const count = settings.goal_entries.filter((e) => e.goal_id === goal.id).length;
+  return count ? `Biriken: elle girilen ${count} kaydın toplamı.` : "Biriken: henüz kayıt yok, elle girilir.";
+}
+
+function goalNote(goal) {
+  const parts = [];
   if (goal.target_date) parts.push(`hedef tarihi ${formatDate(goal.target_date)}`);
-  if (goal.saved_minor === null) parts.push("hesabın bakiyesi izlenmiyor");
-  else if (goal.monthly_needed_minor) parts.push(goal.months_left > 1 ? `ayda ${formatMoney(goal.monthly_needed_minor / 100)} ayırmak gerekiyor` : `kalan ${formatMoney(goal.remaining_minor / 100)} bu ay gerekiyor`);
+  if (goal.monthly_needed_minor) parts.push(goal.months_left > 1 ? `ayda ${formatMoney(goal.monthly_needed_minor / 100)} ayırmak gerekiyor` : `kalan ${formatMoney(goal.remaining_minor / 100)} bu ay gerekiyor`);
   else if (goal.remaining_minor) parts.push(`${formatMoney(goal.remaining_minor / 100)} kaldı`);
   const text = parts.join(", ");
   return text.charAt(0).toLocaleUpperCase("tr-TR") + text.slice(1);
@@ -2768,7 +2774,7 @@ function goalItem(goal) {
   else if (goal.active) actions.appendChild(actionButton("Birikim ekle", `${goal.name} hedefine birikim ekle`, () => openGoalEntry(goal), "btn btn-sm"));
   actions.appendChild(actionButton("Düzenle", `${goal.name} hedefini düzenle`, () => openSettingsDialog("goals", goal)));
   foot.appendChild(actions);
-  item.append(head, track, foot);
+  item.append(head, track, foot, makeElement("small", "goal-source card-muted", goalSource(goal)));
 
   const entries = goal.account_id ? [] : settings.goal_entries.filter((e) => e.goal_id === goal.id);
   if (entries.length) {
@@ -2791,7 +2797,52 @@ function goalItem(goal) {
   return item;
 }
 
+// Bütçedeki "Özel Hedefler" payı ile hedeflerin bu ay istediği tutarı yan yana gösterir.
+function renderGoalShare() {
+  const category = savingCategories().find((c) => c.behavior === "personal_goal");
+  byId("goal-share").hidden = !category;
+  if (!category) return;
+  const month = (settings.today || currentDateValue()).slice(0, 7);
+  const share = budgetBase(month).amount * category.rate / 100;
+  // Sağlık ya da yatırım birikiminde tutulan hedef o paydan karşılanır; burada sayılmaz.
+  const boxOf = (goal) => (settings.accounts.find((a) => a.id === goal.account_id) || {}).saving_category_id || category.id;
+  const active = (settings.goals || []).filter((g) => g.active);
+  const goals = active.filter((g) => boxOf(g) === category.id);
+  const needed = (list) => list.reduce((sum, g) => sum + (g.monthly_needed_minor || 0), 0) / 100;
+  const family = needed(goals.filter((g) => !g.member_id));
+  const personal = needed(goals.filter((g) => g.member_id));
+  const total = family + personal;
+  const onlyMine = goals.every((g) => !g.member_id || g.member_id === viewerId());
+
+  const line = makeElement("p", "goal-share-line");
+  line.append(makeElement("strong", "", formatMoney(share)), ` ${monthWord(month)} ayında ${category.name} payı (gelirin %${formatRate(category.rate)} kadarı). `,
+    total ? `Tarihi olan hedefler bu ay ${formatMoney(total)} istiyor: aile ${formatMoney(family)}, ${onlyMine ? "sizin" : "kişisel"} ${formatMoney(personal)}.`
+      : "Tarih girilen hedeflerin ayda ne istediği burada karşılaştırılır.");
+  const track = makeElement("div", "bar-track");
+  track.setAttribute("role", "progressbar");
+  track.setAttribute("aria-label", "Hedeflerin istediği tutarın paya oranı");
+  const used = share > 0 ? Math.min(100, total / share * 100) : total > 0 ? 100 : 0;
+  track.setAttribute("aria-valuenow", String(Math.round(used)));
+  const fill = makeElement("div", `bar-fill${total > share + 0.005 ? " over" : ""}`);
+  fill.style.width = `${used}%`;
+  track.appendChild(fill);
+
+  const notes = [];
+  if (total > share + 0.005) notes.push(`Pay ${formatMoney(total - share)} yetmiyor: tarihi erteleyebilir, tutarı düşürebilir ya da Yıllık Plan'da payı artırabilirsiniz.`);
+  else if (total) notes.push(`Pay yetiyor, ${formatMoney(share - total)} artıyor.`);
+  active.filter((g) => boxOf(g) !== category.id).forEach((goal) => {
+    const other = categories.find((c) => c.id === boxOf(goal));
+    if (other) notes.push(`“${goal.name}” ${other.name} birikiminde tutulduğu için burada sayılmadı.`);
+  });
+  const accounts = boxAccounts(category).filter((a) => a.track_balance);
+  notes.push(accounts.length
+    ? `${category.name} birikiminde ${formatMoneySigned(accounts.reduce((sum, a) => sum + a.balance_minor, 0) / 100)} var; ${monthWord(month)} ayında ${formatMoney(savedIn(category, month))} ayrıldı.`
+    : "Bu pay için henüz birikim hesabı seçilmemiş; Aile Kasası sayfasından ekleyebilirsiniz.");
+  byId("goal-share-body").replaceChildren(line, track, makeElement("p", "card-muted", notes.join(" ")));
+}
+
 function renderGoals() {
+  renderGoalShare();
   const box = byId("goal-list");
   box.replaceChildren();
   const goals = settings.goals || [];
@@ -2811,13 +2862,17 @@ function renderGoals() {
     box.appendChild(makeElement("section", "card card-empty", "Henüz birikim hedefi yok. Tatil, acil durum fonu ya da kişisel bir alışveriş için “Hedef ekle” ile başlayın; tarih girerseniz ayda ne kadar ayırmanız gerektiğini gösteririz."));
     return;
   }
-  const groups = [["Aile", null], ...settings.members.map((m) => [m.name, m.id])];
+  // Önce aile hedefleri, sonra giriş yapanınkiler, sonra paylaşan diğer üyeler.
+  const others = [...settings.members].sort((a, b) => Number(b.id === viewerId()) - Number(a.id === viewerId()));
+  const groups = [["Aile hedefleri", null], ...others.map((m) => [m.id === viewerId() ? "Benim hedeflerim" : `${m.name}: kişisel hedefler`, m.id])];
   groups.forEach(([title, memberId]) => {
     const own = active.filter((g) => g.member_id === memberId);
     if (!own.length) return;
     const card = makeElement("section", "card");
     const header = makeElement("div", "card-header");
-    header.appendChild(makeElement("h2", "card-title", title));
+    const sumOwn = (read) => own.reduce((total, goal) => total + (read(goal) || 0), 0) / 100;
+    header.append(makeElement("h2", "card-title", title),
+      makeElement("span", "card-muted", `${formatMoneySigned(sumOwn((g) => g.saved_minor))} birikti, hedef ${formatMoney(sumOwn((g) => g.target_minor))}`));
     const list = makeElement("ul", "goal-list");
     own.forEach((goal) => list.appendChild(goalItem(goal)));
     card.append(header, list);
@@ -3618,7 +3673,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     settings.members.filter((m) => (m.active && controlsOwner(m.id)) || (row && m.id === row.member_id)).forEach((m) => member.add(new Option(m.name, String(m.id))));
     member.value = row ? String(row.member_id || "") : String(defaults.member || "");
     const account = byId("settings-goal-account");
-    account.replaceChildren(new Option("Elle gireceğim", ""));
+    account.replaceChildren(new Option("Ben elle gireceğim", ""));
     settings.accounts.filter((a) => (a.active && a.track_balance && a.kind !== "kredi_karti" && controlsAccount(a.id)) || (row && a.id === row.account_id)).forEach((a) => {
       const taken = settings.goals.some((g) => g.active && g.account_id === a.id && (!row || g.id !== row.id));
       const option = new Option(`${a.name} bakiyesi${taken ? " (başka hedefte)" : ""}`, String(a.id));

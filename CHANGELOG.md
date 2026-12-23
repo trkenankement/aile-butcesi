@@ -1,5 +1,11 @@
 # Değişiklik geçmişi
 
+## 1.6.0 (23 Aralık 2026)
+
+- Hedefler sayfasında aile hedefleri, kendi hedefleriniz ve paylaşan üyelerin hedefleri ayrı, her grubun toplamıyla
+- Her hedefte biriken tutarın nereden okunduğu yazar
+- Bütçedeki "Özel Hedefler" payı ile hedeflerin bu ay istediği tutarın karşılaştırması
+
 ## 1.5.0 (23 Aralık 2026)
 
 Şema sürümü 19.

@@ -181,6 +181,10 @@ button:disabled { cursor: default; }
 .goal-history ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .goal-history li { display: grid; grid-template-columns: 100px minmax(0, 1fr) auto 30px; gap: 10px; align-items: center; padding: 2px 0; font-size: 13.5px; }
 .goal-archive > summary { padding: 11px 16px; }
+.goal-source { display: block; margin-top: 4px; font-size: 13px; }
+.goal-share-line { margin: 0 0 8px; }
+.goal-share-line strong { font-size: 18px; font-weight: 600; }
+#goal-share-body .card-muted { margin: 8px 0 0; }
 
 /* Benim sayfam */
 .member-picker { margin-bottom: 12px; flex-wrap: wrap; }

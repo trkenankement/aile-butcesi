@@ -133,6 +133,12 @@
           <article class="metric-card"><p class="metric-label">Aylık planlanan tahsis</p><strong class="metric-value" id="monthly-allocation">—</strong><div class="metric-foot">Ek gelir hariç temel plan</div></article>
         </div>
         <section class="panel"><div class="panel-heading"><div><h2>Kategori hedefleri</h2><p>Oranları ve davranışları "Düzenle" ile değiştirebilirsiniz. Toplam %100'ü aşamaz.</p></div><span class="soft-pill">12 aya eşit bölünür</span></div><div class="table-wrap"><table><thead><tr><th scope="col">GRUP / KATEGORİ</th><th scope="col">DAVRANIŞ</th><th scope="col" class="align-right">YILLIK ORAN</th><th scope="col" class="align-right">YILLIK HEDEF</th><th scope="col" class="align-right">AYLIK HEDEF</th><th scope="col">EYLEM</th></tr></thead><tbody id="plan-categories"></tbody></table></div></section>
+        <section class="panel" id="year-close-panel" hidden><div class="panel-heading"><div><h2 id="year-close-title">Yıl sonu</h2><p id="year-close-status"></p></div><button type="button" class="button button-primary" id="year-close-button">Yılı kapat</button></div>
+          <p class="inline-notice" id="year-carried-in" hidden></p>
+          <div class="year-totals"><div><span>Gerçekleşen gelir</span><strong id="year-income">—</strong></div><div><span>Harcama ve bağış tahsisi</span><strong id="year-allocated">—</strong></div><div><span>Harcanan</span><strong id="year-spent">—</strong></div><div><span>Kalan</span><strong id="year-leftover">—</strong></div></div>
+          <p class="body-copy small-note" id="year-transfer-note"></p>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıl sonu"><table class="year-table"><thead><tr><th scope="col">KATEGORİ</th><th scope="col" class="align-right">ORAN</th><th scope="col" class="align-right">TAHSİS</th><th scope="col" class="align-right">HARCANAN</th><th scope="col" class="align-right">KALAN</th></tr></thead><tbody id="year-close-rows"></tbody></table></div>
+        </section>
       </section>
 
       <section class="page" id="page-investments">

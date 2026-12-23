@@ -35,7 +35,7 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 5)
+## Uygulanan veri modeli (şema sürümü 6)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -44,8 +44,12 @@ Aile Bütçesi/
 | `categories` | ad, grup, davranış (expense, donation, reserve, investment_allocation, personal_goal, income), oran (baz puan), sıra, etkin | Gider/bağış dışındaki tahsisler kalan bütçeye girmez; etkin oranların toplamı %100'ü aşamaz |
 | `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id`, `recurring_id` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir |
 | `recurring` | başlık, tür, tutar, üye, hesap, hedef hesap, kategori, sıklık (weekly, monthly, yearly), sabit gün, sonraki tarih, bitiş tarihi, etkin | Hiçbir zaman kendiliğinden kaydedilmez. Sonraki tarihi 7 gün içinde ya da geçmişte olan etkin kurallar Genel Bakış'ta "Kaydet" ve "Atla" ile çıkar. Aylık ve yıllıkta sabit gün ay sonuna sıkıştırılır (31 → 30 Kasım → 31 Aralık). Bitiş tarihi geçilince kural pasifleşir |
+| `year_closings` | yıl, kapanış zamanı, gerçekleşen gelir, harcama ve bağış tahsisi, harcanan, kalan, aktarılan, hedef kategori | Kalan = Σ(yılın geliri × oran − harcama), aşımlar dahil. Pozitifse sonraki yılın genel yatırım tahsisine ("Yatırım") eklenir; bütçe kaydıdır, hesaplar arasında para taşımaz. Kapalı yıla işlem eklenemez, düzenlenemez, silinemez; yıl yeniden açılabilir (sonraki yıl kapalıysa önce o açılır) |
+| `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
 
-Kayıtlarda kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir; pasif kayıt yeni işlemde seçilemez ama geçmiş işlemlerde kalır. API: `GET /api/settings`, `POST /api/{members|accounts|categories|recurring}`, `PUT` ve `DELETE /api/{...}/{id}`, `POST /api/recurring/{id}/post` ve `/skip`. `POST /api/transactions` gövdesinde `repeat` verilirse işlemle birlikte kural da oluşur.
+Kayıtlarda kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir; pasif kayıt yeni işlemde seçilemez ama geçmiş işlemlerde kalır. API: `GET /api/settings`, `POST /api/{members|accounts|categories|recurring}`, `PUT` ve `DELETE /api/{...}/{id}`, `POST /api/recurring/{id}/post` ve `/skip`. `POST /api/transactions` gövdesinde `repeat` verilirse işlemle birlikte kural da oluşur. Yıl sonu: `GET /api/years/{yıl}/close` özet, `POST` kapatır (en erken o yılın 31 Aralık'ında), `DELETE` yeniden açar.
+
+Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `Sec-Fetch-Site` farklıysa) 403 ile reddedilir.
 
 ## Yedek ve geri yükleme
 

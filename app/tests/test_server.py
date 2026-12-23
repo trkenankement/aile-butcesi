@@ -435,6 +435,123 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(sum(1 for p in files if p.name.endswith("-elle.sqlite3")), 1)
         self.assertEqual(sum(1 for p in files if not p.name.endswith("-elle.sqlite3")), server.AUTO_BACKUP_KEEP)
 
+    def test_year_close_transfers_leftover_freezes_rates_and_locks_year(self) -> None:
+        def add(kind: str, category: str, amount: int, day: str, title: str = "Kayıt") -> int:
+            status, body = self.json_request("POST", "/api/transactions", self.valid_transaction(
+                title=title, transaction_type=kind, category=category, amount_minor=amount, transaction_date=day))
+            self.assertEqual(status, 201, body)
+            return body["id"]
+
+        add("income", "Düzenli gelir", 10_000_000, "2025-01-15")
+        add("income", "Ek gelir", 2_000_000, "2025-06-10")
+        add("expense", "Kira ve Aidat", 2_500_000, "2025-03-01")   # tahsis %20 = 2.400.000 → 100.000 aşım
+        add("expense", "Mutfak", 1_000_000, "2025-04-01")          # tahsis %12 = 1.440.000 → 440.000 kalan
+        tx_2026 = add("expense", "Mutfak", 50_000, "2026-01-05")
+        settings = self.json_request("GET", "/api/settings")[1]
+        spending = [c for c in settings["categories"] if c["behavior"] in ("expense", "donation") and c["active"]]
+        rate_total = sum(c["rate_bp"] for c in spending)
+        status, preview = self.json_request("GET", "/api/years/2025/close")
+        self.assertEqual(status, 200)
+        self.assertFalse(preview["closed"])
+        self.assertEqual(preview["income_minor"], 12_000_000)
+        self.assertEqual(preview["allocated_minor"], sum(round(12_000_000 * c["rate_bp"] / 10000) for c in spending))
+        self.assertEqual(preview["spent_minor"], 3_500_000)
+        self.assertEqual(preview["leftover_minor"], preview["allocated_minor"] - 3_500_000)
+        kira = next(r for r in preview["categories"] if r["name"] == "Kira ve Aidat")
+        self.assertEqual(kira["leftover_minor"], 12_000_000 * 2000 // 10000 - 2_500_000)
+        self.assertEqual(preview["target"]["name"], "Yatırım")
+        self.assertGreater(rate_total, 0)
+
+        status, closed = self.json_request("POST", "/api/years/2025/close")
+        self.assertEqual(status, 200, closed)
+        self.assertTrue(closed["closed"])
+        self.assertEqual(closed["transfer_minor"], preview["leftover_minor"])
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 409)
+        next_year = self.json_request("GET", "/api/years/2026/close")[1]
+        self.assertEqual(next_year["carried_in_minor"], closed["transfer_minor"])
+
+        # Kapalı yıl kilitli: ekleme, düzenleme, silme ve kapalı yıla taşıma reddedilir.
+        self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_date="2025-12-31"))[0], 409)
+        tx_2025 = [t for t in self.json_request("GET", "/api/transactions")[1] if t["transaction_date"].startswith("2025")][0]
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{tx_2025['id']}", self.valid_transaction(transaction_date="2025-03-02"))[0], 409)
+        self.assertEqual(self.json_request("DELETE", f"/api/transactions/{tx_2025['id']}")[0], 409)
+        self.assertEqual(self.json_request("PUT", f"/api/transactions/{tx_2026}", self.valid_transaction(transaction_date="2025-05-05"))[0], 409)
+
+        # Oran değişikliği kapalı yılın rakamlarını değiştirmez.
+        mutfak = next(c for c in settings["categories"] if c["name"] == "Mutfak")
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{mutfak['id']}", {"rate_bp": 500})[0], 200)
+        again = self.json_request("GET", "/api/years/2025/close")[1]
+        self.assertEqual((again["allocated_minor"], again["transfer_minor"]), (closed["allocated_minor"], closed["transfer_minor"]))
+        frozen = self.json_request("GET", "/api/settings")[1]["plan_rates"]["2025"]
+        self.assertEqual(frozen[str(mutfak["id"])], mutfak["rate_bp"])
+
+        # Kapanış ve dondurulmuş oranlar dışa aktarılıp geri yüklenir.
+        exported = self.request("GET", "/api/export")[1]
+        status, body = self.request("POST", "/api/restore", json.loads(exported))
+        self.assertEqual(status, 200, body)
+        self.assertTrue(self.json_request("GET", "/api/years/2025/close")[1]["closed"])
+
+        # Yeniden açınca kilit kalkar; sonraki yıl kapalıysa önce o açılmalı.
+        self.assertEqual(self.json_request("DELETE", "/api/years/2023/close")[0], 404)
+        self.assertEqual(self.json_request("POST", "/api/years/2024/close")[0], 200)
+        self.assertEqual(self.json_request("DELETE", "/api/years/2024/close")[0], 409)
+        self.assertEqual(self.json_request("DELETE", "/api/years/2025/close")[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
+        self.assertEqual(self.json_request("DELETE", "/api/years/2025/close")[0], 200)
+        reopened = self.json_request("DELETE", "/api/years/2024/close")[1]
+        self.assertFalse(reopened["closed"])
+        reopened = self.json_request("GET", "/api/years/2025/close")[1]
+        self.assertFalse(reopened["closed"])
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["plan_rates"], {})
+        self.assertEqual(self.json_request("DELETE", f"/api/transactions/{tx_2025['id']}")[0], 200)
+        self.assertEqual(self.json_request("POST", f"/api/years/{date.today().year + 1}/close")[0], 400)
+        if date.today() < date(date.today().year, 12, 31):
+            self.assertEqual(self.json_request("POST", f"/api/years/{date.today().year}/close")[0], 400)
+
+    def test_year_close_with_overspending_transfers_nothing(self) -> None:
+        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="income", category="Düzenli gelir", amount_minor=100_000, transaction_date="2024-02-01"))
+        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="expense", category="Mutfak", amount_minor=500_000, transaction_date="2024-02-02"))
+        closed = self.json_request("POST", "/api/years/2024/close")[1]
+        self.assertLess(closed["leftover_minor"], 0)
+        self.assertEqual(closed["transfer_minor"], 0)
+
+    def test_inactive_category_and_recurring_in_closed_year(self) -> None:
+        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="income", category="Düzenli gelir", amount_minor=1_000_000, transaction_date="2025-03-01"))
+        settings = self.json_request("GET", "/api/settings")[1]
+        tatil = next(c for c in settings["categories"] if c["name"] == "Tatil ve Eğlence")
+        before = self.json_request("GET", "/api/years/2025/close")[1]
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{tatil['id']}", {"active": False})[0], 200)
+        after = self.json_request("GET", "/api/years/2025/close")[1]
+        self.assertEqual(after["allocated_minor"], before["allocated_minor"] - round(1_000_000 * tatil["rate_bp"] / 10000))
+        self.assertNotIn("Tatil ve Eğlence", [r["name"] for r in after["categories"]])
+        status, rule = self.json_request("POST", "/api/recurring", {
+            "title": "Aidat", "transaction_type": "expense", "amount_minor": 1000, "member_name": "Elif",
+            "account_name": "Banka hesabı", "category": "Kira ve Aidat", "frequency": "monthly", "next_date": "2025-12-20"})
+        self.assertEqual(status, 201, rule)
+        self.assertEqual(self.json_request("GET", "/api/years/2025/close")[1]["due_recurring"], 1)
+        closed = self.json_request("POST", "/api/years/2025/close")[1]
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["plan_rates"]["2025"][str(tatil["id"])], 0)
+        self.assertEqual(closed["allocated_minor"], after["allocated_minor"])
+        # Kapalı yılda tarihi olan kural düzenlenebilir ve pasifleştirilebilir, ama kaydedilemez.
+        self.assertEqual(self.json_request("PUT", f"/api/recurring/{rule['id']}", {"amount_minor": 2000})[0], 200)
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule['id']}/post")[0], 409)
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule['id']}/skip")[0], 200)
+
+    def test_cross_site_requests_are_refused(self) -> None:
+        evil = {"Origin": "https://kotu.example", "Content-Type": "application/json"}
+        body = json.dumps(self.valid_transaction()).encode()
+        for method, path, payload in (("POST", "/api/transactions", body), ("POST", "/api/years/2024/close", b""),
+                                      ("POST", "/api/backups", b""), ("DELETE", "/api/years/2024/close", b"")):
+            connection = http.client.HTTPConnection("127.0.0.1", self.port)
+            connection.request(method, path, body=payload or None, headers=evil)
+            response = connection.getresponse(); response.read(); connection.close()
+            self.assertEqual(response.status, 403, path)
+        status, _ = self.request("POST", "/api/transactions", self.valid_transaction(), {"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 403)
+        status, _ = self.request("POST", "/api/transactions", self.valid_transaction(), {"Origin": f"http://127.0.0.1:{self.port}", "Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(status, 201)
+        self.assertEqual(server.backup_files(), [])
+
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()
         self.assertEqual(count, 26)

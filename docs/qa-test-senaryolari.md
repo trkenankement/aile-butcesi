@@ -1,5 +1,26 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 6: yıl kapanışı
+
+2025 yılı için 12 ay maaş, ek gelir, kira, market, aşan bir tatil ve burs girilen veriyle gerçek Chrome'da: 30 kontrol, 0 hata. Önceki turların betikleri (iki veri seti ve yedek akışı) bu dalda yeniden çalıştırıldı. Kod incelemesinde çıkan 8 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| YIL-01 | Yıl sonu özetindeki gelir, tahsis, harcanan ve kalan elle hesapla tutar; aşan kategori eksi ve kırmızı | Geçti |
+| YIL-02 | Kapatınca kalan sonraki yılın "Yatırım" tahsisine eklenir; sonraki yılın planında "devreden" etiketiyle görünür | Geçti |
+| YIL-03 | Toplam eksideyse aktarım olmaz; kalan 0 ise ayrı mesaj | Geçti |
+| YIL-04 | Kapalı yılın oranları dondurulur; oran değişince o yılın planı, aylık hedefleri ve kalanı değişmez | Geçti |
+| YIL-05 | Kapalı yıla kayıt eklemek, düzenlemek, silmek ya da taşımak reddedilir; ekranda neden yazar, form korunur | Geçti |
+| YIL-06 | Yeniden açınca kilit ve dondurulan oranlar kalkar; sonraki yıl kapalıysa önce o açılmalı | Geçti |
+| YIL-07 | İçinde bulunulan yıl en erken 31 Aralık'ta kapatılabilir | Geçti |
+| YIL-08 | Pasif kategorinin oranı tahsise girmez ve dondurulmaz | Geçti |
+| YIL-09 | Tarihi kapalı yılda kalan tekrar eden kural düzenlenebilir ve atlanabilir, kaydedilemez; kapanış onayı bunu söyler | Geçti |
+| YIL-10 | Kapanışlar ve dondurulan oranlar dışa aktarma ve geri yüklemede korunur | Geçti |
+| SEC-03 | Başka siteden gelen yazma istekleri (form, betik) 403 ile reddedilir | Geçti |
+| MIG-05 | Şema 0 veritabanı önce yedeklenip şema 6'ya taşınır, 26 kayıt korunur | Geçti |
+
+Birim testleri 28/28, Python 3.11, 3.12 ve 3.13'te.
+
 ## 23 Aralık 2026 turu 5: yedek ve geri yükleme
 
 Gerçek Chrome'da, yüklenen ilk sürüm veritabanının (şema 0, 26 kayıt) kopyasıyla başlandı: 25 kontrol, 0 hata. Önceki turun uçtan uca betiği (Firefly III tarzı veri) bu dalda yeniden çalıştırıldı.

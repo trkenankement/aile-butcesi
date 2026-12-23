@@ -1,4 +1,4 @@
-# Aile Bütçesi 1.9
+# Aile Bütçesi 1.10
 
 Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uygulama. Arayüz tarayıcıda `http://127.0.0.1:8765` adresinde açılır; kayıtlar bu bilgisayardaki SQLite dosyasında durur. Tüm işlemler elle girilir.
 
@@ -47,7 +47,7 @@ Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyası
 - **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
 - **Aile ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
-- **Senaryolar:** gelir düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği.
+- **Senaryolar:** ailenin ya da tek bir üyenin geliri düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği. Devreye alınan senaryoda bu ayın harcaması sınırla karşılaştırılır.
 
 Tutarlar Türkçe biçimde girilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" ile girilir; gider olarak iki kez sayılmaz.
 
@@ -74,7 +74,7 @@ Aile Bütçesi/
 ├── app/
 │   ├── src/server/               # server.py (HTTP + SQLite), access.py (giriş ve görünürlük), demo.py
 │   ├── src/web/                  # index.html, app.js, session.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-020 şema dosyaları
+│   ├── migrations/               # 001-021 şema dosyaları
 │   └── tests/                    # birim ve API testleri
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi

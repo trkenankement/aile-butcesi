@@ -129,7 +129,7 @@
               <div class="card-total" id="balance-total-row"><span>Toplam</span><strong id="balance-total">—</strong></div>
             </section>
             <section class="card">
-              <div class="card-header"><h2 class="card-title">Gelir düşerse</h2><button type="button" class="btn btn-link btn-sm" data-go="scenarios">Senaryolar</button></div>
+              <div class="card-header"><h2 class="card-title" id="overview-scenario-title">Gelir düşerse</h2><button type="button" class="btn btn-link btn-sm" data-go="scenarios">Senaryolar</button></div>
               <div class="card-body">
                 <p class="scenario-name" id="overview-scenario-name">Senaryo yok</p>
                 <p class="scenario-answer" id="overview-scenario-result">Henüz senaryo yok</p>
@@ -382,7 +382,7 @@
           <div class="toolbar-actions"><label class="visually-hidden" for="scenario-select">Senaryo</label><select id="scenario-select" class="form-select"></select><button type="button" class="btn" id="scenario-settings">Ayarlar</button><button type="button" class="btn" id="scenario-new"><span data-icon="plus" class="icon-start"></span>Yeni senaryo</button></div>
         </div>
         <section class="card" id="scenario-panel">
-          <div class="card-header"><div><h2 class="card-title" id="scenario-title">—</h2><p class="card-muted" id="scenario-meta"></p></div><span class="status-tag" id="scenario-dirty" hidden>Kaydedilmedi</span></div>
+          <div class="card-header"><div><h2 class="card-title" id="scenario-title">—</h2><p class="card-muted" id="scenario-meta"></p></div><div class="card-actions"><span class="status-tag" id="scenario-dirty" hidden>Kaydedilmedi</span><span class="status-tag ok-tag" id="scenario-active-tag" hidden></span><button type="button" class="btn btn-sm" id="scenario-activate">Devreye al</button></div></div>
           <div class="scenario-result"><div><span>Normal aylık gelir</span><strong id="scenario-base">—</strong></div><div><span>Senaryo geliri</span><strong id="scenario-income">—</strong></div><div><span>Senaryo harcaması</span><strong id="scenario-allocation">—</strong></div><div><span>Gelir-gider farkı</span><strong id="scenario-saved">—</strong></div></div>
           <p class="scenario-runway" id="scenario-runway"></p>
           <div class="scenario-head" aria-hidden="true"><span>Kategori</span><span>Karar</span><span>Kesinti %</span><span>Senaryoda</span></div>
@@ -600,6 +600,7 @@
       <div class="dialog-heading"><h2 id="scenario-dialog-title">Yeni senaryo</h2><button type="button" class="btn-close" id="scenario-close" aria-label="Kapat"></button></div>
       <div class="dialog-body">
         <label>Senaryo adı<input id="scenario-name" maxlength="40" required placeholder="Örn. Bir maaş kesilirse"></label>
+        <label>Kimin geliri düşer<select id="scenario-member"></select></label>
         <div class="form-row"><label>Gelir düşüşü (%)<input id="scenario-drop" type="number" min="0" max="100" step="1" required></label><label>Ek aylık gelir<input id="scenario-extra" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. işsizlik maaşı"></label></div>
         <label>Not<input id="scenario-note" maxlength="200"></label>
         <p class="dialog-note">Kategori kararlarını senaryo sayfasındaki listeden verirsiniz. Yeni senaryoda hepsi korunur.</p>

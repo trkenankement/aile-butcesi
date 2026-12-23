@@ -1906,9 +1906,18 @@ let scenarioDraft = null;
 let scenarioEditing = null;
 
 const scenarioRows = () => settings.scenarios || [];
+const activeScenario = () => scenarioRows().find((scenario) => scenario.active_since) || null;
 function currentScenario() {
-  return scenarioRows().find((scenario) => scenario.id === selectedScenarioId) || scenarioRows()[0] || null;
+  return scenarioRows().find((scenario) => scenario.id === selectedScenarioId) || activeScenario() || scenarioRows()[0] || null;
 }
+const scenarioMember = (scenario) => members.find((member) => member.id === scenario.member_id) || null;
+const scenarioMonth = () => (settings.today || currentDateValue()).slice(0, 7);
+const scenarioDropText = (scenario) => {
+  const member = scenarioMember(scenario);
+  return member ? `${member.name} gelirinin %${scenario.income_drop_bp / 100} kadarı gider` : `aile geliri %${scenario.income_drop_bp / 100} düşer`;
+};
+const spentThisMonth = (category) => expensesIn(scenarioMonth()).filter((t) => !category || t.category === category.name)
+  .reduce((sum, t) => sum + t.amount, 0);
 const sameRules = (a, b) => {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   return [...keys].every((key) => (a[key] || 0) === (b[key] || 0));
@@ -1928,7 +1937,7 @@ function syncScenarioDraft() {
 
 // Senaryo seçili aydan bağımsızdır: bu ayın beklenen geliri ve güncel oranlarla hesaplanır.
 function scenarioBase() {
-  const thisMonth = (settings.today || currentDateValue()).slice(0, 7);
+  const thisMonth = scenarioMonth();
   const expected = expectedIncome(thisMonth);
   if (expected > 0) return expected;
   return transactions.filter((t) => t.type === "income" && isRegular(t) && t.date.slice(0, 7) === thisMonth)
@@ -1942,7 +1951,12 @@ function scenarioOutcome(scenario, rules) {
     const cut = rules[String(category.id)] || 0;
     return { category, normal, cut, kept: normal * (10000 - cut) / 10000 };
   });
-  const income = base * (10000 - scenario.income_drop_bp) / 10000 + scenario.extra_income_minor / 100;
+  const member = scenarioMember(scenario);
+  // Tek üyenin senaryosunda yalnız onun bu ayki geliri düşer.
+  const affected = !member ? base : expectedIncome(scenarioMonth()) > 0 ? expectedIncomeFor(member, scenarioMonth())
+    : transactions.filter((t) => t.type === "income" && isRegular(t) && t.memberId === member.id && t.date.slice(0, 7) === scenarioMonth())
+      .reduce((sum, t) => sum + t.amount, 0);
+  const income = base - affected * scenario.income_drop_bp / 10000 + scenario.extra_income_minor / 100;
   const spending = rows.reduce((sum, row) => sum + row.kept, 0);
   return { base, rows, income, spending, gap: income - spending };
 }
@@ -1972,7 +1986,7 @@ function renderScenario() {
   const scenario = currentScenario();
   renderScenarioOverview();
   const select = byId("scenario-select");
-  select.replaceChildren(...scenarioRows().map((row) => new Option(row.name, String(row.id))));
+  select.replaceChildren(...scenarioRows().map((row) => new Option(row.active_since ? `${row.name} (devrede)` : row.name, String(row.id))));
   select.hidden = !scenario;
   byId("scenario-settings").hidden = !scenario;
   byId("scenario-panel").hidden = !scenario;
@@ -1981,7 +1995,12 @@ function renderScenario() {
   select.value = String(scenario.id);
   byId("scenario-title").textContent = scenario.name;
   const extra = scenario.extra_income_minor ? `, ek gelir ${formatMoney(scenario.extra_income_minor / 100)}` : "";
-  byId("scenario-meta").textContent = `Gelir %${scenario.income_drop_bp / 100} düşer${extra}${scenario.note ? `. ${scenario.note}` : ""}`;
+  const dropText = scenarioDropText(scenario);
+  byId("scenario-meta").textContent = `${dropText.charAt(0).toLocaleUpperCase("tr-TR")}${dropText.slice(1)}${extra}${scenario.note ? `. ${scenario.note}` : ""}`;
+  const tag = byId("scenario-active-tag");
+  tag.hidden = !scenario.active_since;
+  tag.textContent = scenario.active_since ? `Devrede, ${formatDate(scenario.active_since)} tarihinden beri` : "";
+  byId("scenario-activate").textContent = scenario.active_since ? "Devreden çıkar" : "Devreye al";
   const list = byId("scenario-list");
   list.replaceChildren();
   const outcome = scenarioOutcome(scenario, scenarioDraft.rules);
@@ -1992,6 +2011,7 @@ function renderScenario() {
     const label = document.createElement("div");
     label.appendChild(makeElement("strong", "", category.name));
     label.appendChild(makeElement("small", "", `${category.group}, normalde ${formatMoney(normal)}`));
+    if (scenario.active_since && isSpending(category)) label.appendChild(makeElement("small", "scenario-spent", ""));
     const decision = document.createElement("select");
     decision.className = "scenario-decision";
     decision.setAttribute("aria-label", `${category.name} kararı`);
@@ -2046,6 +2066,12 @@ function refreshScenarioNumbers() {
     percent.disabled = decision.value !== "cut";
     percent.value = decision.value === "cut" ? String(cut / 100) : decision.value === "stop" ? "100" : "0";
     row.querySelector(".scenario-amount").textContent = formatMoney(kept);
+    const spentNote = row.querySelector(".scenario-spent");
+    if (spentNote) {
+      const spent = spentThisMonth(category);
+      spentNote.textContent = `Bu ay harcanan ${formatMoney(spent)}${spent > kept + 0.005 ? ", sınır aşıldı" : ""}`;
+      spentNote.classList.toggle("over-text", spent > kept + 0.005);
+    }
   });
   byId("scenario-base").textContent = formatMoney(outcome.base);
   byId("scenario-income").textContent = formatMoney(outcome.income);
@@ -2061,7 +2087,9 @@ function refreshScenarioNumbers() {
 }
 
 function renderScenarioOverview() {
-  const scenario = currentScenario();
+  const active = activeScenario();
+  const scenario = active || currentScenario();
+  byId("overview-scenario-title").textContent = active ? "Devredeki senaryo" : "Gelir düşerse";
   if (!scenario) {
     byId("overview-scenario-name").textContent = "Senaryo yok";
     byId("overview-scenario-result").textContent = "Henüz senaryo yok";
@@ -2069,10 +2097,11 @@ function renderScenarioOverview() {
     return;
   }
   const outcome = scenarioOutcome(scenario, scenario.rules);
-  byId("overview-scenario-name").textContent = `${scenario.name}: gelir %${scenario.income_drop_bp / 100} düşer`;
-  byId("overview-scenario-result").textContent = outcome.gap < 0
-    ? `Aylık ${formatMoney(-outcome.gap)} açık`
-    : "Senaryo geliri harcamayı karşılıyor";
+  byId("overview-scenario-name").textContent = `${scenario.name}: ${scenarioDropText(scenario)}`;
+  const limit = outcome.rows.filter((row) => isSpending(row.category)).reduce((sum, row) => sum + row.kept, 0);
+  byId("overview-scenario-result").textContent = active
+    ? `Bu ay ${formatMoney(spentThisMonth())} harcandı, sınır ${formatMoney(limit)}`
+    : outcome.gap < 0 ? `Aylık ${formatMoney(-outcome.gap)} açık` : "Senaryo geliri harcamayı karşılıyor";
   const stopped = outcome.rows.filter((row) => row.cut === 10000).length;
   const cut = outcome.rows.filter((row) => row.cut > 0 && row.cut < 10000).length;
   const decisions = [stopped ? `${stopped} kategori durdurulur` : "", cut ? `${cut} kategori kısılır` : ""].filter(Boolean).join(", ");
@@ -2108,6 +2137,10 @@ function openScenarioDialog(scenario) {
   byId("scenario-dialog-title").textContent = scenario ? "Senaryo ayarları" : "Yeni senaryo";
   byId("scenario-delete").hidden = !scenario;
   byId("scenario-name").value = scenario ? scenario.name : "";
+  const who = byId("scenario-member");
+  who.replaceChildren(new Option("Aile geliri (herkes)", ""));
+  members.filter((m) => m.active || (scenario && scenario.member_id === m.id)).forEach((m) => who.add(new Option(`${m.name}: yalnız bu üyenin geliri`, String(m.id))));
+  who.value = scenario && scenario.member_id ? String(scenario.member_id) : "";
   byId("scenario-drop").value = String(scenario ? scenario.income_drop_bp / 100 : 50);
   byId("scenario-extra").value = scenario && scenario.extra_income_minor ? formatSigned(scenario.extra_income_minor / 100) : "";
   byId("scenario-note").value = scenario ? scenario.note : "";
@@ -2134,6 +2167,7 @@ async function submitScenario(event) {
   }
   const body = {
     name: byId("scenario-name").value.trim(),
+    member_id: byId("scenario-member").value ? Number(byId("scenario-member").value) : null,
     income_drop_bp: drop * 100,
     extra_income_minor: Math.round(extra * 100),
     note: byId("scenario-note").value.trim()
@@ -4497,6 +4531,25 @@ byId("scenario-new").addEventListener("click", () => {
   openScenarioDialog(null);
 });
 byId("scenario-settings").addEventListener("click", () => openScenarioDialog(currentScenario()));
+byId("scenario-activate").addEventListener("click", async () => {
+  const scenario = currentScenario();
+  if (!scenario) return;
+  const activate = !scenario.active_since;
+  try {
+    await sendSettings("PUT", "scenarios", scenario.id, { is_active: activate });
+    await loadSettings();
+    renderScenario();
+    showToast(activate ? `“${scenario.name}” devreye alındı. Genel Bakış'ta bu ayın harcaması senaryo sınırıyla gösterilir.` : "Senaryo devreden çıkarıldı.");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+// Tek üye seçilince varsayılan, o üyenin gelirinin tamamının gitmesidir.
+byId("scenario-member").addEventListener("change", (event) => {
+  const drop = byId("scenario-drop");
+  if (event.target.value && drop.value === "50") drop.value = "100";
+  else if (!event.target.value && drop.value === "100") drop.value = "50";
+});
 byId("scenario-save").addEventListener("click", saveScenarioRules);
 byId("scenario-reset").addEventListener("click", () => {
   scenarioDraft = null;

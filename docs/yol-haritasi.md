@@ -30,7 +30,7 @@ Deneme sonrası yorumlardan çıkan işler; bu sırayla yapılır, sonra listede
 | G5 | Yatırımlar | Varlık eklerken ilk alım (adet, fiyat, komisyon); bağlı hesabın anlatımı; fiyat kodu kontrolü; fiyat alma hatası giderildi | Hazır |
 | G6 | Yıllık Plan | Yıl seçme; oranlar yıla özel | Hazır |
 | G7 | Aile ve Hesaplar | Hesaplar türe göre gruplu; eksi bakiye kırmızı | Hazır |
-| G8 | Senaryolar | Kişi bazında gelir kaybı; senaryo devrede işareti | Sırada |
+| G8 | Senaryolar | Kişi bazında gelir kaybı; senaryo devrede işareti | Hazır |
 
 G1 ve G2 için varsayımlar: temel ihtiyaçlar (kira, mutfak, fatura) aile harcaması sayılır ve herkes görür, işlem bazında değiştirilebilir; gelirler herkese açıktır; yönetici de başkasının kişisel satırlarını görmez. PIN isteğe bağlıdır; biri belirleyince herkesten giriş istenir. Birikim, yatırım, hedef ve kartlar başkasına yalnız sahibi isterse görünür. Gizlilik uygulama içindir: bilgisayardaki veritabanı ve yedekleri açabilen her şeyi okur.
 

@@ -42,7 +42,7 @@ EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
 DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "year_rates", "member_shares", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries")
-APP_VERSION = "1.9.0"
+APP_VERSION = "1.10.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -1030,7 +1030,16 @@ def validate_scenario(connection: sqlite3.Connection, payload: object, current: 
         "income_drop_bp": clean_int(get("income_drop_bp", 5000), "Gelir düşüşü", 0, 10000),
         "extra_income_minor": clean_int(get("extra_income_minor", 0), "Ek gelir", 0, MAX_AMOUNT_MINOR),
         "note": note.strip(),
+        # Boşsa düşüş bütün aile gelirine, doluysa yalnız o üyenin gelirine uygulanır.
+        "member_id": optional_ref(connection, "members", get("member_id"), "Üye", current["member_id"] if current is not None else None),
+        "active_since": current["active_since"] if current is not None else None,
     }
+    if "is_active" in payload:
+        if payload["is_active"] not in (True, False):
+            raise ApiError(400, "is_active alanı true/false olmalıdır")
+        values["active_since"] = (values["active_since"] or date.today().isoformat()) if payload["is_active"] else None
+        if payload["is_active"]:  # aynı anda tek senaryo devrede olur
+            connection.execute("UPDATE scenarios SET active_since = NULL WHERE id IS NOT ?", (current["id"] if current is not None else None,))
     rules = payload.get("rules")
     if rules is None and current is None:
         rules = []
@@ -1920,7 +1929,7 @@ RESOURCES = {
     "members": ("members", validate_member,
                 "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"
                 " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id) + (SELECT COUNT(*) FROM assets WHERE owner_member_id = :id)"
-                " + (SELECT COUNT(*) FROM goals WHERE member_id = :id)"),
+                " + (SELECT COUNT(*) FROM goals WHERE member_id = :id) + (SELECT COUNT(*) FROM scenarios WHERE member_id = :id)"),
     "accounts": ("accounts", validate_account,
                  "SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id)"
                  " + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR target_account_id = :id)"

@@ -342,6 +342,14 @@ def seed_investments(seeder: Seeder) -> None:
                                   "amount_minor": tl(900), "fee_minor": 0})
 
 
+def seed_scenario(seeder: Seeder) -> None:
+    """Tek üyenin gelirini kaybettiği örnek senaryo (devrede değil)."""
+    cuts = {"Tatil ve Eğlence": 10000, "Yatırım": 10000, "Özel Hedefler": 10000, "Dışarda Yemek": 5000, "Hobi/Spor Aktiviteleri": 5000}
+    seeder.add("scenarios", {"name": "Mert işsiz kalırsa", "member_id": seeder.members["Mert"], "income_drop_bp": 10000,
+                             "extra_income_minor": tl(18000), "note": "Örnek: işsizlik ödeneği ek gelir olarak yazıldı",
+                             "rules": [{"category_id": seeder.categories[name], "cut_bp": cut} for name, cut in cuts.items()]})
+
+
 def seed_family_demo(today: date | None = None) -> int:
     """İki kişilik örnek aile: ortak hesap, kartlar, birikim, tekrar eden ödemeler, yatırımlar.
     Yalnız boş veritabanına ekler; eklenen işlem sayısını döner."""
@@ -365,6 +373,7 @@ def seed_family_demo(today: date | None = None) -> int:
         seed_recurring(seeder)
         seed_investments(seeder)
         seed_goals(seeder)
+        seed_scenario(seeder)
         # Mert spor harcamalarının satırlarını açar; Elif yalnız kategori toplamlarını paylaşır.
         connection.execute("UPDATE members SET share_details = 'categories' WHERE id = ?", (seeder.members["Mert"],))
         connection.execute("INSERT INTO member_shares (member_id, category_id) VALUES (?, ?)",

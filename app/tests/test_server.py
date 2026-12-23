@@ -1155,6 +1155,29 @@ class TransactionApiTests(unittest.TestCase):
         balance = next(a for a in settings["accounts"] if a["id"] == account["id"])["balance_minor"]
         self.assertEqual(balance, 1_000_000 - 250_500)
 
+    def test_member_scenario_and_active_flag(self) -> None:
+        settings = lambda: self.json_request("GET", "/api/settings")[1]
+        elif_ = next(m for m in settings()["members"] if m["name"] == "Elif")
+        status, mine = self.json_request("POST", "/api/scenarios", {"name": "Elif işsiz", "member_id": elif_["id"], "income_drop_bp": 10000, "is_active": True})
+        self.assertEqual(status, 201, mine)
+        status, family = self.json_request("POST", "/api/scenarios", {"name": "Herkes"})
+        self.assertEqual(status, 201, family)
+        by_name = lambda: {s["name"]: s for s in settings()["scenarios"]}
+        self.assertEqual((by_name()["Elif işsiz"]["member_id"], bool(by_name()["Elif işsiz"]["active_since"])), (elif_["id"], True))
+        self.assertEqual((by_name()["Herkes"]["member_id"], by_name()["Herkes"]["active_since"]), (None, None))
+        # Aynı anda tek senaryo devrede olur; kural kaydetmek durumu değiştirmez.
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{family['id']}", {"is_active": True})[0], 200)
+        self.assertEqual([name for name, s in by_name().items() if s["active_since"]], ["Herkes"])
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{family['id']}", {"rules": []})[0], 200)
+        self.assertTrue(by_name()["Herkes"]["active_since"])
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{family['id']}", {"is_active": False})[0], 200)
+        self.assertEqual([s for s in by_name().values() if s["active_since"]], [])
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{family['id']}", {"is_active": "evet"})[0], 400)
+        # Senaryosu olan üye silinmez, pasifleştirilir; senaryo ona bağlı kalır.
+        status, removed = self.json_request("DELETE", f"/api/members/{elif_['id']}")
+        self.assertEqual((status, removed.get("deactivated")), (200, True), removed)
+        self.assertEqual(by_name()["Elif işsiz"]["member_id"], elif_["id"])
+
     def test_rates_apply_from_their_year(self) -> None:
         settings = lambda: self.json_request("GET", "/api/settings")[1]
         category = next(c for c in settings()["categories"] if c["name"] == "Mutfak")

@@ -1,5 +1,13 @@
 # Değişiklik geçmişi
 
+## 1.10.0 (23 Aralık 2026)
+
+Şema sürümü 21.
+
+- Senaryoda "kimin geliri düşer" seçimi: bütün aile ya da tek üye (örn. yalnız o üyenin maaşı gider)
+- Senaryoyu devreye alma ve çıkarma; devredeyken Genel Bakış bu ay harcananı senaryo sınırıyla, Senaryolar sayfası kategori kategori gösterir
+- Örnek ailede tek üyelik ikinci bir senaryo
+
 ## 1.9.0 (23 Aralık 2026)
 
 - Aile ve Hesaplar'da hesaplar ve kartlar türe göre gruplu, her grubun toplamıyla

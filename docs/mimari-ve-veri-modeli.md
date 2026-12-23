@@ -35,11 +35,12 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 6)
+## Uygulanan veri modeli (şema sürümü 7)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
 | `members` | ad, düzenli aylık gelir (kuruş), etkin | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
+| `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
 | `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart ödeme günü, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |
 | `categories` | ad, grup, davranış (expense, donation, reserve, investment_allocation, personal_goal, income), oran (baz puan), sıra, etkin | Gider/bağış dışındaki tahsisler kalan bütçeye girmez; etkin oranların toplamı %100'ü aşamaz |
 | `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id`, `recurring_id` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir |
@@ -47,7 +48,9 @@ Aile Bütçesi/
 | `year_closings` | yıl, kapanış zamanı, gerçekleşen gelir, harcama ve bağış tahsisi, harcanan, kalan, aktarılan, hedef kategori | Kalan = Σ(yılın geliri × oran − harcama), aşımlar dahil. Pozitifse sonraki yılın genel yatırım tahsisine ("Yatırım") eklenir; bütçe kaydıdır, hesaplar arasında para taşımaz. Kapalı yıla işlem eklenemez, düzenlenemez, silinemez; yıl yeniden açılabilir (sonraki yıl kapalıysa önce o açılır) |
 | `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
 
-Kayıtlarda kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir; pasif kayıt yeni işlemde seçilemez ama geçmiş işlemlerde kalır. API: `GET /api/settings`, `POST /api/{members|accounts|categories|recurring}`, `PUT` ve `DELETE /api/{...}/{id}`, `POST /api/recurring/{id}/post` ve `/skip`. `POST /api/transactions` gövdesinde `repeat` verilirse işlemle birlikte kural da oluşur. Yıl sonu: `GET /api/years/{yıl}/close` özet, `POST` kapatır (en erken o yılın 31 Aralık'ında), `DELETE` yeniden açar.
+Kayıtlarda kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir; pasif kayıt yeni işlemde seçilemez ama geçmiş işlemlerde kalır. API: `GET /api/settings`, `POST /api/{members|accounts|categories|recurring}`, `PUT` ve `DELETE /api/{...}/{id}`, `POST /api/recurring/{id}/post` ve `/skip`. `POST /api/transactions` gövdesinde `repeat` verilirse işlemle birlikte kural da oluşur. Üye gelirinde `income_from` (geçerli olduğu ay) ve `remove_income_from` (yanlış ayı kaldırma) kullanılır. Yıl sonu: `GET /api/years/{yıl}/close` özet, `POST` kapatır (en erken o yılın 31 Aralık'ında), `DELETE` yeniden açar.
+
+Aylık kategori hedefleri: içinde bulunulan ve gelecek aylarda her üyenin maaşı girildiyse girilen, girilmediyse beklenen tutar; geçmiş aylarda gelir girildiyse yalnız girilenler, hiç girilmediyse beklenen gelir. Ek gelirler her durumda eklenir. Yıllık plan, 12 ayın beklenen gelirinin toplamıdır.
 
 Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `Sec-Fetch-Site` farklıysa) 403 ile reddedilir.
 

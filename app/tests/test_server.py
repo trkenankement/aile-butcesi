@@ -552,6 +552,73 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(server.backup_files(), [])
 
+    def test_member_income_history_by_month(self) -> None:
+        this_month = date.today().strftime("%Y-%m")
+        next_year = f"{date.today().year + 1}-01"
+        status, created = self.json_request("POST", "/api/members", {"name": "Deniz", "monthly_income_minor": 3_000_000})
+        self.assertEqual(status, 201)
+        history = lambda: [(r["effective_month"], r["monthly_income_minor"]) for r in self.json_request("GET", "/api/settings")[1]["member_incomes"] if r["member_id"] == created["id"]]
+        member = lambda: next(m for m in self.json_request("GET", "/api/settings")[1]["members"] if m["id"] == created["id"])
+        self.assertEqual(history(), [("2000-01", 3_000_000)])
+        # Gelecek aydan geçerli zam bugünkü geliri değiştirmez.
+        self.assertEqual(self.json_request("PUT", f"/api/members/{created['id']}", {"monthly_income_minor": 3_600_000, "income_from": next_year})[0], 200)
+        self.assertEqual(history(), [("2000-01", 3_000_000), (next_year, 3_600_000)])
+        self.assertEqual(member()["monthly_income_minor"], 3_000_000)
+        # Varsayılan geçerlilik bu ay; ad değişikliği gelir geçmişine dokunmaz.
+        self.assertEqual(self.json_request("PUT", f"/api/members/{created['id']}", {"monthly_income_minor": 3_200_000})[0], 200)
+        self.assertEqual(member()["monthly_income_minor"], 3_200_000)
+        self.assertIn((this_month, 3_200_000), history())
+        self.assertEqual(self.json_request("PUT", f"/api/members/{created['id']}", {"name": "Deniz K."})[0], 200)
+        self.assertEqual(len(history()), 3)
+        for bad in ("2026-13", "26-01", "1999-12", 202601):
+            self.assertEqual(self.json_request("PUT", f"/api/members/{created['id']}", {"monthly_income_minor": 1, "income_from": bad})[0], 400, bad)
+        # Kullanılmamış üye silinince gelir geçmişi de silinir.
+        self.assertIn("deleted_id", self.json_request("DELETE", f"/api/members/{created['id']}")[1])
+        self.assertEqual(history(), [])
+
+    def test_restore_of_older_export_seeds_income_history(self) -> None:
+        seed_demo_data.seed_demo_data()
+        data = json.loads(self.request("GET", "/api/export")[1])
+        data["schema_version"] = 6
+        data["tables"].pop("member_incomes")
+        status, body = self.request("POST", "/api/restore", data)
+        self.assertEqual(status, 200, body)
+        incomes = self.json_request("GET", "/api/settings")[1]["member_incomes"]
+        self.assertEqual(sorted((r["effective_month"], r["monthly_income_minor"]) for r in incomes), [("2000-01", 4750000), ("2000-01", 5300000)])
+
+    def test_member_income_edge_cases(self) -> None:
+        settings = self.json_request("GET", "/api/settings")[1]
+        elif_ = next(m for m in settings["members"] if m["name"] == "Elif")
+        # Doğrudan eklenmiş (geçmişi olmayan) üyede ad değişikliği geliri sıfırlamaz.
+        self.assertEqual(self.json_request("PUT", f"/api/members/{elif_['id']}", {"name": "Elif A."})[0], 200)
+        after = next(m for m in self.json_request("GET", "/api/settings")[1]["members"] if m["id"] == elif_["id"])
+        self.assertEqual(after["monthly_income_minor"], 4750000)
+        history = lambda: [(r["effective_month"], r["monthly_income_minor"]) for r in self.json_request("GET", "/api/settings")[1]["member_incomes"] if r["member_id"] == elif_["id"]]
+        self.assertEqual(history(), [("2000-01", 4750000)])
+        # Yanlış ay kaldırılabilir, başlangıç kaldırılamaz.
+        self.json_request("PUT", f"/api/members/{elif_['id']}", {"monthly_income_minor": 5000000, "income_from": "2030-05"})
+        self.assertEqual(self.json_request("PUT", f"/api/members/{elif_['id']}", {"remove_income_from": "2030-05"})[0], 200)
+        self.assertEqual(history(), [("2000-01", 4750000)])
+        self.assertEqual(self.json_request("PUT", f"/api/members/{elif_['id']}", {"remove_income_from": "2000-01"})[0], 400)
+        self.assertEqual(self.json_request("PUT", f"/api/members/{elif_['id']}", {"remove_income_from": "2030-06"})[0], 404)
+        # Pasifleştirme sonraki aydan 0 yazar; geri etkinleştirme bunu geri alır.
+        this_month = date.today().strftime("%Y-%m")
+        following = server.next_month(this_month)
+        self.json_request("PUT", f"/api/members/{elif_['id']}", {"active": False})
+        self.assertEqual(history(), [("2000-01", 4750000), (following, 0)])
+        self.json_request("PUT", f"/api/members/{elif_['id']}", {"active": True})
+        self.assertNotIn((following, 0), history())
+        self.assertEqual(next(m for m in self.json_request("GET", "/api/settings")[1]["members"] if m["id"] == elif_["id"])["monthly_income_minor"], 4750000)
+        self.assertEqual(server.next_month("2026-12"), "2027-01")
+        self.assertEqual(server.next_month("2026-03"), "2026-04")
+        # Geri yüklenen dosyada gelir geçmişi boşsa üyelerin gelirinden başlatılır.
+        data = json.loads(self.request("GET", "/api/export")[1])
+        data["tables"]["member_incomes"] = []
+        self.assertEqual(self.request("POST", "/api/restore", data)[0], 200)
+        self.assertEqual(len(self.json_request("GET", "/api/settings")[1]["member_incomes"]), 2)
+        data["tables"]["member_incomes"] = [{"member_id": elif_["id"], "effective_month": "2026-15", "monthly_income_minor": 1}]
+        self.assertEqual(self.request("POST", "/api/restore", data)[0], 400)
+
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()
         self.assertEqual(count, 26)

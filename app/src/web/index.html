@@ -76,7 +76,7 @@
         <div class="content-grid">
           <section class="panel budget-panel">
             <div class="panel-heading">
-              <div><h2>Aylık kategori bütçeleri</h2><p>Gelir oranlarına göre tahsis · demo oranlar · tüm kategoriler</p></div>
+              <div><h2>Aylık kategori bütçeleri</h2><p id="budget-note">Gelir oranlarına göre tahsis</p></div>
               <button type="button" class="text-button" data-go="plan">Yıllık planı gör <span aria-hidden="true">→</span></button>
             </div>
             <div class="budget-legend"><span><i class="legend-dot planned"></i> Tahsis</span><span><i class="legend-dot spent"></i> Harcama</span><span>₺</span></div>
@@ -90,6 +90,7 @@
               <div id="due-list"></div>
               <p id="due-empty" class="pool-note">Önümüzdeki 7 günde vadesi gelen düzenli işlem yok.</p>
             </section>
+            <section class="panel income-panel"><div class="panel-heading"><div><h2>Gelir kontrolü</h2><p>Üyelerin beklenen düzenli geliri ve bu ay girilen</p></div></div><div id="income-rows" class="income-list"></div><p id="income-empty" class="body-copy" hidden>Henüz üye yok.</p></section>
             <section class="panel balance-panel">
               <div class="panel-heading"><div><h2>Hesap bakiyeleri</h2><p id="balance-date"></p></div><button type="button" class="text-button" data-go="members">Hesaplar <span aria-hidden="true">→</span></button></div>
               <div id="balance-list"></div>
@@ -128,7 +129,7 @@
       <section class="page" id="page-plan">
         <div class="page-heading"><div><p class="eyebrow">YILLIK BÜTÇE</p><h1 id="plan-title">Yıllık plan</h1><p class="subtitle">Yıllık gelir tahmini kategorilere yüzdelerle dağıtılır, aylık hedef eşit bölünür.</p></div><button type="button" class="button button-secondary" id="category-note">＋ Kategori ekle</button></div>
         <div class="metric-grid compact-grid">
-          <article class="metric-card"><p class="metric-label">Beklenen yıllık gelir</p><strong class="metric-value" id="annual-income">—</strong><div class="metric-foot">Aylık düzenli gelir × 12 · <span id="plan-source"></span></div></article>
+          <article class="metric-card"><p class="metric-label">Beklenen yıllık gelir</p><strong class="metric-value" id="annual-income">—</strong><div class="metric-foot">12 ayın beklenen düzenli geliri · <span id="plan-source"></span></div></article>
           <article class="metric-card"><p class="metric-label">Kategori dağılımı</p><strong class="metric-value" id="rate-total">—</strong><div class="metric-foot" id="rate-note">Oran toplamı</div></article>
           <article class="metric-card"><p class="metric-label">Aylık planlanan tahsis</p><strong class="metric-value" id="monthly-allocation">—</strong><div class="metric-foot">Ek gelir hariç temel plan</div></article>
         </div>
@@ -191,6 +192,8 @@
       <label>Ad<input id="settings-name" name="name" maxlength="40" required></label>
       <div data-kind="members">
         <label>Düzenli aylık gelir (TL)<input id="settings-income" name="income" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 47.500,00"></label>
+        <label id="settings-income-from-field">Bu gelir hangi aydan geçerli<input id="settings-income-from" name="income_from" type="month" min="2000-01" max="2100-12"></label>
+        <div class="income-history" id="settings-income-history" hidden></div>
       </div>
       <div data-kind="accounts">
         <div class="form-row">

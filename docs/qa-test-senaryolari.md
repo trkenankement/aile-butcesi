@@ -1,5 +1,24 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 7: beklenen ve gerçekleşen gelir
+
+Gerçek Chrome'da üyeler ekrandan eklendi, gelecek yıl için zam girildi, maaşlar eksik ve tam girildi: 31 kontrol, 0 hata. Önceki turların uçtan uca denetimi yeni kurala göre güncellendi (beklenen gelir ayrıca hesaplanıyor) ve iki veri setinde yeniden çalıştırıldı: 1.310 kontrol, 0 hata. Kod incelemesinde çıkan 9 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| INC-01 | Gelir girilmemiş ayda hedefler beklenen gelire göre hesaplanır ve not bunu söyler | Geçti |
+| INC-02 | Maaştan önce küçük bir ek gelir girilince hedefler küçülmez (girilmeyen maaş için beklenen tutar kullanılır) | Geçti |
+| INC-03 | "Gelir kontrolü" üye bazında Tam / eksik / fazla / Girilmedi / Bekleniyor gösterir; ek gelir ayrı yazılır | Geçti |
+| INC-04 | Gelir kartı düzenli geliri beklenenle karşılaştırır | Geçti |
+| INC-05 | Gelecek aydan geçerli zam bugünkü geliri değiştirmez; zam ayında ve sonraki yıl planında kullanılır | Geçti |
+| INC-06 | Yalnız ad değişikliği gelir geçmişine kayıt eklemez, geliri sıfırlamaz | Geçti |
+| INC-07 | Yanlış girilen gelir ayı pencereden kaldırılır; başlangıç kaldırılamaz | Geçti |
+| INC-08 | Pasifleştirilen üye geçmiş ayların ve bu yılın planında kalır, sonraki aylarda düşer | Geçti |
+| INC-09 | Gelir geçmişi olmayan ya da boş gelen geri yükleme dosyası üyelerin gelirinden başlatılır; geçersiz ay reddedilir | Geçti |
+| MIG-06 | Şema 0 veritabanı şema 7'ye taşınır, 26 kayıt korunur | Geçti |
+
+Birim testleri 31/31, Python 3.11, 3.12 ve 3.13'te.
+
 ## 23 Aralık 2026 turu 6: yıl kapanışı
 
 2025 yılı için 12 ay maaş, ek gelir, kira, market, aşan bir tatil ve burs girilen veriyle gerçek Chrome'da: 30 kontrol, 0 hata. Önceki turların betikleri (iki veri seti ve yedek akışı) bu dalda yeniden çalıştırıldı. Kod incelemesinde çıkan 8 bulgu düzeltildi.

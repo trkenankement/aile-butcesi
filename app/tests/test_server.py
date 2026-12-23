@@ -879,6 +879,68 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True})
         self.assertEqual(self.json_request("PUT", "/api/household", {"owner_name": "Kenan"})[0], 200)
 
+    def test_year_report(self) -> None:
+        settings = self.json_request("GET", "/api/settings")[1]
+        cat = {c["name"]: c["id"] for c in settings["categories"]}
+        a = self.json_request("POST", "/api/members", {"name": "Ece"})[1]["id"]
+        b = self.json_request("POST", "/api/members", {"name": "Can"})[1]["id"]
+        acc = self.json_request("POST", "/api/accounts", {"name": "Banka", "kind": "banka"})[1]["id"]
+        def tx(title, day, kind, amount, member, category, **extra):
+            status, body = self.json_request("POST", "/api/transactions", {"title": title, "transaction_date": day, "transaction_type": kind,
+                                                                          "amount_minor": amount, "member_id": member, "account_id": acc, "category_id": category, **extra})
+            self.assertIn(status, (200, 201), body)
+            return body
+        tx("Maaş", "2025-01-05", "income", 1_000_000, a, cat["Düzenli gelir"])
+        tx("Maaş", "2025-02-05", "income", 1_000_000, a, cat["Düzenli gelir"])
+        tx("Prim", "2025-02-20", "income", 200_000, b, cat["Ek gelir"])
+        market = tx("Market", "2025-01-10", "expense", 150_000, a, cat["Mutfak"])
+        tx("Kira", "2025-02-01", "expense", 400_000, b, cat["Kira ve Aidat"])
+        tx("Market iadesi", "2025-02-11", "refund", 30_000, a, cat["Mutfak"], refund_of=market["id"])
+        tx("Eski market", "2024-12-10", "expense", 90_000, a, cat["Mutfak"])
+        tx("Eski maaş", "2024-12-05", "income", 800_000, a, cat["Düzenli gelir"])
+        self.json_request("POST", "/api/transactions", {"title": "Aktarım", "transaction_date": "2025-03-01", "transaction_type": "transfer", "amount_minor": 5000,
+                                                        "member_id": a, "account_id": acc, "target_account_id": self.json_request("POST", "/api/accounts", {"name": "Nakit", "kind": "nakit"})[1]["id"]})
+        asset = self.json_request("POST", "/api/assets", {"name": "Fon", "asset_type": "fon"})[1]["id"]
+        self.json_request("POST", "/api/trades", {"asset_id": asset, "trade_type": "buy", "trade_date": "2025-03-02", "quantity_micro": 2_000_000, "price_minor": 10_000, "fee_minor": 100})
+        status, report = self.json_request("GET", "/api/reports/2025")
+        self.assertEqual(status, 200, report)
+        self.assertEqual((report["income_minor"], report["expense_minor"], report["net_minor"]), (2_200_000, 520_000, 1_680_000))
+        self.assertEqual([m["income_minor"] for m in report["months"][:3]], [1_000_000, 1_200_000, 0])
+        self.assertEqual([m["expense_minor"] for m in report["months"][:3]], [150_000, 370_000, 0])
+        mutfak = next(c for c in report["categories"] if c["name"] == "Mutfak")
+        self.assertEqual((mutfak["spent_minor"], mutfak["months"][:2], mutfak["previous_minor"]), (120_000, [150_000, -30_000], 90_000))
+        self.assertEqual(mutfak["planned_minor"], round(2_200_000 * mutfak["rate_bp"] / 10000))
+        self.assertEqual((report["previous_income_minor"], report["previous_expense_minor"]), (800_000, 90_000))
+        self.assertEqual({m["name"]: (m["income_minor"], m["expense_minor"]) for m in report["members"]}, {"Ece": (2_000_000, 120_000), "Can": (200_000, 400_000)})
+        self.assertEqual([t["title"] for t in report["top_expenses"]], ["Kira", "Market"])
+        self.assertEqual(report["investments"]["buy_minor"], 20_100)
+        self.assertIn(2024, report["years"])
+        self.assertIn(2025, report["years"])
+        status, body = self.request("GET", "/api/reports/2025.csv")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8-sig")
+        self.assertIn("Mutfak;Temel İhtiyaçlar;1500,00;-300,00;", text)
+        self.assertIn("Gider toplamı", text)
+        # Tamamen iade edilen harcama en büyükler listesine girmez; sıralama net tutara göre.
+        tv = tx("Televizyon", "2025-04-01", "expense", 900_000, a, cat["Ev İçi Diğer Giderler"])
+        tx("TV iadesi", "2025-04-03", "refund", 900_000, a, cat["Ev İçi Diğer Giderler"], refund_of=tv["id"])
+        self.assertNotIn("Televizyon", [t["title"] for t in self.json_request("GET", "/api/reports/2025")[1]["top_expenses"]])
+        # Davranışı sonradan değişen kategorinin harcaması "Diğer" satırında; satırlar toplamı gider toplamına eşit.
+        odd = self.json_request("POST", "/api/categories", {"name": "Okul; servis \"A\"", "group_name": "=Eğitim", "rate_bp": 0})[1]["id"]
+        tx("Servis", "2025-05-01", "expense", 70_000, b, odd)
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{odd}", {"behavior": "reserve"})[0], 200)
+        report = self.json_request("GET", "/api/reports/2025")[1]
+        self.assertEqual(sum(c["spent_minor"] for c in report["categories"]), report["expense_minor"])
+        self.assertIn("Diğer / kategorisiz", [c["name"] for c in report["categories"]])
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{odd}", {"behavior": "expense"})[0], 200)
+        import csv as csv_module, io as io_module
+        rows = list(csv_module.reader(io_module.StringIO(self.request("GET", "/api/reports/2025.csv")[1].decode("utf-8-sig")), delimiter=";"))
+        odd_row = next(r for r in rows if r[0].startswith("Okul"))
+        self.assertEqual((odd_row[0], odd_row[1], odd_row[6]), ('Okul; servis "A"', "'=Eğitim", "700,00"))
+        self.assertTrue(all(len(r) == len(rows[0]) for r in rows))
+        self.assertEqual(self.request("GET", "/api/reports/1999")[0], 400)
+        self.assertEqual(self.request("GET", "/api/reports/20x5")[0], 404)
+
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()
         self.assertEqual(count, 26)

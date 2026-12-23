@@ -64,6 +64,28 @@ button.demo-badge { cursor: pointer; font-family: inherit; }
 .transaction-dialog .setup-row label { margin-bottom: 4px; }
 .setup-existing, .setup-summary { margin: 0 0 10px; padding: 0; list-style: none; }
 .setup-existing li, .setup-summary li { padding: 6px 9px; margin-bottom: 4px; background: #f6f8f6; border-radius: 7px; color: #4d5a51; font-size: 12px; }
+.chart-legend { display: flex; gap: 14px; font-size: 12px; color: #4d5a51; }
+.chart-legend span { display: flex; align-items: center; gap: 6px; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.swatch.income, .bar-income { background: #257de0; fill: #257de0; }
+.swatch.expense, .bar-expense { background: #f47230; fill: #f47230; }
+.report-chart { position: relative; }
+.report-chart svg { width: 100%; height: auto; display: block; }
+.chart-grid { stroke: #eef1ee; stroke-width: 1; }
+.chart-axis { stroke: #c9d1cb; stroke-width: 1; }
+.chart-label { fill: #5f6a63; font-size: 11px; }
+.chart-hit { fill: transparent; cursor: default; }
+.chart-hit:hover { fill: #1d29240a; }
+#page-reports .panel { position: relative; }
+.chart-tooltip { position: absolute; z-index: 3; pointer-events: none; display: grid; gap: 2px; min-width: 150px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px #1d292420; font-size: 12px; color: #33403a; }
+.report-details { margin-top: 10px; }
+.report-details summary { cursor: pointer; color: var(--green-dark); font-size: 12px; font-weight: 700; }
+.report-grid table { min-width: 0; }
+.report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.report-top { margin: 0; padding: 0; list-style: none; }
+.report-top li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 2px; border-bottom: 1px solid #f0f2f0; font-size: 12px; }
+.report-top li span small { display: block; color: var(--muted); margin-top: 3px; }
+.report-table .budget-group { display: block; }
 .demo-badge { font-size: 12px; color: #7c6b3f; background: #faf4e5; border: 1px solid #f0e5c7; padding: 7px 10px; border-radius: 20px; }
 .demo-badge span { display: inline-block; width: 6px; height: 6px; background: #d29b31; border-radius: 50%; margin: 0 5px 1px 0; }
 .button { border: 1px solid transparent; border-radius: 8px; padding: 10px 14px; font-size: 11px; font-weight: 700; transition: .15s; }
@@ -230,6 +252,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .topbar { height: 56px; }
   .breadcrumbs { font-size: 12px; }
   .demo-badge:not(button) { display: none; }
+  .report-grid { grid-template-columns: minmax(0, 1fr); }
   .top-actions { gap: 0; }
   .topbar .button { padding: 8px 10px; font-size: 12px; }
   .page { padding-top: 22px; }

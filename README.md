@@ -18,6 +18,8 @@ python app/src/server/demo.py
 
 `http://127.0.0.1:8766` adresinde ortak ev hesabı, iki kredi kartı, taksitli alışverişler, birikim hesapları ve hedefleri, tekrar eden ödemeler ve yatırımları olan örnek bir aile açılır. Tarihler bugüne göre üretilir; adlar, tutarlar ve fiyatlar uydurmadır. Kayıtlar `local-data/deneme/` klasöründe durur. Baştan kurmak için sunucuyu durdurup `--yenile` ekleyin.
 
+Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyasına çift tıklayın; tarayıcı kendiliğinden açılır.
+
 ## Neler var
 
 - **Genel Bakış:** ayın bütçesi, kalan tutar, harcama akışı grafiği (bu ay, geçen ay, bütçe), kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.

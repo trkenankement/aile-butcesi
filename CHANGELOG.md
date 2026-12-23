@@ -11,7 +11,7 @@
 - Aile Kasası: katkılar, beklenen tutar, kasadan çıkanlar, altı aylık döküm
 - Birikim hedefleri
 - Benim Sayfam: kişi bazında gelir, harcama, kasaya katkı, varlıklar, kartlar, hedefler
-- Dolu deneme verisi: `python app/src/server/demo.py`
+- Dolu deneme verisi: `python app/src/server/demo.py`; Windows'ta `DENE.bat` dosyasına çift tıklamak yeterli
 
 ## 1.2.0 (23 Aralık 2026)
 

@@ -2,11 +2,14 @@
 
     python app/src/server/demo.py            örnek aileyi ilk seferde kurar, sunucuyu açar
     python app/src/server/demo.py --yenile   deneme verisini silip bugüne göre yeniden kurar
+    python app/src/server/demo.py --ac       sunucu açılınca tarayıcıyı da açar
 """
 from __future__ import annotations
 
 import os
 import sys
+import threading
+import webbrowser
 from pathlib import Path
 
 DEMO_DIR = Path(__file__).resolve().parents[3] / "local-data" / "deneme"
@@ -30,6 +33,9 @@ def main() -> None:
         print("Deneme klasöründe kayıt var; olduğu gibi açılıyor. Baştan kurmak için --yenile ekleyin.")
     else:
         print(f"Örnek aile kuruldu: {count} uydurma işlem.")
+    if "--ac" in sys.argv[1:]:
+        # Sunucu dinlemeye başlayana kadar kısa bir pay bırakılır.
+        threading.Timer(1.5, webbrowser.open, [f"http://{server.HOST}:{server.PORT}"]).start()
     server.run()
 
 

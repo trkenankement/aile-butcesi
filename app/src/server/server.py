@@ -27,7 +27,7 @@ MAX_RESTORE_BYTES = 50 * 1024 * 1024
 EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
 DATA_TABLES = ("members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates",
-               "assets", "investment_trades", "asset_prices", "fx_rates")
+               "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules")
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -267,6 +267,8 @@ def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connecti
             if not has_data_tables(work):
                 raise ApiError(400, "Bu veritabanında Aile Bütçesi kayıtları yok")
             apply_migrations(work)
+        # Senaryo kuralı yalnız harcama kategorilerine ait olabilir; elle düzenlenmiş dosyadaki gelir kuralları atılır.
+        work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")
         check_restored(work)
     except sqlite3.DatabaseError:
         work.close()
@@ -650,6 +652,9 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
         ).fetchone()[0]
         if others + rate > 10000:
             raise ApiError(400, f"Oranların toplamı %100'ü aşamaz (şu an diğerleri %{others / 100:g})")
+    if behavior == "income" and current is not None:
+        # Gelire çevrilen kategori senaryolarda yer almaz.
+        connection.execute("DELETE FROM scenario_rules WHERE category_id = ?", (current["id"],))
     sort_order = payload.get("sort_order", current["sort_order"] if current else None)
     if sort_order is None:
         sort_order = connection.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM categories WHERE behavior <> 'income'").fetchone()[0]
@@ -662,6 +667,54 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
         "sort_order": sort_order,
         "active": active,
     }
+
+
+def validate_scenario(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    """Senaryo ve kategori kesintileri. rules verilirse senaryonun tüm kuralları onunla değiştirilir."""
+    payload = require_object(payload)
+    get = lambda field, default=None: payload.get(field, current[field] if current is not None else default)
+    name = clean_name(get("name"), "Senaryo adı")
+    for other in connection.execute("SELECT id, name FROM scenarios WHERE id IS NOT ?", (current["id"] if current is not None else None,)):
+        if turkish_fold(other["name"]) == turkish_fold(name):
+            raise ApiError(409, "Bu adla bir senaryo zaten var")
+    note = get("note", "")
+    note = "" if note is None else note
+    if not isinstance(note, str):
+        raise ApiError(400, "Not metin olmalıdır")
+    if len(note.strip()) > 200:
+        raise ApiError(400, "Not en fazla 200 karakter olmalıdır")
+    values: dict[str, object] = {
+        "name": name,
+        "income_drop_bp": clean_int(get("income_drop_bp", 5000), "Gelir düşüşü", 0, 10000),
+        "extra_income_minor": clean_int(get("extra_income_minor", 0), "Ek gelir", 0, MAX_AMOUNT_MINOR),
+        "note": note.strip(),
+    }
+    rules = payload.get("rules")
+    if rules is None and current is None:
+        rules = []
+    if rules is not None:
+        if not isinstance(rules, list) or len(rules) > 500:
+            raise ApiError(400, "rules liste olmalıdır")
+        clean: dict[int, int] = {}
+        for rule in rules:
+            if not isinstance(rule, dict):
+                raise ApiError(400, "Her kural nesne olmalıdır")
+            category_id = rule.get("category_id")
+            category = connection.execute("SELECT behavior FROM categories WHERE id = ?", (category_id,)).fetchone() \
+                if isinstance(category_id, int) and not isinstance(category_id, bool) else None
+            if category is None or category["behavior"] == "income":
+                raise ApiError(400, "Kuraldaki kategori bulunamadı")
+            if category_id in clean:
+                raise ApiError(400, "Bir kategori için tek kural girilebilir")
+            clean[category_id] = clean_int(rule.get("cut_bp"), "Kesinti", 0, 10000)
+        values["_rules"] = {key: value for key, value in clean.items() if value}
+    return values
+
+
+def save_scenario_rules(connection: sqlite3.Connection, scenario_id: int, rules: dict[int, int]) -> None:
+    connection.execute("DELETE FROM scenario_rules WHERE scenario_id = ?", (scenario_id,))
+    connection.executemany("INSERT INTO scenario_rules (scenario_id, category_id, cut_bp) VALUES (?, ?, ?)",
+                           [(scenario_id, category_id, cut) for category_id, cut in rules.items()])
 
 
 # Ayar kaynakları: tablo, doğrulayıcı ve kullanımda olup olmadığını soran sorgu.
@@ -1043,6 +1096,7 @@ RESOURCES = {
     "assets": ("assets", validate_asset,
                "SELECT (SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id) + (SELECT COUNT(*) FROM asset_prices WHERE asset_id = :id)"),
     "trades": ("investment_trades", validate_trade, "SELECT 0"),
+    "scenarios": ("scenarios", validate_scenario, "SELECT 0"),
 }
 
 
@@ -1072,7 +1126,8 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     today = date.today().isoformat()
     for key, (table, _, usage_sql) in RESOURCES.items():
         order = {"categories": "sort_order, id", "recurring": "active DESC, next_date, id",
-                 "investment_trades": "trade_date DESC, id DESC", "assets": "active DESC, name"}.get(table, "id")
+                 "investment_trades": "trade_date DESC, id DESC", "assets": "active DESC, name",
+                 "scenarios": "id"}.get(table, "id")
         rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
         for row in rows:
             if "active" in row:
@@ -1083,6 +1138,9 @@ def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
                 row["created_on"] = (created or "")[:10] or None
             if table == "recurring":
                 row["due"] = bool(row["active"]) and row["next_date"] <= today
+            if table == "scenarios":
+                row["rules"] = {str(rule["category_id"]): rule["cut_bp"] for rule in connection.execute(
+                    "SELECT category_id, cut_bp FROM scenario_rules WHERE scenario_id = ?", (row["id"],))}
             if table == "investment_trades":
                 row["cash_try_minor"] = to_try(trade_cash_minor(row), row["fx_rate_micro"])
             if table == "accounts":
@@ -1226,6 +1284,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         income_from = values.pop("_income_from", None)
         remove_income_from = values.pop("_remove_income_from", None)
         was_active = values.pop("_was_active", True)
+        rules = values.pop("_rules", None)
         columns = list(values)
         if method == "POST":
             cursor = connection.execute(
@@ -1247,6 +1306,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 result["recurring_id"] = rule_cursor.lastrowid
             if resource == "members":
                 sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True)
+            if rules is not None:
+                save_scenario_rules(connection, cursor.lastrowid, rules)
             return 201, result
         extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
         connection.execute(
@@ -1256,6 +1317,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
                                isinstance(payload, dict) and "monthly_income_minor" in payload,
                                remove_income_from, was_active, bool(values["active"]))
+        if rules is not None:
+            save_scenario_rules(connection, item_id, rules)
         return 200, {"id": item_id}
 
     def read_json_body(self) -> object | None:

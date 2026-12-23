@@ -107,8 +107,8 @@
             </section>
 
             <section class="panel scenario-card">
-              <div class="panel-heading"><div><h2>Gelir düşüşü hazırlığı</h2><p>İşsizlik senaryosu · örnek</p></div><span class="scenario-icon">◇</span></div>
-              <div class="scenario-highlight"><span class="scenario-status"></span><span><strong>Esnek bütçe alanları hazır</strong><small>Tatil ve Eğlence durdurulabilir</small></span></div>
+              <div class="panel-heading"><div><h2>Gelir düşüşü hazırlığı</h2><p id="overview-scenario-name">Senaryo yok</p></div><span class="scenario-icon">◇</span></div>
+              <div class="scenario-highlight"><span class="scenario-status"></span><span><strong id="overview-scenario-result">Henüz senaryo yok</strong><small id="overview-scenario-detail">Gelir düşerse hangi kategorilerin kısılacağını planlayın</small></span></div>
               <button type="button" class="text-button" data-go="scenarios">Senaryoyu incele <span aria-hidden="true">→</span></button>
             </section>
           </div>
@@ -167,8 +167,16 @@
       </section>
 
       <section class="page" id="page-scenarios">
-        <div class="page-heading"><div><p class="eyebrow">PLAN B</p><h1>Gelir düşüşü senaryosu</h1><p class="subtitle">Senaryo, normal yıllık planı değiştirmeden alternatif bütçeyi gösterir.</p></div><span class="soft-pill">Örnek kurallar</span></div>
-        <section class="panel"><div class="panel-heading"><div><h2>İşsizlik senaryosu</h2><p>Örnek: aile gelirinde %50 düşüş</p></div><span class="warning-pill">Simülasyon</span></div><div class="scenario-explainer">Renkler ve azaltma oranları yalnızca prototip örneğidir. Gerçek kullanımda her kategori için siz belirlersiniz.</div><div id="scenario-list" class="scenario-list"></div>        <div class="scenario-result"><div><span>Senaryo tahsisi</span><strong id="scenario-allocation">—</strong></div><div><span>Tahmini aylık gelir</span><strong id="scenario-income">—</strong></div><div><span>Gelir-gider farkı</span><strong id="scenario-saved">—</strong></div></div></section>
+        <div class="page-heading"><div><p class="eyebrow">PLAN B</p><h1>Gelir düşüşü senaryoları</h1><p class="subtitle">Senaryo normal planı değiştirmez; gelir düşerse hangi kategorilerin korunacağını, kısılacağını ya da duracağını gösterir.</p></div><div class="heading-actions"><label class="visually-hidden" for="scenario-select">Senaryo</label><select id="scenario-select" class="heading-select"></select><button type="button" class="button button-secondary" id="scenario-settings">Ayarlar</button><button type="button" class="button button-primary" id="scenario-new">＋ Yeni senaryo</button></div></div>
+        <section class="panel" id="scenario-panel">
+          <div class="panel-heading"><div><h2 id="scenario-title">—</h2><p id="scenario-meta"></p></div><span class="warning-pill" id="scenario-dirty" hidden>Kaydedilmedi</span></div>
+          <div class="scenario-result"><div><span>Normal aylık gelir</span><strong id="scenario-base">—</strong></div><div><span>Senaryo geliri</span><strong id="scenario-income">—</strong></div><div><span>Senaryo harcaması</span><strong id="scenario-allocation">—</strong></div><div><span>Gelir-gider farkı</span><strong id="scenario-saved">—</strong></div></div>
+          <p class="scenario-runway" id="scenario-runway"></p>
+          <div class="scenario-head" aria-hidden="true"><span>Kategori</span><span>Karar</span><span>Kesinti</span><span>Senaryoda</span></div>
+          <div id="scenario-list" class="scenario-list"></div>
+          <div class="dialog-actions"><button type="button" class="button button-quiet" id="scenario-reset" disabled>Geri al</button><button type="button" class="button button-primary" id="scenario-save" disabled>Kararları kaydet</button></div>
+        </section>
+        <section class="panel" id="scenario-empty" hidden><p class="empty-state">Henüz senaryo yok. "Yeni senaryo" ile gelirin ne kadar düşeceğini ve hangi kategorilerin kısılacağını planlayın.</p></section>
       </section>
 
       <footer class="app-footer"><span>Yerel taslak · v0.1</span><span>Gerçek veriler yerine örnek veriler kullanın.</span></footer>
@@ -261,6 +269,17 @@
       </div>
       <p class="inline-notice" id="invest-error" hidden role="alert"></p>
       <div class="dialog-actions"><button type="button" class="button button-quiet" id="invest-delete" hidden>Sil</button><button type="button" class="button button-quiet" id="invest-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+  <dialog class="transaction-dialog" id="scenario-dialog" aria-labelledby="scenario-dialog-title">
+    <form id="scenario-form">
+      <div class="dialog-heading"><div><p class="eyebrow">SENARYO</p><h2 id="scenario-dialog-title">Yeni senaryo</h2></div><button type="button" class="icon-button" id="scenario-close" aria-label="Kapat">×</button></div>
+      <label>Senaryo adı<input id="scenario-name" maxlength="40" required placeholder="Örn. Bir maaş kesilirse"></label>
+      <div class="form-row"><label>Gelir düşüşü (%)<input id="scenario-drop" type="number" min="0" max="100" step="1" required></label><label>Ek aylık gelir<input id="scenario-extra" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. işsizlik maaşı"></label></div>
+      <label>Not<input id="scenario-note" maxlength="200"></label>
+      <p class="dialog-note">Kategori kararlarını senaryo sayfasındaki listeden verirsiniz. Yeni senaryoda hepsi korunur.</p>
+      <p class="inline-notice" id="scenario-error" hidden role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button button-quiet" id="scenario-delete" hidden>Sil</button><button type="button" class="button button-quiet" id="scenario-cancel">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

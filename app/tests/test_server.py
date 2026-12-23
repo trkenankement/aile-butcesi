@@ -580,10 +580,14 @@ class TransactionApiTests(unittest.TestCase):
         seed_demo_data.seed_demo_data()
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
-        for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates"):
+        for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules"):
             data["tables"].pop(table)
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
+        # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
+        scenarios = self.json_request("GET", "/api/settings")[1]["scenarios"]
+        self.assertEqual([s["name"] for s in scenarios], ["İşsizlik"])
+        self.assertEqual(len(scenarios[0]["rules"]), 5)
         incomes = self.json_request("GET", "/api/settings")[1]["member_incomes"]
         self.assertEqual(sorted((r["effective_month"], r["monthly_income_minor"]) for r in incomes), [("2000-01", 4750000), ("2000-01", 5300000)])
 
@@ -713,6 +717,52 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(server.div_round(5, 10), 1)
         self.assertEqual(server.div_round(-5, 10), -1)
         self.assertEqual(server.div_round(4, 10), 0)
+
+    def test_scenarios_rules_and_validation(self) -> None:
+        settings = self.json_request("GET", "/api/settings")[1]
+        default = settings["scenarios"][0]
+        self.assertEqual((default["name"], default["income_drop_bp"]), ("İşsizlik", 5000))
+        by_name = {c["name"]: c["id"] for c in settings["categories"]}
+        self.assertEqual(default["rules"][str(by_name["Tatil ve Eğlence"])], 10000)
+        self.assertEqual(default["rules"][str(by_name["Dışarda Yemek"])], 5000)
+        status, created = self.json_request("POST", "/api/scenarios", {
+            "name": "Bir maaş", "income_drop_bp": 4000, "extra_income_minor": 1_500_000,
+            "rules": [{"category_id": by_name["Mutfak"], "cut_bp": 2000}, {"category_id": by_name["Kira ve Aidat"], "cut_bp": 0}]})
+        self.assertEqual(status, 201, created)
+        row = lambda: next(s for s in self.json_request("GET", "/api/settings")[1]["scenarios"] if s["id"] == created["id"])
+        self.assertEqual(row()["rules"], {str(by_name["Mutfak"]): 2000})
+        # Ayar değişince kurallar korunur; rules gelirse tümü değişir.
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{created['id']}", {"note": "Eşin işi"})[0], 200)
+        self.assertEqual((row()["note"], row()["income_drop_bp"], row()["rules"]), ("Eşin işi", 4000, {str(by_name["Mutfak"]): 2000}))
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{created['id']}", {"rules": [{"category_id": by_name["Faturalar"], "cut_bp": 10000}]})[0], 200)
+        self.assertEqual(row()["rules"], {str(by_name["Faturalar"]): 10000})
+        income_id = next(c["id"] for c in settings["categories"] if c["behavior"] == "income")
+        bad = [
+            {"name": "işsizlik"},
+            {"name": "X", "income_drop_bp": 10001},
+            {"name": "X", "extra_income_minor": -1},
+            {"name": "X", "rules": [{"category_id": income_id, "cut_bp": 100}]},
+            {"name": "X", "rules": [{"category_id": 9999, "cut_bp": 100}]},
+            {"name": "X", "rules": [{"category_id": by_name["Mutfak"], "cut_bp": 10001}]},
+            {"name": "X", "rules": [{"category_id": by_name["Mutfak"], "cut_bp": 100}, {"category_id": by_name["Mutfak"], "cut_bp": 200}]},
+            {"name": "X", "rules": {"a": 1}},
+        ]
+        for payload in bad:
+            self.assertIn(self.json_request("POST", "/api/scenarios", payload)[0], (400, 409), payload)
+        # Kullanılmamış kategori silinince kuralı da gider; senaryo silinince kuralları gider.
+        status, extra = self.json_request("POST", "/api/categories", {"name": "Geçici", "group_name": "İstekler", "rate_bp": 0})
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{created['id']}", {"rules": [{"category_id": extra["id"], "cut_bp": 5000}]})[0], 200)
+        self.assertIn("deleted_id", self.json_request("DELETE", f"/api/categories/{extra['id']}")[1])
+        self.assertEqual(row()["rules"], {})
+        # Gelire çevrilen kategorinin kuralı silinir; boş not kabul edilir.
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{created['id']}", {"note": None, "rules": [{"category_id": by_name["Burs"], "cut_bp": 5000}]})[0], 200)
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{by_name['Burs']}", {"behavior": "income"})[0], 200)
+        self.assertEqual(row()["rules"], {})
+        self.assertEqual(self.json_request("PUT", f"/api/scenarios/{created['id']}", {"note": 5})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/scenarios", {"name": "İŞSİZLİK"})[0], 409)
+        self.assertIn("deleted_id", self.json_request("DELETE", f"/api/scenarios/{created['id']}")[1])
+        with server.database() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM scenario_rules WHERE scenario_id = ?", (created["id"],)).fetchone()[0], 0)
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

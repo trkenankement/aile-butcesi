@@ -1,5 +1,22 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 9: yatırım kayıtları
+
+TL fon ve dolar bazlı ETF ile gerçek Chrome'da alım, satış, temettü, masraf, elle fiyat ve kur: 34 kontrol, 0 hata; erişilebilirlik taraması masaüstü, mobil ve pencerede temiz. Kod incelemesinde çıkan 10 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| INV-01 | Ortalama maliyet, satışta düşen maliyet, gerçekleşen kâr, temettü ve masraf bağımsız hesapla aynı | Geçti |
+| INV-02 | Dolar varlıkta kur alanı açılır, maliyet işlem günü kuruyla, değer son kurla TL'ye çevrilir | Geçti |
+| INV-03 | Eldeki adetten fazla satış pencerede hata verir, kayıt oluşmaz | Geçti |
+| INV-04 | 7 günden eski fiyat "fiyat eski" etiketi alır, Genel Bakış'ta not çıkar | Geçti |
+| INV-05 | Bağlı yatırım hesabının bakiyesi alım, satış, temettü ve masrafla değişir | Geçti |
+| INV-06 | İşlem silinir; elinde adet olan varlık pasifleşince listede "Pasif" etiketiyle kalır, para birimi kilitli | Geçti |
+| INV-07 | Kapalı yılda işlem eklenemez ve silinemez; işlemi olan varlığın hesabı, fiyatı olan varlığın para birimi değişmez; ileri tarihli fiyat ve kur reddedilir | Geçti (birim test) |
+| INV-08 | Mobilde (375 px) sayfa yana taşmaz | Geçti |
+
+Birim testleri 34/34, Python 3.11, 3.12 ve 3.13'te. Önceki turlar: 675 ve 635 kontrollük iki veri seti, yedek 25, yıl kapanışı 30, gelir 31, kart 19 kontrol; hepsi 0 hata. Kenan'ın veritabanının kopyası 0 sürümünden 8'e taşındı: 26 işlem korunuyor, bütünlük ve yabancı anahtar kontrolü temiz.
+
 ## 23 Aralık 2026 turu 8: kart ödeme günü
 
 Dokuz kredi kartıyla (ödenmiş, geç ödenmiş, bir ya da iki dönemi eksik, yeni eklenmiş, borcu olmayan, ödeme günü olmayan, tekrar eden ödemesi olan) gerçek Chrome'da: 19 kontrol, 0 hata. Kod incelemesinde çıkan 8 bulgu düzeltildi.

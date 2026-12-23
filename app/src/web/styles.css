@@ -269,7 +269,8 @@ tbody tr:last-child td { border-bottom: 0; }
 /* Üye, hesap ve kategori yönetimi */
 .heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .status-tag { display: inline-block; margin-left: 6px; border-radius: 20px; padding: 2px 7px; background: #f3e9e7; color: #8f3f37; font-size: 11px; font-weight: 700; }
-.inactive-row { opacity: .75; }
+.inactive-row { background: #f6f8f6; }
+.inactive-row .plan-category, .inactive-row strong { font-style: italic; }
 .card-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
 .transaction-dialog .checkbox-label { display: flex; align-items: center; gap: 8px; }
 .transaction-dialog .checkbox-label input { width: auto; margin: 0; }
@@ -339,3 +340,5 @@ tbody tr:last-child td { border-bottom: 0; }
 .income-history .history-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .income-history[hidden] { display: none; }
 .budget-list.is-planned .bar-track { background-image: repeating-linear-gradient(45deg, transparent 0 6px, #e6ebe7 6px 8px); }
+.price-meta { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.assets-table td .status-tag { margin-top: 3px; }

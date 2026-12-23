@@ -26,7 +26,8 @@ BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite
 MAX_RESTORE_BYTES = 50 * 1024 * 1024
 EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates")
+DATA_TABLES = ("members", "member_incomes", "accounts", "categories", "recurring", "transactions", "year_closings", "plan_rates",
+               "assets", "investment_trades", "asset_prices", "fx_rates")
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -756,18 +757,292 @@ def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, 
     return (200 if skip else 201), result
 
 
+# ---- Yatırımlar ----
+ASSET_TYPES = {"hisse", "fon", "etf", "altin", "doviz", "kripto", "tahvil", "diger"}
+CURRENCIES = {"TRY", "USD", "EUR", "GBP"}
+TRADE_TYPES = {"buy", "sell", "dividend", "fee"}
+MICRO = 1_000_000
+# Son fiyatı bu günden eski olan varlık "fiyat eski" diye işaretlenir.
+STALE_PRICE_DAYS = 7
+
+
+def clean_date(value: object, label: str, future_ok: bool = True) -> str:
+    if not isinstance(value, str):
+        raise ApiError(400, f"{label} YYYY-AA-GG biçiminde olmalıdır")
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        raise ApiError(400, f"{label} YYYY-AA-GG biçiminde olmalıdır") from None
+    if parsed.isoformat() != value or not MIN_DATE <= parsed <= MAX_DATE:
+        raise ApiError(400, f"{label} YYYY-AA-GG biçiminde ve 2000-2100 aralığında olmalıdır")
+    if not future_ok and parsed > date.today():
+        raise ApiError(400, f"{label} bugünden ileri olamaz")
+    return value
+
+
+def optional_ref(connection: sqlite3.Connection, table: str, value: object, label: str, allowed_inactive_id: int | None = None) -> int | None:
+    """İsteğe bağlı kimlik; pasif kayıt yalnız düzenlenen kayıt zaten ona bağlıysa kabul edilir."""
+    if value in (None, ""):
+        return None
+    row = connection.execute(f"SELECT active FROM {table} WHERE id = ?", (value,)).fetchone() \
+        if not isinstance(value, bool) and isinstance(value, int) else None
+    if row is None:
+        raise ApiError(400, f"{label} bulunamadı")
+    if not row["active"] and value != allowed_inactive_id:
+        raise ApiError(400, f"{label} pasif; önce etkinleştirin")
+    return value
+
+
+def validate_asset(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    get = lambda key, default=None: payload.get(key, current[key] if current is not None else default)
+    asset_type = get("asset_type", "hisse")
+    if asset_type not in ASSET_TYPES:
+        raise ApiError(400, "Geçersiz varlık türü")
+    currency = get("currency", "TRY")
+    if currency not in CURRENCIES:
+        raise ApiError(400, "Para birimi TRY, USD, EUR ya da GBP olmalıdır")
+    has_trades = current is not None and connection.execute(
+        "SELECT 1 FROM investment_trades WHERE asset_id = ?", (current["id"],)).fetchone() is not None
+    has_prices = current is not None and connection.execute(
+        "SELECT 1 FROM asset_prices WHERE asset_id = ?", (current["id"],)).fetchone() is not None
+    if current is not None and currency != current["currency"] and (has_trades or has_prices):
+        raise ApiError(409, "İşlemi ya da fiyatı olan varlığın para birimi değiştirilemez")
+    symbol = get("symbol")
+    symbol = clean_name(symbol, "Sembol", 20).upper() if symbol not in (None, "") else None
+    keep = (lambda field: current[field] if current is not None else None)
+    account_id = optional_ref(connection, "accounts", get("account_id"), "Hesap", keep("account_id"))
+    if account_id is not None and connection.execute("SELECT kind FROM accounts WHERE id = ?", (account_id,)).fetchone()[0] == "kredi_karti":
+        raise ApiError(400, "Varlık kredi kartı hesabına bağlanamaz")
+    if has_trades and account_id != current["account_id"]:
+        raise ApiError(409, "İşlemi olan varlığın hesabı değiştirilemez; geçmiş işlemler o hesabın bakiyesini etkiliyor")
+    name = clean_name(get("name"), "Varlık adı")
+    for other in connection.execute("SELECT id, name FROM assets WHERE id IS NOT ?", (current["id"] if current is not None else None,)):
+        if turkish_fold(other["name"]) == turkish_fold(name):
+            raise ApiError(409, "Bu adla bir varlık zaten var")
+    return {
+        "name": name,
+        "symbol": symbol,
+        "asset_type": asset_type,
+        "currency": currency,
+        "owner_member_id": optional_ref(connection, "members", get("owner_member_id"), "Üye", keep("owner_member_id")),
+        "account_id": account_id,
+        "active": clean_active(payload, current["active"] if current is not None else 1),
+    }
+
+
+def div_round(numerator: int, denominator: int) -> int:
+    """Tam sayı bölmesi, yarımlar sıfırdan uzağa yuvarlanır (tarayıcıdaki hesapla aynı sonuç)."""
+    sign = -1 if (numerator < 0) != (denominator < 0) else 1
+    numerator, denominator = abs(numerator), abs(denominator)
+    return sign * ((2 * numerator + denominator) // (2 * denominator))
+
+
+def trade_gross_minor(trade: sqlite3.Row | dict) -> int:
+    return div_round(trade["quantity_micro"] * trade["price_minor"], MICRO)
+
+
+def trade_cash_minor(trade: sqlite3.Row | dict) -> int:
+    """İşlemin varlık para birimindeki nakit etkisi: alımda eksi, satışta, temettüde artı, masrafta eksi."""
+    gross = trade_gross_minor(trade)
+    kind = trade["trade_type"]
+    if kind == "buy":
+        return -(gross + trade["fee_minor"])
+    if kind == "sell":
+        return gross - trade["fee_minor"]
+    if kind == "dividend":
+        return trade["amount_minor"] - trade["fee_minor"]
+    return -trade["amount_minor"]
+
+
+def to_try(amount_minor: int, fx_rate_micro: int) -> int:
+    return div_round(amount_minor * fx_rate_micro, MICRO)
+
+
+def check_positions(trades: list[dict]) -> None:
+    held = 0
+    for trade in sorted(trades, key=lambda t: (t["trade_date"], t.get("id") or 0)):
+        if trade["trade_type"] == "buy":
+            held += trade["quantity_micro"]
+        elif trade["trade_type"] == "sell":
+            held -= trade["quantity_micro"]
+            if held < 0:
+                raise ApiError(400, f"{trade['trade_date']} tarihindeki satış, o tarihte eldeki adetten fazla")
+
+
+def validate_trade(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    get = lambda key, default=None: payload.get(key, current[key] if current is not None else default)
+    asset_id = optional_ref(connection, "assets", get("asset_id"), "Varlık", current["asset_id"] if current is not None else None)
+    if asset_id is None:
+        raise ApiError(400, "Varlık seçilmelidir")
+    asset = connection.execute("SELECT currency FROM assets WHERE id = ?", (asset_id,)).fetchone()
+    if current is not None:
+        ensure_year_open(connection, current["trade_date"])
+        previous_currency = connection.execute("SELECT currency FROM assets WHERE id = ?", (current["asset_id"],)).fetchone()["currency"]
+        if asset["currency"] != "TRY" and previous_currency != asset["currency"] and "fx_rate_micro" not in payload:
+            raise ApiError(400, "Varlığın para birimi farklı; bu işlem için kuru da girin")
+    trade_type = get("trade_type")
+    if trade_type not in TRADE_TYPES:
+        raise ApiError(400, "İşlem türü alım, satım, temettü ya da masraf olmalıdır")
+    values: dict[str, object] = {
+        "asset_id": asset_id,
+        "trade_type": trade_type,
+        "trade_date": clean_date(get("trade_date"), "Tarih", future_ok=True),
+        "quantity_micro": clean_int(get("quantity_micro", 0), "Adet", 0, MAX_AMOUNT_MINOR),
+        "price_minor": clean_int(get("price_minor", 0), "Birim fiyat", 0, MAX_AMOUNT_MINOR),
+        "amount_minor": clean_int(get("amount_minor", 0), "Tutar", 0, MAX_AMOUNT_MINOR),
+        "fee_minor": clean_int(get("fee_minor", 0), "Masraf", 0, MAX_AMOUNT_MINOR),
+        "fx_rate_micro": MICRO if asset["currency"] == "TRY" else clean_int(get("fx_rate_micro"), "Döviz kuru", 1, MAX_AMOUNT_MINOR),
+        "note": clean_name(get("note"), "Not", TEXT_LIMITS["title"]) if get("note") not in (None, "") else None,
+    }
+    ensure_year_open(connection, values["trade_date"])
+    if trade_type in ("buy", "sell"):
+        if not values["quantity_micro"] or not values["price_minor"]:
+            raise ApiError(400, "Alım ve satışta adet ve birim fiyat sıfırdan büyük olmalıdır")
+        values["amount_minor"] = 0
+        if trade_type == "sell" and values["fee_minor"] > trade_gross_minor(values):
+            raise ApiError(400, "Satış masrafı satış tutarından büyük olamaz")
+    else:
+        if not values["amount_minor"]:
+            raise ApiError(400, "Temettü ve masrafta tutar sıfırdan büyük olmalıdır")
+        values["quantity_micro"] = values["price_minor"] = 0
+        if trade_type == "fee":
+            values["fee_minor"] = 0
+        elif values["fee_minor"] > values["amount_minor"]:
+            raise ApiError(400, "Temettü masrafı temettü tutarından büyük olamaz")
+    others = [dict(row) for row in connection.execute("SELECT * FROM investment_trades WHERE asset_id = ? AND id IS NOT ?",
+                                                      (asset_id, current["id"] if current is not None else None))]
+    check_positions(others + [{**values, "id": current["id"] if current is not None else 1 << 62}])
+    if current is not None and current["asset_id"] != asset_id:
+        check_positions([dict(row) for row in connection.execute(
+            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], current["id"]))])
+    return values
+
+
+def upsert_price(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
+    payload = require_object(payload)
+    asset_id = optional_ref(connection, "assets", payload.get("asset_id"), "Varlık")
+    if asset_id is None:
+        raise ApiError(400, "Varlık seçilmelidir")
+    price_date = clean_date(payload.get("price_date"), "Fiyat tarihi", future_ok=False)
+    price = clean_int(payload.get("price_minor"), "Fiyat", 1, MAX_AMOUNT_MINOR)
+    connection.execute(
+        "INSERT INTO asset_prices (asset_id, price_date, price_minor) VALUES (?, ?, ?)"
+        " ON CONFLICT (asset_id, price_date) DO UPDATE SET price_minor = excluded.price_minor", (asset_id, price_date, price))
+    return {"asset_id": asset_id, "price_date": price_date}
+
+
+def upsert_fx(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
+    payload = require_object(payload)
+    currency = payload.get("currency")
+    if currency not in CURRENCIES - {"TRY"}:
+        raise ApiError(400, "Kur için para birimi USD, EUR ya da GBP olmalıdır")
+    rate_date = clean_date(payload.get("rate_date"), "Kur tarihi", future_ok=False)
+    rate = clean_int(payload.get("rate_micro"), "Kur", 1, MAX_AMOUNT_MINOR)
+    connection.execute(
+        "INSERT INTO fx_rates (currency, rate_date, rate_micro) VALUES (?, ?, ?)"
+        " ON CONFLICT (currency, rate_date) DO UPDATE SET rate_micro = excluded.rate_micro", (currency, rate_date, rate))
+    return {"currency": currency, "rate_date": rate_date}
+
+
+def portfolio(connection: sqlite3.Connection, today: str) -> dict[str, object]:
+    """Ortalama maliyet yöntemiyle varlık bazında adet, maliyet, değer ve kâr/zarar (TL)."""
+    today_date = date.fromisoformat(today)
+    rows = []
+    for asset in connection.execute("SELECT * FROM assets ORDER BY active DESC, name"):
+        quantity = cost = realized = income = fees = 0
+        last_trade_price = last_trade_date = last_trade_fx = None
+        trades = connection.execute("SELECT * FROM investment_trades WHERE asset_id = ? ORDER BY trade_date, id", (asset["id"],)).fetchall()
+        for trade in trades:
+            fx = trade["fx_rate_micro"]
+            kind = trade["trade_type"]
+            if kind == "buy":
+                quantity += trade["quantity_micro"]
+                cost += to_try(-trade_cash_minor(trade), fx)
+            elif kind == "sell":
+                removed = div_round(cost * trade["quantity_micro"], quantity) if quantity else 0
+                quantity -= trade["quantity_micro"]
+                cost -= removed
+                realized += to_try(trade_cash_minor(trade), fx) - removed
+            elif kind == "dividend":
+                income += to_try(trade_cash_minor(trade), fx)
+            else:
+                fees += to_try(trade["amount_minor"], fx)
+            if kind in ("buy", "sell"):
+                last_trade_price, last_trade_date, last_trade_fx = trade["price_minor"], trade["trade_date"], fx
+        price_row = connection.execute(
+            "SELECT price_date, price_minor FROM asset_prices WHERE asset_id = ? ORDER BY price_date DESC LIMIT 1", (asset["id"],)).fetchone()
+        if price_row is not None and (last_trade_date is None or price_row["price_date"] >= last_trade_date):
+            price, price_date, price_source = price_row["price_minor"], price_row["price_date"], "elle"
+        else:
+            price, price_date, price_source = last_trade_price, last_trade_date, "son işlem"
+        fx_rate, fx_date = MICRO, None
+        if asset["currency"] != "TRY":
+            fx_row = connection.execute("SELECT rate_date, rate_micro FROM fx_rates WHERE currency = ? ORDER BY rate_date DESC LIMIT 1",
+                                        (asset["currency"],)).fetchone()
+            if fx_row is not None and (last_trade_date is None or fx_row["rate_date"] >= last_trade_date):
+                fx_rate, fx_date = fx_row["rate_micro"], fx_row["rate_date"]
+            elif last_trade_fx is not None:
+                fx_rate, fx_date = last_trade_fx, last_trade_date
+            elif fx_row is not None:
+                fx_rate, fx_date = fx_row["rate_micro"], fx_row["rate_date"]
+            else:
+                fx_rate = None
+        value = None
+        if price is not None and fx_rate is not None:
+            value = to_try(div_round(quantity * price, MICRO), fx_rate)
+        stale_dates = [d for d in (price_date, fx_date) if d]
+        stale = bool(quantity) and (value is None or any((today_date - date.fromisoformat(d)).days > STALE_PRICE_DAYS for d in stale_dates))
+        rows.append({
+            "asset_id": asset["id"], "name": asset["name"], "symbol": asset["symbol"], "asset_type": asset["asset_type"],
+            "currency": asset["currency"], "owner_member_id": asset["owner_member_id"], "account_id": asset["account_id"],
+            "active": bool(asset["active"]), "quantity_micro": quantity, "cost_minor": cost, "value_minor": value,
+            "unrealized_minor": value - cost if value is not None else None, "realized_minor": realized,
+            "income_minor": income, "fees_minor": fees, "price_minor": price, "price_date": price_date, "price_source": price_source,
+            "fx_rate_micro": fx_rate, "fx_date": fx_date, "stale": stale, "trade_count": len(trades),
+        })
+    held = [row for row in rows if row["quantity_micro"]]
+    return {
+        "assets": rows,
+        "value_minor": sum(row["value_minor"] or 0 for row in held),
+        "cost_minor": sum(row["cost_minor"] for row in held),
+        "unrealized_minor": sum(row["unrealized_minor"] or 0 for row in held),
+        "realized_minor": sum(row["realized_minor"] for row in rows),
+        "income_minor": sum(row["income_minor"] for row in rows),
+        "fees_minor": sum(row["fees_minor"] for row in rows),
+        "missing_price": [row["name"] for row in held if row["value_minor"] is None],
+        "latest_price_date": max((row["price_date"] for row in held if row["price_date"]), default=None),
+        "stale_days": STALE_PRICE_DAYS,
+    }
+
+
+def investment_cash(connection: sqlite3.Connection, account_id: int, start: str, today: str) -> int:
+    """Hesaba bağlı varlıkların alım, satım, temettü ve masraflarının hesaptaki TL etkisi."""
+    total = 0
+    for trade in connection.execute(
+            "SELECT t.* FROM investment_trades t JOIN assets a ON a.id = t.asset_id"
+            " WHERE a.account_id = ? AND t.trade_date >= ? AND t.trade_date <= ?", (account_id, start, today)):
+        total += to_try(trade_cash_minor(trade), trade["fx_rate_micro"])
+    return total
+
+
 RESOURCES = {
     "members": ("members", validate_member,
                 "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"
-                " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id)"),
+                " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id) + (SELECT COUNT(*) FROM assets WHERE owner_member_id = :id)"),
     "accounts": ("accounts", validate_account,
                  "SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id)"
-                 " + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR target_account_id = :id)"),
+                 " + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR target_account_id = :id)"
+                 " + (SELECT COUNT(*) FROM assets WHERE account_id = :id)"),
     "categories": ("categories", validate_category,
                    "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)"
                    " + (SELECT COUNT(*) FROM plan_rates WHERE category_id = :id) + (SELECT COUNT(*) FROM year_closings WHERE target_category_id = :id)"),
     "recurring": ("recurring", validate_recurring,
                   "SELECT COUNT(*) FROM transactions WHERE recurring_id = :id"),
+    "assets": ("assets", validate_asset,
+               "SELECT (SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id) + (SELECT COUNT(*) FROM asset_prices WHERE asset_id = :id)"),
+    "trades": ("investment_trades", validate_trade, "SELECT 0"),
 }
 
 
@@ -787,26 +1062,29 @@ def account_balance(connection: sqlite3.Connection, account: dict, today: str) -
     """Açılış bakiyesi + açılış tarihinden bugüne kadarki hareketler. Kredi kartında eksi değer borçtur."""
     if not account["track_balance"]:
         return None
-    movement = connection.execute(
-        BALANCE_SQL, {"id": account["id"], "start": account["opening_date"] or "0000-00-00", "today": today}
-    ).fetchone()[0]
-    return account["opening_balance_minor"] + movement
+    start = account["opening_date"] or "0000-00-00"
+    movement = connection.execute(BALANCE_SQL, {"id": account["id"], "start": start, "today": today}).fetchone()[0]
+    return account["opening_balance_minor"] + movement + investment_cash(connection, account["id"], start, today)
 
 
 def load_settings(connection: sqlite3.Connection) -> dict[str, object]:
     result = {}
     today = date.today().isoformat()
     for key, (table, _, usage_sql) in RESOURCES.items():
-        order = {"categories": "sort_order, id", "recurring": "active DESC, next_date, id"}.get(table, "id")
+        order = {"categories": "sort_order, id", "recurring": "active DESC, next_date, id",
+                 "investment_trades": "trade_date DESC, id DESC", "assets": "active DESC, name"}.get(table, "id")
         rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
         for row in rows:
-            row["active"] = bool(row["active"])
+            if "active" in row:
+                row["active"] = bool(row["active"])
             row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
             created = row.pop("created_at", None)
             if table == "accounts":
                 row["created_on"] = (created or "")[:10] or None
             if table == "recurring":
                 row["due"] = bool(row["active"]) and row["next_date"] <= today
+            if table == "investment_trades":
+                row["cash_try_minor"] = to_try(trade_cash_minor(row), row["fx_rate_micro"])
             if table == "accounts":
                 row["balance_minor"] = account_balance(connection, row, today)
                 row["track_balance"] = bool(row["track_balance"])
@@ -927,6 +1205,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             if resource == "transactions":
                 ensure_year_open(connection, current["transaction_date"])
 
+        if method == "DELETE" and resource == "trades":
+            ensure_year_open(connection, current["trade_date"])
+            check_positions([dict(row) for row in connection.execute(
+                "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))])
         if method == "DELETE":
             if resource != "transactions":
                 usage_sql = RESOURCES[resource][2]
@@ -1018,6 +1300,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             with database() as connection:
                 self.send_json(200, year_summary(connection, year))
             return
+        if path == "/api/portfolio":
+            with database() as connection:
+                self.send_json(200, portfolio(connection, date.today().isoformat()))
+            return
         if path == "/api/export":
             with database() as connection:
                 data = export_data(connection)
@@ -1079,8 +1365,26 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.send_json(200, body)
 
+    def market_action(self, path: str) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                body = upsert_price(connection, payload) if path == "/api/prices" else upsert_fx(connection, payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
+
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        if path in ("/api/prices", "/api/fx"):
+            self.market_action(path)
+            return
         year = self.year_route(path)
         if year is not None:
             self.year_action(year, "POST")

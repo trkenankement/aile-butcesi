@@ -580,7 +580,8 @@ class TransactionApiTests(unittest.TestCase):
         seed_demo_data.seed_demo_data()
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
-        data["tables"].pop("member_incomes")
+        for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates"):
+            data["tables"].pop(table)
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         incomes = self.json_request("GET", "/api/settings")[1]["member_incomes"]
@@ -623,6 +624,95 @@ class TransactionApiTests(unittest.TestCase):
         accounts = self.json_request("GET", "/api/settings")[1]["accounts"]
         self.assertTrue(all(a["created_on"] and len(a["created_on"]) == 10 for a in accounts))
         self.assertTrue(all("created_at" not in a for a in accounts))
+
+    def test_investments_average_cost_fx_and_account_cash(self) -> None:
+        status, account = self.json_request("POST", "/api/accounts", {"name": "Yatırım hesabı", "kind": "yatirim", "track_balance": True,
+                                                                      "opening_balance_minor": 10_000_000, "opening_date": "2026-01-01"})
+        self.assertEqual(status, 201, account)
+        status, fund = self.json_request("POST", "/api/assets", {"name": "BIST 30 fonu", "symbol": "xu030", "asset_type": "fon", "account_id": account["id"], "owner_member_id": 1})
+        self.assertEqual(status, 201, fund)
+        status, etf = self.json_request("POST", "/api/assets", {"name": "Dünya ETF", "asset_type": "etf", "currency": "USD", "account_id": account["id"]})
+        self.assertEqual(status, 201, etf)
+        trade = lambda **kw: self.json_request("POST", "/api/trades", kw)
+        # TRY fon: 100 adet × 10,00 + 5,00 masraf; 50 adet × 12,00; 60 adet sat × 15,00 − 3,00 masraf
+        self.assertEqual(trade(asset_id=fund["id"], trade_type="buy", trade_date="2026-02-01", quantity_micro=100_000_000, price_minor=1000, fee_minor=500)[0], 201)
+        self.assertEqual(trade(asset_id=fund["id"], trade_type="buy", trade_date="2026-03-01", quantity_micro=50_000_000, price_minor=1200)[0], 201)
+        self.assertEqual(trade(asset_id=fund["id"], trade_type="sell", trade_date="2026-04-01", quantity_micro=200_000_000, price_minor=1500)[0], 400)
+        status, sell = trade(asset_id=fund["id"], trade_type="sell", trade_date="2026-04-01", quantity_micro=60_000_000, price_minor=1500, fee_minor=300)
+        self.assertEqual(status, 201, sell)
+        self.assertEqual(trade(asset_id=fund["id"], trade_type="dividend", trade_date="2026-05-01", amount_minor=2000)[0], 201)
+        self.assertEqual(trade(asset_id=fund["id"], trade_type="fee", trade_date="2026-05-02", amount_minor=100)[0], 201)
+        # USD ETF: 2,5 adet × 100,00 USD, kur 32,50; fiyatı 110 USD, kur 35
+        self.assertEqual(trade(asset_id=etf["id"], trade_type="buy", trade_date="2026-06-01", quantity_micro=2_500_000, price_minor=10000)[0], 400)
+        self.assertEqual(trade(asset_id=etf["id"], trade_type="buy", trade_date="2026-06-01", quantity_micro=2_500_000, price_minor=10000, fx_rate_micro=32_500_000)[0], 201)
+        self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": fund["id"], "price_date": date.today().isoformat(), "price_minor": 1400})[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": etf["id"], "price_date": "2026-06-10", "price_minor": 11000})[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": "2026-06-10", "rate_micro": 35_000_000})[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "TRY", "rate_date": "2026-06-10", "rate_micro": 1})[0], 400)
+        p = self.json_request("GET", "/api/portfolio")[1]
+        f = next(a for a in p["assets"] if a["asset_id"] == fund["id"])
+        cost_after_buys = 100_500 + 60_000          # 1.005,00 + 600,00 TL
+        removed = round(cost_after_buys * 60 / 150)  # ortalama maliyetle satılan pay
+        self.assertEqual(f["quantity_micro"], 90_000_000)
+        self.assertEqual(f["cost_minor"], cost_after_buys - removed)
+        self.assertEqual(f["realized_minor"], (90_000 - 300) - removed)
+        self.assertEqual((f["income_minor"], f["fees_minor"]), (2000, 100))
+        self.assertEqual(f["value_minor"], 90 * 1400)
+        self.assertFalse(f["stale"])
+        self.assertEqual(f["symbol"], "XU030")
+        e = next(a for a in p["assets"] if a["asset_id"] == etf["id"])
+        self.assertEqual(e["cost_minor"], round(25_000 * 32.5))
+        self.assertEqual(e["value_minor"], round(round(2.5 * 11000) * 35))
+        self.assertTrue(e["stale"])  # fiyat ve kur 10 Haziran'dan
+        self.assertEqual(p["value_minor"], f["value_minor"] + e["value_minor"])
+        # Hesap bakiyesi: açılış − alımlar + satış + temettü − masraf (TL)
+        expected_cash = 10_000_000 - 100_500 - 60_000 + (90_000 - 300) + 2000 - 100 - round(25_000 * 32.5)
+        balance = next(a for a in self.json_request("GET", "/api/settings")[1]["accounts"] if a["id"] == account["id"])["balance_minor"]
+        self.assertEqual(balance, expected_cash)
+        # Alımı silmek satışı geçersiz kılacaksa reddedilir; varlık kullanıldığı için pasifleşir.
+        buys = sorted((t for t in self.json_request("GET", "/api/settings")[1]["trades"] if t["asset_id"] == fund["id"] and t["trade_type"] == "buy"), key=lambda t: t["trade_date"])
+        self.assertEqual(self.json_request("DELETE", f"/api/trades/{buys[0]['id']}")[0], 400)
+        self.assertEqual(self.json_request("PUT", f"/api/trades/{sell['id']}", {"quantity_micro": 160_000_000})[0], 400)
+        self.assertEqual(self.json_request("PUT", f"/api/assets/{etf['id']}", {"currency": "EUR"})[0], 409)
+        self.assertEqual(self.json_request("DELETE", f"/api/assets/{etf['id']}")[1].get("deactivated"), True)
+        cards = self.json_request("POST", "/api/accounts", {"name": "Kart X", "kind": "kredi_karti"})[1]
+        self.assertEqual(self.json_request("POST", "/api/assets", {"name": "Altın", "asset_type": "altin", "account_id": cards["id"]})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/assets", {"name": "Altın", "asset_type": "pul"})[0], 400)
+        # Dışa aktarma ve geri yükleme yatırımları da taşır.
+        exported = json.loads(self.request("GET", "/api/export")[1])
+        self.assertEqual(self.request("POST", "/api/restore", exported)[0], 200)
+        self.assertEqual(self.json_request("GET", "/api/portfolio")[1]["value_minor"], p["value_minor"])
+
+    def test_investment_guards(self) -> None:
+        bank = self.json_request("POST", "/api/accounts", {"name": "Aracı kurum", "kind": "yatirim"})[1]
+        other = self.json_request("POST", "/api/accounts", {"name": "İkinci kurum", "kind": "yatirim"})[1]
+        fund = self.json_request("POST", "/api/assets", {"name": "İş Fonu", "asset_type": "fon", "account_id": bank["id"]})[1]
+        usd = self.json_request("POST", "/api/assets", {"name": "Altın ETF", "asset_type": "etf", "currency": "USD"})[1]
+        self.assertEqual(self.json_request("POST", "/api/assets", {"name": "iş fonu", "asset_type": "fon"})[0], 409)
+        status, buy = self.json_request("POST", "/api/trades", {"asset_id": fund["id"], "trade_type": "buy", "trade_date": "2025-06-01", "quantity_micro": 1_000_000, "price_minor": 1000})
+        self.assertEqual(status, 201, buy)
+        self.assertEqual(self.json_request("PUT", f"/api/assets/{fund['id']}", {"account_id": other["id"]})[0], 409)
+        self.assertEqual(self.json_request("PUT", f"/api/trades/{buy['id']}", {"asset_id": usd["id"]})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/trades", {"asset_id": fund["id"], "trade_type": "dividend", "trade_date": "2025-07-01", "amount_minor": 100, "fee_minor": 500})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/trades", {"asset_id": fund["id"], "trade_type": "sell", "trade_date": "2025-07-01", "quantity_micro": 1_000_000, "price_minor": 10, "fee_minor": 500})[0], 400)
+        future = (date.today().replace(year=date.today().year + 1)).isoformat()
+        self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": fund["id"], "price_date": future, "price_minor": 1})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": future, "rate_micro": 1})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": usd["id"], "price_date": "2025-06-01", "price_minor": 100})[0], 200)
+        self.assertEqual(self.json_request("PUT", f"/api/assets/{usd['id']}", {"currency": "EUR"})[0], 409)
+        # Kapalı yılda yatırım işlemi eklenemez, silinemez.
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
+        self.assertEqual(self.json_request("DELETE", f"/api/trades/{buy['id']}")[0], 409)
+        self.assertEqual(self.json_request("POST", "/api/trades", {"asset_id": fund["id"], "trade_type": "fee", "trade_date": "2025-08-01", "amount_minor": 1})[0], 409)
+        self.assertEqual(self.json_request("DELETE", "/api/years/2025/close")[0], 200)
+        # Pasif varlığa yeni işlem girilemez.
+        self.assertEqual(self.json_request("DELETE", f"/api/assets/{fund['id']}")[1].get("deactivated"), True)
+        self.assertEqual(self.json_request("POST", "/api/trades", {"asset_id": fund["id"], "trade_type": "fee", "trade_date": "2026-01-01", "amount_minor": 1})[0], 400)
+        trades = self.json_request("GET", "/api/settings")[1]["trades"]
+        self.assertEqual(trades[0]["cash_try_minor"], -1000)
+        self.assertEqual(server.div_round(5, 10), 1)
+        self.assertEqual(server.div_round(-5, 10), -1)
+        self.assertEqual(server.div_round(4, 10), 0)
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

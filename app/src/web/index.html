@@ -302,6 +302,10 @@
         </div>
         <button type="button" class="btn btn-link btn-sm split-toggle" id="split-toggle">Kategorilere böl</button>
         <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
+        <div id="installment-field" hidden>
+          <label>Taksit<select id="transaction-installments"><option value="1">Tek çekim</option><option value="2">2 taksit</option><option value="3">3 taksit</option><option value="4">4 taksit</option><option value="5">5 taksit</option><option value="6">6 taksit</option><option value="8">8 taksit</option><option value="9">9 taksit</option><option value="10">10 taksit</option><option value="12">12 taksit</option><option value="18">18 taksit</option><option value="24">24 taksit</option><option value="36">36 taksit</option></select></label>
+          <p class="dialog-note" id="installment-hint" aria-live="polite"></p>
+        </div>
         <label id="target-field" hidden>Hedef hesap<select id="transaction-target" name="target_account"></select></label>
         <p id="setup-hint" class="notice" hidden>Önce Aile ve Hesaplar sayfasından en az bir üye ve bir hesap ekleyin.</p>
         <label>Açıklama<input id="transaction-description" name="description" maxlength="80" placeholder="Örn. Market alışverişi"></label>

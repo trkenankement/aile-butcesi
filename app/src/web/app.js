@@ -202,6 +202,9 @@ async function loadPersistedTransactions() {
       recurringId: transaction.recurring_id,
       splitGroup: transaction.split_group,
       refundOf: transaction.refund_of,
+      installmentGroup: transaction.installment_group,
+      installmentNo: transaction.installment_no,
+      installmentCount: transaction.installment_count,
       date: normalizeDate(transaction.transaction_date),
       amount: transaction.amount_minor / 100,
       type: transaction.transaction_type
@@ -909,7 +912,10 @@ function renderTransactions(targetId, limit, allowDelete = false) {
   const body = byId(targetId);
   body.replaceChildren();
   const full = targetId === "all-transactions";
-  const rows = full ? filteredTransactions() : transactionsForSelectedMonth();
+  // "Son işlemler" bu ay için henüz günü gelmemiş taksitleri göstermez.
+  const today = settings.today || currentDateValue();
+  const rows = full ? filteredTransactions()
+    : transactionsForSelectedMonth().filter((t) => selectedMonth !== today.slice(0, 7) || t.date <= today);
   const columns = allowDelete ? 5 : 4;
   if (full) {
     byId("transactions-heading").textContent = filterHeading();
@@ -982,6 +988,11 @@ function transactionRow(transaction, allowDelete) {
     tag.title = `Toplam ${formatMoney(parts.reduce((sum, item) => sum + item.amount, 0))}`;
     title.appendChild(tag);
   }
+  if (transaction.installmentGroup) {
+    const tag = makeElement("span", "kind-tag", `Taksit ${transaction.installmentNo}/${transaction.installmentCount}`);
+    tag.title = `Toplam ${formatMoney(purchaseTotal(transaction))}`;
+    title.appendChild(tag);
+  }
   const account = transfer && transaction.targetAccount ? `${transaction.account} → ${transaction.targetAccount}` : transaction.account;
   const sub = makeElement("span", "tx-sub", transfer ? "Transfer" : transaction.category);
   sub.appendChild(makeElement("span", "tx-who", `, ${transaction.member}, ${account}`));
@@ -1006,6 +1017,12 @@ function transactionRow(transaction, allowDelete) {
   }
   return row;
 }
+
+const installmentsOf = (transaction) => transactions.filter((t) => t.installmentGroup === transaction.installmentGroup)
+  .sort((a, b) => a.installmentNo - b.installmentNo);
+// Taksitli alışverişte tutar, bütün taksitlerin toplamıdır.
+const purchaseTotal = (transaction) => Math.round((transaction.installmentGroup
+  ? installmentsOf(transaction).reduce((sum, t) => sum + t.amount, 0) : transaction.amount) * 100) / 100;
 
 // Önceki yılın kapanışından bu yılın yatırım tahsisine devreden tutar (TL).
 function carriedInFor(category) {
@@ -2158,6 +2175,36 @@ function periodBreakdown(account, period) {
   return box;
 }
 
+const longMonth = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" });
+
+// Günü henüz gelmemiş taksitler: alışveriş bazında ve önümüzdeki ayların toplamı.
+function installmentPlans(account) {
+  const today = settings.today || currentDateValue();
+  const coming = transactions.filter((t) => t.accountId === account.id && t.installmentGroup && t.date > today);
+  if (!coming.length) return null;
+  const box = makeElement("div", "card-plans");
+  box.appendChild(makeElement("h3", "", "Süren taksitler"));
+  const groups = [...new Set(coming.map((t) => t.installmentGroup))];
+  const list = makeElement("ul", "plan-list");
+  groups.forEach((group) => {
+    const left = coming.filter((t) => t.installmentGroup === group).sort((a, b) => a.date.localeCompare(b.date));
+    const rest = left.reduce((sum, t) => sum + t.amount, 0);
+    const item = document.createElement("li");
+    const name = makeElement("button", "text-action", left[0].title);
+    name.type = "button";
+    name.addEventListener("click", () => openDialog(left[0]));
+    item.append(name, makeElement("span", "card-muted", `${left.length} taksit kaldı, sıradaki ${formatDate(left[0].date)}`),
+      makeElement("strong", "", formatMoney(rest)));
+    list.appendChild(item);
+  });
+  box.appendChild(list);
+  const months = new Map();
+  coming.forEach((t) => months.set(t.date.slice(0, 7), (months.get(t.date.slice(0, 7)) || 0) + t.amount));
+  const ahead = [...months].sort().slice(0, 6).map(([month, amount]) => `${longMonth.format(asDate(`${month}-01`))} ${formatMoney(amount)}`);
+  box.appendChild(makeElement("p", "card-muted", `Aylara düşen taksit: ${ahead.join(", ")}`));
+  return box;
+}
+
 function cardPanel(account) {
   const card = account.card;
   const panel = makeElement("section", "card card-account");
@@ -2189,6 +2236,8 @@ function cardPanel(account) {
   history.append(makeElement("h3", "", "Dönem harcamaları"), periodChart(account, period));
   detail.append(history, periodBreakdown(account, period));
   panel.append(header, figures, detail);
+  const plans = installmentPlans(account);
+  if (plans) panel.appendChild(plans);
   return panel;
 }
 
@@ -2307,9 +2356,8 @@ function renderSpendChart() {
   const month = selectedMonth;
   const before = monthShift(month, -1);
   const current = month === today.slice(0, 7);
-  // İçinde bulunulan ayda çizgi bugüne (ileri tarihli kayıt varsa onun gününe) kadar gelir.
-  const upto = current ? Math.max(Number(today.slice(8, 10)), ...expensesIn(month).map((t) => Number(t.date.slice(8, 10))))
-    : month > today.slice(0, 7) && !expensesIn(month).length ? 0 : daysIn(month);
+  // İçinde bulunulan ayda çizgi bugüne kadar gelir; günü gelmemiş kayıtlar (taksitler) ayrıca belirtilir.
+  const upto = current ? Number(today.slice(8, 10)) : month > today.slice(0, 7) && !expensesIn(month).length ? 0 : daysIn(month);
   const now = cumulativeSpend(month, upto);
   const previous = cumulativeSpend(before, daysIn(before));
   const hasNow = expensesIn(month).length > 0;
@@ -2324,7 +2372,11 @@ function renderSpendChart() {
   const sameDay = previous.length ? previous[Math.min(upto, previous.length) - 1] || 0 : 0;
   const strong = makeElement("strong", "", formatMoney(total));
   if (current) {
-    summary.replaceChildren(`${monthWord(month)} ayında şu ana kadar `, strong, hasBefore ? ` harcandı; ${monthWord(before)} ayının aynı gününde ${formatMoney(sameDay)} idi.` : " harcandı.");
+    const later = expensesIn(month).filter((t) => t.date > today).reduce((sum, t) => sum + t.amount, 0);
+    summary.replaceChildren(`${monthWord(month)} ayında şu ana kadar `, strong, hasBefore ? ` harcandı; ${monthWord(before)} ayının aynı gününde ${formatMoney(sameDay)} idi.` : " harcandı.",
+      later > 0 ? ` Ayın kalanına yazılı ${formatMoney(later)} daha var.` : "");
+  } else if (month > today.slice(0, 7)) {
+    summary.replaceChildren(`${monthWord(month)} ayına şimdiden `, strong, " harcama yazılı.");
   } else {
     summary.replaceChildren(`${monthWord(month)} ayında `, strong, hasBefore ? ` harcandı; ${monthWord(before)} ayında ${formatMoney(previous[previous.length - 1])}.` : " harcandı.");
   }
@@ -2462,6 +2514,16 @@ function openDialog(transaction) {
     byId("transaction-target").value = String(transaction.targetAccountId ?? "");
     byId("transaction-description").value = transaction.title;
     editingTransaction = transaction;
+    toggleInstallments();
+    if (transaction.installmentGroup) {
+      // Taksitli alışveriş bütün olarak düzenlenir: toplam tutar ve ilk taksit tarihi.
+      const group = installmentsOf(transaction);
+      byId("dialog-title").textContent = "Taksitli alışverişi düzenle";
+      byId("transaction-amount").value = formatSigned(purchaseTotal(transaction));
+      byId("transaction-date").value = group[0].date;
+      [...byId("transaction-type").options].forEach((option) => { option.disabled = option.value !== "expense"; });
+      setInstallments(group[0].installmentCount);
+    }
   } else if (transaction) {
     // Yeni kayıt, önceden doldurulmuş (ör. kart ekstre ödemesi).
     byId("transaction-type").value = transaction.type;
@@ -2474,6 +2536,7 @@ function openDialog(transaction) {
     if (transaction.targetAccountId) byId("transaction-target").value = String(transaction.targetAccountId);
     byId("transaction-description").value = transaction.title || "";
   }
+  if (!editingId) toggleInstallments();
   const dialog = byId("transaction-dialog");
   if (typeof dialog.showModal === "function") dialog.showModal();
   else dialog.setAttribute("open", "");
@@ -2620,6 +2683,35 @@ function updateSplitRemaining() {
   label.className = left === 0 ? "amount-in" : "over-text";
 }
 
+const installmentCount = () => (byId("installment-field").hidden ? 1 : Number(byId("transaction-installments").value) || 1);
+
+// Taksit yalnız kredi kartından yapılan gider için seçilir.
+function toggleInstallments() {
+  const account = settings.accounts.find((a) => a.id === Number(byId("transaction-account").value));
+  const show = byId("transaction-type").value === "expense" && !splitActive && Boolean(account && account.kind === "kredi_karti");
+  byId("installment-field").hidden = !show;
+  if (!show) byId("transaction-installments").value = "1";
+  updateInstallmentHint();
+}
+
+function updateInstallmentHint() {
+  const count = installmentCount();
+  const type = byId("transaction-type").value;
+  const amount = parseAmount(byId("transaction-amount").value);
+  byId("installment-hint").textContent = count < 2 ? ""
+    : amount > 0 ? `Tutar alışverişin toplamıdır. Ayda ${formatMoney(amount / count)}; ilk taksit seçilen tarihte, sonrakiler birer ay arayla.`
+      : "Tutar alanına alışverişin toplamını girin.";
+  byId("split-toggle").hidden = type !== "expense" || splitActive || count > 1;
+  byId("repeat-field").hidden = Boolean(editingId) || type === "refund" || splitActive || count > 1;
+}
+
+function setInstallments(count) {
+  const select = byId("transaction-installments");
+  if (![...select.options].some((o) => o.value === String(count))) select.add(new Option(`${count} taksit`, String(count)));
+  select.value = String(count);
+  updateInstallmentHint();
+}
+
 function setSplitMode(on, parts) {
   splitActive = on;
   byId("split-section").hidden = !on;
@@ -2632,6 +2724,7 @@ function setSplitMode(on, parts) {
     (parts || []).forEach((part) => addSplitRow(part.categoryId, part.amount));
     updateSplitRemaining();
   }
+  toggleInstallments();
 }
 
 function fillRefundOptions(selectedId, selfId) {
@@ -2639,10 +2732,11 @@ function fillRefundOptions(selectedId, selfId) {
   select.replaceChildren(new Option("Bağımsız iade", ""));
   const refunded = (id) => -transactions.filter((t) => t.refundOf === id && t.id !== selfId).reduce((sum, t) => sum + t.amount, 0);
   transactions
-    .filter((t) => t.type === "expense" && t.amount > 0 && t.id && t.id !== selfId && (t.id === selectedId || refunded(t.id) < t.amount))
+    .filter((t) => t.type === "expense" && t.amount > 0 && t.id && t.id !== selfId && (!t.installmentGroup || t.id === t.installmentGroup)
+      && (t.id === selectedId || refunded(t.id) < purchaseTotal(t)))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
     .slice(0, 60)
-    .forEach((t) => select.add(new Option(`${formatDate(t.date)}, ${t.title}, ${formatMoney(t.amount)}`, String(t.id))));
+    .forEach((t) => select.add(new Option(`${formatDate(t.date)}, ${t.title}, ${formatMoney(purchaseTotal(t))}`, String(t.id))));
   select.value = selectedId && [...select.options].some((o) => o.value === String(selectedId)) ? String(selectedId) : "";
 }
 
@@ -2653,7 +2747,7 @@ function applyRefundOriginal() {
   if (original.memberId) byId("transaction-member").value = String(original.memberId);
   if (original.accountId) byId("transaction-account").value = String(original.accountId);
   if (!byId("transaction-description").value.trim()) byId("transaction-description").value = `${original.title} iadesi`.slice(0, 80);
-  const left = original.amount + transactions.filter((t) => t.refundOf === original.id && t.id !== editingId).reduce((sum, t) => sum + t.amount, 0);
+  const left = purchaseTotal(original) + transactions.filter((t) => t.refundOf === original.id && t.id !== editingId).reduce((sum, t) => sum + t.amount, 0);
   if (!byId("transaction-amount").value.trim() && left > 0) byId("transaction-amount").value = formatSigned(left);
 }
 
@@ -2664,7 +2758,8 @@ function currentDateValue() {
 
 async function deleteTransaction(transaction) {
   const parts = transaction.splitGroup ? transactions.filter((t) => t.splitGroup === transaction.splitGroup).length : 1;
-  const question = parts > 1 ? `“${transaction.title}” bölünmüş harcamasının ${parts} parçası birlikte silinsin mi?` : `“${transaction.title}” işlemi silinsin mi?`;
+  const question = transaction.installmentGroup ? `“${transaction.title}” alışverişinin ${transaction.installmentCount} taksiti birlikte silinsin mi?`
+    : parts > 1 ? `“${transaction.title}” bölünmüş harcamasının ${parts} parçası birlikte silinsin mi?` : `“${transaction.title}” işlemi silinsin mi?`;
   if (!window.confirm(question)) return;
   try {
     const response = await fetch(`/api/transactions/${transaction.id}`, { method: "DELETE" });
@@ -2675,7 +2770,8 @@ async function deleteTransaction(transaction) {
       return;
     }
     if (!response.ok) throw new Error("İşlem silinemedi.");
-    transactions = transactions.filter((item) => item.id !== transaction.id && !(transaction.splitGroup && item.splitGroup === transaction.splitGroup));
+    transactions = transactions.filter((item) => item.id !== transaction.id && !(transaction.splitGroup && item.splitGroup === transaction.splitGroup)
+      && !(transaction.installmentGroup && item.installmentGroup === transaction.installmentGroup));
     transactionsLoaded = true;
     await loadSettings();
     renderSummary();
@@ -2977,9 +3073,13 @@ byId("transaction-dialog").addEventListener("cancel", (event) => {
   event.preventDefault();
   closeDialog();
 });
-byId("transaction-type").addEventListener("change", (event) => applyTypeToForm(event.target.value));
+byId("transaction-type").addEventListener("change", (event) => {
+  applyTypeToForm(event.target.value);
+  toggleInstallments();
+});
 byId("transaction-amount").addEventListener("input", (event) => {
   event.target.setCustomValidity("");
+  updateInstallmentHint();
   if (splitActive) updateSplitRemaining();
 });
 byId("split-toggle").addEventListener("click", () => {
@@ -2994,11 +3094,13 @@ byId("split-add").addEventListener("click", () => {
   updateSplitRemaining();
 });
 byId("transaction-refund-of").addEventListener("change", applyRefundOriginal);
+byId("transaction-account").addEventListener("change", toggleInstallments);
+byId("transaction-installments").addEventListener("change", updateInstallmentHint);
 byId("refund-from").addEventListener("click", () => {
   const original = editingTransaction;
   if (!original) return;
   closeDialog();
-  openDialog({ type: "refund", refundOf: original.id, categoryId: original.categoryId, memberId: original.memberId,
+  openDialog({ type: "refund", refundOf: original.installmentGroup || original.id, categoryId: original.categoryId, memberId: original.memberId,
     accountId: original.accountId, title: `${original.title} iadesi`.slice(0, 80), date: currentDateValue() });
   applyRefundOriginal();
 });
@@ -3030,7 +3132,9 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     amount_minor: amountMinor,
     transaction_type: type
   };
-  if (!editingId && type !== "refund" && !splitActive && form.get("repeat") && form.get("repeat") !== "none") body.repeat = form.get("repeat");
+  const installments = installmentCount();
+  if (installments > 1 || (editingTransaction && editingTransaction.installmentGroup)) body.installments = installments;
+  if (!editingId && type !== "refund" && !splitActive && installments === 1 && form.get("repeat") && form.get("repeat") !== "none") body.repeat = form.get("repeat");
   if (type === "refund") body.refund_of = numberOrNull(byId("transaction-refund-of").value);
   if (splitActive) {
     const parts = splitParts();
@@ -3067,6 +3171,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     await loadSettings();
     await loadPersistedTransactions();
     if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince Genel Bakış'ta onayınızı bekler.`);
+    else if (body.installments > 1) showToast(`${body.installments} taksit olarak kaydedildi.`);
     else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? "Gelir kaydedildi." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
   } catch (error) {
     console.error(error);

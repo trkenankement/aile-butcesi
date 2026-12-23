@@ -218,6 +218,14 @@ def seed_months(seeder: Seeder) -> None:
         else:
             seeder.record(offset, 18, "expense", "Konser biletleri", seeder.vary(1900), "Mert", MERT_CARD, "Tatil ve Eğlence")
 
+    # Taksitli alışverişler; sonraki ayların taksitleri ileri tarihlidir.
+    for offset, day, title, amount, count, category, card, member in (
+        (-3, 8, "Buzdolabı", 18000, 9, "Ev İçi Diğer Giderler", ELIF_CARD, "Elif"),
+        (-2, 20, "Cep telefonu", 14400, 12, "Kişisel Bakım", MERT_CARD, "Mert"),
+        (0, 9, "Uçak bileti", 6300, 3, "Tatil ve Eğlence", ELIF_CARD, "Elif"),
+    ):
+        seeder.record(offset, day, "expense", title, tl(amount), member, card, category, installments=count)
+
     # Ara sıra olan kayıtlar
     seeder.record(-4, 12, "expense", "Tatil (otel ve yol)", tl(21400), "Mert", MERT_CARD, "Tatil ve Eğlence")
     seeder.record(-2, 16, "income", "Serbest iş ödemesi", tl(6500), "Elif", ELIF_BANK, "Ek gelir")

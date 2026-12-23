@@ -585,6 +585,7 @@ class TransactionApiTests(unittest.TestCase):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
+            row.pop("installment_group"), row.pop("installment_no"), row.pop("installment_count")
         for row in data["tables"]["accounts"]:
             row.pop("statement_day"), row.pop("credit_limit_minor")
         status, body = self.request("POST", "/api/restore", data)
@@ -1138,6 +1139,51 @@ class TransactionApiTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             seed_demo_data.seed_demo_data()
 
+    def test_installment_purchase_is_split_by_month_and_managed_as_a_whole(self) -> None:
+        card = self.json_request("POST", "/api/accounts", {"name": "Kart", "kind": "kredi_karti", "credit_limit_minor": 1_000_000})[1]
+        payload = self.valid_transaction(transaction_date="2026-01-31", amount_minor=100_000, account_id=card["id"], installments=3)
+        payload.pop("account_name")
+        status, created = self.json_request("POST", "/api/transactions", payload)
+        self.assertEqual(status, 201)
+
+        def rows() -> list[tuple]:
+            body = json.loads(self.request("GET", "/api/transactions")[1])
+            return sorted((r["transaction_date"], r["amount_minor"], r["installment_no"], r["installment_count"]) for r in body)
+
+        self.assertEqual(rows(), [("2026-01-31", 33_334, 1, 3), ("2026-02-28", 33_333, 2, 3), ("2026-03-31", 33_333, 3, 3)])
+        # Tek taksit ayrı düzenlenemez; grup bütün olarak yeniden yazılır.
+        second = created["ids"][1]
+        self.assertEqual(self.request("PUT", f"/api/transactions/{second}", self.valid_transaction(account_id=card["id"]))[0], 400)
+        payload.update(amount_minor=60_000, installments=2, transaction_date="2026-02-10")
+        self.assertEqual(self.request("PUT", f"/api/transactions/{second}", payload)[0], 200)
+        self.assertEqual(rows(), [("2026-02-10", 30_000, 1, 2), ("2026-03-10", 30_000, 2, 2)])
+        # İade sınırı alışverişin toplamıdır; toplam, girilen iadenin altına düşürülemez.
+        first = created["ids"][0]
+        refund = self.valid_transaction(transaction_type="refund", transaction_date="2026-02-20", amount_minor=50_000,
+                                        account_id=card["id"], refund_of=first)
+        refund.pop("account_name")
+        self.assertEqual(self.request("POST", "/api/transactions", {**refund, "refund_of": created["ids"][1]})[0], 400)
+        self.assertEqual(self.request("POST", "/api/transactions", {**refund, "amount_minor": 60_001})[0], 400)
+        self.assertEqual(self.request("POST", "/api/transactions", refund)[0], 201)
+        payload.update(amount_minor=40_000)
+        self.assertEqual(self.request("PUT", f"/api/transactions/{first}", payload)[0], 409)
+        # Bir taksit silinince alışverişin tamamı silinir; iade bağımsız iade olarak kalır.
+        self.assertEqual(self.request("DELETE", f"/api/transactions/{created['ids'][1]}")[0], 200)
+        self.assertEqual([r[1] for r in rows()], [-50_000])
+
+    def test_installments_need_a_credit_card_and_a_plain_expense(self) -> None:
+        card = self.json_request("POST", "/api/accounts", {"name": "Kart", "kind": "kredi_karti"})[1]
+        base = self.valid_transaction(account_id=card["id"], installments=3)
+        base.pop("account_name")
+        self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(installments=3))[0], 400)
+        for extra in ({"installments": 0}, {"installments": 37}, {"installments": "3"}, {"repeat": "monthly"},
+                      {"transaction_type": "income", "category": "Düzenli gelir"}, {"amount_minor": 2}):
+            self.assertEqual(self.request("POST", "/api/transactions", {**base, **extra})[0], 400, extra)
+        self.assertEqual(self.request("GET", "/api/transactions")[1], b"[]")
+        # Tek taksit sıradan harcamadır.
+        self.assertEqual(self.request("POST", "/api/transactions", {**base, "installments": 1})[0], 201)
+        self.assertIsNone(json.loads(self.request("GET", "/api/transactions")[1])[0]["installment_group"])
+
     def test_card_statement_period_payment_and_limit(self) -> None:
         status, card = self.json_request("POST", "/api/accounts", {
             "name": "Kart", "kind": "kredi_karti", "statement_day": 15, "payment_day": 25, "credit_limit_minor": 1_000_000,
@@ -1202,7 +1248,8 @@ class TransactionApiTests(unittest.TestCase):
         rows = json.loads(self.request("GET", "/api/transactions")[1])
         today = date.today().isoformat()
         self.assertEqual(len(rows), count)
-        self.assertFalse([row for row in rows if row["transaction_date"] > today])
+        # İleri tarihli kayıtlar yalnız henüz günü gelmemiş taksitlerdir.
+        self.assertFalse([row for row in rows if row["transaction_date"] > today and not row["installment_group"]])
         self.assertTrue(settings["assets"] and settings["trades"] and settings["recurring"])
 
         with self.assertRaises(RuntimeError):

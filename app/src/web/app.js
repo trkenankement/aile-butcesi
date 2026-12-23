@@ -2331,9 +2331,9 @@ function renderCards() {
 
 // ---- Aile kasası ----
 const sumValues = (totals) => Object.values(totals).reduce((sum, value) => sum + value, 0);
-const kasaOut = (entry) => entry.spent_minor + entry.card_paid_minor + entry.moved_minor + sumValues(entry.withdrawals);
+const kasaOut = (entry) => entry.spent_minor + entry.card_paid_minor + entry.moved_minor + sumValues(entry.withdrawals) + sumValues(entry.saved || {});
 const kasaMonth = (month) => (settings.kasa || []).find((entry) => entry.month === month)
-  || { month, contributions: {}, withdrawals: {}, spent_minor: 0, card_paid_minor: 0, moved_minor: 0, categories: {}, balance_minor: null };
+  || { month, contributions: {}, withdrawals: {}, spent_minor: 0, card_paid_minor: 0, moved_minor: 0, categories: {}, balance_minor: null, saved: {}, from_savings_minor: 0 };
 
 function kasaStatus(member, given, month) {
   if (!member || !member.kasa_expected_minor) return null;
@@ -2416,6 +2416,10 @@ function renderKasaOutflows(entry) {
   const rows = topCategories(Object.entries(entry.categories).sort((a, b) => b[1] - a[1]));
   if (entry.card_paid_minor) rows.push(["Kart ödemeleri", entry.card_paid_minor]);
   if (sumValues(entry.withdrawals)) rows.push(["Üyelere geri dönen", sumValues(entry.withdrawals)]);
+  Object.entries(entry.saved || {}).forEach(([id, minor]) => {
+    const category = categories.find((c) => String(c.id) === id);
+    rows.push([`${category ? category.name : "Diğer"} birikimine`, minor]);
+  });
   if (entry.moved_minor) rows.push(["Diğer hesaplara", entry.moved_minor]);
   box.replaceChildren(rows.length ? splitList(rows.map(([name, minor]) => [name, minor / 100]))
     : makeElement("p", "card-muted", "Bu ay kasadan para çıkmadı."));
@@ -2438,7 +2442,8 @@ function renderKasa() {
   const expected = settings.members.filter((m) => m.active).reduce((sum, m) => sum + (m.kasa_expected_minor || 0), 0);
   byId("kasa-in-label").textContent = `${monthWord(month)} ayında yatırılan`;
   byId("kasa-in").textContent = formatMoney(sumValues(entry.contributions) / 100);
-  byId("kasa-in-note").textContent = expected ? `Beklenen ${formatMoney(expected / 100)}` : "Katkılar serbest";
+  byId("kasa-in-note").textContent = (expected ? `Beklenen ${formatMoney(expected / 100)}` : "Katkılar serbest")
+    + (entry.from_savings_minor ? `, birikimden dönen ${formatMoney(entry.from_savings_minor / 100)}` : "");
   byId("kasa-out-label").textContent = `${monthWord(month)} ayında çıkan`;
   byId("kasa-out").textContent = formatMoney(kasaOut(entry) / 100);
   byId("kasa-out-note").textContent = `${formatMoney(entry.spent_minor / 100)} harcama`;
@@ -2454,6 +2459,7 @@ function renderKasa() {
   renderKasaMembers(ids, entry, yearEntries);
   renderKasaHistory(ids);
   renderKasaOutflows(entry);
+  renderSavings();
 
   const list = byId("kasa-accounts");
   list.replaceChildren();
@@ -2466,6 +2472,209 @@ function renderKasa() {
     if (controlsOwner(account.owner_member_id)) item.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     list.appendChild(item);
   });
+}
+
+// ---- Birikim kutuları: sağlık, yatırım ve hedef payları ----
+const SAVING_BEHAVIORS = ["reserve", "investment_allocation", "personal_goal"];
+const savingCategories = () => categories.filter((category) => category.active && SAVING_BEHAVIORS.includes(category.behavior));
+const boxAccounts = (category) => settings.accounts.filter((account) => account.saving_category_id === category.id);
+const savedIn = (category, month) => (((settings.savings || {})[month] || {})[category.id] || 0) / 100;
+const monthPlan = (category) => budgetBase().amount * rateFor(category) / 100;
+
+// Aileye ait yatırımlar: kutunun hesabındakiler; bir kutuda olmayanlar yatırım kutusunda görünür.
+function boxAssets(category) {
+  const investment = savingCategories().find((c) => c.behavior === "investment_allocation");
+  return portfolioData.assets.filter((asset) => {
+    if (asset.owner_member_id || !asset.value_minor) return false;
+    const account = settings.accounts.find((a) => a.id === asset.account_id);
+    if (account && account.owner_member_id) return false;
+    if (account && account.saving_category_id) return account.saving_category_id === category.id;
+    return Boolean(investment) && investment.id === category.id;
+  });
+}
+
+function savingBox(category) {
+  const month = selectedMonth;
+  const year = month.slice(0, 4);
+  const accounts = boxAccounts(category);
+  const tracked = accounts.filter((account) => account.track_balance);
+  const assets = boxAssets(category);
+  const assetTotal = assets.reduce((sum, asset) => sum + asset.value_minor, 0);
+  const saved = savedIn(category, month);
+  const plan = monthPlan(category);
+
+  const box = makeElement("div", "saving-box");
+  const head = makeElement("div", "saving-head");
+  head.append(categoryBadge(category.name), makeElement("h3", "", category.name));
+  const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) + assetTotal;
+  box.append(head, makeElement("strong", "saving-value", tracked.length || assets.length ? formatMoneySigned(total / 100) : "—"));
+
+  const lines = makeElement("ul", "saving-lines");
+  const line = (name, value) => {
+    const item = document.createElement("li");
+    item.append(makeElement("span", "", name), makeElement("span", "", value));
+    lines.appendChild(item);
+  };
+  accounts.forEach((account) => line(account.name, account.track_balance ? formatMoneySigned(account.balance_minor / 100) : "izlenmiyor"));
+  if (assets.length) line(`Yatırımlar (${assets.length})`, formatMoney(assetTotal / 100));
+  box.appendChild(lines);
+  if (!accounts.length) {
+    box.appendChild(makeElement("p", "card-muted", "Bu birikimin tutulduğu hesap seçilmemiş."));
+    const add = actionButton("Hesap ekle", `${category.name} için hesap ekle`, () => openSettingsDialog("accounts", null,
+      { kind: category.behavior === "investment_allocation" ? "yatirim" : "birikim", saving: category.id }), "btn btn-sm");
+    box.appendChild(add);
+  }
+
+  const progress = makeElement("div", "saving-month");
+  progress.append(makeElement("span", "", `${monthWord(month)}: ${formatMoney(saved)} ayrıldı`), makeElement("span", "card-muted", `plan ${formatMoney(plan)}`));
+  const share = plan > 0 ? Math.max(0, Math.min(100, saved / plan * 100)) : saved > 0 ? 100 : 0;
+  const track = makeElement("div", "bar-track");
+  track.setAttribute("role", "progressbar");
+  track.setAttribute("aria-label", `${category.name}, bu ay ayrılan`);
+  track.setAttribute("aria-valuenow", String(Math.floor(share)));
+  const fill = makeElement("div", `bar-fill${plan > 0 && saved >= plan - 0.005 ? " done" : ""}`);
+  fill.style.width = `${share}%`;
+  track.appendChild(fill);
+
+  const yearSaved = yearMonths(year).reduce((sum, m) => sum + savedIn(category, m), 0);
+  const yearPlan = expectedAnnualIncome(Number(year)) * rateFor(category) / 100 + carriedInFor(category);
+  box.append(progress, track, makeElement("small", "card-muted", `${year}: ${formatMoney(yearSaved)} ayrıldı, yıllık plan ${formatMoney(yearPlan)}`));
+  return box;
+}
+
+function renderSavings() {
+  const boxes = savingCategories();
+  byId("savings-card").hidden = !boxes.length;
+  byId("savings-boxes").replaceChildren(...boxes.map(savingBox));
+}
+
+// Dağıtım seçili aya yazılır: içinde bulunulan ayda bugün, geçmiş ayda ayın son günü.
+function distributeDate() {
+  const today = settings.today || currentDateValue();
+  if (selectedMonth >= today.slice(0, 7)) return today;
+  const [year, month] = selectedMonth.split("-").map(Number);
+  return `${selectedMonth}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
+}
+
+const distributeRows = () => [...byId("distribute-rows").children];
+
+// Kutunun hesapları; kutuda hesap yoksa henüz bir kutuya bağlı olmayan aile hesapları.
+function fillDistributeAccounts() {
+  const sourceId = Number(byId("distribute-source").value);
+  distributeRows().forEach((row) => {
+    const category = categories.find((c) => c.id === Number(row.dataset.category));
+    const select = row.querySelector("select");
+    const input = row.querySelector("input");
+    const previous = select.value;
+    const usable = (a) => a.active && a.id !== sourceId && !a.owner_member_id && a.kind !== "kredi_karti";
+    const linked = boxAccounts(category).filter(usable);
+    const free = settings.accounts.filter((a) => usable(a) && !a.saving_category_id);
+    const options = linked.length ? linked : free;
+    select.replaceChildren(...(linked.length ? [] : [new Option(free.length ? "Hesap seçin" : "Uygun hesap yok", "")]),
+      ...options.map((a) => new Option(a.name, String(a.id))));
+    if (options.some((a) => String(a.id) === previous)) select.value = previous;
+    select.disabled = input.disabled = !options.length;
+  });
+}
+
+function updateDistributeSummary() {
+  const source = settings.accounts.find((a) => a.id === Number(byId("distribute-source").value));
+  const total = distributeRows().reduce((sum, row) => {
+    const input = row.querySelector("input");
+    return sum + (input.disabled ? 0 : parseAmount(input.value) || 0);
+  }, 0);
+  const summary = byId("distribute-summary");
+  const known = source && source.track_balance;
+  const left = known ? source.balance_minor / 100 - total : 0;
+  summary.textContent = `Dağıtılacak ${formatMoney(total)}.` + (known ? ` Seçili hesapta ${formatMoneySigned(source.balance_minor / 100)} var, sonrasında ${formatMoneySigned(left)} kalır.` : "");
+  summary.classList.toggle("negative", known && left < 0);
+}
+
+function openDistribute() {
+  const sources = settings.accounts.filter((a) => a.active && a.is_kasa && a.kind !== "kredi_karti");
+  if (!sources.length) return;
+  const preferred = sources.find((a) => a.kind === "ortak" && !a.saving_category_id) || sources.find((a) => !a.saving_category_id) || sources[0];
+  byId("distribute-source").replaceChildren(...sources.map((a) => new Option(a.name, String(a.id))));
+  byId("distribute-source").value = String(preferred.id);
+  byId("distribute-date").value = distributeDate();
+  byId("distribute-rows").replaceChildren(...savingCategories().map((category) => {
+    const plan = monthPlan(category);
+    const saved = savedIn(category, selectedMonth);
+    const rest = Math.max(0, Math.round((plan - saved) * 100) / 100);
+    const row = makeElement("fieldset", "distribute-row");
+    row.dataset.category = String(category.id);
+    const legend = makeElement("legend", "", category.name);
+    const note = makeElement("p", "card-muted", `${monthWord(selectedMonth)} planı ${formatMoney(plan)}, ayrılan ${formatMoney(saved)}`);
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `${category.name} hesabı`);
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.autocomplete = "off";
+    input.placeholder = "0";
+    input.value = rest ? formatSigned(rest) : "";
+    input.setAttribute("aria-label", `${category.name} tutarı (TL)`);
+    const fields = makeElement("div", "form-row");
+    fields.append(select, input);
+    row.append(legend, note, fields);
+    return row;
+  }));
+  fillDistributeAccounts();
+  updateDistributeSummary();
+  const dialog = byId("distribute-dialog");
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+function closeDistribute() {
+  const dialog = byId("distribute-dialog");
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+}
+
+async function submitDistribute(event) {
+  event.preventDefault();
+  const items = [];
+  for (const row of distributeRows()) {
+    const input = row.querySelector("input");
+    const select = row.querySelector("select");
+    input.setCustomValidity("");
+    select.setCustomValidity("");
+    if (input.disabled || !input.value.trim()) continue;
+    const amount = parseAmount(input.value);
+    if (amount === 0) continue;
+    const problem = !(amount > 0) ? [input, "Tutarı 1.234,56 biçiminde girin."] : !select.value ? [select, "Paranın gideceği hesabı seçin."] : null;
+    if (problem) {
+      problem[0].setCustomValidity(problem[1]);
+      problem[0].reportValidity();
+      return;
+    }
+    items.push({ category_id: Number(row.dataset.category), account_id: Number(select.value), amount_minor: Math.round(amount * 100) });
+  }
+  if (!items.length) {
+    showToast("Dağıtılacak bir tutar girin.");
+    return;
+  }
+  const button = byId("distribute-save");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/kasa/distribute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source_account_id: Number(byId("distribute-source").value), date: byId("distribute-date").value, items })
+    });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({}));
+      throw new Error(problem.error || "Dağıtım kaydedilemedi.");
+    }
+    closeDistribute();
+    await refreshAfterSettingsChange();
+    showToast(`${items.length} birikime para ayrıldı.`);
+  } catch (error) {
+    showToast(`Kaydedilemedi: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // ---- Birikim hedefleri ----
@@ -3383,6 +3592,9 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-kind").value = row ? row.kind : defaults.kind || "banka";
     byId("settings-is-kasa").checked = row ? Boolean(row.is_kasa) : byId("settings-kind").value === "ortak";
     owner.value = row && row.owner_member_id ? String(row.owner_member_id) : "";
+    const saving = byId("settings-saving");
+    saving.replaceChildren(new Option("Yok", ""), ...savingCategories().map((c) => new Option(c.name, String(c.id))));
+    saving.value = String((row ? row.saving_category_id : defaults.saving) || "");
     byId("settings-payment-day").value = row && row.payment_day ? String(row.payment_day) : "";
     byId("settings-statement-day").value = row && row.statement_day ? String(row.statement_day) : "";
     byId("settings-limit").value = row && row.credit_limit_minor !== null && row.credit_limit_minor !== undefined ? formatSigned(row.credit_limit_minor / 100) : "";
@@ -3450,6 +3662,7 @@ function toggleBalanceFields() {
 function togglePaymentDay() {
   byId("settings-card-fields").hidden = byId("settings-kind").value !== "kredi_karti";
   byId("settings-kasa-field").hidden = ["kredi_karti", "yatirim"].includes(byId("settings-kind").value);
+  byId("settings-saving-field").hidden = byId("settings-kind").value === "kredi_karti" || Boolean(byId("settings-owner").value);
 }
 
 function toggleRate() {
@@ -3521,6 +3734,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
     }
     body.credit_limit_minor = limit === null ? null : Math.round(limit * 100);
     body.is_kasa = !byId("settings-kasa-field").hidden && byId("settings-is-kasa").checked;
+    body.saving_category_id = !byId("settings-saving-field").hidden && byId("settings-saving").value ? Number(byId("settings-saving").value) : null;
     body.track_balance = byId("settings-track").checked;
     if (body.track_balance) {
       const raw = byId("settings-opening").value.trim();
@@ -3642,6 +3856,13 @@ byId("settings-kind").addEventListener("change", () => {
   if (settingsEditing && !settingsEditing.id) byId("settings-is-kasa").checked = byId("settings-kind").value === "ortak";
 });
 byId("settings-track").addEventListener("change", toggleBalanceFields);
+byId("settings-owner").addEventListener("change", togglePaymentDay);
+byId("open-distribute").addEventListener("click", openDistribute);
+byId("distribute-form").addEventListener("submit", submitDistribute);
+byId("distribute-close").addEventListener("click", closeDistribute);
+byId("distribute-cancel").addEventListener("click", closeDistribute);
+byId("distribute-source").addEventListener("change", () => { fillDistributeAccounts(); updateDistributeSummary(); });
+byId("distribute-rows").addEventListener("input", (event) => { event.target.setCustomValidity(""); updateDistributeSummary(); });
 byId("settings-behavior").addEventListener("change", toggleRate);
 ["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
 

@@ -39,6 +39,10 @@ Aile Bütçesi/
 
 `members.pin_hash` (PBKDF2-SHA512, tuzlu), `members.share_details` (`none`, `categories`, `all`), `members.share_wealth`, `member_shares` (paylaşılan kategoriler) ve `categories`, `transactions`, `recurring` üzerinde `is_family`. Kurallar `app/src/server/access.py` içindedir ve sunucuda uygulanır: veri yanıtları giriş yapana göre süzülür, paylaşılmayan kişisel harcamalar ay, üye ve kategori toplamı olarak döner, yazma istekleri sahipliğe göre denetlenir. Oturumlar bellekte tutulur (`GET`, `POST`, `DELETE /api/session`; `HttpOnly`, `SameSite=Strict` çerez), 5 yanlış PIN 60 saniye bekletir. `PUT /api/me` paylaşımı ve PIN'i, `DELETE /api/members/{id}/pin` yöneticinin sıfırlamasını yapar.
 
+## Birikim kutuları (şema sürümü 19)
+
+`accounts.saving_category_id`, bir aile hesabının (sahipsiz, kredi kartı olmayan) hangi birikim kategorisinin parasını tuttuğunu söyler (`reserve`, `investment_allocation`, `personal_goal`). Ayrılan tutar ayrıca saklanmaz: kutunun hesaplarına dışarıdan gelen transferler eksi dışarıya gidenlerdir (`GET /api/settings` içinde `savings`). Kutunun güncel tutarı hesap bakiyeleri ve aile yatırımlarının değeridir. `POST /api/kasa/distribute` birden çok transferi birlikte kaydeder.
+
 ## Uygulanan veri modeli (şema sürümü 13)
 
 | Tablo | Alanlar | Not |

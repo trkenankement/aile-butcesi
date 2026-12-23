@@ -712,7 +712,7 @@ class TransactionApiTests(unittest.TestCase):
             for row in data["tables"][table]:
                 row.pop("is_family")
         for row in data["tables"]["accounts"]:
-            row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa")
+            row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
             row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("share_details"), row.pop("share_wealth")
         status, body = self.request("POST", "/api/restore", data)
@@ -1384,6 +1384,85 @@ class TransactionApiTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             seed_demo_data.seed_family_demo()
+
+
+class SavingsBoxTests(unittest.TestCase):
+    """Birikim kutuları: hesabı kutuya bağlama, ay ay ayrılan tutar ve kalanı dağıtma."""
+    setUp = TransactionApiTests.setUp
+    tearDown = TransactionApiTests.tearDown
+    request = TransactionApiTests.request
+    json_request = TransactionApiTests.json_request
+
+    def boxes(self) -> tuple[dict, dict]:
+        """(kategori adı -> kimlik, hesap adı -> kimlik)"""
+        with server.database() as connection:
+            connection.execute("UPDATE accounts SET is_kasa = 1 WHERE name = 'Ortak hesap'")
+            for name in ("Acil birikim", "Aracı kurum"):
+                connection.execute("INSERT INTO accounts (name, kind) VALUES (?, 'birikim')", (name,))
+            categories = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM categories")}
+            accounts = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM accounts")}
+        return categories, accounts
+
+    def settings(self) -> dict:
+        return self.json_request("GET", "/api/settings")[1]
+
+    def test_distribute_creates_transfers_links_accounts_and_counts_them(self) -> None:
+        categories, accounts = self.boxes()
+        health, invest = categories["Sağlık ve Acil Durum"], categories["Yatırım"]
+        today = date.today().isoformat()
+        payload = {"source_account_id": accounts["Ortak hesap"], "date": today, "items": [
+            {"category_id": health, "account_id": accounts["Acil birikim"], "amount_minor": 300_000},
+            {"category_id": invest, "account_id": accounts["Aracı kurum"], "amount_minor": 200_000}]}
+        status, body = self.json_request("POST", "/api/kasa/distribute", payload)
+        self.assertEqual(status, 201, body)
+        self.assertEqual(len(body["ids"]), 2)
+        settings = self.settings()
+        linked = {a["name"]: a["saving_category_id"] for a in settings["accounts"]}
+        self.assertEqual((linked["Acil birikim"], linked["Aracı kurum"], linked["Ortak hesap"]), (health, invest, None))
+        self.assertEqual(settings["savings"][today[:7]], {str(health): 300_000, str(invest): 200_000})
+        kasa = settings["kasa"][-1]
+        self.assertEqual((kasa["saved"], kasa["moved_minor"]), ({str(health): 300_000, str(invest): 200_000}, 0))
+        # Birikimden kasaya dönen para kutudan düşer, kimsenin katkısı sayılmaz.
+        back = {"title": "Geri alındı", "transaction_date": today, "amount_minor": 100_000, "transaction_type": "transfer",
+                "member_name": "Elif", "account_id": accounts["Acil birikim"], "target_account_id": accounts["Ortak hesap"]}
+        self.assertEqual(self.json_request("POST", "/api/transactions", back)[0], 201)
+        settings = self.settings()
+        self.assertEqual(settings["savings"][today[:7]][str(health)], 200_000)
+        self.assertEqual((settings["kasa"][-1]["from_savings_minor"], settings["kasa"][-1]["contributions"]), (100_000, {}))
+
+    def test_distribute_is_all_or_nothing_and_validates_targets(self) -> None:
+        categories, accounts = self.boxes()
+        health, invest = categories["Sağlık ve Acil Durum"], categories["Yatırım"]
+        today = date.today().isoformat()
+        good = {"category_id": health, "account_id": accounts["Acil birikim"], "amount_minor": 1_000}
+        for bad in ({"category_id": invest, "account_id": accounts["Acil birikim"], "amount_minor": 1_000},
+                    {"category_id": categories["Mutfak"], "account_id": accounts["Aracı kurum"], "amount_minor": 1_000},
+                    {"category_id": invest, "account_id": accounts["Ortak hesap"], "amount_minor": 1_000},
+                    {"category_id": invest, "account_id": accounts["Aracı kurum"], "amount_minor": 0}):
+            status, body = self.json_request("POST", "/api/kasa/distribute", {
+                "source_account_id": accounts["Ortak hesap"], "date": today, "items": [good, bad]})
+            self.assertEqual(status, 400, (bad, body))
+        self.assertEqual(self.json_request("POST", "/api/kasa/distribute", {
+            "source_account_id": accounts["Acil birikim"], "date": today, "items": [good]})[0], 400)
+        self.assertEqual(json.loads(self.request("GET", "/api/transactions")[1]), [])
+        self.assertEqual({a["saving_category_id"] for a in self.settings()["accounts"]}, {None})
+
+    def test_box_link_only_for_family_accounts_and_saving_categories(self) -> None:
+        categories, accounts = self.boxes()
+        health = categories["Sağlık ve Acil Durum"]
+        path = f"/api/accounts/{accounts['Acil birikim']}"
+        self.assertEqual(self.json_request("PUT", path, {"saving_category_id": categories["Mutfak"]})[0], 400)
+        self.assertEqual(self.json_request("PUT", path, {"saving_category_id": health})[0], 200)
+        link = lambda: next(a["saving_category_id"] for a in self.settings()["accounts"] if a["name"] == "Acil birikim")
+        self.assertEqual(link(), health)
+        # Hesap bir üyenin olunca kutudan çıkar.
+        member = self.settings()["members"][0]["id"]
+        self.assertEqual(self.json_request("PUT", path, {"owner_member_id": member})[0], 200)
+        self.assertIsNone(link())
+        self.assertEqual(self.json_request("PUT", path, {"owner_member_id": None, "saving_category_id": health})[0], 200)
+        # Kategori artık birikim değilse bağ kalkar.
+        self.assertEqual(self.json_request("PUT", f"/api/categories/{health}", {"behavior": "expense"})[0], 200)
+        self.assertIsNone(link())
 
 
 class PrivacyTests(unittest.TestCase):

@@ -1,7 +1,7 @@
 """Giriş (isteğe bağlı PIN) ve görünürlük kuralları. HTTP'den bağımsızdır; server.py kullanır.
 
 Kimin ne gördüğü:
-- Aile harcaması, gelirler ve aile kasasından geçen her şey herkese açıktır.
+- Aile harcaması, gelirler, aile kasasından geçen her şey ve birikim kutularına transferler herkese açıktır.
 - Kişisel harcamanın satırını yalnız sahibi görür; kategori toplamı herkese açıktır.
   Sahibi isterse bütün satırlarını ya da seçtiği kategorileri açar.
 - Kişisel hesap, kart, yatırım ve hedefler, sahibi paylaşmadıkça görünmez.
@@ -127,6 +127,7 @@ class Viewer:
                        for row in connection.execute("SELECT id, share_details, share_wealth FROM members")}
         self.accounts = {row["id"]: (row["owner_member_id"], bool(row["is_kasa"]))
                          for row in connection.execute("SELECT id, owner_member_id, is_kasa FROM accounts")}
+        self.boxes = {row["id"] for row in connection.execute("SELECT id FROM accounts WHERE saving_category_id IS NOT NULL")}
         self.assets = {row["id"]: row["owner_member_id"] or self.accounts.get(row["account_id"], (None, False))[0]
                        for row in connection.execute("SELECT id, owner_member_id, account_id FROM assets")}
 
@@ -155,6 +156,8 @@ class Viewer:
         if self.id in (row["member_id"], source_owner, target_owner):
             return True
         if row["is_family"] or row["transaction_type"] == "income" or source_kasa or target_kasa:
+            return True
+        if row["transaction_type"] == "transfer" and (row["account_id"] in self.boxes or row["target_account_id"] in self.boxes):
             return True
         owner = source_owner or row["member_id"]
         if owner is None or owner == self.id:

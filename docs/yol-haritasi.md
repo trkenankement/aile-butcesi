@@ -25,7 +25,7 @@ Deneme sonrası yorumlardan çıkan işler; bu sırayla yapılır, sonra listede
 |---|---|---|---|
 | G1 | Giriş ve kişiye özel görünüm | Açılışta "kim kullanıyor", isteğe bağlı PIN; Benim Sayfam ve Kartlar yalnız giriş yapanın; birden çok kart ayrı ayrı | Hazır |
 | G2 | Aile ve kişisel harcama, paylaşım | Splitwise'daki gibi ayrım; kategori toplamları herkese açık, kişisel satırlar sahibi açmadıkça gizli; Genel Bakış'ta kim nereye harcadı | Hazır |
-| G3 | Aile Kasası | Sağlık, yatırım ve hedef birikimleri, aile yatırımları, ay sonunda kalanı dağıtma | Sırada |
+| G3 | Aile Kasası | Sağlık, yatırım ve hedef birikimleri, aile yatırımları, ay sonunda kalanı dağıtma | Hazır |
 | G4 | Hedefler | Aile ve kişi hedefleri ayrı; bütçedeki "Özel Hedefler" payıyla bağ; biriken tutarın kaynağı anlaşılır | Sırada |
 | G5 | Yatırımlar | Varlık eklerken ilk alım (adet, fiyat, komisyon); bağlı hesabın anlatımı; fiyat kodu kontrolü | Sırada |
 | G6 | Yıllık Plan | Yıl seçme; oranlar yıla özel | Sırada |

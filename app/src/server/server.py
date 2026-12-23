@@ -42,7 +42,7 @@ EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
 DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "member_shares", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries")
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -60,6 +60,7 @@ ACCOUNT_KINDS = {"nakit", "banka", "ortak", "kredi_karti", "birikim", "yatirim"}
 KASA_KINDS = {"nakit", "banka", "ortak", "birikim"}  # aile kasası sayılabilen hesap türleri
 CATEGORY_BEHAVIORS = {"expense", "donation", "reserve", "investment_allocation", "personal_goal", "income"}
 EXPENSE_BEHAVIORS = {"expense", "donation"}
+SAVING_BEHAVIORS = {"reserve", "investment_allocation", "personal_goal"}
 MAX_AMOUNT_MINOR = 9_000_000_000_000_000
 TRANSACTION_QUERY = """
     SELECT t.id, t.title,
@@ -888,6 +889,15 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         clean_int(limit, "Kart limiti", 0, MAX_AMOUNT_MINOR)
     if kind != "kredi_karti":
         day = statement_day = limit = None
+    # Birikim kutusu yalnız aile hesaplarında tutulur: sahibi olmayan ve kredi kartı olmayan hesap.
+    saving = payload.get("saving_category_id", current["saving_category_id"] if current else None)
+    if owner is not None or kind == "kredi_karti":
+        saving = None
+    elif saving is not None:
+        clean_int(saving, "Birikim kutusu", 1, 2**62)
+        box = connection.execute("SELECT behavior FROM categories WHERE id = ?", (saving,)).fetchone()
+        if box is None or box["behavior"] not in SAVING_BEHAVIORS:
+            raise ApiError(400, "Birikim kutusu yalnız sağlık, yatırım ya da hedef kategorisi olabilir")
     # Yeni ortak hesap kendiliğinden aile kasası sayılır.
     kasa = payload.get("is_kasa", bool(current["is_kasa"]) if current else kind == "ortak")
     if not isinstance(kasa, bool):
@@ -911,6 +921,7 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
         "kind": kind,
         "owner_member_id": owner,
+        "saving_category_id": saving,
         "payment_day": day,
         "statement_day": statement_day,
         "credit_limit_minor": limit,
@@ -941,6 +952,8 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
         ).fetchone()[0]
         if others + rate > 10000:
             raise ApiError(400, f"Oranların toplamı %100'ü aşamaz (şu an diğerleri %{others / 100:g})")
+    if behavior not in SAVING_BEHAVIORS and current is not None:
+        connection.execute("UPDATE accounts SET saving_category_id = NULL WHERE saving_category_id = ?", (current["id"],))
     if behavior == "income" and current is not None:
         # Gelire çevrilen kategori senaryolarda yer almaz.
         connection.execute("DELETE FROM scenario_rules WHERE category_id = ?", (current["id"],))
@@ -1976,7 +1989,7 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
     def month_entry(month: str) -> dict:
         return months.setdefault(month, {"month": month, "contributions": {}, "withdrawals": {}, "spent_minor": 0,
                                          "card_paid_minor": 0, "moved_minor": 0, "categories": {}, "balance_minor": None,
-                                         "family_paid": {}})
+                                         "family_paid": {}, "saved": {}, "from_savings_minor": 0})
 
     def add(totals: dict, key: str, amount: int) -> None:
         totals[key] = totals.get(key, 0) + amount
@@ -1991,12 +2004,18 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
             add(entry["categories"], row["category_name"], amount)
         elif row["transaction_type"] == "transfer" and (source in ids) != (target in ids):
             if target in ids:
+                # Birikimden kasaya dönen para bir üyenin katkısı değildir.
+                if accounts.get(source, {}).get("saving_category_id"):
+                    entry["from_savings_minor"] += amount
+                    continue
                 owner = accounts.get(source, {}).get("owner_member_id")
                 add(entry["contributions"], str(owner or row["member_id"] or 0), amount)
                 continue
             other = accounts.get(target, {})
             if other.get("kind") == "kredi_karti":
                 entry["card_paid_minor"] += amount
+            elif other.get("saving_category_id"):
+                add(entry["saved"], str(other["saving_category_id"]), amount)
             elif other.get("owner_member_id"):
                 add(entry["withdrawals"], str(other["owner_member_id"]), amount)
             else:
@@ -2020,6 +2039,66 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
             entry["balance_minor"] = sum(account_balance(connection, a, end) for a in tracked)
         month = next_month(month)
     return [months[month] for month in sorted(months)]
+
+
+def savings_summary(connection: sqlite3.Connection, today: str) -> dict[str, dict[str, int]]:
+    """Ay ay birikim kutularına ayrılan tutar: {ay: {kategori kimliği: kuruş}}.
+
+    Kutunun hesaplarına dışarıdan gelen transfer eksi dışarıya giden. Aynı kutunun hesapları arasındaki
+    aktarım sayılmaz; kutudan yapılan harcama bakiyeyi düşürür ama "ayrılan" tutarı değiştirmez."""
+    boxes = {row["id"]: row["saving_category_id"] for row in connection.execute("SELECT id, saving_category_id FROM accounts")}
+    months: dict[str, dict[str, int]] = {}
+    for row in connection.execute(
+            "SELECT transaction_date, amount_minor, account_id, target_account_id FROM transactions"
+            " WHERE transaction_type = 'transfer' AND transaction_date <= ?", (today,)):
+        source, target = boxes.get(row["account_id"]), boxes.get(row["target_account_id"])
+        if source == target:
+            continue
+        month = months.setdefault(row["transaction_date"][:7], {})
+        for box, amount in ((source, -row["amount_minor"]), (target, row["amount_minor"])):
+            if box is not None:
+                month[str(box)] = month.get(str(box), 0) + amount
+    return months
+
+
+def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: access.Viewer | None) -> dict[str, object]:
+    """Kasadaki parayı birikim kutularına ayırır: her kutu için kasa hesabından kutunun hesabına bir transfer.
+    Hepsi birlikte kaydedilir; henüz kutusu olmayan hesap o kutuya bağlanır."""
+    payload = require_object(payload)
+
+    def account_of(value: object, label: str) -> sqlite3.Row:
+        clean_int(value, label, 1, 2**62)
+        row = connection.execute("SELECT * FROM accounts WHERE id = ?", (value,)).fetchone()
+        if row is None:
+            raise ApiError(400, f"{label} bulunamadı")
+        return row
+
+    source = account_of(payload.get("source_account_id"), "Kaynak hesap")
+    if not source["is_kasa"]:
+        raise ApiError(400, "Dağıtım bir aile kasası hesabından yapılır")
+    items = payload.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= 20:
+        raise ApiError(400, "Dağıtılacak en az bir tutar girin")
+    member = viewer.id if viewer is not None else access.admin_id(connection)
+    ids = []
+    for item in items:
+        item = require_object(item)
+        clean_int(item.get("category_id"), "Birikim kutusu", 1, 2**62)
+        category = connection.execute("SELECT * FROM categories WHERE id = ? AND active = 1", (item["category_id"],)).fetchone()
+        if category is None or category["behavior"] not in SAVING_BEHAVIORS:
+            raise ApiError(400, "Birikim kutusu bulunamadı")
+        account = account_of(item.get("account_id"), "Birikim hesabı")
+        if account["id"] == source["id"] or account["owner_member_id"] is not None or account["kind"] == "kredi_karti":
+            raise ApiError(400, "Birikim hesabı, kaynaktan farklı bir aile hesabı olmalıdır")
+        if account["saving_category_id"] not in (None, category["id"]):
+            raise ApiError(400, f"{account['name']} başka bir birikim kutusunda")
+        connection.execute("UPDATE accounts SET saving_category_id = ? WHERE id = ?", (category["id"], account["id"]))
+        _, body = RequestHandler.apply(connection, "POST", "transactions", None, {
+            "title": f"{category['name']} birikimi"[:TEXT_LIMITS["title"]], "transaction_date": payload.get("date"),
+            "amount_minor": item.get("amount_minor"), "transaction_type": "transfer", "member_id": member,
+            "account_id": source["id"], "target_account_id": account["id"]}, viewer)
+        ids.append(body["id"])
+    return {"ids": ids}
 
 
 def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None = None) -> dict[str, object]:
@@ -2070,6 +2149,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         if valid:
             member["monthly_income_minor"] = valid[-1]["monthly_income_minor"]
     result["kasa"] = kasa_summary(connection, today)
+    result["savings"] = savings_summary(connection, today)
     result["closings"] = [dict(row) for row in connection.execute("SELECT * FROM year_closings ORDER BY year")]
     plan_rates: dict[str, dict[str, int]] = {}
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
@@ -2618,7 +2698,25 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path in ("/api/backups", "/api/restore") or (path.startswith("/api/backups/") and path.endswith("/restore")):
             self.data_action(path)
             return
+        if path == "/api/kasa/distribute":
+            self.distribute_action()
+            return
         self.write("POST")
+
+    def distribute_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                body = distribute_savings(connection, payload, self.current_viewer(connection))
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(201, body)
 
     def data_action(self, path: str) -> None:
         """Yedek alma ve geri yükleme. Geri yüklemeden önce mevcut veri her zaman yedeklenir."""

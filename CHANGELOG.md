@@ -1,5 +1,13 @@
 # Değişiklik geçmişi
 
+## 1.5.0 (23 Aralık 2026)
+
+Şema sürümü 19.
+
+- Aile Kasası'nda sağlık, yatırım ve hedef birikimleri: güncel tutar, aile yatırımları, bu ay ve bu yıl ayrılan, plana göre durum
+- "Kalanı dağıt": kasadaki parayı tek seferde birikim hesaplarına aktarma; bu ay eksik kalan paylar önerilir
+- Aile hesabı bir birikim kutusuna bağlanabilir (Aile ve Hesaplar)
+
 ## 1.4.0 (23 Aralık 2026)
 
 Şema sürümü 18; eski veritabanları açılışta yedeklenip kendiliğinden taşınır.

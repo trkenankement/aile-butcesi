@@ -129,6 +129,9 @@ class Seeder:
 KASA, ELIF_BANK, MERT_BANK = "Ortak ev hesabı", "Elif maaş hesabı", "Mert maaş hesabı"
 ELIF_CARD, MERT_CARD, CASH = "Elif kredi kartı", "Mert kredi kartı", "Nakit"
 EMERGENCY, ELIF_SAVINGS, BROKER = "Acil durum birikimi", "Elif birikim hesabı", "Yatırım hesabı"
+GOAL_SAVINGS = "Hedef birikimi"
+# Birikim kutuları: hesap -> kategori
+SAVING_BOXES = {EMERGENCY: "Sağlık ve Acil Durum", BROKER: "Yatırım", GOAL_SAVINGS: "Özel Hedefler"}
 
 # Kart: hesap kesim günü, son ödeme günü, limit (TL)
 CARD_TERMS = {ELIF_CARD: (30, 10, 60000), MERT_CARD: (17, 27, 80000)}
@@ -182,6 +185,7 @@ def seed_accounts(seeder: Seeder) -> None:
         (CASH, "nakit", None, 2500),
         (EMERGENCY, "birikim", None, 120000),
         (ELIF_SAVINGS, "birikim", elif_id, 35000),
+        (GOAL_SAVINGS, "birikim", None, 8000),
         (BROKER, "yatirim", None, 45000),
     ):
         statement_day, payment_day, limit = CARD_TERMS.get(name, (None, None, None))
@@ -189,7 +193,8 @@ def seed_accounts(seeder: Seeder) -> None:
             "name": name, "kind": kind, "owner_member_id": owner, "payment_day": payment_day,
             "statement_day": statement_day, "credit_limit_minor": None if limit is None else tl(limit),
             "track_balance": True, "opening_balance_minor": tl(balance), "opening_date": opening,
-            "is_kasa": name in (KASA, EMERGENCY)})
+            "is_kasa": name in (KASA, EMERGENCY),
+            "saving_category_id": seeder.categories[SAVING_BOXES[name]] if name in SAVING_BOXES else None})
 
 
 def seed_months(seeder: Seeder) -> None:
@@ -206,6 +211,9 @@ def seed_months(seeder: Seeder) -> None:
         seeder.record(offset, 2, "transfer", "Kasaya katkı", tl(28000 if offset else 25000), "Mert", MERT_BANK, target=KASA)
         seeder.record(offset, 1, "transfer", "Nakit çekme", tl(6000), "Elif", KASA, target=CASH)
         seeder.record(offset, 3, "transfer", "Acil durum birikimine", tl(8000), "Elif", KASA, target=EMERGENCY)
+        # Bu ayın hedef payı henüz ayrılmadı: "Kalanı dağıt" denenebilsin.
+        if offset:
+            seeder.record(offset, 4, "transfer", "Hedef birikimine", tl(4000), "Elif", KASA, target=GOAL_SAVINGS)
         seeder.record(offset, 3, "transfer", "Kişisel birikim", tl(6000), "Elif", ELIF_BANK, target=ELIF_SAVINGS)
         seeder.record(offset, 3, "transfer", "Yatırım için", tl(10000), "Mert", MERT_BANK, target=BROKER)
 
@@ -250,7 +258,7 @@ def seed_goals(seeder: Seeder) -> None:
     """Aile ve kişisel birikim hedefleri: biri elle ayrılan tutarlarla, diğerleri hesap bakiyesinden izlenir."""
     ahead = lambda months: day_in(month_start(seeder.today, months), 15).isoformat()
     for name, member, target, target_date, account, monthly in (
-        ("Yaz tatili", None, 60000, ahead(6), None, 4000),
+        ("Yaz tatili", None, 60000, ahead(6), GOAL_SAVINGS, 0),
         ("Acil durum fonu", None, 240000, ahead(12), EMERGENCY, 0),
         ("Araba peşinatı", "Elif", 150000, ahead(18), ELIF_SAVINGS, 0),
         ("Motosiklet ehliyeti", "Mert", 18000, ahead(4), None, 3000),
@@ -302,9 +310,9 @@ def seed_investments(seeder: Seeder) -> None:
 
     # ad, sembol, tür, para birimi, sahip, hesap, ay başı fiyatları (son değer güncel), alımlar (ay, gün, adet, fiyat, kur)
     assets = (
-        ("Örnek Hisse Senedi Fonu", "ORF", "fon", "TRY", "Mert", BROKER, (4.20, 4.45, 4.62, 4.98, 5.21, 5.40, 5.61),
+        ("Örnek Hisse Senedi Fonu", "ORF", "fon", "TRY", None, BROKER, (4.20, 4.45, 4.62, 4.98, 5.21, 5.40, 5.61),
          tuple((offset, 4, 1200, price, 1) for offset, price in zip(range(-5, 1), (4.21, 4.47, 4.63, 4.99, 5.22, 5.41)))),
-        ("BIST örnek hisse", "ORNK", "hisse", "TRY", "Mert", BROKER, (280, 291.5, 276, 302, 298, 305, 312.75),
+        ("BIST örnek hisse", "ORNK", "hisse", "TRY", None, BROKER, (280, 291.5, 276, 302, 298, 305, 312.75),
          ((-4, 9, 100, 291.5, 1), (-2, 9, 50, 301, 1))),
         ("Gram altın", "ALTIN", "altin", "TRY", "Elif", None, (4100, 4380, 4700, 5200, 5450, 5750, 5980),
          ((-5, 5, 25, 4100, 1), (-2, 6, 10, 5200, 1))),
@@ -316,7 +324,7 @@ def seed_investments(seeder: Seeder) -> None:
     for name, symbol, kind, currency, owner, account, prices, buys in assets:
         asset_id = seeder.add("assets", {
             "name": name, "symbol": symbol, "asset_type": kind, "currency": currency,
-            "owner_member_id": seeder.members[owner], "account_id": seeder.accounts[account] if account else None})
+            "owner_member_id": seeder.members.get(owner), "account_id": seeder.accounts[account] if account else None})
         for offset, day, quantity, price, rate in buys:
             value = seeder.when(offset, day)
             if value is None:

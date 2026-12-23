@@ -200,6 +200,10 @@
             <div class="stat"><div class="stat-label" id="kasa-out-label">Çıkan</div><div class="stat-value" id="kasa-out">—</div><div class="stat-note" id="kasa-out-note"></div></div>
             <div class="stat"><div class="stat-label" id="kasa-year-label">Bu yıl yatırılan</div><div class="stat-value" id="kasa-year">—</div><div class="stat-note" id="kasa-year-note"></div></div>
           </div>
+          <section class="card" id="savings-card">
+            <div class="card-header"><h2 class="card-title">Birikim ve yatırım</h2><button type="button" class="btn btn-primary btn-sm" id="open-distribute">Kalanı dağıt</button></div>
+            <div class="savings-grid" id="savings-boxes"></div>
+          </section>
           <div class="overview-grid">
             <div class="column">
               <section class="card">
@@ -464,6 +468,19 @@
     </form>
   </dialog>
 
+  <dialog id="distribute-dialog" class="app-dialog" aria-labelledby="distribute-title">
+    <form id="distribute-form">
+      <div class="dialog-heading"><h2 id="distribute-title">Kalanı dağıt</h2><button type="button" class="btn-close" id="distribute-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <div class="form-row"><label>Paranın çıkacağı hesap<select id="distribute-source" required></select></label><label>Tarih<input id="distribute-date" type="date" min="2000-01-01" required></label></div>
+        <div id="distribute-rows"></div>
+        <p class="distribute-summary" id="distribute-summary" role="status"></p>
+        <p class="dialog-note">Her tutar, seçtiğiniz hesaba bir transfer olarak kaydedilir. Bankadaki transferi ayrıca yapmanız gerekir.</p>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="distribute-cancel">Vazgeç</button><button type="submit" class="btn btn-primary" id="distribute-save">Dağıt</button></div>
+    </form>
+  </dialog>
+
   <dialog id="settings-dialog" class="app-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
       <div class="dialog-heading"><h2 id="settings-title">Ekle</h2><button type="button" class="btn-close" id="settings-close" aria-label="Kapat"></button></div>
@@ -488,6 +505,7 @@
             <label>Kart limiti (TL)<input id="settings-limit" name="limit" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılabilir"></label>
           </div>
           <label class="checkbox-label" id="settings-kasa-field"><input id="settings-is-kasa" name="is_kasa" type="checkbox"> Aile kasası sayılır</label>
+          <label id="settings-saving-field">Birikim kutusu<select id="settings-saving" name="saving_category"></select></label>
           <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
           <div id="settings-balance-fields" class="form-row">
             <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>

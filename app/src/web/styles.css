@@ -143,6 +143,22 @@ button:disabled { cursor: default; }
 
 /* Aile kasası */
 .kasa-list { list-style: none; margin: 0; padding: 0; }
+.savings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1px; background: var(--line); }
+.saving-box { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--surface); min-width: 0; }
+.saving-head { display: flex; align-items: center; gap: 8px; }
+.saving-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.saving-value { font-size: 23px; font-weight: 600; line-height: 1.2; }
+.saving-lines { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 13px; }
+.saving-lines li { display: flex; justify-content: space-between; gap: 8px; }
+.saving-box .btn { align-self: flex-start; }
+.saving-box p { margin: 0; }
+.saving-month { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; font-size: 13.5px; }
+.distribute-row { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 10px 0; }
+.distribute-row legend { float: left; width: 100%; margin: 0; font-size: 14.5px; font-weight: 600; }
+.distribute-row p { clear: both; margin: 0 0 4px; font-size: 13px; }
+.app-dialog .distribute-row input, .app-dialog .distribute-row select { margin-top: 0; }
+.distribute-summary { margin: 4px 0 10px; font-weight: 600; }
+.distribute-summary.negative { color: var(--bad); }
 .kasa-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); }
 .kasa-list li:first-child { border-top: 0; }
 .kasa-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }

@@ -1136,7 +1136,7 @@ function formatUnitPrice(scaled, currency) {
 const PRICE_SOURCE_HINTS = {
   elle: "Fiyatı \"Fiyat / kur gir\" ile siz girersiniz.",
   tefas: "TEFAS'taki fon kodu, örneğin AFT. Fiyat her iş günü akşamı yayımlanır.",
-  yahoo: "Yahoo Finance sembolü: Borsa İstanbul hissesi için sonuna .IS ekleyin (THYAO.IS), yurt dışı için VOO gibi. Para birimi varlıkla aynı olmalı.",
+  yahoo: "Yahoo Finance sembolü: Borsa İstanbul için sonuna .IS ekleyin (THYAO.IS; Altın S1 sertifikası ALTINS1.IS), yurt dışı için VOO gibi. Para birimi varlıkla aynı olmalı. \"Fiyatı dene\" sonuç vermezse fiyatı elle girin.",
   coingecko: "CoinGecko'daki kimlik, örneğin bitcoin, ethereum. Fiyat varlığın para biriminde alınır."
 };
 const COINGECKO_IDS = { BTC: "bitcoin", ETH: "ethereum", USDT: "tether", BNB: "binancecoin", SOL: "solana", XRP: "ripple", ADA: "cardano", DOGE: "dogecoin", AVAX: "avalanche-2", USDC: "usd-coin" };
@@ -1146,6 +1146,7 @@ function suggestedPriceCode(source) {
   const symbol = byId("asset-symbol").value.trim().toUpperCase();
   if (!symbol) return "";
   if (source === "tefas") return symbol;
+  if (source === "yahoo" && symbol.replace(/[\s.]/g, "") === "ALTINS1") return "ALTINS1.IS";  // "Altın S1" diye de yazılır
   if (source === "yahoo") return byId("asset-currency").value === "TRY" && !symbol.includes(".") ? `${symbol}.IS` : symbol;
   if (source === "coingecko") return COINGECKO_IDS[symbol] || symbol.toLowerCase();
   return "";
@@ -1164,6 +1165,62 @@ function applyPriceSource(fillCode) {
     code.dataset.suggested = code.value;
   }
   byId("asset-source-note").textContent = PRICE_SOURCE_HINTS[source];
+  byId("asset-price-check").hidden = source === "elle";
+  byId("asset-check-result").textContent = "";
+}
+
+async function checkAssetPrice() {
+  const button = byId("asset-check-button");
+  const result = byId("asset-check-result");
+  const currency = byId("asset-currency").value;
+  button.disabled = true;
+  result.className = "";
+  result.textContent = "Deneniyor…";
+  try {
+    const response = await fetch("/api/prices/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ price_source: byId("asset-price-source").value, price_code: byId("asset-price-code").value, currency })
+    });
+    const found = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(found.error || "Denenemedi.");
+    result.textContent = `Bulundu: ${formatUnitPrice(found.price_e10, currency)} (${formatDate(found.price_date)}, ${found.source}).`;
+  } catch (error) {
+    result.className = "over-text";
+    result.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// İlk alımın parası hangi hesaptan düşer; bağlanmazsa aynı para iki kez sayılabilir.
+function updateAssetNotes() {
+  const account = settings.accounts.find((a) => String(a.id) === byId("asset-account").value);
+  byId("asset-account-note").textContent = account
+    ? "Alımda bu hesaptan para düşer, satışta bu hesaba girer; aynı para hem hesapta hem portföyde sayılmaz."
+    : "Hiçbir hesap bakiyesi değişmez. Alım parası bir hesapta hâlâ görünüyorsa net varlıkta iki kez sayılır.";
+  const currency = byId("asset-currency").value;
+  byId("first-fx-field").hidden = currency === "TRY";
+  const q = toMicro(byId("first-quantity").value), p = toMinor(byId("first-price").value);
+  const fee = byId("first-fee").value ? toMinor(byId("first-fee").value) : 0;
+  const summary = byId("first-summary");
+  if (Number.isNaN(q) || Number.isNaN(p) || Number.isNaN(fee)) {
+    summary.textContent = "";
+    return;
+  }
+  const total = Math.round(q * p / 1e6) + fee;
+  const parts = [`Toplam ${formatNative(total, currency)}.`];
+  const rate = currency === "TRY" ? 1e6 : toMicro(byId("first-fx").value);
+  if (account && account.track_balance && typeof account.balance_minor === "number" && !Number.isNaN(rate)) {
+    if (account.opening_date && byId("first-date").value < account.opening_date) {
+      parts.push("Alış tarihi hesabın açılışından önce; bakiye değişmez.");
+    } else {
+      const after = account.balance_minor - Math.round(total * rate / 1e6);
+      parts.push(`“${account.name}” bakiyesi ${formatMoneySigned(account.balance_minor / 100)} iken ${formatMoneySigned(after / 100)} olur.`);
+      if (after < 0) parts.push("Hesapta bu kadar para görünmüyor: alım eskiyse gerçek alış tarihini girin ya da hesaba bağlamayın.");
+    }
+  }
+  summary.textContent = parts.join(" ");
 }
 
 async function loadPortfolio() {
@@ -1257,7 +1314,7 @@ function renderHoldings() {
   const shown = portfolioData.assets.filter((asset) => asset.active || asset.quantity_micro);
   if (!shown.length) {
     const row = document.createElement("tr");
-    addCell(row, "Henüz varlık yok. \"Varlık ekle\" ile fon, hisse, altın ya da döviz tanımlayın, sonra alımı \"İşlem ekle\" ile girin.", "muted-cell").colSpan = 7;
+    addCell(row, "Henüz varlık yok. \"Varlık ekle\" ile fon, hisse, altın ya da döviz tanımlayıp ilk alımı aynı pencerede girin.", "muted-cell").colSpan = 7;
     body.appendChild(row);
   }
   shown.forEach((asset) => {
@@ -1288,6 +1345,7 @@ function renderHoldings() {
     body.appendChild(row);
   });
   renderTrades();
+  renderInvestWaiting();
   const p = portfolioData;
   byId("unrealized-total").textContent = `${p.unrealized_minor < 0 ? "−" : ""}${formatMoney(Math.abs(p.unrealized_minor) / 100)}`;
   byId("unrealized-total").classList.toggle("negative", p.unrealized_minor < 0);
@@ -1299,6 +1357,16 @@ function renderHoldings() {
   byId("investment-foot").textContent = !p.assets.some((asset) => asset.quantity_micro)
     ? "Henüz varlık yok"
     : `Son fiyat ${p.latest_price_date ? formatDate(p.latest_price_date) : "yok"}${stale ? `, ${stale} varlığın fiyatı eski` : ""}`;
+}
+
+// Yatırım payı olarak ayrılıp henüz bir varlığa dönmemiş para: o hesapların bakiyesi.
+function renderInvestWaiting() {
+  const investment = savingCategories().find((c) => c.behavior === "investment_allocation");
+  const tracked = investment ? boxAccounts(investment).filter((a) => a.active && a.track_balance && typeof a.balance_minor === "number") : [];
+  byId("invest-waiting").textContent = tracked.length ? formatMoneySigned(tracked.reduce((sum, a) => sum + a.balance_minor, 0) / 100) : "—";
+  byId("invest-waiting-note").textContent = tracked.length
+    ? `${tracked.map((a) => a.name).join(", ")} bakiyesi; alım girince buradan düşer`
+    : "Aile Kasası'nda yatırım birikimine bir hesap bağlayın";
 }
 
 function renderTrades() {
@@ -1388,13 +1456,24 @@ function openInvestDialog(mode, row) {
     byId("asset-price-source").dataset.touched = asset ? "1" : "";
     applyPriceSource(false);
     byId("asset-active-field").hidden = !asset;
+    byId("asset-first").hidden = Boolean(asset);
+    byId("asset-first").querySelectorAll("input").forEach((field) => { field.disabled = Boolean(asset); });
+    byId("first-date").value = currentDateValue();
+    byId("first-date").max = currentDateValue();
+    if (!asset) {
+      // Yeni varlık, yatırım payının tutulduğu hesaba bağlı gelir.
+      const investment = savingCategories().find((c) => c.behavior === "investment_allocation");
+      const box = investment && boxAccounts(investment).find((a) => a.active && a.kind !== "kredi_karti" && controlsAccount(a.id));
+      if (box) byId("asset-account").value = String(box.id);
+    }
+    updateAssetNotes();
     if (asset) {
       byId("invest-delete").hidden = !asset.active;
       byId("invest-delete").textContent = asset.used ? "Pasifleştir" : "Sil";
     }
   }
   if (mode === "trade") {
-    byId("invest-title").textContent = "Yatırım işlemi ekle";
+    byId("invest-title").textContent = "Alım / satım gir";
     fillSelect(byId("trade-asset"), assets, (a) => `${a.name} (${a.currency})`);
     byId("trade-date").value = currentDateValue();
     applyTradeType();
@@ -1448,7 +1527,9 @@ function updateTradeSummary() {
   const fee = byId("trade-fee").value ? toMinor(byId("trade-fee").value) : 0;
   if ((type === "buy" || type === "sell") && !Number.isNaN(q) && !Number.isNaN(p) && !Number.isNaN(fee)) {
     const gross = Math.round(q * p / 1e6);
-    byId("trade-summary").textContent = `Toplam ${formatNative(gross, asset.currency)}${fee ? `, masraf ${formatNative(fee, asset.currency)}` : ""}.`;
+    const account = settings.accounts.find((a) => a.id === asset.account_id);
+    const effect = account ? ` Para “${account.name}” hesabı${type === "buy" ? "ndan düşer" : "na girer"}.` : "";
+    byId("trade-summary").textContent = `Toplam ${formatNative(gross, asset.currency)}${fee ? `, masraf ${formatNative(fee, asset.currency)}` : ""}.${effect}`;
   } else {
     byId("trade-summary").textContent = "";
   }
@@ -1486,6 +1567,20 @@ async function submitInvest(event) {
       };
       if (!byId("asset-currency").disabled) body.currency = byId("asset-currency").value;
       if (id) body.active = byId("asset-active").checked;
+      if (!id && (byId("first-quantity").value.trim() || byId("first-price").value.trim())) {
+        const first = {
+          trade_date: byId("first-date").value,
+          quantity_micro: toMicro(byId("first-quantity").value),
+          price_minor: toMinor(byId("first-price").value),
+          fee_minor: byId("first-fee").value ? toMinor(byId("first-fee").value) : 0
+        };
+        if (byId("asset-currency").value !== "TRY") first.fx_rate_micro = toMicro(byId("first-fx").value);
+        if (!first.trade_date || Object.values(first).some((value) => Number.isNaN(value))) {
+          investError("İlk alım için adet, birim fiyat ve tarihi (yabancı parada kuru da) girin, ya da adet ile fiyatı boş bırakın.");
+          return;
+        }
+        body.first_trade = first;
+      }
       await sendSettings(id ? "PUT" : "POST", "assets", id, body);
     } else if (mode === "trade") {
       const asset = selectedTradeAsset();
@@ -4380,6 +4475,10 @@ byId("fx-auto").addEventListener("change", async (event) => {
   }
 });
 byId("add-asset").addEventListener("click", () => openInvestDialog("asset"));
+byId("asset-check-button").addEventListener("click", checkAssetPrice);
+byId("asset-price-code").addEventListener("input", () => { byId("asset-check-result").textContent = ""; });
+["asset-account", "asset-currency", "first-date"].forEach((id) => byId(id).addEventListener("change", updateAssetNotes));
+["first-quantity", "first-price", "first-fee", "first-fx"].forEach((id) => byId(id).addEventListener("input", updateAssetNotes));
 byId("add-trade").addEventListener("click", () => openInvestDialog("trade"));
 byId("add-price").addEventListener("click", () => openInvestDialog("price"));
 byId("invest-form").addEventListener("submit", submitInvest);

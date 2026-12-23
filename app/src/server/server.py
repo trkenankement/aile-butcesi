@@ -42,7 +42,7 @@ EXPORT_FORMAT = 1
 # Tablolar yabancı anahtar sırasıyla yazılır.
 DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "member_shares", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries")
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -1293,6 +1293,21 @@ def optional_ref(connection: sqlite3.Connection, table: str, value: object, labe
     return value
 
 
+def clean_price_source(price_source: object, raw_code: object, currency: str) -> str | None:
+    """Fiyat kaynağı ve kaynaktaki kod; elle girilen fiyatta kod yoktur."""
+    if price_source not in PRICE_SOURCES:
+        raise ApiError(400, "Fiyat kaynağı elle, TEFAS, Yahoo Finance ya da CoinGecko olmalıdır")
+    if price_source == "elle":
+        return None
+    raw = raw_code.strip() if isinstance(raw_code, str) else ""
+    price_code = raw.lower() if price_source == "coingecko" else raw.upper()
+    if not PRICE_CODE_PATTERNS[price_source].fullmatch(price_code):
+        raise ApiError(400, PRICE_CODE_HINTS[price_source])
+    if price_source == "tefas" and currency != "TRY":
+        raise ApiError(400, "TEFAS fon fiyatları TL'dir; varlığın para birimi TRY olmalıdır")
+    return price_code
+
+
 def validate_asset(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
     get = lambda key, default=None: payload.get(key, current[key] if current is not None else default)
@@ -1317,17 +1332,7 @@ def validate_asset(connection: sqlite3.Connection, payload: object, current: sql
     if has_trades and account_id != current["account_id"]:
         raise ApiError(409, "İşlemi olan varlığın hesabı değiştirilemez; geçmiş işlemler o hesabın bakiyesini etkiliyor")
     price_source = get("price_source", "elle")
-    if price_source not in PRICE_SOURCES:
-        raise ApiError(400, "Fiyat kaynağı elle, TEFAS, Yahoo Finance ya da CoinGecko olmalıdır")
-    price_code = None
-    if price_source != "elle":
-        raw = get("price_code")
-        raw = raw.strip() if isinstance(raw, str) else ""
-        price_code = raw.lower() if price_source == "coingecko" else raw.upper()
-        if not PRICE_CODE_PATTERNS[price_source].fullmatch(price_code):
-            raise ApiError(400, PRICE_CODE_HINTS[price_source])
-        if price_source == "tefas" and currency != "TRY":
-            raise ApiError(400, "TEFAS fon fiyatları TL'dir; varlığın para birimi TRY olmalıdır")
+    price_code = clean_price_source(price_source, get("price_code"), currency)
     name = clean_name(get("name"), "Varlık adı")
     for other in connection.execute("SELECT id, name FROM assets WHERE id IS NOT ?", (current["id"] if current is not None else None,)):
         if turkish_fold(other["name"]) == turkish_fold(name):
@@ -1580,7 +1585,8 @@ COINGECKO_URL = os.environ.get(
     "https://api.coingecko.com/api/v3/simple/price?ids={code}&vs_currencies={currency}&include_last_updated_at=true&precision=full")
 PRICE_SOURCE_LABELS = {"tefas": "TEFAS", "yahoo": "Yahoo Finance", "coingecko": "CoinGecko"}
 # Uygulama kendini olduğu gibi tanıtır; bir kaynak isteği geri çevirirse o varlık için hata gösterilir.
-CLIENT_HEADERS = {"User-Agent": f"aile-butcesi/{APP_VERSION} (yerel aile bütçesi uygulaması)", "Accept": "application/json"}
+# HTTP başlığında Türkçe harf gönderilemez; yalnız ASCII kullanın, yoksa her fiyat isteği düşer.
+CLIENT_HEADERS = {"User-Agent": f"aile-butcesi/{APP_VERSION}", "Accept": "application/json"}
 PRICE_STATE: dict[str, object] = {"last_attempt": 0.0, "last_error": None, "last_success": None, "running": False, "failed": [],
                                   "all_failed": False}
 PRICE_LOCK = threading.Lock()
@@ -1686,6 +1692,28 @@ def price_from_coingecko(code: str, currency: str) -> tuple[str, int]:
 
 
 PRICE_READERS = {"tefas": price_from_tefas, "yahoo": price_from_yahoo, "coingecko": price_from_coingecko}
+
+
+def check_price(payload: object) -> dict[str, object]:
+    """Kaydetmeden dener: seçilen kaynak bu kodla fiyat veriyor mu."""
+    payload = require_object(payload)
+    source = payload.get("price_source")
+    currency = payload.get("currency", "TRY")
+    if currency not in CURRENCIES:
+        raise ApiError(400, "Para birimi TRY, USD, EUR ya da GBP olmalıdır")
+    code = clean_price_source(source, payload.get("price_code"), currency)
+    if code is None:
+        raise ApiError(400, "Elle girilen fiyatta denenecek kod yoktur")
+    label = PRICE_SOURCE_LABELS[source]
+    try:
+        price_date, scaled = PRICE_READERS[source](code, currency)
+    except PriceError as error:
+        raise ApiError(502, str(error)) from None
+    except (OSError, http.client.HTTPException):
+        raise ApiError(502, f"{label} kaynağına ulaşılamadı") from None
+    except Exception:
+        raise ApiError(502, f"{label} yanıtı işlenemedi") from None
+    return {"price_code": code, "price_date": price_date, "price_e10": scaled, "source": label}
 
 
 def fetch_prices(automatic: bool) -> dict[str, object]:
@@ -2515,6 +2543,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                 )
                 connection.execute("UPDATE transactions SET recurring_id = ? WHERE id = ?", (rule_cursor.lastrowid, cursor.lastrowid))
                 result["recurring_id"] = rule_cursor.lastrowid
+            if resource == "assets" and payload.get("first_trade") is not None:
+                # Varlık ve ilk alımı birlikte kaydedilir; alım geçersizse varlık da eklenmez.
+                first_trade = {**require_object(payload["first_trade"]), "asset_id": cursor.lastrowid, "trade_type": "buy"}
+                trade = validate_trade(connection, first_trade, None)
+                trade_cursor = connection.execute(
+                    f"INSERT INTO investment_trades ({', '.join(trade)}) VALUES ({', '.join(':' + c for c in trade)})", trade)
+                result["trade_id"] = trade_cursor.lastrowid
             if resource == "members":
                 sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True)
             if rules is not None:
@@ -2691,6 +2726,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path in ("/api/prices", "/api/fx"):
             self.market_action(path)
             return
+        if path == "/api/prices/check":
+            self.price_check_action()
+            return
         year = self.year_route(path)
         if year is not None:
             self.year_action(year, "POST")
@@ -2755,6 +2793,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(200, restore_from("sqlite", target.read_bytes(), dry_run))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
+
+    def price_check_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            body = check_price(payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
 
     def tcmb_action(self, path: str) -> None:
         """Merkez Bankası kurlarını ya da varlık fiyatlarını kaynaklarından alır."""

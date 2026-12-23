@@ -1,5 +1,14 @@
 # Değişiklik geçmişi
 
+## 1.7.0 (23 Aralık 2026)
+
+- Düzeltme: TEFAS, Yahoo Finance ve CoinGecko'dan fiyat hiç alınamıyordu (istek başlığında Türkçe harf vardı, istek gönderilmeden düşüyordu)
+- "Varlık ekle" penceresinde ilk alım: adet, birim fiyat, tarih, komisyon; alım geçersizse varlık da eklenmez
+- Bağlı hesabın ne yaptığı ve alımın hesap bakiyesine etkisi pencerede yazar; yeni varlık yatırım birikiminin hesabına bağlı gelir
+- "Fiyatı dene": kaydetmeden kaynaktaki kodu kontrol eder; "ALTIN.S1" yazılınca ALTINS1.IS önerilir
+- Yatırımlar sayfasında "Yatırılmayı bekleyen" tutar
+- Telefonda Yatırımlar sayfasının yana taşması giderildi
+
 ## 1.6.0 (23 Aralık 2026)
 
 - Hedefler sayfasında aile hedefleri, kendi hedefleriniz ve paylaşan üyelerin hedefleri ayrı, her grubun toplamıyla

@@ -258,7 +258,7 @@ button:disabled { cursor: default; }
 .balance-panel { display: none; }
 
 /* ---- Listeler ve tablolar ---- */
-.table-wrap { width: 100%; overflow-x: auto; }
+.table-wrap { position: relative; width: 100%; overflow-x: auto; }  /* gizli başlıklar sayfayı genişletmesin */
 .table { margin: 0; }
 .table > thead > tr > th, .ledger thead th { color: var(--muted); font-size: 12.5px; font-weight: 600; text-transform: none; letter-spacing: 0; background: #f9fafc; border-bottom: 1px solid var(--line); padding: 7px 16px; white-space: nowrap; }
 .table > tbody > tr > td { padding: 8px 16px; border-color: var(--line); white-space: nowrap; }
@@ -450,6 +450,9 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .app-dialog .checkbox-label { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; margin: 0; }
 .dialog-note { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+.dialog-note:empty { display: none; }
+.dialog-subtitle { font-size: 15px; font-weight: 600; margin: 4px 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.price-check { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; }
 .split-toggle { padding-left: 0; margin: -6px 0 10px; }
 .split-section { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin-bottom: 12px; }
 .split-title { font-size: 13.5px; font-weight: 600; margin-bottom: 6px; }

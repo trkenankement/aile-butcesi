@@ -332,16 +332,17 @@
 
       <section class="page" id="page-investments">
         <div class="toolbar">
-          <p class="toolbar-note">Kurlar Merkez Bankası'ndan, fiyatlar TEFAS, Yahoo Finance ve CoinGecko'dan alınır.</p>
+          <p class="toolbar-note">“Varlık ekle” yeni bir fon, hisse ya da altını ilk alımıyla tanımlar; “Alım / satım gir” sonraki hareketleri işler.</p>
           <div class="toolbar-actions"><button type="button" class="btn" id="add-asset">Varlık ekle</button><button type="button" class="btn" id="add-trade">Alım / satım gir</button><button type="button" class="btn" id="add-price">Fiyat / kur gir</button></div>
         </div>
-        <div class="card stat-strip three">
+        <div class="card stat-strip">
           <div class="stat"><div class="stat-label">Portföy değeri</div><div class="stat-value" id="portfolio-total">—</div><div class="stat-note" id="portfolio-foot">Son fiyat ve kurlara göre</div></div>
           <div class="stat"><div class="stat-label">Toplam maliyet</div><div class="stat-value" id="cost-total">—</div><div class="stat-note">Ortalama maliyet, alım masrafı dahil</div></div>
           <div class="stat"><div class="stat-label">Kâr / zarar (satılmamış)</div><div class="stat-value" id="unrealized-total">—</div><div class="stat-note" id="realized-foot">—</div></div>
+          <div class="stat"><div class="stat-label">Yatırılmayı bekleyen</div><div class="stat-value" id="invest-waiting">—</div><div class="stat-note" id="invest-waiting-note">—</div></div>
         </div>
         <section class="card">
-          <div class="card-header"><h2 class="card-title">Varlıklar</h2><span class="card-meta">7 günden eski fiyat işaretlenir</span></div>
+          <div class="card-header"><h2 class="card-title">Varlıklar</h2><span class="card-meta">Fiyatlar TEFAS, Yahoo Finance ve CoinGecko'dan, kurlar Merkez Bankası'ndan; 7 günden eski fiyat işaretlenir</span></div>
           <div class="table-wrap"><table class="table table-vcenter assets-table"><thead><tr><th scope="col">Varlık</th><th scope="col">Hesap / sahip</th><th scope="col" class="align-right">Adet</th><th scope="col" class="align-right">Maliyet</th><th scope="col" class="align-right">Son değer</th><th scope="col" class="align-right">Fark</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="investment-rows"></tbody></table></div>
         </section>
         <section class="card">
@@ -558,9 +559,19 @@
         <div data-mode="asset">
           <div class="form-row"><label>Varlık adı<input id="asset-name" maxlength="40" required placeholder="Örn. BIST 30 fonu"></label><label>Sembol<input id="asset-symbol" maxlength="20" placeholder="Örn. XU030"></label></div>
           <div class="form-row"><label>Tür<select id="asset-type"><option value="hisse">Hisse</option><option value="fon">Fon</option><option value="etf">ETF</option><option value="altin">Altın</option><option value="doviz">Döviz</option><option value="kripto">Kripto</option><option value="tahvil">Tahvil / bono</option><option value="diger">Diğer</option></select></label><label>Para birimi<select id="asset-currency"><option>TRY</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div>
-          <div class="form-row"><label>Sahibi<select id="asset-owner"></select></label><label>Bağlı hesap<select id="asset-account"></select></label></div>
+          <div class="form-row"><label>Sahibi<select id="asset-owner"></select></label><label>Bağlı hesap<select id="asset-account" aria-describedby="asset-account-note"></select></label></div>
+          <p class="dialog-note" id="asset-account-note"></p>
+          <div id="asset-first">
+            <h3 class="dialog-subtitle">İlk alım</h3>
+            <p class="dialog-note">Elinizde olanı ya da yeni aldığınızı girin. Boş bırakırsanız yalnız varlık tanımlanır.</p>
+            <div class="form-row"><label>Adet<input id="first-quantity" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,5"></label><label>Birim alış fiyatı<input id="first-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 104,25"></label></div>
+            <div class="form-row"><label>Alış tarihi<input id="first-date" type="date"></label><label>Masraf / komisyon<input id="first-fee" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>
+            <label id="first-fx-field">Alış kuru (1 birim = TL)<input id="first-fx" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 32,50"></label>
+            <p class="dialog-note" id="first-summary" aria-live="polite"></p>
+          </div>
           <div class="form-row"><label>Fiyat kaynağı<select id="asset-price-source"><option value="elle">Elle girerim</option><option value="tefas">TEFAS (fon)</option><option value="yahoo">Yahoo Finance (hisse, ETF)</option><option value="coingecko">CoinGecko (kripto)</option></select></label><label id="asset-code-field">Kaynaktaki kodu<input id="asset-price-code" maxlength="80" autocomplete="off" spellcheck="false"></label></div>
           <p class="dialog-note" id="asset-source-note"></p>
+          <div class="price-check" id="asset-price-check"><button type="button" class="btn btn-sm" id="asset-check-button">Fiyatı dene</button><span id="asset-check-result" role="status"></span></div>
           <label class="checkbox-label" id="asset-active-field"><input id="asset-active" type="checkbox"> Etkin</label>
         </div>
         <div data-mode="trade">

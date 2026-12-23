@@ -27,7 +27,7 @@ Deneme sonrası yorumlardan çıkan işler; bu sırayla yapılır, sonra listede
 | G2 | Aile ve kişisel harcama, paylaşım | Splitwise'daki gibi ayrım; kategori toplamları herkese açık, kişisel satırlar sahibi açmadıkça gizli; Genel Bakış'ta kim nereye harcadı | Hazır |
 | G3 | Aile Kasası | Sağlık, yatırım ve hedef birikimleri, aile yatırımları, ay sonunda kalanı dağıtma | Hazır |
 | G4 | Hedefler | Aile ve kişi hedefleri ayrı; bütçedeki "Özel Hedefler" payıyla bağ; biriken tutarın kaynağı anlaşılır | Hazır |
-| G5 | Yatırımlar | Varlık eklerken ilk alım (adet, fiyat, komisyon); bağlı hesabın anlatımı; fiyat kodu kontrolü | Sırada |
+| G5 | Yatırımlar | Varlık eklerken ilk alım (adet, fiyat, komisyon); bağlı hesabın anlatımı; fiyat kodu kontrolü; fiyat alma hatası giderildi | Hazır |
 | G6 | Yıllık Plan | Yıl seçme; oranlar yıla özel | Sırada |
 | G7 | Aile ve Hesaplar | Hesaplar türe göre gruplu; eksi bakiye kırmızı | Sırada |
 | G8 | Senaryolar | Kişi bazında gelir kaybı; senaryo devrede işareti | Sırada |

@@ -1137,6 +1137,49 @@ class TransactionApiTests(unittest.TestCase):
         status, _ = self.request("POST", "/api/fx/tcmb", None, {"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(status, 403)
 
+    def test_asset_with_first_purchase(self) -> None:
+        status, account = self.json_request("POST", "/api/accounts", {"name": "Yatırım hesabı", "kind": "yatirim", "track_balance": True,
+                                                                      "opening_balance_minor": 1_000_000, "opening_date": "2026-01-01"})
+        self.assertEqual(status, 201, account)
+        day = datetime.now(server.TURKEY_TZ).date().isoformat()
+        asset = {"name": "Fon", "asset_type": "fon", "account_id": account["id"]}
+        # Alım geçersizse varlık da eklenmez.
+        status, error = self.json_request("POST", "/api/assets", {**asset, "first_trade": {"trade_date": day, "quantity_micro": 0, "price_minor": 100}})
+        self.assertEqual(status, 400, error)
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["assets"], [])
+        status, made = self.json_request("POST", "/api/assets", {**asset, "first_trade": {
+            "trade_date": day, "quantity_micro": 10_000_000, "price_minor": 25_000, "fee_minor": 500}})
+        self.assertEqual(status, 201, made)
+        settings = self.json_request("GET", "/api/settings")[1]
+        self.assertEqual([(t["id"], t["asset_id"], t["trade_type"]) for t in settings["trades"]], [(made["trade_id"], made["id"], "buy")])
+        balance = next(a for a in settings["accounts"] if a["id"] == account["id"])["balance_minor"]
+        self.assertEqual(balance, 1_000_000 - 250_500)
+
+    def test_price_request_can_be_sent(self) -> None:
+        # Gerçek http_read ile istek gider; başlıklarda gönderilemeyen bir harf olsa burada düşer.
+        self.assertTrue(server.http_read(f"http://127.0.0.1:{self.port}/api/settings"))
+
+    def test_price_check_does_not_save(self) -> None:
+        original = server.http_read
+        self.addCleanup(setattr, server, "http_read", original)
+        epoch = int(datetime.now(server.TURKEY_TZ).timestamp())
+
+        def reader(url, data=None, headers=None):
+            if "ALTINS1.IS" in url:
+                return json.dumps({"chart": {"result": [{"meta": {"currency": "TRY", "regularMarketPrice": 68.04,
+                                                                  "regularMarketTime": epoch, "gmtoffset": 10800}}]}}).encode()
+            raise OSError("ağ yok")
+        server.http_read = reader
+        check = lambda **kw: self.json_request("POST", "/api/prices/check", kw)
+        status, found = check(price_source="yahoo", price_code="altins1.is", currency="TRY")
+        self.assertEqual((status, found["price_code"], found["price_e10"]), (200, "ALTINS1.IS", 680_400_000_000), found)
+        self.assertEqual(check(price_source="yahoo", price_code="YOK.IS", currency="TRY")[0], 502)
+        self.assertEqual(check(price_source="yahoo", price_code="bo şluk", currency="TRY")[0], 400)
+        self.assertEqual(check(price_source="elle", price_code="X", currency="TRY")[0], 400)
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["assets"], [])
+        status, _ = self.request("POST", "/api/prices/check", {"price_source": "yahoo", "price_code": "ALTINS1.IS"}, {"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 403)
+
     def test_price_sources(self) -> None:
         original = server.http_read
         self.addCleanup(setattr, server, "http_read", original)

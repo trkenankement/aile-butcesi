@@ -4,7 +4,7 @@ import http.client
 import json
 import re
 import sqlite3
-from datetime import date, timedelta
+from datetime import datetime, date, timedelta
 import sys
 import tempfile
 import threading
@@ -1003,6 +1003,125 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(portfolio["fx_latest"]["EUR"]["rate_micro"], 3_650_120)
         status, _ = self.request("POST", "/api/fx/tcmb", None, {"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(status, 403)
+
+    def test_price_sources(self) -> None:
+        original = server.http_read
+        self.addCleanup(setattr, server, "http_read", original)
+        server.PRICE_STATE.update(last_attempt=0.0, last_error=None, last_success=None, failed=[], all_failed=False)
+        now = datetime.now(server.TURKEY_TZ)
+        today = now.date().isoformat()
+        calls = []
+        responses = {}
+
+        def reader(url, data=None, headers=None):
+            calls.append((url, data))
+            for key, value in responses.items():
+                if key in url or (data and key.encode() in data):
+                    if isinstance(value, Exception):
+                        raise value
+                    return value
+            raise OSError("ağ yok")
+        server.http_read = reader
+        epoch = int(now.timestamp())
+        responses["fonkod=AFT"] = json.dumps({"data": [
+            {"TARIH": str((epoch - 86400) * 1000), "FONKODU": "AFT", "FIYAT": 0.012001},
+            {"TARIH": str(epoch * 1000), "FONKODU": "AFT", "FIYAT": 0.012345}]}).encode()
+        responses["THYAO.IS"] = json.dumps({"chart": {"result": [{"meta": {"currency": "TRY", "regularMarketPrice": 301.25,
+                                                                           "regularMarketTime": epoch, "gmtoffset": 10800}}], "error": None}}).encode()
+        responses["VUSA.L"] = json.dumps({"chart": {"result": [{"meta": {"currency": "GBp", "regularMarketPrice": 9000,
+                                                                         "regularMarketTime": epoch, "gmtoffset": 0}}]}}).encode()
+        responses["ids=bitcoin"] = json.dumps({"bitcoin": {"usd": 95000.5, "last_updated_at": epoch}}).encode()
+        responses["ids=yok-coin"] = b"{}"
+        responses["NOPE"] = server.urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+        make = lambda **kw: self.json_request("POST", "/api/assets", kw)
+        status, fund = make(name="Altın fonu", asset_type="fon", price_source="tefas", price_code=" aft ")
+        self.assertEqual(status, 201, fund)
+        self.assertEqual(make(name="Dolar fonu", asset_type="fon", currency="USD", price_source="tefas", price_code="ABC")[0], 400)
+        self.assertEqual(make(name="Kodsuz", asset_type="hisse", price_source="yahoo")[0], 400)
+        self.assertEqual(make(name="Kötü", asset_type="kripto", price_source="binance", price_code="x")[0], 400)
+        self.assertEqual(make(name="Kötü kod", asset_type="kripto", price_source="coingecko", price_code="bit coin")[0], 400)
+        status, stock = make(name="THY", asset_type="hisse", price_source="yahoo", price_code="thyao.is")
+        codes = lambda: {a["name"]: a["price_code"] for a in self.json_request("GET", "/api/settings")[1]["assets"]}
+        self.assertEqual((status, codes()["THY"]), (201, "THYAO.IS"))
+        status, coin = make(name="Bitcoin", asset_type="kripto", currency="USD", price_source="coingecko", price_code="Bitcoin")
+        self.assertEqual((status, codes()["Bitcoin"]), (201, "bitcoin"))
+        london = make(name="Londra ETF", asset_type="etf", currency="GBP", price_source="yahoo", price_code="VUSA.L")[1]
+        missing = make(name="Yok coin", asset_type="kripto", currency="USD", price_source="coingecko", price_code="yok-coin")[1]
+        nope = make(name="Yok hisse", asset_type="hisse", price_source="yahoo", price_code="NOPE")[1]
+        offline = make(name="Ulaşılamayan", asset_type="hisse", price_source="yahoo", price_code="GARAN.IS")[1]
+        manual = make(name="Elle hisse", asset_type="hisse", price_source="elle", price_code="BOŞVER")[1]
+        self.assertIsNone(codes()["Elle hisse"])
+        trade = lambda asset, price: self.json_request("POST", "/api/trades", {
+            "asset_id": asset, "trade_type": "buy", "trade_date": "2026-01-05", "quantity_micro": 1_000_000_000, "price_minor": price,
+            **({"fx_rate_micro": 35_000_000} if asset == coin["id"] else {})})
+        self.assertEqual(trade(fund["id"], 1)[0], 201)
+        self.assertEqual(trade(stock["id"], 25000)[0], 201)
+        self.assertEqual(self.json_request("POST", "/api/trades", {"asset_id": coin["id"], "trade_type": "buy", "trade_date": "2026-01-05",
+                                                                  "quantity_micro": 10_000, "price_minor": 9_000_000, "fx_rate_micro": 35_000_000})[0], 201)
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": today, "rate_micro": 40_000_000})[0], 200)
+        # Elle girilmiş aynı günün fiyatı korunur.
+        self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": stock["id"], "price_date": today, "price_minor": 30000})[0], 200)
+        status, body = self.json_request("POST", "/api/prices/fetch")
+        self.assertEqual(status, 200, body)
+        self.assertEqual({item["name"] for item in body["updated"]}, {"Altın fonu", "Bitcoin"})
+        self.assertEqual(body["kept_manual"], ["THY"])
+        errors = {item["name"]: item["error"] for item in body["failed"]}
+        self.assertEqual(set(errors), {"Londra ETF", "Yok coin", "Yok hisse", "Ulaşılamayan"})
+        self.assertIn("GBp", errors["Londra ETF"])
+        self.assertIn("CoinGecko", errors["Yok coin"])
+        self.assertIn("sembol yok", errors["Yok hisse"])
+        self.assertIn("ulaşılamadı", errors["Ulaşılamayan"])
+        self.assertFalse(any("Elle hisse" in url for url, _ in calls))
+        self.assertIn(b"bittarih=", next(data for url, data in calls if data))
+        portfolio = self.json_request("GET", "/api/portfolio")[1]
+        rows = {row["name"]: row for row in portfolio["assets"]}
+        # 1000 adet × 0,012345 TL = 12,35 TL (kuruşa yuvarlanmış fiyatla 12,00 olurdu).
+        self.assertEqual((rows["Altın fonu"]["price_e10"], rows["Altın fonu"]["value_minor"], rows["Altın fonu"]["price_source"]), (123_450_000, 1235, "TEFAS"))
+        self.assertEqual((rows["THY"]["price_e10"], rows["THY"]["price_source"]), (300 * 10 ** 10, "elle"))
+        self.assertEqual(rows["Bitcoin"]["value_minor"], 3_800_040)  # 0,01 × 95.000,50 USD = 950,01 USD × 40
+        self.assertEqual(rows["Bitcoin"]["auto_source"], "coingecko")
+        self.assertIn("4 varlığın fiyatı alınamadı", portfolio["prices_auto"]["last_error"])
+        # Bir kısmı alındıysa kendiliğinden deneme 3 saat bekler; hiçbiri alınamadıysa 15 dakika.
+        server.PRICE_STATE["last_attempt"] -= server.TCMB_RETRY_INTERVAL + 1
+        self.assertEqual(self.json_request("POST", "/api/prices/fetch?auto=1")[1]["skipped"], "yakın zamanda denendi")
+        server.PRICE_STATE.update(all_failed=True)
+        self.assertNotIn("skipped", self.json_request("POST", "/api/prices/fetch?auto=1")[1])
+        server.PRICE_STATE["last_attempt"] = 0.0
+        self.assertEqual(self.json_request("PUT", "/api/household", {"auto_fx": False})[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/prices/fetch?auto=1")[1]["skipped"], "kapalı")
+        # Bozuk, eski ya da aşırı değer kaydedilmez.
+        for bad in (b"not json", b"[]", json.dumps({"bitcoin": {"usd": "NaN", "last_updated_at": epoch}}).encode(),
+                    json.dumps({"bitcoin": {"usd": 1e30, "last_updated_at": epoch}}).encode(),
+                    json.dumps({"bitcoin": {"usd": 5, "last_updated_at": epoch - 40 * 86400}}).encode()):
+            responses["ids=bitcoin"] = bad
+            body = self.json_request("POST", "/api/prices/fetch")[1]
+            self.assertIn("Bitcoin", {item["name"] for item in body["failed"]}, bad)
+        self.assertEqual({row["name"]: row for row in self.json_request("GET", "/api/portfolio")[1]["assets"]}["Bitcoin"]["price_e10"], 950_005_000_000_000)
+        # Emeklilik fonu YAT'ta yoksa EMK'da aranır; çok ucuz kripto 10 ondalıkla saklanır.
+        responses.pop("ids=bitcoin")
+        responses["fontip=EMK&sfontur=&fonkod=AEA"] = json.dumps({"data": [{"TARIH": str(epoch * 1000), "FONKODU": "AEA", "FIYAT": 0.034567}]}).encode()
+        responses["fontip=YAT&sfontur=&fonkod=AEA"] = b'{"data": []}'
+        responses["ids=pepe"] = json.dumps({"pepe": {"usd": 0.0000098765, "last_updated_at": epoch}}).encode()
+        pension = make(name="Emeklilik fonu", asset_type="fon", price_source="tefas", price_code="AEA")[1]
+        pepe = make(name="Pepe", asset_type="kripto", currency="USD", price_source="coingecko", price_code="pepe")[1]
+        body = self.json_request("POST", "/api/prices/fetch")[1]
+        self.assertEqual({item["name"] for item in body["updated"]}, {"Altın fonu", "Emeklilik fonu", "Pepe"})
+        rows = {row["name"]: row for row in self.json_request("GET", "/api/portfolio")[1]["assets"]}
+        self.assertEqual((rows["Emeklilik fonu"]["price_e10"], rows["Pepe"]["price_e10"]), (345_670_000, 98_765))
+        # Kaynaklı varlık kalmayınca eski hata listesi temizlenir.
+        for asset in (fund, stock, coin, london, missing, nope, offline, pension, pepe):
+            self.json_request("PUT", f"/api/assets/{asset['id']}", {"price_source": "elle"})
+        self.assertEqual(self.json_request("POST", "/api/prices/fetch")[1]["failed"], [])
+        self.assertIsNone(self.json_request("GET", "/api/portfolio")[1]["prices_auto"]["last_error"])
+        status, _ = self.request("POST", "/api/prices/fetch", None, {"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 403)
+        # Tek seferde tek alım: sürerken gelen elle istek 409 alır.
+        server.PRICE_STATE["running"] = True
+        try:
+            self.assertEqual(self.json_request("POST", "/api/prices/fetch")[0], 409)
+            self.assertEqual(self.json_request("POST", "/api/prices/fetch?auto=1")[1]["skipped"], "alım sürüyor")
+        finally:
+            server.PRICE_STATE["running"] = False
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()

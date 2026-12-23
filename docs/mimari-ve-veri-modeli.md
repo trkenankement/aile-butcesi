@@ -35,7 +35,7 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Uygulanan veri modeli (şema sürümü 12)
+## Uygulanan veri modeli (şema sürümü 13)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -67,6 +67,8 @@ Senaryolar: normal aylık harcama = bu ayın beklenen düzenli geliri × kategor
 Bölünmüş işlem ve iade: `POST /api/transactions` gövdesinde `splits: [{category_id, amount_minor}]` (2-20 parça, toplam tutara eşit, yalnız gider, tekrar yok) her kategori için bir kayıt oluşturur; ortak alanlar (başlık, tarih, üye, hesap) aynıdır. Grubun bir parçası `splits` ile düzenlenir (yerinde güncellenir, tek parça kalınca sıradan işlem olur) ve silinince bütün grup silinir. İade `transaction_type: "refund"` ve artı tutarla gönderilir, eksi tutarlı gider olarak saklanır: kategori harcamasını düşürür, parayı hesaba geri koyar (kartta borcu azaltır). `refund_of` verilirse iadeler toplamı harcamayı aşamaz ve iade harcamadan önceye girilemez; iadesi olan harcamanın tutarı iadelerin altına düşürülemez, türü değişemez, ilk iadeden sonraya taşınamaz. Harcama silinirse iadeleri bağımsız iade olarak kalır. İade, girildiği ayın ve yılın harcamasından düşer.
 
 Yıllık rapor: `GET /api/reports/{yıl}` aylara göre gelir ve gider (iadeler düşülmüş, transferler hariç), kategori bazında plan (yılın gerçekleşen geliri × oran, kapalı yılda dondurulmuş oran), gerçekleşen ve önceki yıl, üyeler, iade sonrası net tutara göre en büyük 5 harcama ve yatırım alım/satım/temettü toplamlarını döner. Kategorisiz eski kayıtlar ve sonradan gider dışına çevrilen kategoriler "Diğer / kategorisiz" satırında toplanır; satırlar toplamı gider toplamına eşittir. `GET /api/reports/{yıl}.csv` aynı tabloyu Excel'in Türkçe ayarına uygun (noktalı virgül, virgüllü ondalık, UTF-8 BOM) indirir; formül gibi başlayan hücrelerin önüne kesme işareti konur.
+
+Varlık fiyatları: `assets.price_source` (elle, tefas, yahoo, coingecko) ve `assets.price_code` (TEFAS fon kodu, Yahoo Finance sembolü, CoinGecko kimliği). `POST /api/prices/fetch` kaynağı seçilmiş etkin varlıkların son fiyatını alır: TEFAS'ta önce yatırım (YAT), sonra emeklilik (EMK) fonları aranır; Yahoo Finance'te fiyatın para birimi varlıkla aynı olmalıdır; CoinGecko fiyatı varlığın para biriminde ister. Fiyat `asset_prices.price_e10` sütununda birim × 10^10 olarak saklanır (fonlarda 6, ucuz kriptoda daha çok ondalık); `price_minor` kuruşa yuvarlanmış kopyadır. Bir varlıktaki hata diğerlerini durdurmaz, hatalar varlık adıyla döner. Aynı gün elle girilen fiyat korunur. Kendiliğinden alım kurlarla aynı `household.auto_fx` ayarına ve zamanlamaya uyar; yalnızca hiçbir fiyat alınamadıysa 15 dakikada bir yeniden denenir. Uygulama kendini `aile-butcesi/<sürüm>` olarak tanıtır; bir kaynak isteği geri çevirirse o varlık için hata gösterilir. `AILE_BUTCESI_TEFAS_URL`, `AILE_BUTCESI_YAHOO_URL` ve `AILE_BUTCESI_COINGECKO_URL` test için başka adres verir (`{code}`, `{currency}` yer tutucularıyla).
 
 Döviz kurları: `POST /api/fx/tcmb` Merkez Bankası'nın `today.xml` dosyasından USD, EUR ve GBP döviz alış kurunu alır ve bültenin tarihiyle `fx_rates` tablosuna `TCMB` kaynağıyla yazar; aynı gün için elle girilmiş kur korunur. Sayfa açılınca ve açık kaldıkça saatte bir `?auto=1` ile istenir; sunucu başarılı alımdan sonra 3 saat, hatadan sonra 15 dakika içinde yeniden denemez, `household.auto_fx` kapalıysa hiç denemez. Bağlantı yoksa son kur kalır ve uyarı gösterilir. Dosya 512 KB ile sınırlıdır, varlık (entity) tanımı içeren XML reddedilir. `AILE_BUTCESI_TCMB_URL` ortam değişkeni test için başka bir adres verir.
 

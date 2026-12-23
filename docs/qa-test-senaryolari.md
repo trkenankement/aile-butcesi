@@ -1,5 +1,20 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 15: TEFAS, Yahoo Finance ve CoinGecko fiyatları
+
+Bu kaynaklara test ortamından bağlanılamadığı için gerçek yanıt biçiminde örnek dosyalar kullanıldı. Gerçek Chrome'da 23 kontrol, 0 hata; erişilebilirlik sayfada ve diyalogda temiz; mobilde taşma yok. Kod incelemesinde çıkan 8 bulgu düzeltildi. Bu turda 1.1.0'da kurulum sihirbazının "İleri" düğmesinin ilk kayıttan sonra kapalı kalması da bulundu ve düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| PR-01 | Fon için TEFAS, hisse/ETF için Yahoo Finance (TRY'de .IS eki), kripto için CoinGecko kaynağı ve kodu önerilir | Geçti |
+| PR-02 | Sembol ya da para birimi değişince öneri güncellenir; kodsuz kaynak kaydedilmez | Geçti |
+| PR-03 | "Kurları ve fiyatları şimdi al": fon 6 ondalıkla (₺0,012345), hisse ve kripto kaynak adıyla gösterilir, değer yeni fiyatla hesaplanır | Geçti |
+| PR-04 | Kodu yanlış varlık için uyarı ve bildirim çıkar, diğerleri güncellenir | Geçti |
+| PR-05 | Düzenlemede kaynak "Elle girerim"e alınabilir | Geçti |
+| PR-06 | Emeklilik fonu, çok ucuz kripto (10 ondalık), para birimi uyuşmazlığı, bozuk/eski/aşırı değer, 404 sembol | Geçti (birim test) |
+
+Birim testleri 42/42, Python 3.11, 3.12 ve 3.13'te; önceki tüm turlar 0 hata.
+
 ## 23 Aralık 2026 turu 14: Merkez Bankası kurları
 
 Merkez Bankası'na bu test ortamından bağlanılamadığı için gerçek dosya biçiminde örnek bir bülten kullanıldı. Gerçek Chrome'da 13 kontrol, 0 hata; erişilebilirlik masaüstü ve mobilde temiz. Kod incelemesinde çıkan 8 bulgu düzeltildi.

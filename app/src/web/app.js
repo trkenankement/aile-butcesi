@@ -230,7 +230,7 @@ function renderHousehold() {
   // Üye ve hesap tanımlandıysa kurulum sihirbazı gerekmez; düğme yalnız eksik kurulumda görünür.
   byId("setup-resume").hidden = household.setup_completed || (activeMembers > 0 && activeAccounts > 0);
   document.title = `${household.name} · Aile Bütçesi`;
-  if (settings.app_version) byId("app-version").textContent = `Aile Bütçesi ${settings.app_version} · yerel sürüm`;
+  if (settings.app_version) byId("app-version").textContent = `Aile Bütçesi ${settings.app_version}, yerel sürüm`;
 }
 
 let setupStep = 1;
@@ -332,11 +332,11 @@ function showSetupStep(step) {
   const activeMembers = (settings.members || []).filter((member) => member.active);
   const activeAccounts = (settings.accounts || []).filter((account) => account.active);
   if (step === 2) {
-    fillExisting("setup-members-existing", activeMembers, (member) => `${member.name} · ${formatMoney(member.monthly_income_minor / 100)}`);
+    fillExisting("setup-members-existing", activeMembers, (member) => `${member.name}, ${formatMoney(member.monthly_income_minor / 100)}`);
     if (!byId("setup-members").children.length && !activeMembers.length) addSetupMember(byId("setup-owner").value.trim());
   }
   if (step === 3) {
-    fillExisting("setup-accounts-existing", activeAccounts, (account) => `${account.name} · ${ACCOUNT_KIND_LABELS[account.kind] || account.kind}`);
+    fillExisting("setup-accounts-existing", activeAccounts, (account) => `${account.name}, ${ACCOUNT_KIND_LABELS[account.kind] || account.kind}`);
     byId("setup-accounts").querySelectorAll(".setup-account-owner").forEach((select) => {
       const value = select.value;
       setupMemberOptions(select);
@@ -464,8 +464,8 @@ async function submitSetup(event) {
     await loadSettings().catch(() => {});
     renderSummary();
     // Kaydedilenler formdan çıkar; "mevcut" listesi yeniden çizilir ki kaybolmuş gibi görünmesin.
-    if (setupStep === 2) fillExisting("setup-members-existing", (settings.members || []).filter((m) => m.active), (m) => `${m.name} · ${formatMoney(m.monthly_income_minor / 100)}`);
-    if (setupStep === 3) fillExisting("setup-accounts-existing", (settings.accounts || []).filter((a) => a.active), (a) => `${a.name} · ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`);
+    if (setupStep === 2) fillExisting("setup-members-existing", (settings.members || []).filter((m) => m.active), (m) => `${m.name}, ${formatMoney(m.monthly_income_minor / 100)}`);
+    if (setupStep === 3) fillExisting("setup-accounts-existing", (settings.accounts || []).filter((a) => a.active), (a) => `${a.name}, ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`);
     setupError(error.message);
   } finally {
     button.disabled = false;
@@ -532,7 +532,7 @@ function renderReport() {
   const select = byId("report-year");
   select.replaceChildren(...report.years.slice().reverse().map((year) => new Option(String(year), String(year))));
   select.value = String(report.year);
-  byId("report-title").textContent = `${report.year} yıllık raporu${report.closed ? " · kapalı yıl" : ""}`;
+  byId("report-title").textContent = `${report.year} yıllık raporu${report.closed ? " (kapalı yıl)" : ""}`;
   byId("report-csv").href = `/api/reports/${report.year}.csv`;
   byId("report-csv").hidden = false;
   const money = (minor) => formatMoney(minor / 100);
@@ -547,7 +547,7 @@ function renderReport() {
     : report.net_minor >= 0 ? `Gelirin %${share} kadarı harcanmadı` : `Gelirden %${share} fazla harcandı`;
   const inv = report.investments;
   byId("report-invested").textContent = formatMoneySigned((inv.buy_minor - inv.sell_minor) / 100);
-  byId("report-invested-foot").textContent = `Alım ${money(inv.buy_minor)} · satış ${money(inv.sell_minor)} · temettü ${money(inv.income_minor)}`;
+  byId("report-invested-foot").textContent = `Alım ${money(inv.buy_minor)}, satış ${money(inv.sell_minor)}, temettü ${money(inv.income_minor)}`;
   renderReportChart(report);
   const monthsBody = byId("report-months");
   monthsBody.replaceChildren(...report.months.map((month, index) => {
@@ -599,8 +599,8 @@ function renderReport() {
   top.replaceChildren(...report.top_expenses.map((item) => {
     const li = document.createElement("li");
     const label = makeElement("span", "", item.title);
-    label.appendChild(makeElement("small", "", `${formatDate(item.transaction_date)} · ${item.category}`));
-    if (item.net_minor !== item.amount_minor) label.querySelector("small").textContent += ` · iade sonrası (ilk tutar ${money(item.amount_minor)})`;
+    label.appendChild(makeElement("small", "", `${formatDate(item.transaction_date)}, ${item.category}`));
+    if (item.net_minor !== item.amount_minor) label.querySelector("small").textContent += `, iade sonrası (ilk tutar ${money(item.amount_minor)})`;
     li.append(label, makeElement("strong", "", money(item.net_minor)));
     return li;
   }));
@@ -776,15 +776,152 @@ function budgetRow(category, target) {
 }
 
 // Günlere ayrılmış hareket listesi; gün başlığında o günün gelir eksi gider farkı durur.
+// ---- İşlem arama ve filtre ----
+const PAGE_SIZE = 200;
+const emptyFilter = () => ({ text: "", scope: "month", account: "", member: "", category: "", type: "", from: "", to: "", min: "", max: "" });
+const FILTER_FIELDS = Object.keys(emptyFilter());
+let txFilter = emptyFilter();
+let txShown = PAGE_SIZE;
+
+// Türkçe harfler sade yazılsa da bulunur: "dogalgaz", "Doğalgaz" ile eşleşir.
+const searchFold = (text) => String(text).toLocaleLowerCase("tr-TR").normalize("NFD").replace(/\p{Mn}/gu, "").replace(/ı/g, "i");
+
+const filterActive = () => FILTER_FIELDS.some((key) => (key === "scope" ? txFilter.scope !== "month" : txFilter[key] !== ""));
+
+function filteredTransactions() {
+  const words = searchFold(txFilter.text).split(/\s+/).filter(Boolean);
+  const min = parseAmount(txFilter.min);
+  const max = parseAmount(txFilter.max);
+  const { scope, from, to, type } = txFilter;
+  const account = Number(txFilter.account);
+  return transactions.filter((t) => {
+    if (scope === "month" && t.date.slice(0, 7) !== selectedMonth) return false;
+    if (scope === "range" && ((from && t.date < from) || (to && t.date > to))) return false;
+    if (type === "refund" ? !isRefund(t) : type && t.type !== type) return false;
+    if (account && t.accountId !== account && t.targetAccountId !== account) return false;
+    if (txFilter.member && t.memberId !== Number(txFilter.member)) return false;
+    if (txFilter.category && t.categoryId !== Number(txFilter.category)) return false;
+    const amount = Math.abs(t.amount);
+    if (amount < min || amount > max) return false;
+    if (!words.length) return true;
+    const haystack = searchFold([t.title, t.category, t.member, t.account, t.targetAccount, formatMoney(amount), amount.toFixed(2).replace(".", ",")].join(" "));
+    return words.every((word) => haystack.includes(word));
+  }).sort(compareNewestFirst);
+}
+
+// Listenin üstündeki toplamlar. Hesap seçiliyse transferler giren ve çıkan diye ayrılır.
+function filterSummary(rows) {
+  if (!rows.length) return filterActive() ? "0 kayıt" : "";
+  const account = Number(txFilter.account);
+  const total = (test) => rows.filter(test).reduce((sum, t) => sum + t.amount, 0);
+  const parts = [`${rows.length} kayıt`];
+  const add = (label, value) => { if (Math.abs(value) >= 0.005) parts.push(`${label} ${formatMoney(value)}`); };
+  add("harcama", total((t) => t.type === "expense"));
+  add("gelir", total((t) => t.type === "income"));
+  if (account) {
+    add("gelen transfer", total((t) => t.type === "transfer" && t.targetAccountId === account));
+    add("giden transfer", total((t) => t.type === "transfer" && t.accountId === account));
+  } else {
+    add("transfer", total((t) => t.type === "transfer"));
+  }
+  return parts.join(", ");
+}
+
+function filterHeading() {
+  if (txFilter.scope === "month") return formatMonth(selectedMonth);
+  if (txFilter.scope === "all") return "Bütün aylar";
+  const { from, to } = txFilter;
+  if (from && to) return `${formatDate(from)} – ${formatDate(to)}`;
+  return from ? `${formatDate(from)} sonrası` : to ? `${formatDate(to)} öncesi` : "Tarih aralığı";
+}
+
+function fillFilterSelect(id, groups, value) {
+  const select = byId(id);
+  select.replaceChildren(select.options[0]);
+  groups.forEach(([label, rows]) => {
+    if (!rows.length) return;
+    const parent = label ? select.appendChild(Object.assign(document.createElement("optgroup"), { label })) : select;
+    rows.forEach((row) => parent.appendChild(new Option(row.name, String(row.id))));
+  });
+  select.value = value;
+}
+
+// Filtre seçenekleri pasif kayıtları da içerir; eski işlemler onlarla bulunur.
+function fillFilterOptions() {
+  fillFilterSelect("filter-account", Object.entries(ACCOUNT_KIND_LABELS).map(([kind, label]) => [label, settings.accounts.filter((a) => a.kind === kind)]), txFilter.account);
+  fillFilterSelect("filter-member", [["", settings.members]], txFilter.member);
+  const groups = new Map();
+  settings.categories.forEach((category) => {
+    if (!groups.has(category.group_name)) groups.set(category.group_name, []);
+    groups.get(category.group_name).push(category);
+  });
+  fillFilterSelect("filter-category", [...groups], txFilter.category);
+}
+
+function renderFiltered() {
+  const amounts = byId("filter-amount-toggle").getAttribute("aria-expanded") === "true";
+  byId("filter-range").hidden = txFilter.scope !== "range";
+  byId("filter-amounts").hidden = !amounts;
+  byId("filter-extra").hidden = !amounts && txFilter.scope !== "range";
+  byId("filter-clear").hidden = !filterActive();
+  renderTransactions("all-transactions", undefined, true);
+}
+
+function setFilter(values) {
+  txFilter = { ...emptyFilter(), ...values };
+  FILTER_FIELDS.forEach((key) => { byId(`filter-${key}`).value = txFilter[key]; });
+  byId("filter-amount-toggle").setAttribute("aria-expanded", String(Boolean(txFilter.min || txFilter.max)));
+  txShown = PAGE_SIZE;
+  renderFiltered();
+}
+
+// Başka sayfalardan "bu hesabın işlemleri" gibi bağlantılar için.
+function showTransactions(values) {
+  setFilter(values);
+  showPage("transactions");
+}
+
+FILTER_FIELDS.forEach((key) => byId(`filter-${key}`).addEventListener("input", (event) => {
+  txFilter[key] = event.target.value;
+  txShown = PAGE_SIZE;
+  renderFiltered();
+}));
+byId("filter-clear").addEventListener("click", () => setFilter({}));
+byId("filter-toggle").addEventListener("click", (event) => {
+  const open = byId("filter-fields").classList.toggle("open");
+  event.currentTarget.setAttribute("aria-expanded", String(open));
+});
+byId("filter-amount-toggle").addEventListener("click", (event) => {
+  const open = event.currentTarget.getAttribute("aria-expanded") !== "true";
+  event.currentTarget.setAttribute("aria-expanded", String(open));
+  // Kapanan alan gizli bir filtre bırakmaz.
+  if (!open) {
+    txFilter.min = txFilter.max = byId("filter-min").value = byId("filter-max").value = "";
+  }
+  renderFiltered();
+});
+byId("tx-more").addEventListener("click", () => {
+  txShown += PAGE_SIZE;
+  renderFiltered();
+});
+
 function renderTransactions(targetId, limit, allowDelete = false) {
   const body = byId(targetId);
   body.replaceChildren();
-  const rows = transactionsForSelectedMonth();
+  const full = targetId === "all-transactions";
+  const rows = full ? filteredTransactions() : transactionsForSelectedMonth();
   const columns = allowDelete ? 5 : 4;
-  if (targetId === "all-transactions" && transactionsLoaded) byId("transaction-data-source").textContent = rows.length ? `${rows.length} kayıt` : "";
+  if (full) {
+    byId("transactions-heading").textContent = filterHeading();
+    if (transactionsLoaded) byId("transaction-data-source").textContent = filterSummary(rows);
+    byId("tx-more-row").hidden = rows.length <= txShown;
+  }
   if (!rows.length) {
     const row = document.createElement("tr");
-    addCell(row, `${formatMonth(selectedMonth)} için işlem yok. "İşlem ekle" ile ilk kaydı girin.`, "empty-transactions").colSpan = columns;
+    const message = full && filterActive()
+      ? "Bu filtreye uyan kayıt yok."
+      : `${formatMonth(selectedMonth)} için işlem yok. "İşlem ekle" ile ilk kaydı girin.`;
+    addCell(row, message, "empty-transactions").colSpan = columns;
     body.appendChild(row);
     return;
   }
@@ -794,23 +931,26 @@ function renderTransactions(targetId, limit, allowDelete = false) {
     dayNet.set(normalizeDate(t.date), (dayNet.get(normalizeDate(t.date)) || 0) + value);
   });
   if (limit !== undefined) rows.splice(limit);
+  if (full) rows.splice(txShown);
+  const withYear = full && txFilter.scope !== "month";
   let day = null;
   rows.forEach((transaction) => {
     const date = normalizeDate(transaction.date);
     if (date !== day) {
       day = date;
-      body.appendChild(dayRow(date, dayNet.get(date), allowDelete));
+      body.appendChild(dayRow(date, dayNet.get(date), allowDelete, withYear));
     }
     body.appendChild(transactionRow(transaction, allowDelete));
   });
 }
 
 const dayLabel = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", weekday: "long" });
+const dayLabelWithYear = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric", weekday: "long" });
 
-function dayRow(date, net, allowDelete) {
+function dayRow(date, net, allowDelete, withYear) {
   const [year, month, day] = date.split("-").map(Number);
   const row = makeElement("tr", "day-row");
-  const label = makeElement("th", "", dayLabel.format(new Date(year, month - 1, day)));
+  const label = makeElement("th", "", (withYear ? dayLabelWithYear : dayLabel).format(new Date(year, month - 1, day)));
   label.colSpan = 3;
   label.scope = "rowgroup";
   const total = makeElement("th", "day-total", Math.abs(net) < 0.005 ? "" : `${net > 0 ? "+" : "−"}${formatMoney(Math.abs(net))}`);
@@ -1004,7 +1144,7 @@ function renderFx() {
     const rate = latest[code];
     item.appendChild(makeElement("span", "fx-code", code));
     item.appendChild(makeElement("strong", "", rate ? `₺${(rate.rate_micro / 1e6).toLocaleString("tr-TR", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}` : "—"));
-    item.appendChild(makeElement("small", "", rate ? `${formatDate(rate.rate_date)} · ${rate.source === "TCMB" ? "Merkez Bankası" : "elle"}` : "henüz kur yok"));
+    item.appendChild(makeElement("small", "", rate ? `${formatDate(rate.rate_date)}, ${rate.source === "TCMB" ? "Merkez Bankası" : "elle"}` : "henüz kur yok"));
     return item;
   }));
   byId("fx-auto").checked = !settings.household || settings.household.auto_fx !== false;
@@ -1083,17 +1223,17 @@ function renderHoldings() {
     const assetCell = document.createElement("td");
     assetCell.appendChild(makeElement("strong", "plan-category", asset.name));
     if (!asset.active) assetCell.appendChild(makeElement("span", "status-tag", "Pasif"));
-    assetCell.appendChild(makeElement("span", "budget-group", [asset.symbol, ASSET_TYPE_LABELS[asset.asset_type], asset.currency].filter(Boolean).join(" · ")));
+    assetCell.appendChild(makeElement("span", "budget-group", [asset.symbol, ASSET_TYPE_LABELS[asset.asset_type], asset.currency].filter(Boolean).join(", ")));
     row.appendChild(assetCell);
     const owner = settings.members.find((member) => member.id === asset.owner_member_id);
     const account = settings.accounts.find((item) => item.id === asset.account_id);
-    addCell(row, [account ? account.name : null, owner ? owner.name : "Aile"].filter(Boolean).join(" · "));
+    addCell(row, [account ? account.name : null, owner ? owner.name : "Aile"].filter(Boolean).join(", "));
     addCell(row, formatQuantity(asset.quantity_micro), "align-right");
     addCell(row, formatMoney(asset.cost_minor / 100), "align-right");
     const valueCell = addCell(row, asset.value_minor === null ? "Fiyat yok" : formatMoney(asset.value_minor / 100), "align-right");
     if (asset.price_date) {
-      const origin = asset.price_source === "son işlem" ? " (son işlem)" : asset.price_source && asset.price_source !== "elle" ? ` · ${asset.price_source}` : "";
-      const note = `${formatUnitPrice(asset.price_e10, asset.currency)} · ${formatDate(asset.price_date)}${origin}`;
+      const origin = asset.price_source === "son işlem" ? " (son işlem)" : asset.price_source && asset.price_source !== "elle" ? `, ${asset.price_source}` : "";
+      const note = `${formatUnitPrice(asset.price_e10, asset.currency)}, ${formatDate(asset.price_date)}${origin}`;
       valueCell.appendChild(makeElement("small", "price-meta", note));
     }
     if (asset.stale) valueCell.appendChild(makeElement("span", "status-tag", "fiyat eski"));
@@ -1108,14 +1248,14 @@ function renderHoldings() {
   const p = portfolioData;
   byId("unrealized-total").textContent = `${p.unrealized_minor < 0 ? "−" : ""}${formatMoney(Math.abs(p.unrealized_minor) / 100)}`;
   byId("unrealized-total").classList.toggle("negative", p.unrealized_minor < 0);
-  byId("realized-foot").textContent = `Gerçekleşen ${formatMoney(p.realized_minor / 100)} · temettü ${formatMoney(p.income_minor / 100)} · masraf ${formatMoney(p.fees_minor / 100)}`;
+  byId("realized-foot").textContent = `Gerçekleşen ${formatMoney(p.realized_minor / 100)}, temettü ${formatMoney(p.income_minor / 100)}, masraf ${formatMoney(p.fees_minor / 100)}`;
   byId("portfolio-foot").textContent = p.missing_price.length
     ? `Fiyatı girilmemiş: ${p.missing_price.join(", ")}`
     : "Son fiyat ve kurlara göre";
   const stale = p.assets.filter((asset) => asset.stale).length;
   byId("investment-foot").textContent = !p.assets.some((asset) => asset.quantity_micro)
     ? "Henüz varlık yok"
-    : `Son fiyat ${p.latest_price_date ? formatDate(p.latest_price_date) : "yok"}${stale ? ` · ${stale} varlığın fiyatı eski` : ""}`;
+    : `Son fiyat ${p.latest_price_date ? formatDate(p.latest_price_date) : "yok"}${stale ? `, ${stale} varlığın fiyatı eski` : ""}`;
 }
 
 function renderTrades() {
@@ -1420,7 +1560,7 @@ function recurringDescription(rule) {
   const category = settings.categories.find((c) => c.id === rule.category_id);
   const account = settings.accounts.find((a) => a.id === rule.account_id);
   const target = settings.accounts.find((a) => a.id === rule.target_account_id);
-  const what = rule.transaction_type === "transfer" ? `${account ? account.name : "?"} → ${target ? target.name : "?"}` : `${category ? category.name : "?"} · ${account ? account.name : "?"}`;
+  const what = rule.transaction_type === "transfer" ? `${account ? account.name : "?"} → ${target ? target.name : "?"}` : `${category ? category.name : "?"}, ${account ? account.name : "?"}`;
   const when = rule.frequency === "monthly" ? `Her ay ${rule.anchor_day}'inde` : FREQUENCY_LABELS[rule.frequency];
   return { what, when };
 }
@@ -1530,7 +1670,7 @@ function renderDue() {
     if (rule.next_date < today) title.appendChild(makeElement("span", "status-tag", "Gecikti"));
     info.appendChild(title);
     const { what } = recurringDescription(rule);
-    info.appendChild(makeElement("small", "", `${formatDate(rule.next_date)} · ${what}`));
+    info.appendChild(makeElement("small", "", `${formatDate(rule.next_date)}, ${what}`));
     const amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
     const actions = makeElement("div", "due-actions");
     actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false), "btn btn-primary btn-sm"));
@@ -1555,7 +1695,7 @@ function renderRecurring() {
     const nameCell = addCell(row, rule.title, "plan-category");
     if (!rule.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
     const { what, when } = recurringDescription(rule);
-    addCell(row, `${TYPE_LABELS[rule.transaction_type]} · ${what}`);
+    addCell(row, `${TYPE_LABELS[rule.transaction_type]}, ${what}`);
     addCell(row, when);
     addCell(row, rule.active ? formatDate(rule.next_date) : "—");
     addCell(row, formatMoney(rule.amount_minor / 100), "align-right");
@@ -1682,8 +1822,8 @@ function renderScenario() {
   if (!scenario) return;
   select.value = String(scenario.id);
   byId("scenario-title").textContent = scenario.name;
-  const extra = scenario.extra_income_minor ? ` · ek gelir ${formatMoney(scenario.extra_income_minor / 100)}` : "";
-  byId("scenario-meta").textContent = `Gelir %${scenario.income_drop_bp / 100} düşer${extra}${scenario.note ? ` · ${scenario.note}` : ""}`;
+  const extra = scenario.extra_income_minor ? `, ek gelir ${formatMoney(scenario.extra_income_minor / 100)}` : "";
+  byId("scenario-meta").textContent = `Gelir %${scenario.income_drop_bp / 100} düşer${extra}${scenario.note ? `. ${scenario.note}` : ""}`;
   const list = byId("scenario-list");
   list.replaceChildren();
   const outcome = scenarioOutcome(scenario, scenarioDraft.rules);
@@ -1693,7 +1833,7 @@ function renderScenario() {
     row.dataset.categoryId = String(category.id);
     const label = document.createElement("div");
     label.appendChild(makeElement("strong", "", category.name));
-    label.appendChild(makeElement("small", "", `${category.group} · normalde ${formatMoney(normal)}`));
+    label.appendChild(makeElement("small", "", `${category.group}, normalde ${formatMoney(normal)}`));
     const decision = document.createElement("select");
     decision.className = "scenario-decision";
     decision.setAttribute("aria-label", `${category.name} kararı`);
@@ -1771,7 +1911,7 @@ function renderScenarioOverview() {
     return;
   }
   const outcome = scenarioOutcome(scenario, scenario.rules);
-  byId("overview-scenario-name").textContent = `${scenario.name} · gelir %${scenario.income_drop_bp / 100} düşer`;
+  byId("overview-scenario-name").textContent = `${scenario.name}: gelir %${scenario.income_drop_bp / 100} düşer`;
   byId("overview-scenario-result").textContent = outcome.gap < 0
     ? `Aylık ${formatMoney(-outcome.gap)} açık`
     : "Senaryo geliri harcamayı karşılıyor";
@@ -1909,7 +2049,6 @@ function renderSummary() {
   byId("pool-remaining").textContent = formatMoney(remaining);
   byId("pool-progress").style.width = `${allocated ? Math.max(0, Math.min(100, spent / allocated * 100)) : 0}%`;
   byId("month-select").value = selectedMonth;
-  byId("transactions-heading").textContent = formatMonth(selectedMonth);
   byId("plan-title").textContent = `${year} planı${yearClosed() ? " (kapatıldı)" : ""}`;
   byId("plan-source").textContent = base.source;
   byId("annual-income").textContent = formatMoney(expectedAnnualIncome());
@@ -1921,7 +2060,8 @@ function renderSummary() {
   byId("cost-total").textContent = formatMoney(totalCost());
   renderBudget();
   renderTransactions("recent-transactions", 5);
-  renderTransactions("all-transactions", undefined, true);
+  fillFilterOptions();
+  renderFiltered();
   renderPlan();
   loadYearClose();
   renderHoldings();
@@ -1974,7 +2114,8 @@ function renderSideAccounts() {
     group.appendChild(head);
     rows.forEach((account) => {
       const value = account.track_balance ? account.balance_minor / 100 : null;
-      group.appendChild(sideAccount(account.name, value, value === null ? `${account.name}: bakiye izlenmiyor` : `${account.name}: ${formatMoney(value)}`, () => showPage("members")));
+      const balance = value === null ? "bakiye izlenmiyor" : formatMoney(value);
+      group.appendChild(sideAccount(account.name, value, `${account.name}: ${balance}. İşlemlerini gösterir.`, () => showTransactions({ account: String(account.id) })));
     });
     if (portfolio) group.appendChild(sideAccount("Yatırım portföyü", portfolio, `Güncel değer ${formatMoney(portfolio)}`, () => showPage("investments")));
     box.appendChild(group);
@@ -2354,7 +2495,7 @@ function fillRefundOptions(selectedId, selfId) {
     .filter((t) => t.type === "expense" && t.amount > 0 && t.id && t.id !== selfId && (t.id === selectedId || refunded(t.id) < t.amount))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
     .slice(0, 60)
-    .forEach((t) => select.add(new Option(`${formatDate(t.date)} · ${t.title} · ${formatMoney(t.amount)}`, String(t.id))));
+    .forEach((t) => select.add(new Option(`${formatDate(t.date)}, ${t.title}, ${formatMoney(t.amount)}`, String(t.id))));
   select.value = selectedId && [...select.options].some((o) => o.value === String(selectedId)) ? String(selectedId) : "";
 }
 
@@ -2471,7 +2612,7 @@ function openSettingsDialog(kind, row) {
     byId("settings-frequency").value = row.frequency;
     byId("settings-next-date").value = row.next_date;
     byId("settings-end-date").value = row.end_date || "";
-    byId("settings-recurring-what").textContent = `${TYPE_LABELS[row.transaction_type]} · ${recurringDescription(row).what}`;
+    byId("settings-recurring-what").textContent = `${TYPE_LABELS[row.transaction_type]}, ${recurringDescription(row).what}`;
   }
   if (kind === "categories") {
     const groups = [...new Set(settings.categories.map((c) => c.group_name))];
@@ -2662,6 +2803,8 @@ document.addEventListener("keydown", (event) => { if (event.key === "Escape") cl
 
 function selectMonth(month) {
   selectedMonth = month;
+  // Ay düğmeleri basılınca liste yeniden o aya döner.
+  txFilter.scope = byId("filter-scope").value = "month";
   renderSummary();
 }
 byId("month-prev").addEventListener("click", () => selectMonth(monthShift(selectedMonth, -1)));
@@ -2819,7 +2962,7 @@ function renderIncomeCheck() {
     info.appendChild(name);
     const parts = [`Beklenen ${formatMoney(expected)}`];
     if (extra) parts.push(`ek gelir ${formatMoney(extra)}`);
-    info.appendChild(makeElement("small", "", parts.join(" · ")));
+    info.appendChild(makeElement("small", "", parts.join(", ")));
     let tag;
     if (!expected && !regular) tag = ["Tanımsız", "status-tag muted-tag"];
     else if (!regular) tag = selectedMonth > today ? ["Bekleniyor", "status-tag muted-tag"] : ["Girilmedi", "status-tag"];

@@ -115,12 +115,38 @@
       </section>
 
       <section class="page" id="page-transactions" data-months>
+        <div class="card tx-filter" role="search">
+          <div class="filter-row">
+            <div class="filter-search"><span data-icon="search"></span><input type="search" class="form-control" id="filter-text" placeholder="Açıklama, kategori ya da tutar ara" aria-label="İşlemlerde ara" autocomplete="off"></div>
+            <select class="form-select" id="filter-scope" aria-label="Dönem"><option value="month">Seçili ay</option><option value="all">Bütün aylar</option><option value="range">Tarih aralığı</option></select>
+            <button type="button" class="btn filter-toggle" id="filter-toggle" aria-expanded="false" aria-controls="filter-fields">Filtreler</button>
+            <button type="button" class="text-action" id="filter-clear" hidden>Filtreyi temizle</button>
+          </div>
+          <div class="filter-fields" id="filter-fields">
+            <select class="form-select" id="filter-account" aria-label="Hesap ya da kart"><option value="">Tüm hesaplar</option></select>
+            <select class="form-select" id="filter-member" aria-label="Üye"><option value="">Herkes</option></select>
+            <select class="form-select" id="filter-category" aria-label="Kategori"><option value="">Tüm kategoriler</option></select>
+            <select class="form-select" id="filter-type" aria-label="İşlem türü"><option value="">Tüm türler</option><option value="expense">Gider</option><option value="income">Gelir</option><option value="transfer">Transfer</option><option value="refund">İade</option></select>
+            <button type="button" class="text-action" id="filter-amount-toggle" aria-expanded="false">Tutara göre</button>
+          </div>
+          <div class="filter-row" id="filter-extra" hidden>
+            <div class="filter-pair" id="filter-range" hidden>
+              <label for="filter-from">Başlangıç</label><input type="date" class="form-control" id="filter-from">
+              <label for="filter-to">Bitiş</label><input type="date" class="form-control" id="filter-to">
+            </div>
+            <div class="filter-pair" id="filter-amounts" hidden>
+              <label for="filter-min">En az (TL)</label><input class="form-control" id="filter-min" inputmode="decimal" autocomplete="off">
+              <label for="filter-max">En çok (TL)</label><input class="form-control" id="filter-max" inputmode="decimal" autocomplete="off">
+            </div>
+          </div>
+        </div>
         <section class="card">
-          <div class="card-header"><h2 class="card-title" id="transactions-heading"></h2><span class="card-meta" id="transaction-data-source">Yükleniyor</span></div>
+          <div class="card-header"><h2 class="card-title" id="transactions-heading"></h2><span class="card-meta" id="transaction-data-source" aria-live="polite">Yükleniyor</span></div>
           <div class="table-wrap"><table class="ledger ledger-full">
             <thead><tr><th scope="col">İşlem</th><th scope="col">Üye</th><th scope="col">Hesap</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle ve sil</span></th></tr></thead>
             <tbody id="all-transactions"></tbody>
           </table></div>
+          <div class="card-more" id="tx-more-row" hidden><button type="button" class="text-action" id="tx-more">Daha fazla göster</button></div>
         </section>
         <section class="card">
           <div class="card-header"><h2 class="card-title">Tekrar eden işlemler</h2><span class="card-meta">Vadesi gelince Genel Bakış'tan onaylarsınız</span></div>
@@ -246,7 +272,7 @@
         </div>
       </section>
 
-      <footer class="app-footer"><span id="app-version">Aile Bütçesi · yerel sürüm</span></footer>
+      <footer class="app-footer"><span id="app-version">Aile Bütçesi, yerel sürüm</span></footer>
     </main>
   </div>
 

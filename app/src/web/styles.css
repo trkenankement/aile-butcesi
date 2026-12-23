@@ -89,6 +89,21 @@ button:disabled { cursor: default; }
 .card-actions .form-check { margin: 0; }
 .card-empty { padding: 16px; color: var(--muted); font-size: 13.5px; }
 .card-note { padding: 8px 16px 4px; color: var(--muted); font-size: 13px; }
+.card-more { padding: 8px 16px; border-top: 1px solid var(--line); text-align: center; }
+
+/* İşlem filtresi */
+.tx-filter { padding: 10px 12px; gap: 8px; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.filter-row[hidden], .filter-pair[hidden] { display: none; }
+.filter-row .form-select { width: auto; min-width: 150px; }
+.filter-toggle { display: none; }
+.filter-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: center; }
+.filter-search { position: relative; flex: 1 1 220px; }
+.filter-search > .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.filter-search input { padding-left: 34px; }
+.filter-pair { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-right: 16px; }
+.filter-pair label { margin: 0; color: var(--muted); font-size: 13.5px; }
+.filter-pair input { width: 160px; }
 .card-total { display: flex; justify-content: space-between; padding: 10px 16px; border-top: 1px solid var(--line); font-weight: 600; }
 .card-footer { padding: 12px 16px; border-top: 1px solid var(--line); background: transparent; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -347,6 +362,10 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
   .topbar h1 { font-size: 20px; }
   .top-actions { width: 100%; justify-content: space-between; }
   .balance-panel { display: block; }
+  .filter-search { flex-basis: 100%; }
+  .filter-toggle { display: inline-block; }
+  .filter-fields { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-fields.open { display: grid; }
   .report-grid { grid-template-columns: minmax(0, 1fr); }
   .stat { padding: 10px 12px; }
   .stat-value { font-size: 20px; }

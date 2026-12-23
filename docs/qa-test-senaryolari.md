@@ -1,5 +1,20 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 23 Aralık 2026 turu 13: yıllık raporlar
+
+İki yıllık rastgele veriyle gerçek Chrome'da: 18 kontrol, 0 hata; erişilebilirlik taraması masaüstü ve mobilde temiz, mobilde yana taşma yok. Kod incelemesinde çıkan 9 bulgu düzeltildi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| REP-01 | Gelir, gider, fark ve önceki yıla göre değişim bağımsız hesapla aynı | Geçti |
+| REP-02 | 12 aylık grafik; çubuğun üstüne gelince ayın gelir, gider ve farkı; aynı rakamlar aylık tabloda | Geçti |
+| REP-03 | Kategori satırında plan (gelir × oran) ve gerçekleşen; en büyük harcama ilk sırada; üyeler | Geçti |
+| REP-04 | CSV bağlantısı ve içeriği; noktalı virgüllü ve tırnaklı ad doğru sütunda; formül gibi başlayan hücre korunur | Geçti (Chrome + birim test) |
+| REP-05 | Yıl değişince rapor o yılla yenilenir; rapor açıkken eklenen işlem rapora yansır | Geçti |
+| REP-06 | Tamamen iade edilen harcama en büyükler listesinde yer almaz; kategori satırları toplamı gider toplamına eşit | Geçti (birim test) |
+
+Birim testleri 39/39, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo, bölünmüş işlem, kurulum) 0 hata. Kenan'ın veritabanının kopyasında 2026 raporu: kategori satırları toplamı gider toplamına eşit.
+
 ## 23 Aralık 2026 turu 12: aile adı ve ilk kurulum
 
 Boş veritabanıyla gerçek Chrome'da: 31 kontrol, 0 hata; erişilebilirlik taraması masaüstü, mobil ve kurulum penceresinde temiz. Kod incelemesinde çıkan 6 bulgu düzeltildi.

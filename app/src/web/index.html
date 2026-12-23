@@ -27,6 +27,7 @@
         <button type="button" class="nav-link" data-page="plan"><span aria-hidden="true">▤</span> <span class="nav-label">Yıllık Plan</span></button>
         <button type="button" class="nav-link" data-page="investments"><span aria-hidden="true">↗</span> <span class="nav-label">Yatırımlar</span></button>
         <button type="button" class="nav-link" data-page="members"><span aria-hidden="true">♧</span> <span class="nav-label">Üyeler ve Hesaplar</span></button>
+        <button type="button" class="nav-link" data-page="reports"><span aria-hidden="true">▥</span> <span class="nav-label">Raporlar</span></button>
         <button type="button" class="nav-link" data-page="scenarios"><span aria-hidden="true">◇</span> <span class="nav-label">Senaryolar</span></button>
       </nav>
       <div class="sidebar-bottom">
@@ -177,6 +178,31 @@
           <div class="dialog-actions"><button type="button" class="button button-quiet" id="scenario-reset" disabled>Geri al</button><button type="button" class="button button-primary" id="scenario-save" disabled>Kararları kaydet</button></div>
         </section>
         <section class="panel" id="scenario-empty" hidden><p class="empty-state">Henüz senaryo yok. "Yeni senaryo" ile gelirin ne kadar düşeceğini ve hangi kategorilerin kısılacağını planlayın.</p></section>
+      </section>
+
+      <section class="page" id="page-reports">
+        <div class="page-heading"><div><p class="eyebrow">YIL SONU</p><h1 id="report-title">Yıllık rapor</h1><p class="subtitle">Gelir, gider (iadeler düşülmüş), kategoriler ve üyeler; transferler sayılmaz.</p></div><div class="heading-actions"><label class="visually-hidden" for="report-year">Yıl</label><select id="report-year" class="heading-select"></select><a class="button button-secondary" id="report-csv" download hidden>CSV indir</a></div></div>
+        <div class="metric-grid">
+          <article class="metric-card"><p class="metric-label">Gelir</p><strong class="metric-value" id="report-income">—</strong><div class="metric-foot" id="report-income-foot"></div></article>
+          <article class="metric-card"><p class="metric-label">Gider</p><strong class="metric-value" id="report-expense">—</strong><div class="metric-foot" id="report-expense-foot"></div></article>
+          <article class="metric-card"><p class="metric-label">Gelir-gider farkı</p><strong class="metric-value" id="report-net">—</strong><div class="metric-foot" id="report-net-foot"></div></article>
+          <article class="metric-card"><p class="metric-label">Yatırıma giden</p><strong class="metric-value" id="report-invested">—</strong><div class="metric-foot" id="report-invested-foot"></div></article>
+        </div>
+        <section class="panel"><div class="panel-heading"><div><h2>Aylara göre gelir ve gider</h2><p>Çubuğun üstüne gelince ayın rakamları görünür; aynı rakamlar aşağıdaki tabloda.</p></div><div class="chart-legend" aria-hidden="true"><span><i class="swatch income"></i>Gelir</span><span><i class="swatch expense"></i>Gider</span></div></div>
+          <div class="report-chart"><div id="report-chart"></div><div class="chart-tooltip" id="report-tooltip" hidden></div></div>
+          <details class="report-details"><summary>Aylık tablo</summary><div class="table-wrap" tabindex="0" role="region" aria-label="Aylık gelir ve gider tablosu"><table class="report-table"><thead><tr><th scope="col">AY</th><th scope="col" class="align-right">GELİR</th><th scope="col" class="align-right">GİDER</th><th scope="col" class="align-right">FARK</th></tr></thead><tbody id="report-months"></tbody></table></div></details>
+        </section>
+        <section class="panel"><div class="panel-heading"><div><h2>Kategoriler</h2><p id="report-plan-note">Plan, yılın gerçekleşen geliri × kategori oranıdır.</p></div></div>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıllık rapor"><table class="report-table"><thead><tr><th scope="col">KATEGORİ</th><th scope="col" class="align-right">PLAN</th><th scope="col" class="align-right">GERÇEKLEŞEN</th><th scope="col" class="align-right">FARK</th><th scope="col" class="align-right">ÖNCEKİ YIL</th><th scope="col" class="align-right">DEĞİŞİM</th></tr></thead><tbody id="report-categories"></tbody></table></div>
+        </section>
+        <div class="report-grid">
+          <section class="panel"><div class="panel-heading"><div><h2>Üyeler</h2><p>Kaydı giren üyeye göre.</p></div></div>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Üyelere göre gelir ve gider"><table class="report-table"><thead><tr><th scope="col">ÜYE</th><th scope="col" class="align-right">GELİR</th><th scope="col" class="align-right">GİDER</th></tr></thead><tbody id="report-members"></tbody></table></div>
+          </section>
+          <section class="panel"><div class="panel-heading"><div><h2>En büyük harcamalar</h2><p>Yılın en yüksek 5 gider kaydı.</p></div></div>
+            <ol class="report-top" id="report-top"></ol>
+          </section>
+        </div>
       </section>
 
       <footer class="app-footer"><span>Aile Bütçesi · yerel sürüm</span><span>Kayıtlar bu bilgisayardaki SQLite dosyasında durur.</span></footer>

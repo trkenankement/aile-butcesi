@@ -47,6 +47,14 @@ Aile Bütçesi/
 
 Kayıtlarda kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir; pasif kayıt yeni işlemde seçilemez ama geçmiş işlemlerde kalır. API: `GET /api/settings`, `POST /api/{members|accounts|categories|recurring}`, `PUT` ve `DELETE /api/{...}/{id}`, `POST /api/recurring/{id}/post` ve `/skip`. `POST /api/transactions` gövdesinde `repeat` verilirse işlemle birlikte kural da oluşur.
 
+## Yedek ve geri yükleme
+
+- Yedekler veri dizinindeki `yedekler/` klasörüne SQLite'ın yedekleme API'siyle alınır: her gün ilk açılışta (`gunluk`), şema güncellemesinden önce (`goc-oncesi-vN`), geri yüklemeden önce (`geri-yukleme-oncesi`) ve elle (`elle`). En yeni 30 otomatik yedek tutulur; elle alınanlar silinmez.
+- `GET /api/export` tüm tabloları tek JSON dosyası olarak indirir (`app`, `format`, `schema_version`, `exported_at`, `tables`).
+- `POST /api/restore` JSON ya da `.sqlite3` dosyası alır; `POST /api/backups/{ad}/restore` listedeki yedeği geri yükler. `?dry_run=1` yalnız dosyadaki kayıt sayılarını döndürür.
+- Geri yükleme önce geçici bir veritabanında yapılır: JSON için dosyanın şema sürümüne kadar göç, kayıtlar, sonra kalan göçler; ardından tür, tarih, CHECK, yabancı anahtar ve bütünlük kontrolleri. Dosya geçmezse asıl veriye dokunulmaz ve yedek de alınmaz.
+- `GET /api/backups` listeyi, `GET /api/backups/{ad}` dosyayı verir; ad deseni dışındaki yollar 404 döner.
+
 ## Kavramsal veri modeli
 
 ```text

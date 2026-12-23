@@ -10,7 +10,7 @@ Bu proje şu anda masaüstündeki bu klasörde geliştirilecek ve yerel bilgisay
 
 ## Prototipi çalıştırma
 
- Python 3 kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Elle eklenen işlemler `local-data/aile-butcesi.sqlite3` dosyasına kaydedilir.
+ Python 3 kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Elle eklenen işlemler `local-data/aile-butcesi.sqlite3` dosyasına kaydedilir. Uygulama her gün ilk açılışta ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır; Üyeler ve hesaplar sayfasındaki "Veri ve yedek" bölümünden elle yedek alınabilir, JSON olarak dışa aktarılabilir ve geri yüklenebilir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
 
  İşlemler arayüzden eklenir, düzenlenir ve silinir. Tutar Türkçe biçimde girilebilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" türüyle, kaynak ve hedef hesap seçilerek girilir.
 

@@ -317,6 +317,124 @@ class TransactionApiTests(unittest.TestCase):
         member = [m for m in self.json_request("GET", "/api/settings")[1]["members"] if m["name"] == "Elif"][0]
         self.assertTrue(member["used"])
 
+    def raw(self, method: str, path: str, body: bytes = b"", content_type: str | None = None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port)
+        headers = {"Content-Type": content_type} if content_type else {}
+        connection.request(method, path, body=body or None, headers=headers)
+        response = connection.getresponse()
+        data = response.read()
+        result = (response.status, data, dict(response.getheaders()))
+        connection.close()
+        return result
+
+    def test_export_and_json_restore_round_trip(self) -> None:
+        seed_demo_data.seed_demo_data()
+        self.json_request("POST", "/api/transactions", self.valid_transaction(repeat="monthly"))
+        status, exported, headers = self.raw("GET", "/api/export")
+        self.assertEqual(status, 200)
+        self.assertIn("attachment", headers["Content-Disposition"])
+        data = json.loads(exported)
+        self.assertEqual((data["app"], data["format"], data["schema_version"]), ("aile-butcesi", 1, server.latest_version()))
+        self.assertEqual(len(data["tables"]["transactions"]), 27)
+        self.assertEqual(len(data["tables"]["recurring"]), 1)
+        before = self.json_request("GET", "/api/transactions")[1]
+        # Veriyi değiştir, sonra dosyadan geri yükle.
+        self.json_request("DELETE", f"/api/transactions/{before[0]['id']}")
+        self.json_request("POST", "/api/members", {"name": "Geçici", "monthly_income_minor": 0})
+        status, _, _ = self.raw("POST", "/api/restore?dry_run=1", exported, "application/json")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), 26, "deneme geri yükleme veriye dokunmamalı")
+        status, body, _ = self.raw("POST", "/api/restore", exported, "application/json")
+        result = json.loads(body)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["counts"]["transactions"], 27)
+        self.assertTrue(result["backup"].endswith("-geri-yukleme-oncesi.sqlite3"))
+        self.assertEqual(self.json_request("GET", "/api/transactions")[1], before)
+        self.assertNotIn("Geçici", [m["name"] for m in self.json_request("GET", "/api/settings")[1]["members"]])
+        # Geri yüklemeden önceki hal yedekte duruyor.
+        with sqlite3.connect(server.backup_dir() / result["backup"]) as old:
+            self.assertEqual(old.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], 26)
+        # Geri yüklenen veriye yeni kayıt eklenebiliyor (kimlik sırası bozulmadı).
+        self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction())[0], 201)
+
+    def test_sqlite_backup_download_and_restore(self) -> None:
+        seed_demo_data.seed_demo_data()
+        status, body, _ = self.raw("POST", "/api/backups")
+        self.assertEqual(status, 201)
+        name = json.loads(body)["name"]
+        self.assertTrue(name.endswith("-elle.sqlite3"))
+        listed = self.json_request("GET", "/api/backups")[1]
+        self.assertEqual([b["name"] for b in listed], [name])
+        self.assertTrue(listed[0]["manual"])
+        status, file_body, headers = self.raw("GET", f"/api/backups/{name}")
+        self.assertEqual(status, 200)
+        self.assertTrue(file_body.startswith(b"SQLite format 3"))
+        self.json_request("POST", "/api/transactions", self.valid_transaction(title="Yedekten sonra"))
+        self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), 27)
+        status, body, _ = self.raw("POST", f"/api/backups/{name}/restore")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), 26)
+        # İndirilen dosya yüklenerek de geri yüklenebilir.
+        self.json_request("POST", "/api/transactions", self.valid_transaction(title="İkinci kez"))
+        status, body, _ = self.raw("POST", "/api/restore", file_body, "application/vnd.sqlite3")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), 26)
+
+    def test_restore_rejects_bad_files_without_touching_data(self) -> None:
+        seed_demo_data.seed_demo_data()
+        exported = json.loads(self.raw("GET", "/api/export")[1])
+        before = self.json_request("GET", "/api/transactions")[1]
+
+        def broken(change) -> bytes:
+            copy = json.loads(json.dumps(exported))
+            change(copy)
+            return json.dumps(copy).encode()
+
+        cases = [
+            broken(lambda d: d.update(app="baska")),
+            broken(lambda d: d.update(schema_version=99)),
+            broken(lambda d: d["tables"]["transactions"][0].update(member_id=999)),
+            broken(lambda d: d["tables"]["transactions"][0].update(amount_minor="çok")),
+            broken(lambda d: d["tables"]["transactions"][0].update(transaction_date="dün")),
+            broken(lambda d: d["tables"]["transactions"][0].update(bilinmeyen=1)),
+            broken(lambda d: d["tables"]["transactions"].append(dict(d["tables"]["transactions"][0]))),
+            broken(lambda d: d["tables"]["categories"][0].update(behavior="hediye")),
+            b"{bozuk",
+        ]
+        for body in cases:
+            status, response, _ = self.raw("POST", "/api/restore", body, "application/json")
+            self.assertEqual(status, 400, response)
+        self.assertEqual(self.raw("POST", "/api/restore", b"merhaba", "application/vnd.sqlite3")[0], 400)
+        self.assertEqual(self.raw("POST", "/api/restore", b"SQLite format 3\x00" + b"0" * 200, "application/vnd.sqlite3")[0], 400)
+        self.assertEqual(self.raw("POST", "/api/restore", b"x", "text/plain")[0], 415)
+        self.assertEqual(self.raw("POST", "/api/backups/..%2Faile.sqlite3/restore")[0], 404)
+        self.assertEqual(self.raw("GET", "/api/backups/aile-butcesi.sqlite3")[0], 404)
+        self.assertEqual(self.json_request("GET", "/api/transactions")[1], before)
+        self.assertEqual(server.backup_files(), [], "reddedilen dosya yedek de üretmemeli")
+
+    def test_migration_takes_backup_first_and_prunes_automatic_only(self) -> None:
+        old_path = server.DATA_DIR / "eski.sqlite3"
+        with sqlite3.connect(old_path, isolation_level=None) as old:
+            server.apply_migrations(old, upto=4)
+            old.execute("INSERT INTO members (name) VALUES ('Elif')")
+        server.DATABASE_PATH = old_path
+        server.initialize_database()
+        names = [p.name for p in server.backup_files()]
+        self.assertEqual(len(names), 1)
+        self.assertTrue(names[0].endswith("-goc-oncesi-v4.sqlite3"))
+        with sqlite3.connect(server.backup_dir() / names[0]) as backup:
+            self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 4)
+        with server.database() as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], server.latest_version())
+        server.initialize_database()
+        self.assertEqual(len(server.backup_files()), 1, "güncel şemada tekrar yedek alınmaz")
+        server.create_backup("elle")
+        for _ in range(server.AUTO_BACKUP_KEEP + 3):
+            server.create_backup("gunluk")
+        files = server.backup_files()
+        self.assertEqual(sum(1 for p in files if p.name.endswith("-elle.sqlite3")), 1)
+        self.assertEqual(sum(1 for p in files if not p.name.endswith("-elle.sqlite3")), server.AUTO_BACKUP_KEEP)
+
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()
         self.assertEqual(count, 26)

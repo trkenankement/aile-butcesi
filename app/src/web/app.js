@@ -1004,6 +1004,105 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   }
 });
 
+// ---- Veri ve yedek ----
+const BACKUP_REASONS = {
+  elle: "Elle alınan",
+  gunluk: "Günlük otomatik",
+  "geri-yukleme-oncesi": "Geri yüklemeden önce",
+};
+
+function describeBackup(name) {
+  const match = /^aile-butcesi-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d+)?-(.+)\.sqlite3$/.exec(name);
+  if (!match) return { when: name, kind: "" };
+  const [, y, mo, d, h, mi, , reason] = match;
+  const kind = BACKUP_REASONS[reason] || (reason.startsWith("goc-oncesi") ? "Şema güncellemesinden önce" : reason);
+  return { when: `${formatDate(`${y}-${mo}-${d}`)} ${h}:${mi}`, kind };
+}
+
+function formatSize(bytes) {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+}
+
+async function loadBackups() {
+  const body = byId("backup-rows");
+  try {
+    const response = await fetch("/api/backups");
+    if (!response.ok) throw new Error();
+    const backups = await response.json();
+    body.replaceChildren();
+    if (!backups.length) {
+      const row = document.createElement("tr");
+      const cell = addCell(row, "Henüz yedek yok. \"Şimdi yedek al\" ile ilk yedeği alın.", "muted-cell");
+      cell.colSpan = 4;
+      body.appendChild(row);
+      return;
+    }
+    backups.forEach((backup) => {
+      const { when, kind } = describeBackup(backup.name);
+      const row = document.createElement("tr");
+      addCell(row, when);
+      addCell(row, kind, "type-label");
+      addCell(row, formatSize(backup.size), "align-right");
+      const actions = document.createElement("td");
+      const download = makeElement("a", "backup-link", "İndir");
+      download.href = `/api/backups/${encodeURIComponent(backup.name)}`;
+      download.setAttribute("download", backup.name);
+      download.setAttribute("aria-label", `${when} yedeğini indir`);
+      actions.appendChild(download);
+      actions.appendChild(actionButton("Geri yükle", `${when} yedeğini geri yükle`, () => restoreData(`/api/backups/${encodeURIComponent(backup.name)}/restore`, null, null, `${when} yedeği`)));
+      row.appendChild(actions);
+      body.appendChild(row);
+    });
+  } catch {
+    body.replaceChildren();
+  }
+}
+
+function countsText(counts) {
+  return `${counts.members} üye, ${counts.accounts} hesap, ${counts.categories} kategori, ${counts.transactions} işlem ve ${counts.recurring} tekrar eden kural`;
+}
+
+async function restoreData(url, body, contentType, label) {
+  const options = { method: "POST", headers: contentType ? { "Content-Type": contentType } : {}, body: body || undefined };
+  try {
+    const preview = await fetch(`${url}?dry_run=1`, options);
+    const previewResult = await preview.json().catch(() => ({}));
+    if (!preview.ok) throw new Error(previewResult.error || "Dosya okunamadı.");
+    const question = `${label} içinde ${countsText(previewResult.counts)} var.\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
+    if (!window.confirm(question)) return;
+    const response = await fetch(url, options);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Geri yüklenemedi.");
+    await refreshAfterSettingsChange();
+    await loadBackups();
+    showToast(`Geri yüklendi: ${result.counts.transactions} işlem. Önceki veri yedeklendi.`);
+  } catch (error) {
+    showToast(`Geri yüklenmedi: ${error.message} Mevcut veriler değişmedi.`);
+  }
+}
+
+byId("backup-now").addEventListener("click", async (event) => {
+  event.currentTarget.disabled = true;
+  try {
+    const response = await fetch("/api/backups", { method: "POST" });
+    if (!response.ok) throw new Error();
+    await loadBackups();
+    showToast("Yedek alındı. Listeden indirip başka bir yere kopyalayabilirsiniz.");
+  } catch {
+    showToast("Yedek alınamadı.");
+  } finally {
+    byId("backup-now").disabled = false;
+  }
+});
+
+byId("restore-file").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  const isJson = file.name.toLowerCase().endsWith(".json");
+  await restoreData("/api/restore", file, isJson ? "application/json" : "application/vnd.sqlite3", `“${file.name}” dosyası`);
+});
+
 byId("manual-price-note").addEventListener("click", () => showToast("Fiyat girişi prototipte henüz etkin değil."));
 byId("member-note").addEventListener("click", () => openSettingsDialog("members"));
 byId("account-note").addEventListener("click", () => openSettingsDialog("accounts"));
@@ -1021,7 +1120,7 @@ byId("transaction-date").value = currentDateValue();
 byId("month-select").value = selectedMonth;
 renderSummary();
 loadSettings()
-  .then(() => { resetForm(); return loadPersistedTransactions(); })
+  .then(() => { resetForm(); loadBackups(); return loadPersistedTransactions(); })
   .catch((error) => {
     console.error(error);
     byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";

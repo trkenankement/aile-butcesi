@@ -1,5 +1,14 @@
 # Değişiklik geçmişi
 
+## 1.14.0 (24 Aralık 2026)
+
+- **Yönetici bir aile üyesidir:** ilk kurulumda adınızı ve şifrenizi yazarsınız; o üye "Yönetici" rolünü alır. İki kişi (örneğin eşler) yönetici olabilir; en az bir yönetici kalır. Yönetici paylaşım seçiminden bağımsız bütün kayıtları görür. Yönetici rolünü yalnız bir yönetici verir ve verirken o kişiye şifre belirler.
+- Eski sürümden kalan, aileden bağımsız yönetici hesabı çalışmaya devam eder; bir üye yönetici yapıldıktan sonra "Aile ve Hesaplar" sayfasından kaldırılabilir.
+- **Eklenen üye "Üye" rolüyle başlar** (önceden "Tam yetkili").
+- **Docker:** `deployment/docker` klasörüyle ev sunucusunda servis olarak çalışır. Ağa açık serviste veriye girişsiz ulaşılamaz.
+- Deneme ailesinde Elif ve Mert yöneticidir (şifre `aile1234`), Deniz PIN'le girer.
+- Şema sürümü 25.
+
 ## 1.13.0 (24 Aralık 2026)
 
 - **Roller:** yönetici "Aile ve Hesaplar" sayfasında her üyeye bir rol verir. Rol; aile bütçesi ve gelirleri, aile kasası ve ortak hesapları, aile yatırımlarını görmeyi ve aile ayarlarını değiştirmeyi ayrı ayrı açar. Hazır roller: Tam yetkili, Üye, Sınırlı üye; yenisi açılabilir. "Aile ayarlarını değiştirebilir" kutusu kalktı: eskiden açık olan üye "Tam yetkili", kapalı olan "Üye" olur. Katılma isteği onaylanırken rol seçilir.

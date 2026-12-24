@@ -1,5 +1,21 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 24 Aralık 2026 turu 19: yönetici üye ve Docker (sürüm 1.14.0)
+
+Örnek aileyle, gerçek Chromium ve gerçek Docker ile (amd64).
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| YON-01 | İlk kurulumda adını yazan kişi yönetici üye oluyor; eklenen üye "Üye" başlıyor (18 adım) | Geçti |
+| YON-02 | İkinci yönetici yapma (şifre zorunlu), ikinci yöneticinin her şeyi görmesi, son yöneticinin rolünü bırakamaması, rolü alınanın şifresiyle girmesi; öteki işlem akışlarıyla birlikte 64 adım | Geçti |
+| YON-03 | Sınırlı üyenin bütün okuma adreslerinde başkasının adları ve tutarları; 26 yasak yazma denemesi (yönetici rolü ve şifresi dahil) | Hepsi 403; tek eşleşme kendi harçlık kayıtlarındaki kategori adı |
+| YON-04 | Satır düğmeleri (70 tıklama), 11 sayfa × 3 kullanıcı masaüstü ve telefon, yalnız kasa ve yalnız bütçe rolleri | Geçti; tek uyarı Merkez Bankası'na erişilememesi |
+| YON-05 | Şema 22 veritabanının 25'e taşınması (2.025 işlem): tutarlar aynı, bütünlük sorunu yok, göç öncesi yedek, eski yönetici hesabı duruyor | Geçti |
+| DOC-01 | `docker compose up -d --build`, IP adresiyle ilk kurulum, girişsiz veri isteği 401, tanınmayan ad 421, yeniden başlatınca kayıtlar duruyor, yönetici sıfırlama, yedek kopyalama | Geçti |
+| HA-01 | 1.14.0 paketinden derlenen eklenti, Home Assistant'ı taklit eden ara sunucunun arkasında: ilk kurulum, geri yükleme, dışa aktarma, CSV, üye girişi, işlem ekleme | Geçti |
+
+Birim testleri 99/99. Docker kurulumu Raspberry Pi'de (arm64), eklenti gerçek Home Assistant'ta, arayüz gerçek telefonda denenmedi; erişilebilirlik taraması yapılmadı.
+
 ## 24 Aralık 2026 turu 18: roller ve tek anahtarlı paylaşım (sürüm 1.13.0)
 
 Örnek aileyle, sunucuya doğrudan isteklerle ve gerçek Chromium'da.

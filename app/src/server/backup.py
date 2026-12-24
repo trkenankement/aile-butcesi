@@ -13,7 +13,7 @@ import access
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
 from db import apply_migrations, create_backup, database, has_data_tables, latest_version
-from fields import FIRST_MONTH, require_object
+from fields import FIRST_MONTH, require_object, turkish_fold
 
 def export_data(connection: sqlite3.Connection) -> dict[str, object]:
     tables = {}
@@ -117,8 +117,10 @@ def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connecti
         # Aile satırı olmayan (elle düzenlenmiş) dosyada varsayılan satır kurulur; kurulum tamamlanmış sayılır.
         work.execute("INSERT OR IGNORE INTO household (id, name, setup_completed) VALUES (1, 'Bizim Aile', 1)")
         # Varsayılan rolü olmayan ya da üyesi tanımsız role bağlı (elle düzenlenmiş) dosya da açılabilmeli.
-        work.execute("INSERT OR IGNORE INTO roles (id, name) VALUES (?, 'Üye')", (access.JOIN_ROLE_ID,))
-        work.execute("UPDATE members SET role_id = ? WHERE role_id NOT IN (SELECT id FROM roles)", (access.JOIN_ROLE_ID,))
+        work.execute("INSERT OR IGNORE INTO roles (id, name) VALUES (?, 'Üye')", (access.DEFAULT_ROLE_ID,))
+        if work.execute("SELECT COUNT(*) FROM roles WHERE is_admin = 1").fetchone()[0] == 0:
+            work.execute("INSERT OR IGNORE INTO roles (name, manage_settings, is_admin) VALUES ('Yönetici', 1, 1)")
+        work.execute("UPDATE members SET role_id = ? WHERE role_id NOT IN (SELECT id FROM roles)", (access.DEFAULT_ROLE_ID,))
         # Senaryo kuralı yalnız harcama kategorilerine ait olabilir; elle düzenlenmiş dosyadaki gelir kuralları atılır.
         work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")
         check_restored(work)
@@ -132,6 +134,26 @@ def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connecti
     return work
 
 
+def keep_admins(connection: sqlite3.Connection, work: sqlite3.Connection) -> None:
+    """Yöneticisi olmayan eski bir dosya bugünkü yöneticileri düşürmez: aynı adlı üye yönetici kalır,
+    ad bulunamazsa o şifreyle girilen ayrı bir yönetici hesabı bırakılır."""
+    if access.has_admin(work):
+        return
+    keep = access.admin_account(connection)
+    admins = [row for row in access.admin_members(connection) if row["pin_hash"] is not None]
+    if keep is None:
+        names = {turkish_fold(row["name"]): row["id"]
+                 for row in work.execute("SELECT id, name FROM members WHERE active = 1")}
+        matched = [(row["pin_hash"], names[turkish_fold(row["name"])]) for row in admins if turkish_fold(row["name"]) in names]
+        for pin_hash, member_id in matched:
+            work.execute("UPDATE members SET role_id = ? WHERE id = ?", (access.admin_role_id(work), member_id))
+            access.store_secret(work, member_id, pin_hash, password=True)
+        if matched or not admins:
+            return
+        keep = {"name": admins[0]["name"], "password_hash": admins[0]["pin_hash"]}
+    work.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, ?, ?)", (keep["name"], keep["password_hash"]))
+
+
 def restore_from(kind: str, body: bytes, dry_run: bool) -> dict[str, object]:
     with tempfile.TemporaryDirectory() as folder:
         work = prepare_restore(kind, body, Path(folder) / "geri-yukleme.sqlite3")
@@ -141,11 +163,7 @@ def restore_from(kind: str, body: bytes, dry_run: bool) -> dict[str, object]:
                 return result
             result["backup"] = create_backup("geri-yukleme-oncesi").name
             with database() as connection:
-                # Yönetici hesabı olmayan eski bir dosya, bugünkü yönetici hesabını silmez.
-                keep = access.admin_account(connection)
-                if keep is not None and work.execute("SELECT COUNT(*) FROM admin_account").fetchone()[0] == 0:
-                    work.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, ?, ?)",
-                                 (keep["name"], keep["password_hash"]))
+                keep_admins(connection, work)
                 work.backup(connection)
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
             access.SESSIONS.clear()

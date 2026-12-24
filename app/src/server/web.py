@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import sqlite3
@@ -20,13 +21,21 @@ from backup import export_data, restore_from
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
 from db import backup_dir, backup_files, create_backup, database
-from family import (approve_join_request, create_join_request, load_settings, may_create_admin, save_household,
+from family import (approve_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
 from investments import portfolio, upsert_fx, upsert_price
 from market import check_price, fetch_prices, fetch_tcmb
 from plan import close_year, reopen_year, report_csv, year_report, year_summary
 from writes import RESOURCES, apply_write, distribute_savings
+
+def is_ip_address(name: str) -> bool:
+    try:
+        ipaddress.ip_address(name.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
 
 def guarded(handler):
     """Beklenmeyen girdi ya da hata bağlantıyı yanıtsız koparmasın. Yarım yazma database() bağlamında geri alınır.
@@ -101,7 +110,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         with database() as connection:
             viewer = self.current_viewer(connection)
             locked = access.is_locked(connection)
-        if viewer is None and locked:
+        # Ağa açık serviste veri, hiç PIN yokken de girişsiz verilmez.
+        if viewer is None and (locked or config.network_access()):
             self.close_connection = True
             self.send_json(401, {"error": "Önce giriş yapın", "login": True})
             return False
@@ -113,7 +123,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(403, {"error": "Yedek ve dışa aktarma yalnız yöneticiye açıktır"})
             return False
         # Verinin tamamını okuyan ya da değiştiren istekler: PIN kullanılıyorsa yöneticide de PIN olmalı.
-        if data_file and locked and path != "/api/backups" and not viewer.sees_all:
+        if data_file and locked and path != "/api/backups" and not viewer.account:
             with database() as connection:
                 protected = access.has_pin(connection, viewer.id)
             if not protected:
@@ -153,13 +163,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                     row = connection.execute("SELECT id, pin_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
                     if row is None:
                         raise ApiError(400, "Üye bulunamadı")
+                    admin = access.is_admin_member(connection, member_id)
                     if row["pin_hash"] is not None:
-                        access.SESSIONS.require_pin(row["id"], data.get("pin"), row["pin_hash"])
-                    elif account is not None:
-                        # İlk giriş: üye kendi PIN'ini belirler.
+                        access.SESSIONS.require_pin(row["id"], data.get("pin"), row["pin_hash"], "Şifre yanlış" if admin else "PIN yanlış")
+                    elif access.has_admin(connection):
+                        # İlk giriş: üye kendi PIN'ini (yönetici ise şifresini) belirler.
                         if data.get("new_pin") is None:
-                            raise ApiError(409, "Önce kendinize bir PIN belirleyin")
-                        connection.execute("UPDATE members SET pin_hash = ? WHERE id = ?", (access.hash_pin(data["new_pin"]), member_id))
+                            raise ApiError(409, "Önce kendinize bir şifre belirleyin" if admin else "Önce kendinize bir PIN belirleyin")
+                        access.store_secret(connection, member_id, access.hash_secret(data["new_pin"], admin), password=admin)
+                    elif config.network_access() and not access.is_locked(connection):
+                        # Ağa açık boş kurulumda kimse girişsiz oturum açamaz; önce yönetici kurulur.
+                        raise ApiError(403, "Önce yönetici hesabı kurulmalı")
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
@@ -171,12 +185,17 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_json(status, {"member_id": member_id}, {"Set-Cookie": cookie})
 
     def admin_action(self, method: str) -> None:
-        """Yönetici hesabını kurar (POST, bir kez) ya da adını ve şifresini değiştirir (PUT)."""
+        """İlk yöneticiyi kurar (POST, bir kez); yönetici bir aile üyesidir. PUT ve DELETE, eski kurulumdan
+        kalan aileden bağımsız yönetici hesabını değiştirir ya da kaldırır."""
         if not self.host_allowed() or not self.same_origin():
             return
-        payload = self.read_json_body()
-        if payload is None:
-            return
+        payload: object = {}
+        if method == "DELETE":
+            self.close_connection = True
+        else:
+            payload = self.read_json_body()
+            if payload is None:
+                return
         try:
             data = require_object(payload)
             with database() as connection:
@@ -184,15 +203,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 viewer = self.current_viewer(connection)
                 account = access.admin_account(connection)
                 if method == "POST":
-                    if not may_create_admin(connection, viewer):
-                        raise ApiError(403, "Yönetici hesabı zaten var" if account is not None
-                                       else "Yönetici hesabını PIN'i olan ilk üye kurabilir")
-                    connection.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, ?, ?)",
-                                       (clean_name(data.get("name") or "Yönetici", "Yönetici adı"),
-                                        access.hash_password(data.get("password"))))
-                else:
+                    member_id = create_first_admin(connection, viewer, data)
+                elif method == "DELETE":
                     if viewer is None or not viewer.sees_all:
-                        raise ApiError(403, "Yönetici hesabını yalnız yönetici değiştirebilir")
+                        raise ApiError(403, "Yönetici hesabını yalnız yönetici kaldırabilir")
+                    if not any(row["pin_hash"] for row in access.admin_members(connection)):
+                        raise ApiError(409, "Önce bir aile üyesine Yönetici rolü verin")
+                    connection.execute("DELETE FROM admin_account")
+                else:
+                    if viewer is None or not viewer.account:
+                        raise ApiError(403, "Yönetici hesabını yalnız o hesapla giren değiştirebilir")
                     access.SESSIONS.require_pin(access.ADMIN_ID, data.get("current_password"), account["password_hash"], "Şifre yanlış")
                     connection.execute("UPDATE admin_account SET name = ?, password_hash = ? WHERE id = 1", (
                         clean_name(data.get("name") or account["name"], "Yönetici adı"),
@@ -201,7 +221,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(error.status, {"error": str(error)})
             return
         if method == "POST":
-            self.start_session(201, access.ADMIN_ID)
+            self.start_session(201, member_id)
+            return
+        if method == "DELETE":
+            access.SESSIONS.drop_member(access.ADMIN_ID)
+            self.send_json(200, {})
             return
         access.SESSIONS.drop_member(access.ADMIN_ID, keep=self.session_token())
         self.send_json(200, {"member_id": access.ADMIN_ID})
@@ -271,10 +295,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(403, {"error": "PIN sıfırlamak yalnız yöneticiye açıktır"})
                 return
             # PIN'siz yönetici hesabına herkes girebilir; o zaman başkasının PIN'i kaldırılamamalı.
-            if not viewer.sees_all and not access.has_pin(connection, viewer.id):
+            if not viewer.account and not access.has_pin(connection, viewer.id):
                 self.send_json(403, {"error": access.ADMIN_NEEDS_PIN})
                 return
-            changed = connection.execute("UPDATE members SET pin_hash = NULL WHERE id = ?", (member_id,)).rowcount
+            if access.is_admin_member(connection, member_id):
+                self.send_json(403, {"error": "Yönetici şifresi sıfırlanmaz; başka bir yönetici üyeyi düzenleyip yeni şifre verir"})
+                return
+            changed = connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0 WHERE id = ?", (member_id,)).rowcount
         if not changed:
             self.send_json(404, {"error": "Üye bulunamadı"})
             return
@@ -322,7 +349,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             name = host.split("]", 1)[0] + "]"
         else:
             name = host.rsplit(":", 1)[0] if ":" in host else host
-        if name in ALLOWED_HOSTS:
+        # Ağa açık serviste adres IP ile yazılmışsa DNS rebinding olamaz; o saldırı bir alan adı gerektirir.
+        if name in ALLOWED_HOSTS or (config.network_access() and is_ip_address(name)):
             return True
         self.close_connection = True
         self.send_json(421, {"error": "Bu adres üzerinden erişime izin verilmiyor"})
@@ -693,6 +721,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.session_action("DELETE")
             return
         if not self.authorized(path):
+            return
+        if path == "/api/admin":
+            self.admin_action("DELETE")
             return
         join = re.fullmatch(r"/api/join/([0-9]{1,9})", path)
         if join:

@@ -43,9 +43,9 @@
         <p class="card-muted" id="login-forgot"></p>
       </form>
       <form id="login-setpin" hidden>
-        <label>Yeni PIN (4-8 rakam)<input class="form-control" id="setpin-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
-        <label>PIN tekrar<input class="form-control" id="setpin-again" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
-        <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">PIN'i kaydet ve gir</button></div>
+        <label><span id="setpin-label">Yeni PIN (4-8 rakam)</span><input class="form-control" id="setpin-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
+        <label><span id="setpin-again-label">PIN tekrar</span><input class="form-control" id="setpin-again" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
+        <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">Kaydet ve gir</button></div>
       </form>
       <form id="login-join-form" hidden>
         <label>Adınız<input class="form-control" id="join-name" maxlength="40" autocomplete="off" required></label>
@@ -54,7 +54,8 @@
         <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">İstek gönder</button></div>
       </form>
       <form id="login-admin-form" hidden>
-        <label>Yönetici adı<input class="form-control" id="admin-name" maxlength="40" value="Yönetici" required></label>
+        <label>Adınız<input class="form-control" id="admin-name" maxlength="40" autocomplete="off" list="admin-names" placeholder="Örn. Elif" required></label>
+        <datalist id="admin-names"></datalist>
         <label>Şifre (en az 6 karakter)<input class="form-control" id="admin-password" type="password" autocomplete="new-password" maxlength="64" required></label>
         <label>Şifre tekrar<input class="form-control" id="admin-again" type="password" autocomplete="new-password" maxlength="64" required></label>
         <div class="login-actions"><span></span><button type="submit" class="btn btn-primary">Yönetici hesabını oluştur</button></div>
@@ -92,7 +93,7 @@
       <div class="side-accounts" id="side-accounts"></div>
       <div class="side-foot">
         <span class="side-avatar round" id="profile-avatar" aria-hidden="true">·</span>
-        <span class="side-family"><strong id="profile-name">Kurulum sahibi</strong><small id="profile-note">Kayıtlar bu bilgisayarda</small></span>
+        <span class="side-family"><strong id="profile-name">Kurulum sahibi</strong><small id="profile-note">Aile üyesi</small></span>
         <button type="button" class="side-switch" id="switch-user" hidden>Değiştir</button>
       </div>
     </aside>
@@ -314,13 +315,13 @@
                 </label>
                 <p class="card-muted">Açıkken harcama satırlarınızı, hesap ve kartlarınızı, birikim, yatırım ve hedeflerinizi, rolü aile bilgilerini görmeye izin veren üyeler görür. Kapalıyken yalnız ay içinde hangi kategoride ne kadar harcadığınız görünür.</p>
                 <p class="card-muted">Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; kimin göreceğini yönetici rollerle belirler.</p>
-                <p class="card-muted" id="share-admin-note" hidden>Yönetici hesabı, paylaşım seçiminizden bağımsız olarak bütün kayıtları görür.</p>
+                <p class="card-muted" id="share-admin-note" hidden></p>
               </form>
               <form id="pin-form">
                 <p id="pin-status"></p>
-                <label id="pin-current-field">Şimdiki PIN<input class="form-control" type="password" id="pin-current" inputmode="numeric" autocomplete="current-password" maxlength="8"></label>
-                <label>Yeni PIN (4-8 rakam)<input class="form-control" type="password" id="pin-new" inputmode="numeric" autocomplete="new-password" maxlength="8"></label>
-                <p class="card-muted">Banka ya da kart PIN'inizi kullanmayın. Biri PIN belirleyince uygulama herkesten giriş ister.</p>
+                <label id="pin-current-field"><span id="pin-current-label">Şimdiki PIN</span><input class="form-control" type="password" id="pin-current" inputmode="numeric" autocomplete="current-password" maxlength="8"></label>
+                <label><span id="pin-new-label">Yeni PIN (4-8 rakam)</span><input class="form-control" type="password" id="pin-new" inputmode="numeric" autocomplete="new-password" maxlength="8"></label>
+                <p class="card-muted" id="pin-note"></p>
                 <div class="card-actions"><button type="submit" class="btn btn-sm" id="pin-save">PIN belirle</button><button type="button" class="btn btn-sm" id="pin-remove" hidden>PIN'i kaldır</button></div>
                 <div class="pin-admin" id="pin-admin"></div>
               </form>
@@ -417,21 +418,22 @@
           <p class="card-footer card-muted">Rol, üyenin aileye ait neleri göreceğini ve değiştireceğini belirler. Herkes kendi kayıtlarını her zaman görür; başka bir üyenin kişisel kayıtları ayrıca yalnız o üye paylaşıyorsa görünür.</p>
         </section>
         <section class="card" id="admin-panel" hidden>
-          <div class="card-header"><h2 class="card-title">Yönetici hesabı</h2><button type="button" class="btn btn-link btn-sm" id="admin-logout">Çıkış yap</button></div>
+          <div class="card-header"><h2 class="card-title">Ayrı yönetici hesabı</h2><button type="button" class="btn btn-link btn-sm" id="admin-logout">Çıkış yap</button></div>
           <div class="card-body">
-            <p class="card-muted">Yönetici bir aile üyesi değildir. Kullanıcıları yönetir ve paylaşım seçiminden bağımsız olarak bütün kayıtları görür.</p>
+            <p class="card-muted">Önceki sürümden kalan, aile üyesi olmayan yönetici hesabı. Bir aile üyesine "Yönetici" rolü verdikten sonra bu hesabı kaldırabilirsiniz.</p>
             <form id="admin-form" class="form-row admin-form">
               <label>Yönetici adı<input class="form-control" id="admin-edit-name" maxlength="40" required></label>
               <label>Şimdiki şifre<input class="form-control" id="admin-edit-current" type="password" autocomplete="current-password" maxlength="64" required></label>
               <label>Yeni şifre (boşsa değişmez)<input class="form-control" id="admin-edit-new" type="password" autocomplete="new-password" maxlength="64"></label>
               <button type="submit" class="btn btn-sm">Kaydet</button>
             </form>
+            <button type="button" class="btn btn-sm btn-ghost-danger" id="admin-remove">Ayrı hesabı kaldır</button>
           </div>
         </section>
         <section class="card" id="data-panel">
           <div class="card-header"><h2 class="card-title">Veri ve yedek</h2></div>
           <div class="card-body">
-            <p class="card-muted">Kayıtlar yalnız bu bilgisayarda durur. Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır; yedeği ayrı bir diske de kopyalayın.</p>
+            <p class="card-muted">Kayıtlar yalnız uygulamanın çalıştığı cihazda durur. Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır; yedeği ayrı bir diske de kopyalayın.</p>
             <div class="data-actions"><a class="btn" id="export-json" href="api/export" download><span data-icon="download" class="icon-start"></span>Dışa aktar (JSON)</a><button type="button" class="btn" id="backup-now">Şimdi yedek al</button><input type="file" id="restore-file" accept=".json,.sqlite3,.sqlite,.db" class="visually-hidden"><label class="btn file-button" for="restore-file"><span data-icon="upload" class="icon-start"></span>Dosyadan geri yükle</label></div>
           </div>
           <div class="table-wrap"><table class="table table-vcenter backup-table"><thead><tr><th scope="col">Yedek</th><th scope="col">Tür</th><th scope="col" class="align-right">Boyut</th><th scope="col"><span class="visually-hidden">Eylem</span></th></tr></thead><tbody id="backup-rows"></tbody></table></div>
@@ -564,6 +566,10 @@
           <div id="settings-role-field">
             <label>Rol<select id="settings-role" name="role" aria-describedby="settings-role-help"></select></label>
             <p class="field-help" id="settings-role-help" aria-live="polite"></p>
+            <div id="settings-password-field" hidden>
+              <label><span id="settings-password-label">Yönetici şifresi</span><input id="settings-password" name="new_password" type="password" autocomplete="new-password" minlength="6" maxlength="64"></label>
+              <p class="field-help" id="settings-password-help"></p>
+            </div>
           </div>
         </div>
         <div data-kind="roles">
@@ -704,12 +710,12 @@
       <div class="dialog-heading"><h2 id="setup-title">Hoş geldiniz</h2><span class="card-meta" id="setup-step-label">1 / 4</span><button type="button" class="btn-close" id="setup-close" aria-label="Kapat"></button></div>
       <div class="dialog-body">
         <div data-step="1">
-          <p class="dialog-note">Kayıtlar yalnız bu bilgisayarda tutulur. Aileyi, üyeleri ve hesapları tanımlayalım; hepsi sonradan değiştirilebilir.</p>
+          <p class="dialog-note">Kayıtlar yalnız uygulamanın çalıştığı cihazda tutulur. Aileyi, üyeleri ve hesapları tanımlayalım; hepsi sonradan değiştirilebilir.</p>
           <label>Aile adı<input id="setup-family" maxlength="40" placeholder="Örn. Yılmaz Ailesi"></label>
           <label>Sizin adınız<input id="setup-owner" maxlength="40" placeholder="Kurulumu yapan kişi"></label>
         </div>
         <div data-step="2">
-          <p class="dialog-note">Bütçeye dahil kişileri ve düzenli aylık gelirlerini girin. Geliri olmayan üyede tutarı boş bırakın.</p>
+          <p class="dialog-note">Bütçeye dahil kişileri ve düzenli aylık gelirlerini girin. Geliri olmayan üyede tutarı boş bırakın. Eklediğiniz üyeler "Üye" rolüyle başlar; ikinci yönetici (örneğin eşiniz) için sonradan Aile ve Hesaplar sayfasında rolünü değiştirin.</p>
           <ul class="setup-existing" id="setup-members-existing"></ul>
           <div id="setup-members"></div>
           <button type="button" class="btn btn-link btn-sm" id="setup-add-member">Üye ekle</button>

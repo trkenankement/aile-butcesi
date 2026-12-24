@@ -28,8 +28,9 @@ import server  # noqa: E402
 def has_demo_login() -> bool:
     """Klasördeki veri, şifreleri bilinen örnek aile mi?"""
     with db.database() as connection:
-        account = access.admin_account(connection)
-    return account is not None and access.secret_matches(seed_demo_data.DEMO_ADMIN_PASSWORD, account["password_hash"])
+        admins = {row["name"]: row["pin_hash"] for row in access.admin_members(connection)}
+    return all(admins.get(name) is not None and access.secret_matches(seed_demo_data.DEMO_ADMIN_PASSWORD, admins[name])
+               for name in seed_demo_data.DEMO_ADMINS)
 
 
 def main() -> None:

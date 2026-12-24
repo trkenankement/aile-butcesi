@@ -1,20 +1,22 @@
 // Aile ve Hesaplar listesi.
 
 const roleOf = (id) => (settings.roles || []).find((role) => role.id === id);
-// Yöneticinin eklediği üyeye ve onaylanan katılma isteğine verilen roller (sunucudakiyle aynı).
-const DEFAULT_ROLE_ID = 1;
-const JOIN_ROLE_ID = 2;
+// Eklenen üyenin ve onaylanan katılma isteğinin rolü: "Üye" (sunucudakiyle aynı).
+const DEFAULT_ROLE_ID = 2;
 
 function roleSummary(role) {
   if (!role) return "";
+  if (role.is_admin) return "Bütün kayıtları görür; kullanıcıları, rolleri ve yedekleri yönetir.";
   if (role.manage_settings) return "Aile bilgilerinin hepsini görür; ayarları ve ortak parayı yönetir.";
   const areas = [[role.see_budget, "bütçe ve gelirler"], [role.see_kasa, "aile kasası"], [role.see_investments, "aile yatırımları"]]
     .filter(([allowed]) => allowed).map(([, label]) => label);
   return areas.length ? `Kendi kayıtlarına ek olarak ${areas.join(", ")} açık; aile ayarlarını değiştiremez.` : "Yalnız kendi kayıtlarını görür.";
 }
 
-function fillRoleSelect(select, value) {
-  select.replaceChildren(...(settings.roles || []).map((role) => new Option(role.name, String(role.id))));
+// Yönetici rolü yalnız bir yönetici tarafından verilebildiği yerde listelenir.
+function fillRoleSelect(select, value, withAdmin = false) {
+  select.replaceChildren(...(settings.roles || []).filter((role) => withAdmin || !role.is_admin)
+    .map((role) => new Option(role.name, String(role.id))));
   select.value = String(value);
 }
 
@@ -24,7 +26,8 @@ function renderRoles() {
     const who = makeElement("div", "kasa-who");
     const holders = settings.members.filter((m) => m.active && m.role_id === role.id).map((m) => m.name);
     who.append(makeElement("span", "", role.name), makeElement("small", "card-muted", `${roleSummary(role)} ${holders.length ? `Üyeler: ${holders.join(", ")}.` : "Bu rolde üye yok."}`));
-    item.append(who, actionButton("Düzenle", `${role.name} rolünü düzenle`, () => openSettingsDialog("roles", role)));
+    item.append(who);
+    if (!role.is_admin) item.append(actionButton("Düzenle", `${role.name} rolünü düzenle`, () => openSettingsDialog("roles", role)));
     return item;
   }));
 }
@@ -42,7 +45,9 @@ function renderMembers() {
     const identity = document.createElement("div");
     identity.appendChild(makeElement("strong", "", member.name));
     const notes = [member.active ? roleOf(member.role_id)?.name || "Aile üyesi" : "Pasif üye"];
-    if (member.active && settings.admin && !member.has_pin) notes.push("PIN'ini ilk girişte belirler");
+    if (member.active && settings.has_admin && !member.has_pin) {
+      notes.push(isAdminMember(member) ? "şifresini ilk girişte belirler" : "PIN'ini ilk girişte belirler");
+    }
     identity.appendChild(makeElement("small", "", notes.join(", ")));
     heading.appendChild(identity);
     const income = makeElement("div", "member-income");
@@ -56,7 +61,7 @@ function renderMembers() {
     if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
     owned.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
     const actions = makeElement("div", "card-actions");
-    if (isAdminAccount() && member.active && member.has_pin) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
+    if (settings.has_admin && seesAll() && member.active && member.has_pin && !isAdminMember(member)) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
     if (isAdmin() || member.id === viewerId()) actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
     card.append(heading, income, accounts, actions);
     list.appendChild(card);

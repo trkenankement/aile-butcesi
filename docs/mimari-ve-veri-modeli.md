@@ -43,18 +43,24 @@ Aile Bütçesi/
 - Oturumlar bellekte tutulur (`GET`, `POST`, `DELETE /api/session`; `HttpOnly`, `SameSite=Strict` çerez). Her 5 yanlış denemede bekleme uzar: 1, 5, 15 dakika, sonra 1 saat.
 - `PUT /api/me` paylaşımı ve PIN'i, `DELETE /api/members/{id}/pin` yöneticinin sıfırlamasını yapar.
 
-## Yönetici, katılma isteği ve roller (şema sürümü 22 ve 24)
+## Yönetici, katılma isteği ve roller (şema sürümü 22, 24 ve 25)
 
-- `admin_account` tek satırdır (ad, şifre özeti). Yönetici aile üyesi değildir; oturum kimliği 0'dır, bütün kayıtları görür ve değiştirir. `POST /api/admin` yalnız yönetici yokken kurar (kilitli eski kurulumda yalnız PIN'li ilk üye kurabilir), `PUT /api/admin` adı ve şifreyi değiştirir. Yönetici hesabı varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `new_pin` ile belirler.
-- `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 20 bekleyen istek), yöneticinin onayı `POST /api/join/{id}` (isteğe bağlı `role_id`, yoksa "Üye"), reddi `DELETE /api/join/{id}`.
-- `roles` (`name`, `see_budget`, `see_kasa`, `see_investments`, `manage_settings`) ve `members.role_id`. Hazır roller: 1 Tam yetkili, 2 Üye, 3 Sınırlı üye. `manage_settings` diğer üç izni gerektirir (tablo kısıtı). `POST/PUT/DELETE /api/roles` yalnız yöneticiye açıktır; 1 ve 2 ile kullanılan rol silinmez. Göç 024: `can_manage` açık olan üye 1, kapalı olan 2 numaralı role taşınır.
+- Yönetici bir roldür: `roles.is_admin = 1` olan "Yönetici" rolü (göç 025 ekler). Bu roldeki üye bütün kayıtları görür ve değiştirir (`Viewer.sees_all`). Rol silinmez ve değiştirilmez; en az bir yönetici kalır. Rolü yalnız bütün kayıtları gören biri verir; verirken `new_password` zorunludur. Kimse kendi şifresini bu yolla değiştirmez (`PUT /api/me`).
+- Yönetici şifresi 6-64 karakterdir ve `members.pin_hash` içinde durur. `members.has_password` giriş kutusunun şifre mi PIN mi isteyeceğini söyler; rolü alınan eski yönetici şifresiyle girmeyi sürdürür.
+- `POST /api/admin` yalnız yönetici yokken çalışır: yazılan ad etkin bir üyeyle eşleşirse o üye, yoksa yeni bir üye yönetici olur. Kilitli eski kurulumda yalnız PIN'li ilk üye kurabilir.
+- `admin_account` eski sürümlerden kalan, aile üyesi olmayan hesaptır (oturum kimliği 0); yeni kurulumda oluşturulmaz. `PUT /api/admin` adını ve şifresini değiştirir, `DELETE /api/admin` şifreli bir yönetici üye varsa kaldırır.
+- Yönetici varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `new_pin` ile belirler.
+- `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 20 bekleyen istek), yöneticinin onayı `POST /api/join/{id}` (isteğe bağlı `role_id`, yoksa "Üye"; yönetici rolü bu yolla verilmez), reddi `DELETE /api/join/{id}`.
+- `roles` (`name`, `see_budget`, `see_kasa`, `see_investments`, `manage_settings`, `is_admin`) ve `members.role_id`. Hazır roller: 1 Tam yetkili, 2 Üye (yeni üyenin rolü), 3 Sınırlı üye ve Yönetici. `manage_settings` diğer üç izni gerektirir (tablo kısıtı). `POST/PUT/DELETE /api/roles` yalnız yöneticiye açıktır; "Üye", "Yönetici" ve kullanılan rol silinmez. Göç 024: `can_manage` açık olan üye 1, kapalı olan 2 numaralı role taşınır.
 - Görme izinleri sunucuda uygulanır: bütçe yoksa başkalarının geliri, oranlar, senaryolar ve kapanış tutarları yanıttan çıkar, rapor ve yıl özeti 403 döner; kasa yoksa kasa dökümünden yalnız kendi katkısı kalır ve ortak hesapların bakiyesi gizlenir; yatırım yoksa aileye ait ve başkasının varlıkları (fiyat alma yanıtındaki adları dahil) dönmez.
 - `manage_settings` yoksa üye kategorilere, senaryolara, yıl kapanışına, döviz kuruna, kendi gelirine ve ortak ya da başkasına ait tanımlara yazamaz (`check_family_settings`).
 - Aynı üyenin işlem ve tekrar kuralı sınırı (`check_restricted_movement`): yalnız kendi adına yazılmış kaydı değiştirir; kendi hesabında her kaydı, ortak hesapta ve kasada (birikim kutusu hariç) yalnız harcama ve iadesini ekler, düzeltir, siler.
 - Elle fiyat (`check_price_write`): kişiye ait varlıkta yalnız sahibi; aile varlığında ve döviz kurunda `manage_settings`.
 - `members.kasa_expected_from`: beklenen kasa katkısının geçerli olduğu ilk ay.
-- Yönetici hesabı olmayan eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
-- Komut satırı: `--yonetici-sifirla` yönetici hesabını kaldırır, `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.
+- Yöneticisi olmayan eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
+- Geri yüklenen dosyada yönetici yoksa şu anki yöneticiler korunur: adı eşleşen üye rolü ve şifreyi alır, eşleşme yoksa ayrı yönetici hesabı oluşturulur.
+- Ağa açık servis (Docker): `AILE_BUTCESI_HOST` döngü adresi değilse veri istekleri PIN olmasa da oturum ister; `Host` başlığında IP adresi ya da `AILE_BUTCESI_ALLOWED_HOSTS` içindeki ad kabul edilir.
+- Komut satırı: `--yonetici-sifirla` eski hesabı kaldırır ve yönetici üyelerin şifresini siler, `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.
 
 ## Birikim kutuları (şema sürümü 19)
 

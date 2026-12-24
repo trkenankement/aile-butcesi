@@ -44,7 +44,7 @@ DATA_TABLES = ("household", "roles", "members", "member_incomes", "accounts", "c
 IMPORT_TABLES = DATA_TABLES[:7] + ("member_shares",) + DATA_TABLES[7:]
 
 
-APP_VERSION = "1.13.0"
+APP_VERSION = "1.14.0"
 
 
 # Home Assistant eklentisi: ağ bağlantısı yalnız Home Assistant'ın ara sunucusundan (ingress) kabul edilir.
@@ -54,7 +54,13 @@ INGRESS_PROXY = os.environ.get("AILE_BUTCESI_INGRESS_PROXY", "").strip()
 INGRESS_PATH_PATTERN = re.compile(r"/api/hassio_ingress/[A-Za-z0-9_-]+")
 
 
-HOST = "0.0.0.0" if INGRESS_PROXY else "127.0.0.1"
+# Varsayılan yalnız bu bilgisayardır. Docker ya da ev sunucusunda servis olarak çalışırken AILE_BUTCESI_HOST=0.0.0.0 verilir.
+HOST = os.environ.get("AILE_BUTCESI_HOST", "").strip() or ("0.0.0.0" if INGRESS_PROXY else "127.0.0.1")
+
+
+def network_access() -> bool:
+    """Ev ağına açık servis mi? O zaman veriye girişsiz ulaşılamaz (Home Assistant'ta kapıyı ara sunucu tutar)."""
+    return not INGRESS_PROXY and HOST not in ("127.0.0.1", "localhost", "::1")
 
 
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
@@ -66,8 +72,8 @@ MAX_REQUEST_BYTES = 16_384
 MAX_JOIN_REQUESTS = 10
 
 
-# DNS rebinding'e karşı yalnız yerel adlarla gelen isteklere yanıt verilir.
-# Telefondan ağ üzerinden erişim gerekirse ek adlar virgülle eklenebilir.
+# DNS rebinding'e karşı yalnız yerel adlarla gelen isteklere yanıt verilir. Ağa açık serviste IP adresiyle
+# yazılan istekler de kabul edilir; sunucuya adla (örn. sunucum.local) ulaşılacaksa ad buraya virgülle eklenir.
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"} | {
     host.strip().lower() for host in os.environ.get("AILE_BUTCESI_ALLOWED_HOSTS", "").split(",") if host.strip()
 }

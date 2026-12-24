@@ -765,6 +765,7 @@ class TransactionApiTests(unittest.TestCase):
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
             row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
+            row.pop("has_password")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
@@ -1514,10 +1515,12 @@ class TransactionApiTests(unittest.TestCase):
         count = seed_demo_data.seed_family_demo()
         self.assertGreater(count, 1500)
 
-        # Örnek ailede yönetici hesabı vardır; giriş yapmadan kayıt okunmaz.
+        # Örnek ailede Elif ve Mert yöneticidir; giriş yapmadan kayıt okunmaz.
         self.assertEqual(self.request("GET", "/api/settings")[0], 401)
+        people = AdminAccountTests.call(self, "GET", "/api/session")[1]["members"]
+        self.assertEqual([(m["name"], m["admin"]) for m in people], [("Elif", True), ("Mert", True), ("Deniz", False)])
         status, _, cookie = AdminAccountTests.call(self, "POST", "/api/session",
-                                                   {"member_id": 0, "password": seed_demo_data.DEMO_ADMIN_PASSWORD})
+                                                   {"member_id": people[0]["id"], "pin": seed_demo_data.DEMO_ADMIN_PASSWORD})
         self.assertEqual(status, 200)
         read = lambda path: AdminAccountTests.call(self, "GET", path, cookie=cookie)[1]
         settings = read("/api/settings")
@@ -1640,15 +1643,18 @@ class SavingsBoxTests(unittest.TestCase):
 
 
 class AdminAccountTests(unittest.TestCase):
-    """Aileden bağımsız yönetici hesabı, katılma isteği, ilk girişte PIN ve üye yetkisi."""
+    """Eski kurulumdan kalan ayrı yönetici hesabı, katılma isteği, ilk girişte PIN, roller ve üye yetkisi."""
     tearDown = TransactionApiTests.tearDown
 
     def setUp(self) -> None:
         PrivacyTests.setUp(self)
-        status, body, self.admin = self.call("POST", "/api/admin", {"name": "Yönetici", "password": "gizli123"})
-        self.assertEqual(status, 201, body)
+        with db.database() as connection:
+            connection.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, 'Yönetici', ?)",
+                               (access.hash_password("gizli123"),))
+        status, body, self.admin = self.call("POST", "/api/session", {"member_id": 0, "password": "gizli123"})
+        self.assertEqual(status, 200, body)
 
-    def test_admin_sees_everything_and_is_not_a_member(self) -> None:
+    def test_separate_admin_sees_everything_and_is_not_a_member(self) -> None:
         member = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
         self.assertEqual(self.add(member, title="Kuaför", amount_minor=50_000, category_id=self.personal, member_id=1, account_id=2)[0], 201)
         settings = self.call("GET", "/api/settings", cookie=self.admin)[1]
@@ -1805,7 +1811,8 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.call("DELETE", "/api/roles/3", cookie=self.admin)[0], 200)
         roles = self.call("GET", "/api/settings", cookie=self.admin)[1]["roles"]
         self.assertEqual([(r["name"], r["see_budget"], r["manage_settings"], r["used"]) for r in roles],
-                         [("Tam yetkili", True, True, True), ("Üye", True, False, False), ("Misafir", True, False, True)])
+                         [("Yönetici", True, True, False), ("Tam yetkili", True, True, True), ("Üye", True, False, False),
+                          ("Misafir", True, False, True)])
 
     def test_approval_gives_the_chosen_role(self) -> None:
         for name in ("Kenan", "Ada"):
@@ -1813,6 +1820,9 @@ class AdminAccountTests(unittest.TestCase):
         first, second = self.call("GET", "/api/settings", cookie=self.admin)[1]["join_requests"]
         self.assertEqual(self.call("POST", f"/api/join/{first['id']}", cookie=self.admin)[0], 201)
         self.assertEqual(self.call("POST", f"/api/join/{second['id']}", {"role_id": 99}, self.admin)[0], 400)
+        with db.database() as connection:
+            admin_role = access.admin_role_id(connection)
+        self.assertEqual(self.call("POST", f"/api/join/{second['id']}", {"role_id": admin_role}, self.admin)[0], 400)
         self.assertEqual(self.call("POST", f"/api/join/{second['id']}", {"role_id": 3}, self.admin)[0], 201)
         members = self.call("GET", "/api/settings", cookie=self.admin)[1]["members"]
         self.assertEqual({m["name"]: m["role_id"] for m in members if m["name"] in ("Kenan", "Ada")}, {"Kenan": 2, "Ada": 3})
@@ -2073,6 +2083,196 @@ class PrivacyTests(unittest.TestCase):
 AdminAccountTests.call = PrivacyTests.call
 AdminAccountTests.login = PrivacyTests.login
 AdminAccountTests.add = PrivacyTests.add
+
+
+class MemberAdminTests(unittest.TestCase):
+    """Yönetici bir aile üyesidir; iki yönetici olabilir, biri hep kalır."""
+    setUp = TransactionApiTests.setUp
+    tearDown = TransactionApiTests.tearDown
+    call = lambda self, *args, **kwargs: PrivacyTests.call(self, *args, **kwargs)
+
+    def first_admin(self, name: str = "Elif") -> str:
+        access.SESSIONS.clear()
+        status, body, cookie = self.call("POST", "/api/admin", {"name": name, "password": "gizli123"})
+        self.assertEqual(status, 201, body)
+        return cookie
+
+    def settings(self, cookie: str) -> dict:
+        status, body = self.call("GET", "/api/settings", cookie=cookie)[:2]
+        self.assertEqual(status, 200, body)
+        return body
+
+    def admin_role(self, cookie: str) -> int:
+        return next(role["id"] for role in self.settings(cookie)["roles"] if role["is_admin"])
+
+    def login(self, member_id: int, **secret: str) -> tuple[int, dict, str]:
+        return self.call("POST", "/api/session", {"member_id": member_id, **secret})
+
+    def test_first_admin_is_the_family_member_of_that_name(self) -> None:
+        access.SESSIONS.clear()
+        before = self.call("GET", "/api/session")[1]
+        self.assertEqual((before["has_admin"], before["can_create_admin"], before["locked"]), (False, True, False))
+        self.assertEqual(self.call("POST", "/api/admin", {"name": "Elif", "password": "1234"})[0], 400)
+        cookie = self.first_admin("elif")
+        settings = self.settings(cookie)
+        self.assertEqual((settings["viewer_id"], settings["is_admin"], settings["sees_all"], settings["admin"]), (1, True, True, None))
+        self.assertEqual([m["name"] for m in settings["members"]], ["Elif", "Mert"])  # yeni kişi açılmadı
+        after = self.call("GET", "/api/session")[1]
+        self.assertEqual((after["has_admin"], after["can_create_admin"], after["locked"]), (True, False, True))
+        self.assertEqual([m["admin"] for m in after["members"]], [True, False])
+        self.assertEqual(self.call("POST", "/api/admin", {"name": "Mert", "password": "baska123"})[0], 403)
+        self.assertEqual(self.login(1, pin="yanlis1")[1]["error"], "Şifre yanlış")
+        self.assertEqual(self.login(1, pin="gizli123")[0], 200)
+        self.assertEqual(self.call("GET", "/api/export", cookie=cookie)[0], 200)
+
+    def test_first_admin_with_a_new_name_becomes_a_member(self) -> None:
+        cookie = self.first_admin("Aylin")
+        settings = self.settings(cookie)
+        self.assertEqual([m["name"] for m in settings["members"]], ["Elif", "Mert", "Aylin"])
+        self.assertEqual(settings["viewer_id"], settings["members"][2]["id"])
+
+    def test_two_admins_see_everything_and_one_always_stays(self) -> None:
+        elif_cookie = self.first_admin()
+        role = self.admin_role(elif_cookie)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": role}, elif_cookie)[0], 400)  # şifre gerekir
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": role, "new_password": "1234"}, elif_cookie)[0], 400)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": role, "new_password": "ikinci123"}, elif_cookie)[0], 200)
+        status, _, mert = self.login(2, pin="ikinci123")
+        self.assertEqual(status, 200)
+        own = TransactionApiTests.valid_transaction(title="Elif'in harcaması")
+        for key in ("category", "account_name", "member_name"):
+            own.pop(key)
+        with db.database() as connection:
+            personal = connection.execute("SELECT id FROM categories WHERE name = 'Kişisel Bakım'").fetchone()[0]
+        own.update(category_id=personal, member_id=1, account_id=2)
+        self.assertEqual(self.call("POST", "/api/transactions", own, elif_cookie)[0], 201)
+        # Elif paylaşmıyor; ikinci yönetici yine görür.
+        self.assertEqual([t["title"] for t in self.call("GET", "/api/transactions", cookie=mert)[1]], ["Elif'in harcaması"])
+        # Yönetici şifresi sıfırlanmaz; kendi şifresi en az 6 karakterdir.
+        self.assertEqual(self.call("DELETE", "/api/members/2/pin", cookie=elif_cookie)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "1234", "current_pin": "ikinci123"}, mert)[0], 400)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": None, "current_pin": "ikinci123"}, mert)[0], 400)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "kendi-sifrem", "current_pin": "ikinci123"}, mert)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"new_password": "kendim123"}, mert)[0], 400)
+        # Öteki yönetici yenisini verebilir; o üyenin açık oturumu kapanır.
+        self.assertEqual(self.call("PUT", "/api/members/2", {"new_password": "unutulan1"}, elif_cookie)[0], 200)
+        self.assertEqual(self.call("GET", "/api/settings", cookie=mert)[0], 401)
+        # Yöneticilikten alınan üye artık yalnız kendi rolünün izinleriyle girer.
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 2}, elif_cookie)[0], 200)
+        mert = self.login(2, pin="unutulan1")[2]
+        person = self.call("GET", "/api/session")[1]["members"][1]
+        self.assertEqual((person["admin"], person["password"]), (False, True))  # giriş alanı şifre olarak açılır
+        self.assertEqual(self.call("GET", "/api/export", cookie=mert)[0], 403)
+        self.assertEqual(self.call("GET", "/api/transactions", cookie=mert)[1][0]["title"], "Ayrıntısı gizli harcamalar")
+        # Tek yönetici rolünü bırakamaz, kendini pasifleştiremez, silinemez.
+        for change in ({"role_id": 2}, {"active": False}):
+            self.assertEqual(self.call("PUT", "/api/members/1", change, elif_cookie)[0], 409, change)
+        self.assertEqual(self.call("DELETE", "/api/members/1", cookie=elif_cookie)[0], 409)
+        # İkinci yönetici varken bırakabilir.
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": role, "new_password": "ikinci123"}, elif_cookie)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/members/1", {"role_id": 2}, elif_cookie)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 2}, elif_cookie)[0], 403)
+
+    def test_only_an_admin_grants_the_admin_role(self) -> None:
+        access.SESSIONS.clear()
+        with db.database() as connection:
+            role = access.admin_role_id(connection)
+        # Yöneticisi olmayan kurulumda rol yalnız kurulum ekranından verilir.
+        self.assertEqual(self.call("PUT", "/api/members/1", {"role_id": role, "new_password": "gizli123"})[0], 403)
+        admin = self.first_admin()
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 1}, admin)[0], 200)
+        mert = self.login(2, new_pin="2222")[2]
+        for change in ({"role_id": role, "new_password": "mert-sifre"}, {"new_password": "mert-sifre"}):
+            self.assertIn(self.call("PUT", "/api/members/2", change, mert)[0], (400, 403), change)
+        self.assertEqual(self.call("POST", "/api/members", {"name": "Ece", "role_id": role}, admin)[0], 400)
+        status, created = self.call("POST", "/api/members", {"name": "Ece", "role_id": role, "new_password": "ece-sifre"}, admin)[:2]
+        self.assertEqual(status, 201, created)
+        self.assertEqual(self.login(created["id"], pin="ece-sifre")[0], 200)
+        self.assertEqual(self.call("PUT", f"/api/roles/{role}", {"name": "Patron"}, admin)[0], 409)
+        self.assertEqual(self.call("DELETE", f"/api/roles/{role}", cookie=admin)[0], 409)
+        self.assertEqual(self.call("POST", "/api/join", {"name": "Kenan", "pin": "3333"})[0], 201)
+        request = self.settings(admin)["join_requests"][0]["id"]
+        self.assertEqual(self.call("POST", f"/api/join/{request}", {"role_id": role}, admin)[0], 400)
+
+    def test_added_member_starts_as_uye(self) -> None:
+        admin = self.first_admin()
+        status, created = self.call("POST", "/api/members", {"name": "Ece"}, admin)[:2]
+        self.assertEqual(status, 201, created)
+        settings = self.settings(admin)
+        role = next(m["role_id"] for m in settings["members"] if m["name"] == "Ece")
+        self.assertEqual(next(r["name"] for r in settings["roles"] if r["id"] == role), "Üye")
+
+    def test_separate_account_is_removed_only_after_a_member_admin(self) -> None:
+        access.SESSIONS.clear()
+        with db.database() as connection:
+            connection.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, 'Yönetici', ?)",
+                               (access.hash_password("gizli123"),))
+        account = self.login(0, password="gizli123")[2]
+        self.assertEqual(self.call("DELETE", "/api/admin", cookie=account)[0], 409)
+        role = self.admin_role(account)
+        self.assertEqual(self.call("PUT", "/api/members/1", {"role_id": role, "new_password": "elif-sifre"}, account)[0], 200)
+        elif_cookie = self.login(1, pin="elif-sifre")[2]
+        mert = self.login(2, new_pin="2222")[2]
+        self.assertEqual(self.call("DELETE", "/api/admin", cookie=mert)[0], 403)
+        self.assertEqual(self.call("DELETE", "/api/admin", cookie=elif_cookie)[0], 200)
+        self.assertEqual(self.call("GET", "/api/settings", cookie=account)[0], 401)
+        self.assertEqual(self.login(0, password="gizli123")[0], 400)
+        self.assertIsNone(self.settings(elif_cookie)["admin"])
+
+    def test_reset_clears_the_admin_password_and_asks_for_a_new_one(self) -> None:
+        self.first_admin()
+        with mock.patch("builtins.print"):
+            server.reset_admin()
+        access.SESSIONS.clear()
+        info = self.call("GET", "/api/session")[1]
+        self.assertEqual((info["locked"], info["has_admin"], info["members"][0]["has_pin"]), (True, True, False))
+        self.assertEqual(self.call("GET", "/api/settings")[0], 401)
+        self.assertEqual(self.login(1)[0], 409)
+        self.assertEqual(self.login(1, new_pin="1234")[0], 400)
+        self.assertEqual(self.login(1, new_pin="yeni-sifre")[0], 200)
+
+    def test_restoring_a_file_without_admins_keeps_the_current_admin(self) -> None:
+        cookie = self.first_admin()
+        data = self.call("GET", "/api/export", cookie=cookie)[1]
+        for member in data["tables"]["members"]:
+            member.update(role_id=2, pin_hash=None)
+        self.assertEqual(self.call("POST", "/api/restore", data, cookie)[0], 200)
+        self.assertEqual(self.login(1, pin="gizli123")[0], 200)
+        # Aynı adlı üye yoksa yönetici ayrı hesap olarak kalır; kilit açık kalmaz.
+        cookie = self.login(1, pin="gizli123")[2]
+        data["tables"]["members"][0]["name"] = "Başka Kişi"
+        self.assertEqual(self.call("POST", "/api/restore", data, cookie)[0], 200)
+        self.assertEqual(self.login(0, password="gizli123")[0], 200)
+
+
+class NetworkModeTests(unittest.TestCase):
+    """Docker ya da ev sunucusu: ağa açık serviste veri girişsiz verilmez."""
+    setUp = TransactionApiTests.setUp
+    tearDown = TransactionApiTests.tearDown
+
+    def call(self, method: str, path: str, payload: object | None = None, **headers: str):
+        return HomeAssistantTests.call(self, method, path, payload, **headers)
+
+    def test_data_needs_a_login_even_before_any_pin(self) -> None:
+        access.SESSIONS.clear()
+        self.assertEqual(self.call("GET", "/api/settings")[0], 200)  # yalnız bu bilgisayar: eskisi gibi
+        with mock.patch.object(config, "HOST", "0.0.0.0"):
+            for path in ("/api/settings", "/api/transactions", "/api/export"):
+                self.assertEqual(self.call("GET", path)[0], 401, path)
+            self.assertEqual(self.call("POST", "/api/transactions", TransactionApiTests.valid_transaction())[0], 401)
+            self.assertEqual(self.call("POST", "/api/session", {"member_id": 1})[0], 403)
+            status, _, headers = self.call("POST", "/api/admin", {"name": "Elif", "password": "gizli123"},
+                                           Host="192.168.1.20:8765", Origin="http://192.168.1.20:8765")
+            self.assertEqual(status, 201)
+            cookie = headers["Set-Cookie"].split(";")[0]
+            self.assertNotIn("Secure", headers["Set-Cookie"])  # ev ağında düz HTTP
+            self.assertEqual(self.call("GET", "/api/settings", Cookie=cookie, Host="[fe80::1]:8765")[0], 200)
+
+    def test_network_mode_accepts_addresses_but_not_unknown_names(self) -> None:
+        self.assertEqual(self.call("GET", "/api/session", Host="192.168.1.20:8765")[0], 421)
+        with mock.patch.object(config, "HOST", "0.0.0.0"):
+            self.assertEqual(self.call("GET", "/api/session", Host="192.168.1.20:8765")[0], 200)
+            self.assertEqual(self.call("GET", "/api/session", Host="kotu.ornek:8765")[0], 421)
 
 
 class HomeAssistantTests(unittest.TestCase):

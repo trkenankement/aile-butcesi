@@ -5,15 +5,18 @@ Ailenin gelir, harcama, birikim ve yatırım kayıtları. Kayıtlar yalnız bu H
 ## İlk açılış
 
 1. Eklentiyi başlatın ve **Web arayüzünü aç** düğmesine (ya da yan menüdeki "Aile Bütçesi"ne) basın.
-2. İlk açan kişi yönetici hesabını kurar. Bunu kendiniz yapın: yönetici bütün kayıtları görür ve kullanıcıları yönetir.
+2. İlk açan kişi adını ve şifresini yazar ve yönetici olur. Bunu kendiniz yapın: yönetici bütün kayıtları görür ve
+   kullanıcıları yönetir. Eşinizi de yönetici yapmak isterseniz **Aile ve Hesaplar** sayfasında üyeyi düzenleyip
+   "Yönetici" rolünü seçin ve bir şifre belirleyin.
 3. Üyeleri ekleyin ya da herkesten giriş ekranındaki "Katılma isteği"ni göndermesini isteyin.
 4. Kimin neyi göreceğini **Aile ve Hesaplar** sayfasındaki **Roller** bölümünden ayarlayın. Eklediğiniz üye
-   "Tam yetkili" başlar; yalnız kendi kayıtlarını görmesi gereken kişiye "Sınırlı üye" rolünü verin.
+   "Üye" rolüyle başlar (her şeyi görür, aile ayarlarını değiştiremez); yalnız kendi kayıtlarını görmesi gereken kişiye
+   "Sınırlı üye" rolünü verin.
 
 ## Bilgisayardaki kayıtları taşımak
 
 Bilgisayardaki uygulamada yönetici olarak **Aile ve Hesaplar** sayfasından **Dışa aktar (JSON)** deyin. Burada yönetici
-olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra bilgisayardaki yönetici şifrenizle girersiniz.
+olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra o dosyadaki yönetici adı ve şifresiyle girersiniz.
 
 ## Yedek
 
@@ -30,8 +33,7 @@ olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra bilg
 ## Yönetici şifresi unutulursa
 
 1. Eklentinin **Yapılandırma** sekmesinde "Yönetici hesabını sıfırla"yı açın ve eklentiyi yeniden başlatın.
-2. Uygulamaya **ilk eklenen üye** kendi PIN'iyle girsin; yeni yönetici kurulumu kendiliğinden açılır.
-   (Hiçbir üyenin PIN'i yoksa kurulum ilk açılışta gelir.)
+2. Giriş ekranında yönetici olan üye adına dokunup yeni şifresini belirlesin. Bunu hemen yapın.
 3. Ayarı kapatın. Kayıtlar silinmez.
 
 PIN'ini unutan üyenin PIN'ini yönetici uygulamanın içinden sıfırlar.

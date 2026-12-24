@@ -50,7 +50,9 @@ def run() -> None:
     stop = threading.Event()
     threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
-    print(f"Aile Bütçesi: http://{HOST}:{PORT}" + (f" (yalnız {config.INGRESS_PROXY} adresinden)" if config.INGRESS_PROXY else ""))
+    note = f" (yalnız {config.INGRESS_PROXY} adresinden)" if config.INGRESS_PROXY else \
+        " (ev ağına açık; tarayıcıya sunucunun IP adresini yazın)" if config.network_access() else ""
+    print(f"Aile Bütçesi: http://{HOST}:{PORT}{note}")
     print("Veritabanı:", config.DATABASE_PATH)
     print("Yedekler:", backup_dir())
     try:
@@ -66,16 +68,20 @@ def reset_pin(name: str) -> None:
     """Yönetici PIN'ini unutursa: python app/src/server/server.py --pin-sifirla "Ad" """
     initialize_database()
     with database() as connection:
-        changed = connection.execute("UPDATE members SET pin_hash = NULL WHERE name = ?", (name,)).rowcount
+        changed = connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0 WHERE name = ?", (name,)).rowcount
     print(f"{name} adlı üyenin PIN'i kaldırıldı." if changed else f"{name} adlı üye bulunamadı.")
 
 
 def reset_admin() -> None:
-    """Yönetici şifresi unutulursa: python app/src/server/server.py --yonetici-sifirla"""
+    """Yönetici şifresi unutulursa: python app/src/server/server.py --yonetici-sifirla
+    Yönetici üyelerin şifresi kaldırılır, eski ayrı yönetici hesabı silinir; kayıtlara dokunulmaz."""
     initialize_database()
     with database() as connection:
         connection.execute("DELETE FROM admin_account")
-    print("Yönetici hesabı kaldırıldı. Uygulama açılışta yeniden kurmanızı isteyecek.")
+        connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0"
+                           " WHERE role_id IN (SELECT id FROM roles WHERE is_admin = 1)")
+    print("Yönetici şifresi sıfırlandı. Yönetici giriş ekranında adına dokunup yeni şifre belirler; "
+          "yönetici üye yoksa kurulum ekranı gelir.")
 
 
 if __name__ == "__main__":

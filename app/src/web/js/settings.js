@@ -21,7 +21,21 @@ function syncRoleFields() {
   });
 }
 
-const describeRoleChoice = () => { byId("settings-role-help").textContent = roleSummary(roleOf(Number(byId("settings-role").value))); };
+function describeRoleChoice() {
+  const role = roleOf(Number(byId("settings-role").value));
+  byId("settings-role-help").textContent = roleSummary(role);
+  // Yönetici rolü verirken o kişiye şifre belirlenir; kendi şifresini herkes "Benim Sayfam"dan değiştirir.
+  const row = settingsEditing?.kind === "members" ? settings.members.find((m) => m.id === settingsEditing.id) : null;
+  const field = byId("settings-password-field");
+  const input = byId("settings-password");
+  field.hidden = !role?.is_admin || Boolean(row && row.id === viewerId()) || byId("settings-role-field").hidden;
+  const granting = !field.hidden && !(row && isAdminMember(row));
+  input.disabled = field.hidden;
+  input.required = granting;
+  byId("settings-password-label").textContent = granting ? "Bu kişinin yönetici şifresi (en az 6 karakter)" : "Yeni şifre (boşsa değişmez)";
+  byId("settings-password-help").textContent = granting
+    ? "Yöneticiler paylaşım seçiminden bağımsız olarak bütün kayıtları görür. Şifreyi kendisine söyleyin; sonra Benim Sayfam'dan değiştirebilir." : "";
+}
 byId("settings-manage").addEventListener("change", syncRoleFields);
 byId("settings-role").addEventListener("change", describeRoleChoice);
 
@@ -48,7 +62,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
   byId("settings-active-field").hidden = !row;
   const remove = byId("settings-delete");
   // Rol pasifleştirilmez: kullanılmıyorsa ve varsayılan değilse silinir.
-  remove.hidden = kind === "roles" ? !row || row.used || row.id === DEFAULT_ROLE_ID || row.id === JOIN_ROLE_ID
+  remove.hidden = kind === "roles" ? !row || row.used || row.id === DEFAULT_ROLE_ID || row.is_admin
     : !row || !row.active || (kind === "members" && !isAdmin());
   remove.textContent = kind !== "roles" && row && row.used ? "Pasifleştir" : "Sil";
   if (kind === "roles") {
@@ -60,7 +74,8 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-active-field").hidden = !row || !isAdmin();
     ["settings-income", "settings-income-from", "settings-kasa-expected"].forEach((id) => { byId(id).disabled = !canManage(); });
     byId("settings-role-field").hidden = !isAdmin();
-    fillRoleSelect(byId("settings-role"), row ? row.role_id : DEFAULT_ROLE_ID);
+    fillRoleSelect(byId("settings-role"), row ? row.role_id : DEFAULT_ROLE_ID,
+      (settings.has_admin && seesAll()) || isAdminMember(row));
     describeRoleChoice();
     byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
     byId("settings-income-from").value = row ? (settings.today || currentDateValue()).slice(0, 7) : "";
@@ -231,7 +246,7 @@ function renderJoinRequests() {
     const role = document.createElement("select");
     role.className = "form-select form-select-sm join-role";
     role.setAttribute("aria-label", `${request.name} için rol`);
-    fillRoleSelect(role, JOIN_ROLE_ID);
+    fillRoleSelect(role, DEFAULT_ROLE_ID);
     actions.append(role, actionButton("Onayla", `${request.name} isteğini onayla`,
       () => adminStep(() => sessionRequest("POST", `api/join/${request.id}`, { role_id: Number(role.value) }), `${request.name} aileye eklendi. Gelirini ve hesaplarını girin.`), "btn btn-sm btn-primary"));
     actions.appendChild(actionButton("Reddet", `${request.name} isteğini reddet`,
@@ -247,6 +262,21 @@ byId("trades-more").addEventListener("click", () => {
 });
 byId("join-alert").addEventListener("click", () => showPage("members"));
 byId("admin-logout").addEventListener("click", () => leaveSession());
+byId("admin-remove").addEventListener("click", async () => {
+  if (!window.confirm("Ayrı yönetici hesabı kaldırılsın mı? Yönetici üyeler kendi adları ve şifreleriyle girmeye devam eder.")) return;
+  const account = isAdminAccount();
+  try {
+    await sessionRequest("DELETE", "api/admin");
+    if (account) {
+      location.reload();
+      return;
+    }
+    await refreshAfterSettingsChange();
+    showToast("Ayrı yönetici hesabı kaldırıldı.");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
 byId("admin-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const password = byId("admin-edit-new").value;
@@ -308,6 +338,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
     }
     body.kasa_expected_minor = expected ? Math.round(expected * 100) : null;
     if (!byId("settings-role-field").hidden) body.role_id = Number(byId("settings-role").value);
+    if (!byId("settings-password-field").hidden && byId("settings-password").value) body.new_password = byId("settings-password").value;
   }
   if (kind === "roles") {
     Object.entries(ROLE_FIELDS).forEach(([key, id]) => { body[key] = byId(id).checked; });

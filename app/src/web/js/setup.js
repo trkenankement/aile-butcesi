@@ -14,11 +14,14 @@ function renderHousehold() {
   const userName = isAdminAccount() ? settings.admin?.name : viewer ? viewer.name : household.owner_name;
   byId("profile-name").textContent = userName || "Kurulum sahibi";
   byId("profile-avatar").textContent = initialOf(userName);
-  byId("profile-note").textContent = isAdminAccount() ? "Yönetici hesabı" : "Kayıtlar bu bilgisayarda";
+  byId("profile-note").textContent = isAdminAccount() ? "Ayrı yönetici hesabı" : isAdminMember(viewer) ? "Yönetici" : "Aile üyesi";
   byId("switch-user").hidden = !viewer && !isAdminAccount();
   byId("data-panel").hidden = !isAdmin();
   byId("member-note").hidden = !isAdmin();
-  byId("admin-panel").hidden = !isAdminAccount();
+  // Ayrı yönetici hesabı varsa: o hesapla giren adını ve şifresini değiştirir; her yönetici kaldırabilir.
+  byId("admin-panel").hidden = !(settings.admin && seesAll());
+  byId("admin-form").hidden = byId("admin-logout").hidden = !isAdminAccount();
+  byId("admin-remove").disabled = !(settings.members || []).some((m) => m.active && m.has_pin && isAdminMember(m));
   byId("roles-card").hidden = !isAdmin() || !(settings.roles || []).length;
   applyPermissions();
   if (isAdminAccount() && document.activeElement?.id !== "admin-edit-name") byId("admin-edit-name").value = settings.admin?.name || "";
@@ -62,17 +65,23 @@ function labelled(text, control) {
   return label;
 }
 
-function addSetupMember(name = "") {
+// `id` verilirse satır var olan üyenindir (kurulumu yapan yönetici); yalnız geliri girilir.
+function addSetupMember(name = "", id = null) {
   const nameInput = document.createElement("input");
   nameInput.className = "setup-member-name";
   nameInput.maxLength = 40;
   nameInput.value = name;
+  nameInput.readOnly = Boolean(id);
   const income = document.createElement("input");
   income.className = "setup-member-income";
   income.inputMode = "decimal";
   income.autocomplete = "off";
   income.placeholder = "Örn. 45.000";
-  setupRow("setup-members", [labelled("Ad", nameInput), labelled("Aylık gelir (TL)", income)]);
+  const row = setupRow("setup-members", [labelled("Ad", nameInput), labelled("Aylık gelir (TL)", income)]);
+  if (id) {
+    row.dataset.id = String(id);
+    row.querySelector(".row-action").hidden = true;
+  }
 }
 
 function setupMemberOptions(select) {
@@ -120,6 +129,13 @@ function fillExisting(listId, rows, text) {
   list.hidden = !rows.length;
 }
 
+// Kayıtlı üyeler listelenir; geliri henüz formda girilen üye listede yinelenmez.
+function fillSetupMembers() {
+  const editing = [...byId("setup-members").children].map((row) => Number(row.dataset.id));
+  fillExisting("setup-members-existing", (settings.members || []).filter((m) => m.active && !editing.includes(m.id)),
+    (m) => `${m.name}, ${formatMoney(m.monthly_income_minor / 100)}`);
+}
+
 function showSetupStep(step) {
   setupStep = step;
   const wizard = setupMode === "wizard";
@@ -134,8 +150,13 @@ function showSetupStep(step) {
   const activeMembers = (settings.members || []).filter((member) => member.active);
   const activeAccounts = (settings.accounts || []).filter((account) => account.active);
   if (step === 2) {
-    fillExisting("setup-members-existing", activeMembers, (member) => `${member.name}, ${formatMoney(member.monthly_income_minor / 100)}`);
-    if (!byId("setup-members").children.length && !activeMembers.length) addSetupMember(byId("setup-owner").value.trim());
+    const me = activeMembers.find((member) => member.id === viewerId() && !member.monthly_income_minor);
+    if (!byId("setup-members").children.length && activeMembers.length <= 1) {
+      if (me) addSetupMember(me.name, me.id);
+      else if (!activeMembers.length) addSetupMember(byId("setup-owner").value.trim());
+      addSetupMember();
+    }
+    fillSetupMembers();
   }
   if (step === 3) {
     fillExisting("setup-accounts-existing", activeAccounts, (account) => `${account.name}, ${ACCOUNT_KIND_LABELS[account.kind] || account.kind}`);
@@ -165,7 +186,7 @@ function openSetup(mode) {
   setupMode = mode;
   const household = settings.household || {};
   byId("setup-family").value = household.name || "";
-  byId("setup-owner").value = household.owner_name || "";
+  byId("setup-owner").value = household.owner_name || (settings.members || []).find((member) => member.id === viewerId())?.name || "";
   byId("setup-members").replaceChildren();
   byId("setup-accounts").replaceChildren();
   const dialog = byId("setup-dialog");
@@ -186,11 +207,16 @@ async function saveSetupMembers() {
     if (!name) throw new Error("Geliri girilen satıra ad yazın.");
     const income = raw ? parseAmount(raw) : 0;
     if (Number.isNaN(income)) throw new Error(`${name} için geliri 1.234,56 biçiminde girin.`);
-    pending.push({ row, body: { name, monthly_income_minor: Math.round(income * 100) } });
+    const id = Number(row.dataset.id) || null;
+    if (id && !raw) {
+      row.remove();
+      continue;
+    }
+    pending.push({ row, id, body: { name, monthly_income_minor: Math.round(income * 100) } });
   }
   if (!pending.length && !(settings.members || []).some((member) => member.active)) throw new Error("En az bir üye ekleyin.");
-  for (const { row, body } of pending) {
-    await sendSettings("POST", "members", null, body);
+  for (const { row, id, body } of pending) {
+    await sendSettings(id ? "PUT" : "POST", "members", id, body);
     row.remove();
   }
 }
@@ -266,7 +292,7 @@ async function submitSetup(event) {
     await loadSettings().catch(() => {});
     renderSummary();
     // Kaydedilenler formdan çıkar; "mevcut" listesi yeniden çizilir ki kaybolmuş gibi görünmesin.
-    if (setupStep === 2) fillExisting("setup-members-existing", (settings.members || []).filter((m) => m.active), (m) => `${m.name}, ${formatMoney(m.monthly_income_minor / 100)}`);
+    if (setupStep === 2) fillSetupMembers();
     if (setupStep === 3) fillExisting("setup-accounts-existing", (settings.accounts || []).filter((a) => a.active), (a) => `${a.name}, ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`);
     setupError(error.message);
   } finally {
@@ -293,6 +319,7 @@ async function saveHousehold(body) {
 
 // Kurulum yalnız hiç kayıt yokken kendiliğinden açılır; kayıt varsa üst çubuktaki "Kurulumu tamamla" ile açılır.
 function maybeStartSetup() {
-  const empty = !(settings.members || []).length && !(settings.accounts || []).length && !transactions.length;
+  // Kurulumda yalnız yönetici üye eklenmiş olabilir; o da "boş" sayılır.
+  const empty = (settings.members || []).length <= 1 && !(settings.accounts || []).length && !transactions.length && isAdmin();
   if (settings.household && !settings.household.setup_completed && empty && !sessionStorage.getItem("setup-later")) openSetup("wizard");
 }

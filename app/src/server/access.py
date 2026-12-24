@@ -1,9 +1,11 @@
 """Giriş, yetki ve görünürlük kuralları. HTTP'den bağımsızdır; server.py kullanır.
 
 Hesaplar:
-- Yönetici hesabı aileden bağımsızdır (üye listesinde yoktur), şifreyle girer ve bütün kayıtları görür.
-- Her üye kendi adı ve PIN'iyle girer. Neyi göreceğini ve değiştireceğini yöneticinin verdiği rolü belirler.
-- Yönetici hesabı kurulmamış eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
+- Yönetici bir aile üyesidir: "Yönetici" rolündeki üye şifreyle girer, bütün kayıtları görür ve kullanıcıları yönetir.
+  Birden fazla yönetici olabilir; en az biri kalmalıdır.
+- Diğer üyeler kendi adı ve PIN'iyle girer. Neyi göreceğini ve değiştireceğini yöneticinin verdiği rol belirler.
+- 1.13 ve öncesinde kurulan, aileden bağımsız yönetici hesabı (kimliği 0) kaldırılana kadar çalışmaya devam eder.
+- Hiç yöneticisi olmayan eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
 
 Üyelerin ne gördüğü (herkes kendi kayıtlarını her zaman görür):
 - Rol, aileye ait üç alanı ayrı ayrı açar:
@@ -25,11 +27,11 @@ import sqlite3
 import threading
 import time
 
-# Yönetici hesabının oturum kimliği; üye kimlikleri 1'den başlar.
+# Aileden bağımsız (eski) yönetici hesabının oturum kimliği; üye kimlikleri 1'den başlar.
 ADMIN_ID = 0
 ROLE_PERMISSIONS = ("see_budget", "see_kasa", "see_investments", "manage_settings")
-# Yöneticinin eklediği üyeye "Tam yetkili", giriş ekranından katılıp onaylanana "Üye" verilir; ikisi de silinmez.
-DEFAULT_ROLE_ID, JOIN_ROLE_ID = 1, 2
+# Eklenen üye ve onaylanan katılma isteği "Üye" rolüyle başlar; bu rol silinmez.
+DEFAULT_ROLE_ID = 2
 PIN_PATTERN = re.compile(r"[0-9]{4,8}")
 PASSWORD_MIN, PASSWORD_MAX = 6, 64
 PIN_ITERATIONS = 210_000
@@ -43,6 +45,8 @@ NOT_OWN_RECORD = "Yalnız kendi adınıza yazılmış kayıtları değiştirebil
 OWN_MONEY_ONLY = "Yalnız kendi adınıza kayıt girebilirsiniz; ortak hesaba yalnız harcama yazılır, oradan para aktarılamaz"
 SELF_ACTIVE = "Kendinizi pasifleştiremezsiniz; yöneticiden isteyin"
 ROLES_ADMIN_ONLY = "Rolleri yalnız yönetici değiştirebilir"
+ADMIN_ONLY_GRANT = "Yönetici rolünü yalnız yönetici verir; ilk yönetici kurulum ekranından oluşturulur"
+LAST_ADMIN = "En az bir yönetici kalmalıdır; önce başka bir üyeye Yönetici rolü verin"
 BUDGET_HIDDEN = "Aile bütçesini görme yetkiniz yok; yöneticiden isteyin"
 
 
@@ -141,14 +145,42 @@ def admin_account(connection: sqlite3.Connection) -> sqlite3.Row | None:
     return connection.execute("SELECT name, password_hash FROM admin_account WHERE id = 1").fetchone()
 
 
+def admin_role_id(connection: sqlite3.Connection) -> int:
+    return connection.execute("SELECT id FROM roles WHERE is_admin = 1").fetchone()[0]
+
+
+def admin_members(connection: sqlite3.Connection) -> list[sqlite3.Row]:
+    return connection.execute("SELECT m.id, m.name, m.pin_hash FROM members m JOIN roles r ON r.id = m.role_id"
+                              " WHERE r.is_admin = 1 AND m.active = 1 ORDER BY m.id").fetchall()
+
+
+def is_admin_member(connection: sqlite3.Connection, member_id: int) -> bool:
+    return any(row["id"] == member_id for row in admin_members(connection))
+
+
+def has_admin(connection: sqlite3.Connection) -> bool:
+    return admin_account(connection) is not None or bool(admin_members(connection))
+
+
+def hash_secret(secret: object, admin: bool) -> str:
+    """Yönetici en az 6 karakterlik şifre, diğer üyeler 4-8 rakamlık PIN kullanır."""
+    return hash_password(secret) if admin else hash_pin(secret)
+
+
+def store_secret(connection: sqlite3.Connection, member_id: int, secret_hash: str | None, password: bool = False) -> None:
+    """Üyenin giriş özetini yazar; `password` girişin PIN değil şifre olduğunu belirtir. None girişi kaldırır."""
+    connection.execute("UPDATE members SET pin_hash = ?, has_password = ? WHERE id = ?",
+                       (secret_hash, int(password and secret_hash is not None), member_id))
+
+
 def first_member_id(connection: sqlite3.Connection) -> int | None:
-    """Yönetici hesabı olmayan kurulumda yönetici sayılan üye; dağıtım kayıtlarının varsayılan üyesi."""
+    """Hiç yöneticisi olmayan kurulumda yönetici sayılan üye; dağıtım kayıtlarının varsayılan üyesi."""
     return connection.execute("SELECT MIN(id) FROM members WHERE active = 1").fetchone()[0]
 
 
 def is_locked(connection: sqlite3.Connection) -> bool:
-    """Yönetici hesabı varsa ya da bir üye PIN belirlediyse oturum açmadan veriye erişilemez."""
-    return admin_account(connection) is not None or connection.execute(
+    """Yönetici varsa ya da bir üye PIN belirlediyse oturum açmadan veriye erişilemez."""
+    return has_admin(connection) or connection.execute(
         "SELECT 1 FROM members WHERE active = 1 AND pin_hash IS NOT NULL LIMIT 1").fetchone() is not None
 
 
@@ -161,11 +193,13 @@ class Viewer:
 
     def __init__(self, connection: sqlite3.Connection, member_id: int) -> None:
         self.id = member_id
-        # Yönetici hesabı bütün kayıtları görür ve değiştirir.
-        self.sees_all = member_id == ADMIN_ID
-        self.is_admin = self.sees_all or (admin_account(connection) is None and member_id == first_member_id(connection))
+        # Aileden bağımsız hesap; üyeye bağlı işler (paylaşım, PIN) onun için geçerli değildir.
+        self.account = member_id == ADMIN_ID
         role = connection.execute("SELECT r.* FROM members m JOIN roles r ON r.id = m.role_id WHERE m.id = ?",
                                   (member_id,)).fetchone()
+        # Yönetici bütün kayıtları görür ve değiştirir.
+        self.sees_all = self.account or bool(role and role["is_admin"])
+        self.is_admin = self.sees_all or (not has_admin(connection) and member_id == first_member_id(connection))
         # Rolü bulunamayan üye hiçbir aile bilgisini görmez.
         allows = {key: self.is_admin or bool(role and role[key]) for key in ROLE_PERMISSIONS}
         self.can_manage = allows["manage_settings"]

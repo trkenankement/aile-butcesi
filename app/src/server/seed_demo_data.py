@@ -80,8 +80,9 @@ HISTORY_MONTHS = 36
 FIRST = -(HISTORY_MONTHS - 1)
 # Deneme girişleri; giriş ekranında da yazar.
 DEMO_ADMIN_PASSWORD = "aile1234"
-DEMO_PINS = {"Elif": "1111", "Mert": "2222", "Deniz": "3333"}
-DEMO_HINT = f"Deneme ailesi. Yönetici şifresi {DEMO_ADMIN_PASSWORD}. PIN'ler: Elif 1111, Mert 2222, Deniz 3333."
+DEMO_PINS = {"Deniz": "3333"}
+DEMO_ADMINS = ("Elif", "Mert")
+DEMO_HINT = f"Deneme ailesi. Elif ve Mert yönetici, şifreleri {DEMO_ADMIN_PASSWORD}. Deniz'in PIN'i {DEMO_PINS['Deniz']}."
 
 # İkisi de "kaç yıl önce" sırasıyladır (bu yıl, geçen yıl, ...), takvim yılına göre değil: hangi gün kurulursa
 # kurulsun gelir ile giderin oranı aynı kalır, örnek hesaplar eksiye düşmez.
@@ -517,13 +518,14 @@ def seed_scenarios(seeder: Seeder) -> None:
 
 
 def seed_users(seeder: Seeder) -> None:
-    """Yönetici hesabı, üyelerin PIN'leri, paylaşım tercihleri ve onay bekleyen bir katılma isteği."""
+    """İki yönetici (eşler), üyenin PIN'i, paylaşım tercihleri ve onay bekleyen bir katılma isteği."""
     connection = seeder.connection
-    connection.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, 'Yönetici', ?)",
-                       (access.hash_password(DEMO_ADMIN_PASSWORD),))
+    for name in DEMO_ADMINS:
+        connection.execute("UPDATE members SET role_id = ? WHERE id = ?", (access.admin_role_id(connection), seeder.members[name]))
+        access.store_secret(connection, seeder.members[name], access.hash_password(DEMO_ADMIN_PASSWORD), password=True)
     for name, pin in DEMO_PINS.items():
-        connection.execute("UPDATE members SET pin_hash = ? WHERE id = ?", (access.hash_pin(pin), seeder.members[name]))
-    # Deniz kayıtlarını paylaşır; Elif ve Mert paylaşmaz (diğerleri yalnız kategori toplamlarını görür).
+        access.store_secret(connection, seeder.members[name], access.hash_pin(pin))
+    # Deniz kayıtlarını paylaşır; Elif ve Mert paylaşmaz (yönetici olmayanlar yalnız kategori toplamlarını görür).
     connection.execute("UPDATE members SET sharing = 1 WHERE id = ?", (seeder.members["Deniz"],))
     connection.execute("INSERT INTO join_requests (name, pin_hash) VALUES ('Nermin', ?)", (access.hash_pin("4444"),))
 

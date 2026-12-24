@@ -55,6 +55,9 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if resource == "transactions":
             ensure_year_open(connection, current["transaction_date"])
     access.check_write(connection, viewer, method, resource, current, payload)
+    secret = None
+    if resource == "members":
+        secret = check_admin_change(connection, viewer, method, current, payload)
 
     if resource == "transactions" and method != "DELETE":
         installments = payload.get("installments") if isinstance(payload, dict) else None
@@ -82,8 +85,10 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         ensure_year_open(connection, current["trade_date"])
         check_positions([dict(row) for row in connection.execute(
             "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))])
+    if resource == "roles" and current is not None and current["is_admin"]:
+        raise ApiError(409, "Yönetici rolü değiştirilemez ve silinemez")
     if method == "DELETE" and resource == "roles":
-        if item_id in (access.DEFAULT_ROLE_ID, access.JOIN_ROLE_ID):
+        if item_id == access.DEFAULT_ROLE_ID:
             raise ApiError(409, "Yeni üyelere verilen rol silinmez; adını ve izinlerini değiştirebilirsiniz")
         if connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]:
             raise ApiError(409, "Bu rol kullanılıyor; önce o üyelere başka bir rol verin")
@@ -142,6 +147,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             result["trade_id"] = trade_cursor.lastrowid
         if resource == "members":
             sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True)
+            set_admin_secret(connection, cursor.lastrowid, secret)
         if rules is not None:
             save_scenario_rules(connection, cursor.lastrowid, rules)
         if resource == "categories":
@@ -155,11 +161,46 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
                            isinstance(payload, dict) and "monthly_income_minor" in payload,
                            remove_income_from, was_active, bool(values["active"]))
+        set_admin_secret(connection, item_id, secret)
     if rules is not None:
         save_scenario_rules(connection, item_id, rules)
     if resource == "categories":
         save_rate(item_id)
     return 200, {"id": item_id}
+
+
+def check_admin_change(connection: sqlite3.Connection, viewer: access.Viewer | None, method: str,
+                       current: sqlite3.Row | None, payload: object) -> str | None:
+    """Yönetici rolü verme, alma ve yönetici şifresi belirleme kuralları. Belirlenecek şifrenin özetini döndürür."""
+    data = payload if isinstance(payload, dict) else {}
+    role_id = access.admin_role_id(connection)
+    was_admin = current is not None and current["role_id"] == role_id
+    active_admin = was_admin and bool(current["active"])
+    will_be_admin = method != "DELETE" and data.get("role_id", current["role_id"] if current else None) == role_id
+    stays_active = method != "DELETE" and data.get("active", True if current is None else bool(current["active"])) is not False
+    if active_admin and not (will_be_admin and stays_active) and access.admin_account(connection) is None \
+            and len(access.admin_members(connection)) == 1:
+        raise ApiError(409, access.LAST_ADMIN)
+    password = data.get("new_password")
+    granting = will_be_admin and not was_admin
+    if granting and not (access.has_admin(connection) and viewer is not None and viewer.sees_all):
+        raise ApiError(403, access.ADMIN_ONLY_GRANT)
+    if password in (None, ""):
+        if granting:
+            raise ApiError(400, "Yönetici rolü için bu kişiye en az 6 karakterlik bir şifre belirleyin")
+        return None
+    if not will_be_admin or viewer is None or not viewer.sees_all:
+        raise ApiError(400, "Şifre yalnız yönetici rolündeki üye için, bir yönetici tarafından belirlenir")
+    if current is not None and current["id"] == viewer.id:
+        raise ApiError(400, "Kendi şifrenizi Benim Sayfam'dan değiştirin")
+    return access.hash_password(password)
+
+
+def set_admin_secret(connection: sqlite3.Connection, member_id: int, secret: str | None) -> None:
+    if secret is None:
+        return
+    access.store_secret(connection, member_id, secret, password=True)
+    access.SESSIONS.drop_member(member_id)  # eski PIN'le açılmış oturumlar kapanır
 
 
 def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: access.Viewer | None) -> dict[str, object]:
@@ -180,8 +221,8 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
     items = payload.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 20:
         raise ApiError(400, "Dağıtılacak en az bir tutar girin")
-    # Yönetici hesabı aile üyesi değildir; kayıtlar ilk üyenin adına yazılır.
-    member = viewer.id if viewer is not None and not viewer.sees_all else access.first_member_id(connection)
+    # Aileden bağımsız yönetici hesabı üye değildir; kayıtlar ilk üyenin adına yazılır.
+    member = viewer.id if viewer is not None and not viewer.account else access.first_member_id(connection)
     ids = []
     for item in items:
         item = require_object(item)

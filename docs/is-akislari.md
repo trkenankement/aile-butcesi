@@ -14,11 +14,11 @@
 
 ## Kullanıcılar ve roller
 
-1. Yönetici hesabı bir kez kurulur.
-2. Yönetici üyeleri ekler ya da kişi giriş ekranından katılma isteği yollar.
-3. Yönetici her üyeye bir rol verir: rol, aile bütçesinin, kasanın ve yatırımların görülüp görülmeyeceğini ve ayarların değiştirilip değiştirilemeyeceğini belirler.
-4. Üye PIN'iyle girer; menüde yalnız rolünün açtığı sayfalar görünür.
-5. Üye kendi kayıtlarını ailesiyle paylaşıp paylaşmayacağını tek anahtarla seçer.
+1. Uygulamayı ilk açan kişi adını ve şifresini yazar; o adla aile üyesi olur ve "Yönetici" rolünü alır.
+2. Yönetici üyeleri ekler ya da kişi giriş ekranından katılma isteği yollar. Yeni üye "Üye" rolüyle başlar.
+3. Yönetici her üyeye bir rol verir: rol, aile bütçesinin, kasanın ve yatırımların görülüp görülmeyeceğini ve ayarların değiştirilip değiştirilemeyeceğini belirler. İsterse ikinci bir üyeye (örneğin eşine) şifre belirleyerek "Yönetici" rolünü verir.
+4. Yönetici şifresiyle, diğer üyeler PIN'iyle girer; menüde yalnız rolünün açtığı sayfalar görünür.
+5. Üye kendi kayıtlarını ailesiyle paylaşıp paylaşmayacağını tek anahtarla seçer; yöneticiler her durumda görür.
 
 ## Maaş ve ek gelir
 

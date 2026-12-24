@@ -20,7 +20,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result = {}
     today = clock.today().isoformat()
     for key, (table, _, usage_sql) in RESOURCES.items():
-        order = {"categories": "sort_order, id", "recurring": "active DESC, next_date, id",
+        order = {"roles": "is_admin DESC, id", "categories": "sort_order, id", "recurring": "active DESC, next_date, id",
                  "investment_trades": "trade_date DESC, id DESC", "assets": "active DESC, name",
                  "scenarios": "id", "goals": "active DESC, target_date IS NULL, target_date, id",
                  "goal_entries": "entry_date DESC, id DESC"}.get(table, "id")
@@ -33,8 +33,9 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
             if table == "members":
                 row["has_pin"] = row.pop("pin_hash") is not None
                 row["sharing"] = bool(row["sharing"])
+                row["has_password"] = bool(row["has_password"])
             if table == "roles":
-                row.update({key: bool(row[key]) for key in access.ROLE_PERMISSIONS})
+                row.update({key: bool(row[key]) for key in (*access.ROLE_PERMISSIONS, "is_admin")})
             if table == "categories":
                 row["is_family"] = bool(row["is_family"])
             if table == "accounts":
@@ -82,6 +83,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result["app_version"] = APP_VERSION
     result["viewer_id"] = viewer.id if viewer else None
     result["is_admin"] = viewer.is_admin if viewer else True
+    result["sees_all"] = viewer.sees_all if viewer else True
+    result["has_admin"] = access.has_admin(connection)
     result["can_manage"] = viewer.can_manage if viewer else True
     # Arayüz, görülemeyen sayfaları gizler; veriyi asıl sunucu süzer (filter_settings).
     result["permissions"] = {"budget": viewer.sees_budget if viewer else True, "kasa": viewer.sees_kasa if viewer else True,
@@ -100,19 +103,41 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
 
 
 def may_create_admin(connection: sqlite3.Connection, viewer: access.Viewer | None) -> bool:
-    """Yönetici hesabı bir kez kurulur. PIN kullanan eski kurulumda yalnız PIN'li ilk üye kurabilir;
+    """İlk yönetici bir kez kurulur. PIN kullanan eski kurulumda yalnız PIN'li ilk üye kurabilir;
     yoksa giriş ekranına gelen herkes yönetici olup başkasının kayıtlarını açabilirdi."""
-    if access.admin_account(connection) is not None:
+    if access.has_admin(connection):
         return False
     if not access.is_locked(connection):
         return True
     return viewer is not None and viewer.is_admin and access.has_pin(connection, viewer.id)
 
 
+def create_first_admin(connection: sqlite3.Connection, viewer: access.Viewer | None, payload: dict) -> int:
+    """Kurulumdaki ilk yönetici bir aile üyesidir: giriş yapmış olan, adı yazılan mevcut üye ya da yeni üye."""
+    if not may_create_admin(connection, viewer):
+        raise ApiError(403, "Yönetici zaten var" if access.has_admin(connection) else "İlk yöneticiyi PIN'i olan ilk üye kurabilir")
+    password_hash = access.hash_password(payload.get("password"))
+    if viewer is not None:
+        member_id = viewer.id
+    else:
+        name = clean_name(payload.get("name"), "Ad")
+        members = {turkish_fold(row["name"]): row for row in connection.execute("SELECT id, name, active FROM members")}
+        row = members.get(turkish_fold(name))
+        if row is None:
+            member_id = apply_write(connection, "POST", "members", None, {"name": name}, None)[1]["id"]
+        elif row["active"]:
+            member_id = row["id"]
+        else:
+            raise ApiError(409, "Bu adda pasif bir üye var; başka bir ad yazın")
+    connection.execute("UPDATE members SET role_id = ? WHERE id = ?", (access.admin_role_id(connection), member_id))
+    access.store_secret(connection, member_id, password_hash, password=True)
+    return member_id
+
+
 def create_join_request(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
     """Giriş ekranından "yeni kullanıcı": yönetici onaylayana kadar üye sayılmaz."""
     payload = require_object(payload)
-    if access.admin_account(connection) is None:
+    if not access.has_admin(connection):
         raise ApiError(409, "Önce yönetici hesabı kurulmalı")
     name = clean_name(payload.get("name"), "Ad")
     pin_hash = access.hash_pin(payload.get("pin"))
@@ -130,30 +155,35 @@ def approve_join_request(connection: sqlite3.Connection, request_id: int, viewer
     row = connection.execute("SELECT * FROM join_requests WHERE id = ?", (request_id,)).fetchone()
     if row is None:
         raise ApiError(404, "İstek bulunamadı")
-    role_id = access.JOIN_ROLE_ID if payload is None else require_object(payload).get("role_id", access.JOIN_ROLE_ID)
+    role_id = access.DEFAULT_ROLE_ID if payload is None else require_object(payload).get("role_id", access.DEFAULT_ROLE_ID)
+    if role_id == access.admin_role_id(connection):
+        raise ApiError(400, "Yönetici rolü üye eklendikten sonra verilir")
     _, body = apply_write(connection, "POST", "members", None, {"name": row["name"], "role_id": role_id}, viewer)
-    connection.execute("UPDATE members SET pin_hash = ? WHERE id = ?", (row["pin_hash"], body["id"]))
+    access.store_secret(connection, body["id"], row["pin_hash"])
     connection.execute("DELETE FROM join_requests WHERE id = ?", (request_id,))
     return {"id": body["id"]}
 
 
 def session_info(connection: sqlite3.Connection, viewer: access.Viewer | None) -> dict[str, object]:
     account = access.admin_account(connection)
+    admins = {row["id"] for row in access.admin_members(connection)}
     return {
         "locked": access.is_locked(connection),
         "member_id": viewer.id if viewer else None,
         "admin": {"name": account["name"]} if account else None,
+        "has_admin": access.has_admin(connection),
         "can_create_admin": may_create_admin(connection, viewer),
         "hint": os.environ.get("AILE_BUTCESI_DEMO_HINT", ""),
         "family": (connection.execute("SELECT name FROM household WHERE id = 1").fetchone() or ["Bizim Aile"])[0],
-        "members": [{"id": row["id"], "name": row["name"], "has_pin": row["pin_hash"] is not None}
-                    for row in connection.execute("SELECT id, name, pin_hash FROM members WHERE active = 1 ORDER BY id")],
+        "members": [{"id": row["id"], "name": row["name"], "has_pin": row["pin_hash"] is not None,
+                     "password": bool(row["has_password"]), "admin": row["id"] in admins}
+                    for row in connection.execute("SELECT id, name, pin_hash, has_password FROM members WHERE active = 1 ORDER BY id")],
     }
 
 
 def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: object) -> dict[str, object]:
     """Üyenin yalnız kendisinin değiştirebildiği ayarlar: paylaşım tercihi ve PIN."""
-    if viewer.sees_all:
+    if viewer.account:
         raise ApiError(400, "Yönetici hesabının paylaşım tercihi ve PIN'i yoktur")
     payload = require_object(payload)
     current = connection.execute("SELECT * FROM members WHERE id = ?", (viewer.id,)).fetchone()
@@ -162,12 +192,14 @@ def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: obje
         raise ApiError(400, "sharing alanı true/false olmalıdır")
     connection.execute("UPDATE members SET sharing = ? WHERE id = ?", (int(sharing), viewer.id))
     if "pin" in payload:
+        admin = access.is_admin_member(connection, viewer.id)
         if current["pin_hash"] is not None:
-            access.SESSIONS.require_pin(viewer.id, payload.get("current_pin"), current["pin_hash"])
-        if payload["pin"] is None and access.admin_account(connection) is not None:
-            raise ApiError(400, "PIN kaldırılamaz; unuttuysanız yönetici sıfırlayabilir")
-        stored = None if payload["pin"] is None else access.hash_pin(payload["pin"])
-        connection.execute("UPDATE members SET pin_hash = ? WHERE id = ?", (stored, viewer.id))
+            access.SESSIONS.require_pin(viewer.id, payload.get("current_pin"), current["pin_hash"],
+                                        "Şifre yanlış" if admin else "PIN yanlış")
+        if payload["pin"] is None and access.has_admin(connection):
+            raise ApiError(400, "Yönetici şifresi kaldırılamaz" if admin else "PIN kaldırılamaz; unuttuysanız yönetici sıfırlayabilir")
+        stored = None if payload["pin"] is None else access.hash_secret(payload["pin"], admin)
+        access.store_secret(connection, viewer.id, stored, password=admin)
     return {"id": viewer.id}
 
 

@@ -5,7 +5,7 @@
 let pageMemberId = null;
 
 function visibleMembers() {
-  return settings.members.filter((m) => m.active && (!viewerId() || m.id === viewerId() || (m.sharing && sees("budget"))))
+  return settings.members.filter((m) => m.active && (seesAll() || m.id === viewerId() || (m.sharing && sees("budget"))))
     .sort((a, b) => (b.id === viewerId()) - (a.id === viewerId()));
 }
 
@@ -92,8 +92,8 @@ function renderMe() {
   byId("me-goals-title").textContent = mine ? "Hedeflerim" : "Hedefleri";
   byId("me-spending-title").textContent = mine ? "Nereye harcadım" : "Nereye harcadı";
   byId("me-cards-title").textContent = mine ? "Kartlarım" : "Kartları";
-  byId("me-add-goal").hidden = !mine && !isAdminAccount();
-  byId("me-cards-link").hidden = !mine && !isAdminAccount();
+  byId("me-add-goal").hidden = !mine && !seesAll();
+  byId("me-cards-link").hidden = !mine && !seesAll();
 
   const month = selectedMonth;
   const monthly = transactionsForSelectedMonth();

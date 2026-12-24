@@ -82,14 +82,31 @@ TCMB_STATE: dict[str, object] = {"last_attempt": 0.0, "last_error": None, "last_
 TCMB_LOCK = threading.Lock()
 
 
+class PriceError(ValueError):
+    """Kullanıcıya gösterilecek kısa neden."""
+
+
+def read_within(response, limit: int) -> bytes:
+    """Yanıtı boyut ve toplam süre sınırıyla okur."""
+    until = time.monotonic() + READ_DEADLINE
+    parts, size = [], 0
+    while True:
+        part = response.read1(65536) if hasattr(response, "read1") else response.read(65536)
+        if not part:
+            return b"".join(parts)
+        parts.append(part)
+        size += len(part)
+        if size > limit:
+            raise PriceError("yanıt beklenenden büyük")
+        if time.monotonic() > until:
+            raise TimeoutError("yanıt çok uzun sürdü")
+
+
 def read_tcmb_xml() -> bytes:
     """today.xml dosyasını indirir (testlerde değiştirilir)."""
     request = urllib.request.Request(TCMB_URL, headers={"User-Agent": "aile-butcesi"})
     with urllib.request.urlopen(request, timeout=10) as response:
-        body = response.read(TCMB_MAX_BYTES + 1)
-    if len(body) > TCMB_MAX_BYTES:
-        raise ValueError("yanıt beklenenden büyük")
-    return body
+        return read_within(response, TCMB_MAX_BYTES)
 
 
 def parse_tcmb(body: bytes) -> tuple[str, dict[str, int]]:
@@ -147,7 +164,11 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
     try:
         try:
             rate_date, rates = parse_tcmb(read_tcmb_xml())
-        except Exception as error:  # ağ, HTTP, ayrıştırma: hepsi aynı kullanıcı mesajına iner
+        except urllib.error.HTTPError as error:
+            reason = source_problem("Merkez Bankası", error)
+            TCMB_STATE["last_error"] = reason
+            raise ApiError(502, f"{reason}. Kurları elle de girebilirsiniz.") from None
+        except Exception as error:  # bağlantı ve ayrıştırma aynı kullanıcı mesajına iner
             TCMB_STATE["last_error"] = f"Merkez Bankası kurları alınamadı ({type(error).__name__})"
             raise ApiError(502, "Merkez Bankası kurları alınamadı; internet bağlantısını kontrol edip yeniden deneyin. "
                                 "Kurları elle de girebilirsiniz.") from None
@@ -168,7 +189,8 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
             raise ApiError(503, "Kurlar alındı ama kaydedilemedi; birkaç saniye sonra yeniden deneyin.") from None
         TCMB_STATE["last_error"] = None
         TCMB_STATE["last_success"] = datetime.now().astimezone().isoformat(timespec="seconds")
-        return {"rate_date": rate_date, "rates": rates, "kept_manual": kept_manual, **tcmb_status()}
+        return {"rate_date": rate_date, "rates": rates, "kept_manual": kept_manual,
+                "missing": sorted({"USD", "EUR", "GBP"} - set(rates)), **tcmb_status()}
     finally:
         TCMB_STATE["running"] = False
 
@@ -218,18 +240,26 @@ PRICE_STATE: dict[str, object] = {"last_attempt": 0.0, "last_error": None, "last
 PRICE_LOCK = threading.Lock()
 
 
-class PriceError(ValueError):
-    """Kullanıcıya gösterilecek kısa neden."""
+# Bir kaynağın yanıtı en çok bu kadar sürer; damla damla gelen yanıt öteki fiyatları bekletmesin.
+READ_DEADLINE = 20
 
 
 def http_read(url: str, data: bytes | None = None, headers: dict[str, str] | None = None) -> bytes:
     """Bir fiyat kaynağını okur (testlerde değiştirilir)."""
     request = urllib.request.Request(url, data=data, headers={**CLIENT_HEADERS, **(headers or {})})
     with urllib.request.urlopen(request, timeout=10) as response:
-        body = response.read(PRICE_MAX_BYTES + 1)
-    if len(body) > PRICE_MAX_BYTES:
-        raise PriceError("yanıt beklenenden büyük")
-    return body
+        return read_within(response, PRICE_MAX_BYTES)
+
+
+def source_problem(label: str, error: Exception) -> str:
+    """Kaynak yanıt vermediğinde kullanıcıya gösterilecek neden: engel, kota, arıza ya da bağlantı."""
+    if isinstance(error, urllib.error.HTTPError):
+        if error.code == 429:
+            return f"{label} çok sık istek aldığını söylüyor; bir süre sonra yeniden deneyin"
+        if error.code >= 500:
+            return f"{label} şu anda arızalı (HTTP {error.code}); daha sonra yeniden deneyin"
+        return f"{label} isteği geri çevirdi (HTTP {error.code})"
+    return f"{label} kaynağına ulaşılamadı"
 
 
 def checked_price(value: object, day: date) -> tuple[str, int]:
@@ -293,7 +323,7 @@ def price_from_yahoo(code: str, currency: str) -> tuple[str, int]:
     except urllib.error.HTTPError as error:
         if error.code == 404:
             raise PriceError("Yahoo Finance'te bu sembol yok") from None
-        raise PriceError(f"Yahoo Finance isteği geri çevirdi (HTTP {error.code})") from None
+        raise
     chart = json_object(body).get("chart")
     results = chart.get("result") if isinstance(chart, dict) else None
     meta = results[0].get("meta") if isinstance(results, list) and results and isinstance(results[0], dict) else None
@@ -339,16 +369,16 @@ def check_price(payload: object) -> dict[str, object]:
         price_date, scaled = PRICE_READERS[source](code, currency)
     except PriceError as error:
         raise ApiError(502, str(error)) from None
-    except (OSError, http.client.HTTPException):
-        raise ApiError(502, f"{label} kaynağına ulaşılamadı") from None
+    except (OSError, http.client.HTTPException) as error:
+        raise ApiError(502, source_problem(label, error)) from None
     except Exception:
         raise ApiError(502, f"{label} yanıtı işlenemedi") from None
     return {"price_code": code, "price_date": price_date, "price_e10": scaled, "source": label}
 
 
-def fetch_prices(automatic: bool) -> dict[str, object]:
+def fetch_prices(automatic: bool, asset_id: int | None = None) -> dict[str, object]:
     """Fiyat kaynağı seçilmiş etkin varlıkların fiyatını alır. Bir varlıktaki hata diğerlerini durdurmaz;
-    aynı gün elle girilmiş fiyat korunur. Zamanlama ve kilit Merkez Bankası kurlarıyla aynı kurala uyar."""
+    aynı gün elle girilmiş fiyat korunur. asset_id verilirse yalnız yeni eklenen o varlık sorulur. Zamanlama ve kilit Merkez Bankası kurlarıyla aynı kurala uyar."""
     with PRICE_LOCK:
         if PRICE_STATE["running"]:
             if automatic:
@@ -357,32 +387,42 @@ def fetch_prices(automatic: bool) -> dict[str, object]:
         with database() as connection:
             household = connection.execute("SELECT auto_fx FROM household WHERE id = 1").fetchone()
             assets = [dict(row) for row in connection.execute(
-                "SELECT id, name, currency, price_source, price_code FROM assets WHERE active = 1 AND price_source <> 'elle' ORDER BY name")]
+                "SELECT id, name, currency, price_source, price_code FROM assets WHERE active = 1 AND price_source <> 'elle'"
+                " AND (:id IS NULL OR id = :id) ORDER BY name", {"id": asset_id})]
         if not assets:
-            PRICE_STATE.update(failed=[], last_error=None, all_failed=False)
+            if asset_id is None:
+                PRICE_STATE.update(failed=[], last_error=None, all_failed=False)
             return {"updated": [], "kept_manual": [], "failed": [], **prices_status()}
         if automatic:
             if household is not None and not household["auto_fx"]:
                 return {"skipped": "kapalı", **prices_status()}
             # Bir varlığın kodu yanlışsa diğerleri yüzünden sık deneme yapılmaz; yalnızca hiçbiri alınamadıysa 15 dakikada bir.
             interval = TCMB_RETRY_INTERVAL if PRICE_STATE["all_failed"] else TCMB_AUTO_INTERVAL
-            if time.time() - float(PRICE_STATE["last_attempt"]) < interval:
+            if asset_id is None and time.time() - float(PRICE_STATE["last_attempt"]) < interval:
                 return {"skipped": "yakın zamanda denendi", **prices_status()}
-        PRICE_STATE["last_attempt"] = time.time()
+        if asset_id is None:
+            PRICE_STATE["last_attempt"] = time.time()
         PRICE_STATE["running"] = True
     try:
         fetched, failed = [], []
+        silent: dict[str, int] = {}  # art arda iki kez yanıt vermeyen kaynağın öteki varlıkları bu turda beklenmez
         for asset in assets:
             label = PRICE_SOURCE_LABELS[asset["price_source"]]
             try:
                 if not asset["price_code"]:
                     raise PriceError("kaynaktaki kodu girilmemiş")
+                if silent.get(label, 0) >= 2:
+                    raise PriceError(f"{label} yanıt vermediği için sorulmadı")
                 price_date, scaled = PRICE_READERS[asset["price_source"]](asset["price_code"], asset["currency"])
                 fetched.append((asset, price_date, scaled))
+                silent[label] = 0
             except PriceError as error:
                 failed.append({"name": asset["name"], "error": str(error)})
-            except (OSError, http.client.HTTPException):  # ağ, zaman aşımı, yarım yanıt
-                failed.append({"name": asset["name"], "error": f"{label} kaynağına ulaşılamadı"})
+            except (OSError, http.client.HTTPException) as error:  # ağ, zaman aşımı, yarım yanıt
+                reason = source_problem(label, error)
+                if not isinstance(error, urllib.error.HTTPError) or error.code in (403, 429) or error.code >= 500:
+                    silent[label] = silent.get(label, 0) + 1
+                failed.append({"name": asset["name"], "error": reason})
             except Exception:
                 failed.append({"name": asset["name"], "error": f"{label} yanıtı işlenemedi"})
         updated, kept_manual = [], []
@@ -390,6 +430,10 @@ def fetch_prices(automatic: bool) -> dict[str, object]:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 for asset, price_date, scaled in fetched:
+                    # Alım sürerken silinen ya da kaynağı değişen varlık atlanır; ötekilerin fiyatı kaydedilir.
+                    if connection.execute("SELECT 1 FROM assets WHERE id = ? AND currency = ? AND price_source = ? AND price_code = ?",
+                                          (asset["id"], asset["currency"], asset["price_source"], asset["price_code"])).fetchone() is None:
+                        continue
                     cursor = connection.execute(
                         "INSERT INTO asset_prices (asset_id, price_date, price_minor, price_e10, source) VALUES (?, ?, ?, ?, ?)"
                         " ON CONFLICT (asset_id, price_date) DO UPDATE SET price_minor = excluded.price_minor,"
@@ -403,6 +447,8 @@ def fetch_prices(automatic: bool) -> dict[str, object]:
         except vault.AnyError:
             PRICE_STATE["last_error"] = "Fiyatlar kaydedilemedi (veritabanı meşgul)"
             raise ApiError(503, "Fiyatlar alındı ama kaydedilemedi; birkaç saniye sonra yeniden deneyin.") from None
+        if asset_id is not None:
+            return {"updated": updated, "kept_manual": kept_manual, "failed": failed, **prices_status()}
         PRICE_STATE["failed"] = failed
         PRICE_STATE["all_failed"] = bool(failed) and not fetched
         PRICE_STATE["last_error"] = (f"{len(failed)} varlığın fiyatı alınamadı: " + ", ".join(item["name"] for item in failed)) if failed else None

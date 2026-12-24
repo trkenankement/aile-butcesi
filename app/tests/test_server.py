@@ -49,7 +49,7 @@ class TransactionApiTests(unittest.TestCase):
             connection.executemany("INSERT INTO members (name, monthly_income_minor) VALUES (?, ?)", [("Elif", 4750000), ("Mert", 5300000)])
             connection.executemany("INSERT INTO accounts (name, kind) VALUES (?, ?)", [("Banka hesabı", "banka"), ("Elif vadesiz", "banka"), ("Ortak hesap", "ortak")])
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.RequestHandler)
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True)
         self.thread.start()
         self.port = self.httpd.server_address[1]
 
@@ -904,7 +904,9 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": fund["id"], "price_date": future, "price_minor": 1})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": future, "rate_micro": 1})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": usd["id"], "price_date": "2025-06-01", "price_minor": 100})[0], 200)
-        self.assertEqual(self.json_request("PUT", f"/api/assets/{usd['id']}", {"currency": "EUR"})[0], 409)
+        # Yalnız fiyatı olan varlığın para birimi düzeltilebilir; işlemi olanın düzeltilemez.
+        self.assertEqual(self.json_request("PUT", f"/api/assets/{fund['id']}", {"currency": "EUR"})[0], 409)
+        self.assertEqual(self.json_request("PUT", f"/api/assets/{usd['id']}", {"currency": "EUR"})[0], 200)
         # Kapalı yılda yatırım işlemi eklenemez, silinemez.
         self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
         self.assertEqual(self.json_request("DELETE", f"/api/trades/{buy['id']}")[0], 409)

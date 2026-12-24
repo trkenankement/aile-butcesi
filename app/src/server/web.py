@@ -11,7 +11,7 @@ import traceback
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import access
 import clock
@@ -847,9 +847,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not self.host_allowed() or not self.same_origin():
             return
         self.close_connection = True  # gövde kullanılmaz
-        automatic = urlparse(self.path).query == "auto=1"
+        query = parse_qs(urlparse(self.path).query)
+        automatic = query.get("auto") == ["1"]
+        asset = query.get("asset", [""])[0]
         try:
-            body = fetch_tcmb(automatic) if path == "/api/fx/tcmb" else fetch_prices(automatic)
+            body = fetch_tcmb(automatic) if path == "/api/fx/tcmb" else fetch_prices(automatic, int(asset) if asset.isdecimal() and len(asset) < 18 else None)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return

@@ -7,7 +7,7 @@ from datetime import date
 from unittest import mock
 
 import test_server
-from test_server import clock, db, fields
+from test_server import clock, db, market, source_now
 
 
 class ReviewCase(unittest.TestCase):
@@ -133,6 +133,107 @@ class MoneyReviewTests(ReviewCase):
         self.assertEqual(sum(share_out(10000005, [3000, 3000, 4000])), 10000005)
         self.assertEqual(sum(share_out(100, [3333, 3333, 3333])), 100)
         self.assertEqual(share_out(0, [5000]), [0])
+
+
+class InvestmentReviewTests(ReviewCase):
+    def asset(self, name: str = "Fon", **fields: object) -> int:
+        return self.add("assets", {"name": name, "asset_type": "fon", **fields})["id"]
+
+    def trade(self, asset: int, kind: str, day: str, expected: int = 201, **fields: object) -> dict:
+        return self.add("trades", {"asset_id": asset, "trade_type": kind, "trade_date": day, **fields}, expected)
+
+    def holding(self, asset: int) -> dict:
+        return next(row for row in self.json_request("GET", "/api/portfolio")[1]["assets"] if row["asset_id"] == asset)
+
+    def test_y01_unit_price_below_a_cent(self) -> None:
+        fund = self.asset()
+        # 1.000.000 adet × 0,034567 TL
+        trade = self.trade(fund, "buy", "2026-01-05", quantity_micro=10**12, price_e10=345_670_000)
+        self.assertEqual((self.holding(fund)["cost_minor"], self.holding(fund)["value_minor"]), (3456700, 3456700))
+        # Yalnız adet düzeltilince ayrıntılı fiyat korunur; kuruşla yazılınca o geçerlidir.
+        self.change(f"trades/{trade['id']}", {"quantity_micro": 2 * 10**12})
+        self.assertEqual(self.holding(fund)["cost_minor"], 6913400)
+        self.change(f"trades/{trade['id']}", {"price_minor": 4})
+        self.assertEqual(self.holding(fund)["cost_minor"], 8000000)
+        self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": fund, "price_date": "2026-02-01", "price_e10": 20_000_000})[0], 200)
+        self.assertEqual(self.holding(fund)["value_minor"], 400000)
+
+    def test_y03_future_trades_wait_for_their_day(self) -> None:
+        fund = self.asset()
+        self.trade(fund, "buy", "2026-01-05", quantity_micro=10_000_000, price_minor=10000)
+        self.trade(fund, "sell", "2090-01-05", quantity_micro=5_000_000, price_minor=10000)
+        self.assertEqual((self.holding(fund)["quantity_micro"], self.holding(fund)["trade_count"]), (10_000_000, 2))
+        self.trade(fund, "sell", "2090-01-06", 400, quantity_micro=6_000_000, price_minor=10000)
+
+    def test_y05_inactive_and_unused_assets(self) -> None:
+        fund = self.asset("THY")
+        self.json_request("POST", "/api/prices", {"asset_id": fund, "price_date": "2026-02-01", "price_minor": 100})
+        self.assertEqual(self.json_request("DELETE", f"/api/assets/{fund}")[1], {"deleted_id": fund})
+        fund = self.asset("THY")
+        self.trade(fund, "buy", "2026-01-05", quantity_micro=1_000_000, price_minor=100)
+        self.assertTrue(self.json_request("DELETE", f"/api/assets/{fund}")[1]["deactivated"])
+        self.assertIn("pasif", self.add("assets", {"name": "thy", "asset_type": "hisse"}, 409)["error"])
+
+    def test_y06_bonus_and_merge_change_only_quantity(self) -> None:
+        stock = self.asset("Hisse")
+        self.trade(stock, "bonus", "2026-01-01", 400, quantity_micro=1_000_000)
+        self.trade(stock, "buy", "2026-01-05", quantity_micro=100_000_000, price_minor=20000)
+        self.trade(stock, "bonus", "2026-02-05", quantity_micro=100_000_000)
+        row = self.holding(stock)
+        self.assertEqual((row["quantity_micro"], row["cost_minor"], row["value_minor"], row["price_minor"]), (200_000_000, 2000000, 2000000, 10000))
+        self.json_request("POST", "/api/prices", {"asset_id": stock, "price_date": "2026-02-01", "price_minor": 22000})
+        self.assertEqual(self.holding(stock)["value_minor"], 2200000)  # bölünmeden önceki fiyat orana göre düzeltilir
+        self.json_request("POST", "/api/prices", {"asset_id": stock, "price_date": "2026-02-06", "price_minor": 10500})
+        self.assertEqual(self.holding(stock)["value_minor"], 2100000)
+        self.trade(stock, "merge", "2026-03-01", 400, quantity_micro=200_000_000)
+        self.trade(stock, "merge", "2026-03-01", quantity_micro=180_000_000)
+        row = self.holding(stock)
+        self.assertEqual((row["quantity_micro"], row["value_minor"], row["unrealized_minor"]), (20_000_000, 2100000, 100000))
+        self.assertEqual(self.settings()["trades"][0]["cash_try_minor"], 0)
+
+    def test_y09_cash_currency_is_stale_only_by_its_rate(self) -> None:
+        dollar = self.asset("Kasadaki dolar", asset_type="doviz", currency="USD")
+        today = date.today().isoformat()
+        self.trade(dollar, "buy", "2026-01-05", quantity_micro=1000_000_000, price_minor=100, fx_rate_micro=40_000_000)
+        self.assertEqual((self.holding(dollar)["stale_price"], self.holding(dollar)["stale_fx"]), (False, True))
+        self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": today, "rate_micro": 42_000_000})
+        self.assertFalse(self.holding(dollar)["stale"])
+
+    def test_y10_y11_y12_price_round(self) -> None:
+        import urllib.error
+        first = self.asset("A fonu", price_source="tefas", price_code="AAA")
+        self.asset("B fonu", price_source="tefas", price_code="BBB")
+        day = source_now().date().isoformat()
+
+        def deleting(code: str, currency: str) -> tuple[str, int]:
+            if code == "BBB":  # alım sürerken başka biri A'yı siler
+                self.json_request("DELETE", f"/api/assets/{first}")
+            return day, 10**10
+
+        with mock.patch.dict(market.PRICE_READERS, {"tefas": deleting}):
+            result = market.fetch_prices(False)
+        self.assertEqual([row["name"] for row in result["updated"]], ["B fonu"])
+        self.asset("C fonu", price_source="tefas", price_code="CCC")
+        self.asset("D fonu", price_source="tefas", price_code="DDD")
+        calls = []
+
+        def busy(code: str, currency: str) -> tuple[str, int]:
+            calls.append(code)
+            raise urllib.error.HTTPError("https://ornek", 429, "", {}, None)
+
+        with mock.patch.dict(market.PRICE_READERS, {"tefas": busy}):
+            failed = market.fetch_prices(False)["failed"]
+        self.assertEqual((len(calls), len(failed)), (2, 3))
+        self.assertIn("çok sık istek", failed[1]["error"])
+
+    def test_y13_only_the_new_asset_is_asked(self) -> None:
+        self.asset("A fonu", price_source="tefas", price_code="AAA")
+        new = self.asset("B fonu", price_source="tefas", price_code="BBB")
+        asked = []
+        reader = lambda code, currency: (asked.append(code), (source_now().date().isoformat(), 10**10))[1]
+        with mock.patch.dict(market.PRICE_READERS, {"tefas": reader}):
+            self.assertEqual(self.json_request("POST", f"/api/prices/fetch?auto=1&asset={new}")[0], 200)
+        self.assertEqual(asked, ["BBB"])
 
 
 if __name__ == "__main__":

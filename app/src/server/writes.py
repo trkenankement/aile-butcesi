@@ -32,7 +32,8 @@ RESOURCES = {
     "recurring": ("recurring", validate_recurring,
                   "SELECT COUNT(*) FROM transactions WHERE recurring_id = :id"),
     "assets": ("assets", validate_asset,
-               "SELECT (SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id) + (SELECT COUNT(*) FROM asset_prices WHERE asset_id = :id)"),
+               # Yalnız fiyatı olan varlık kullanılmış sayılmaz; silinince fiyatları da gider.
+               "SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id"),
     "trades": ("investment_trades", validate_trade, "SELECT 0"),
     "scenarios": ("scenarios", validate_scenario, "SELECT 0"),
     "goals": ("goals", validate_goal, "SELECT COUNT(*) FROM goal_entries WHERE goal_id = :id"),

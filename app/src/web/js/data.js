@@ -285,7 +285,13 @@ byId("trade-type").addEventListener("change", applyTradeType);
 byId("trade-asset").addEventListener("change", applyTradeType);
 byId("price-kind").addEventListener("change", applyPriceKind);
 byId("price-asset").addEventListener("change", applyPriceKind);
-["trade-quantity", "trade-price", "trade-fee"].forEach((id) => byId(id).addEventListener("input", updateTradeSummary));
+["trade-quantity", "trade-price", "trade-fee", "trade-fx"].forEach((id) => byId(id).addEventListener("input", updateTradeSummary));
+byId("price-value").addEventListener("input", updatePriceSummary);
+byId("price-currency").addEventListener("change", updatePriceSummary);
+byId("assets-inactive").addEventListener("click", () => {
+  showInactiveAssets = !showInactiveAssets;
+  renderHoldings();
+});
 byId("invest-delete").addEventListener("click", async () => {
   const asset = (settings.assets || []).find((item) => item.id === investEditing.id);
   if (!asset || !window.confirm(`“${asset.name}” ${asset.used ? "pasifleştirilsin" : "silinsin"} mi? İşlemleri ve fiyatları korunur.`)) return;

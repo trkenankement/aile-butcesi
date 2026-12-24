@@ -406,6 +406,7 @@
         <section class="card">
           <div class="card-header"><h2 class="card-title">Varlıklar</h2><span class="card-meta">Fiyatlar TEFAS, Yahoo Finance ve CoinGecko'dan, kurlar Merkez Bankası'ndan; 7 günden eski fiyat işaretlenir</span></div>
           <div class="table-wrap"><table class="table table-vcenter assets-table"><thead><tr><th scope="col">Varlık</th><th scope="col">Hesap / sahip</th><th scope="col" class="align-right">Adet</th><th scope="col" class="align-right">Maliyet</th><th scope="col" class="align-right">Son değer</th><th scope="col" class="align-right">Fark</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="investment-rows"></tbody></table></div>
+          <div class="card-footer" id="assets-footer" hidden><button type="button" class="btn btn-link btn-sm" id="assets-inactive"></button></div>
         </section>
         <section class="card" id="invest-flow-card">
           <div class="card-header"><h2 class="card-title">Ay ay yatırım</h2><span class="card-meta">Bekleyen: ayrılıp henüz bir varlığa işlenmemiş para</span></div>
@@ -729,7 +730,7 @@
           <label class="checkbox-label" id="asset-active-field"><input id="asset-active" type="checkbox"> Etkin</label>
         </div>
         <div data-mode="trade">
-          <div class="form-row"><label>Varlık<select id="trade-asset" required></select></label><label>İşlem<select id="trade-type"><option value="buy">Alım</option><option value="sell">Satış</option><option value="dividend">Temettü / faiz</option><option value="fee">Masraf / saklama ücreti</option></select></label></div>
+          <div class="form-row"><label>Varlık<select id="trade-asset" required></select></label><label>İşlem<select id="trade-type"><option value="buy">Alım</option><option value="sell">Satış</option><option value="dividend">Temettü / faiz</option><option value="fee">Masraf / saklama ücreti</option><option value="bonus">Bedelsiz / bölünme (adet artar)</option><option value="merge">Birleştirme (adet azalır)</option></select></label></div>
           <div class="form-row"><label>Tarih<input id="trade-date" type="date" required></label><label id="trade-fx-field">Kur (1 birim = TL)<input id="trade-fx" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 32,50"></label></div>
           <div class="form-row" id="trade-qty-row"><label><span id="trade-quantity-label">Adet</span><input id="trade-quantity" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,5"></label><label id="trade-price-field">Birim fiyat<input id="trade-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 104,25"></label></div>
           <div class="form-row"><label id="trade-amount-field">Tutar<input id="trade-amount" type="text" inputmode="decimal" autocomplete="off"></label><label id="trade-fee-field">Masraf / komisyon<input id="trade-fee" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>
@@ -741,6 +742,7 @@
           <label id="price-asset-field">Varlık<select id="price-asset"></select></label>
           <label id="price-currency-field" hidden>Para birimi<select id="price-currency"><option>USD</option><option>EUR</option><option>GBP</option></select></label>
           <label><span id="price-value-label">Birim fiyat</span><input id="price-value" type="text" inputmode="decimal" autocomplete="off" required></label>
+          <p class="dialog-note" id="price-summary" aria-live="polite"></p>
         </div>
         <p class="notice danger" id="invest-error" hidden role="alert"></p>
       </div>

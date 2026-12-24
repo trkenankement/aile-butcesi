@@ -29,6 +29,12 @@ import web
 import seed_demo_data
 
 
+def source_now() -> datetime:
+    """Kur ve fiyat kaynağının "şimdi"si: sunucunun bugünü, Türkiye saatiyle öğle. Makine UTC'deyken gece yarısından
+    sonra iki ülkenin günü farklıdır; testler bu yüzden saate göre sonuç vermesin."""
+    return datetime.combine(date.today(), datetime.min.time().replace(hour=12), market.TURKEY_TZ)
+
+
 class TransactionApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -1192,7 +1198,7 @@ class TransactionApiTests(unittest.TestCase):
         status, account = self.json_request("POST", "/api/accounts", {"name": "Yatırım hesabı", "kind": "yatirim", "track_balance": True,
                                                                       "opening_balance_minor": 1_000_000, "opening_date": "2026-01-01"})
         self.assertEqual(status, 201, account)
-        day = datetime.now(market.TURKEY_TZ).date().isoformat()
+        day = date.today().isoformat()
         asset = {"name": "Fon", "asset_type": "fon", "account_id": account["id"]}
         # Alım geçersizse varlık da eklenmez.
         status, error = self.json_request("POST", "/api/assets", {**asset, "first_trade": {"trade_date": day, "quantity_micro": 0, "price_minor": 100}})
@@ -1266,7 +1272,7 @@ class TransactionApiTests(unittest.TestCase):
     def test_price_check_does_not_save(self) -> None:
         original = market.http_read
         self.addCleanup(setattr, market, "http_read", original)
-        epoch = int(datetime.now(market.TURKEY_TZ).timestamp())
+        epoch = int(source_now().timestamp())
 
         def reader(url, data=None, headers=None):
             if "ALTINS1.IS" in url:
@@ -1288,7 +1294,7 @@ class TransactionApiTests(unittest.TestCase):
         original = market.http_read
         self.addCleanup(setattr, market, "http_read", original)
         market.PRICE_STATE.update(last_attempt=0.0, last_error=None, last_success=None, failed=[], all_failed=False)
-        now = datetime.now(market.TURKEY_TZ)
+        now = source_now()
         today = now.date().isoformat()
         calls = []
         responses = {}
@@ -1303,9 +1309,11 @@ class TransactionApiTests(unittest.TestCase):
             raise OSError("ağ yok")
         market.http_read = reader
         epoch = int(now.timestamp())
-        responses["fonkod=AFT"] = json.dumps({"data": [
-            {"TARIH": str((epoch - 86400) * 1000), "FONKODU": "AFT", "FIYAT": 0.012001},
-            {"TARIH": str(epoch * 1000), "FONKODU": "AFT", "FIYAT": 0.012345}]}).encode()
+        yesterday = (now - timedelta(days=1)).date().isoformat()
+        responses['"fonKodu": "AFT"'] = json.dumps({"resultList": [
+            {"tarih": yesterday, "fonKodu": "AFT", "fiyat": 0.012001},
+            {"tarih": today, "fonKodu": "AFT", "fiyat": 0.012345},
+            {"tarih": "bozuk", "fonKodu": "AFT", "fiyat": 9.0}]}).encode()
         responses["THYAO.IS"] = json.dumps({"chart": {"result": [{"meta": {"currency": "TRY", "regularMarketPrice": 301.25,
                                                                            "regularMarketTime": epoch, "gmtoffset": 10800}}], "error": None}}).encode()
         responses["VUSA.L"] = json.dumps({"chart": {"result": [{"meta": {"currency": "GBp", "regularMarketPrice": 9000,
@@ -1352,7 +1360,8 @@ class TransactionApiTests(unittest.TestCase):
         self.assertIn("sembol yok", errors["Yok hisse"])
         self.assertIn("ulaşılamadı", errors["Ulaşılamayan"])
         self.assertFalse(any("Elle hisse" in url for url, _ in calls))
-        self.assertIn(b"bittarih=", next(data for url, data in calls if data))
+        sent = next(json.loads(data) for url, data in calls if data)
+        self.assertEqual(sent, {"fonKodu": "AFT", "dil": "TR", "periyod": 1})
         portfolio = self.json_request("GET", "/api/portfolio")[1]
         rows = {row["name"]: row for row in portfolio["assets"]}
         # 1000 adet × 0,012345 TL = 12,35 TL (kuruşa yuvarlanmış fiyatla 12,00 olurdu).
@@ -1377,10 +1386,9 @@ class TransactionApiTests(unittest.TestCase):
             body = self.json_request("POST", "/api/prices/fetch")[1]
             self.assertIn("Bitcoin", {item["name"] for item in body["failed"]}, bad)
         self.assertEqual({row["name"]: row for row in self.json_request("GET", "/api/portfolio")[1]["assets"]}["Bitcoin"]["price_e10"], 950_005_000_000_000)
-        # Emeklilik fonu YAT'ta yoksa EMK'da aranır; çok ucuz kripto 10 ondalıkla saklanır.
+        # Virgüllü fiyat yazısı da okunur; çok ucuz kripto 10 ondalıkla saklanır.
         responses.pop("ids=bitcoin")
-        responses["fontip=EMK&sfontur=&fonkod=AEA"] = json.dumps({"data": [{"TARIH": str(epoch * 1000), "FONKODU": "AEA", "FIYAT": 0.034567}]}).encode()
-        responses["fontip=YAT&sfontur=&fonkod=AEA"] = b'{"data": []}'
+        responses['"fonKodu": "AEA"'] = json.dumps({"resultList": [{"tarih": f"{now:%d.%m.%Y}", "fiyat": "0,034567"}]}).encode()
         responses["ids=pepe"] = json.dumps({"pepe": {"usd": 0.0000098765, "last_updated_at": epoch}}).encode()
         pension = make(name="Emeklilik fonu", asset_type="fon", price_source="tefas", price_code="AEA")[1]
         pepe = make(name="Pepe", asset_type="kripto", currency="USD", price_source="coingecko", price_code="pepe")[1]

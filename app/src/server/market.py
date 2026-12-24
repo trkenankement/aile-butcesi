@@ -14,7 +14,7 @@ import urllib.request
 import xml.etree.ElementTree as ElementTree
 from decimal import Decimal, InvalidOperation
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 from access import ApiError
 from config import APP_VERSION
@@ -191,7 +191,7 @@ PRICE_MAX_BYTES = 512 * 1024
 PRICE_MAX_AGE_DAYS = 14
 
 
-TEFAS_URL = os.environ.get("AILE_BUTCESI_TEFAS_URL", "https://www.tefas.gov.tr/api/DB/BindHistoryInfo")
+TEFAS_URL = os.environ.get("AILE_BUTCESI_TEFAS_URL", "https://www.tefas.gov.tr/api/funds/fonFiyatBilgiGetir")
 
 
 YAHOO_URL = os.environ.get("AILE_BUTCESI_YAHOO_URL", "https://query1.finance.yahoo.com/v8/finance/chart/{code}?range=5d&interval=1d")
@@ -257,29 +257,33 @@ def json_object(body: bytes) -> dict:
     return data
 
 
+def tefas_day(value: object) -> date:
+    """TEFAS tarihi "2026-12-24" biçiminde verir; "24.12.2026" da okunur."""
+    text = str(value)[:10]
+    return datetime.strptime(text, "%d.%m.%Y" if "." in text else "%Y-%m-%d").date()
+
+
 def price_from_tefas(code: str, currency: str) -> tuple[str, int]:
-    """Önce yatırım fonlarında (YAT), bulunamazsa emeklilik fonlarında (EMK) arar."""
-    today = datetime.now(TURKEY_TZ).date()
-    for fund_kind in ("YAT", "EMK"):
-        form = urlencode({"fontip": fund_kind, "sfontur": "", "fonkod": code, "fongrup": "", "fonturkod": "", "fonunvantip": "",
-                          "kurucukod": "", "bastarih": f"{today - timedelta(days=PRICE_MAX_AGE_DAYS):%d.%m.%Y}",
-                          "bittarih": f"{today:%d.%m.%Y}"}).encode()
-        body = http_read(TEFAS_URL.replace("{code}", quote(code, safe="")), form,
-                         {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"})
-        rows = json_object(body).get("data")
-        best = None
-        for row in rows if isinstance(rows, list) else []:
-            if not isinstance(row, dict) or str(row.get("FONKODU", code)).upper() != code:
-                continue
-            try:
-                day = datetime.fromtimestamp(int(row.get("TARIH")) / 1000, TURKEY_TZ).date()
-            except (TypeError, ValueError, OverflowError, OSError):
-                continue
-            if row.get("FIYAT") and (best is None or day > best[0]):
-                best = (day, row["FIYAT"])
-        if best is not None:
-            return checked_price(best[1], best[0])
-    raise PriceError("TEFAS'ta bu kodla son günlerde fiyat yok")
+    """Fonun son bir aylık fiyat listesinden en yenisini alır."""
+    body = http_read(TEFAS_URL.replace("{code}", quote(code, safe="")),
+                     json.dumps({"fonKodu": code, "dil": "TR", "periyod": 1}).encode(), {"Content-Type": "application/json"})
+    rows = json_object(body).get("resultList")
+    best = None
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or str(row.get("fonKodu") or code).upper() != code:
+            continue
+        try:
+            day = tefas_day(row.get("tarih"))
+        except ValueError:
+            continue
+        if row.get("fiyat") and (best is None or day > best[0]):
+            best = (day, row["fiyat"])
+    if best is None:
+        raise PriceError("TEFAS'ta bu kodla son günlerde fiyat yok")
+    price = best[1]
+    if isinstance(price, str) and "," in price:  # "1.234,567890" biçimi
+        price = price.replace(".", "").replace(",", ".")
+    return checked_price(price, best[0])
 
 
 def price_from_yahoo(code: str, currency: str) -> tuple[str, int]:

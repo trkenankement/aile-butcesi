@@ -1,0 +1,433 @@
+// Üye, hesap ve kategori düzenleme; yönetici işleri.
+
+// ---- Üye, hesap ve kategori düzenleme penceresi ----
+let settingsEditing = null;
+const SETTINGS_TITLES = {
+  members: ["Üye ekle", "Üyeyi düzenle"],
+  accounts: ["Hesap ekle", "Hesabı düzenle"],
+  categories: ["Kategori ekle", "Kategoriyi düzenle"],
+  recurring: ["Tekrar eden işlem", "Tekrar eden işlemi düzenle"],
+  goals: ["Hedef ekle", "Hedefi düzenle"]
+};
+
+function parseRate(raw) {
+  const text = String(raw).trim().replace("%", "").replace(",", ".");
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return NaN;
+  const value = Number(text);
+  return value <= 100 ? Math.round(value * 100) : NaN;
+}
+
+function openSettingsDialog(kind, row, defaults = {}) {
+  settingsEditing = { kind, id: row ? row.id : null };
+  const form = byId("settings-form");
+  form.reset();
+  form.querySelectorAll("[data-kind]").forEach((section) => {
+    const show = section.dataset.kind === kind;
+    section.hidden = !show;
+    section.querySelectorAll("input, select").forEach((field) => { field.disabled = !show; });
+  });
+  byId("settings-title").textContent = SETTINGS_TITLES[kind][row ? 1 : 0];
+  byId("settings-name").value = row ? (kind === "recurring" ? row.title : row.name) : "";
+  byId("settings-name").maxLength = kind === "recurring" ? 80 : 40;
+  byId("settings-active").checked = row ? Boolean(row.active) : true;
+  byId("settings-active-field").hidden = !row;
+  const remove = byId("settings-delete");
+  remove.hidden = !row || !row.active || (kind === "members" && !isAdmin());
+  remove.textContent = row && row.used ? "Pasifleştir" : "Sil";
+  if (kind === "members") {
+    byId("settings-active-field").hidden = !row || !isAdmin();
+    ["settings-income", "settings-income-from", "settings-kasa-expected"].forEach((id) => { byId(id).disabled = !canManage(); });
+    byId("settings-manage-field").hidden = !isAdmin();
+    byId("settings-can-manage").checked = row ? Boolean(row.can_manage) : true;
+    byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
+    byId("settings-income-from").value = row ? (settings.today || currentDateValue()).slice(0, 7) : "";
+    byId("settings-income-from-field").hidden = !row;
+    renderIncomeHistory(row);
+    byId("settings-kasa-expected").value = row && row.kasa_expected_minor ? formatSigned(row.kasa_expected_minor / 100) : "";
+    byId("settings-kasa-expected").setCustomValidity("");
+  }
+  if (kind === "accounts") {
+    const owner = byId("settings-owner");
+    owner.replaceChildren();
+    if (canManage()) owner.add(new Option("Ortak (kişiye ait değil)", ""));
+    settings.members.filter((m) => (m.active && (canManage() || m.id === viewerId())) || (row && m.id === row.owner_member_id))
+      .forEach((m) => owner.add(new Option(m.name, String(m.id))));
+    byId("settings-kind").value = row ? row.kind : defaults.kind || "banka";
+    byId("settings-is-kasa").checked = row ? Boolean(row.is_kasa) : byId("settings-kind").value === "ortak";
+    owner.value = row && row.owner_member_id ? String(row.owner_member_id) : canManage() ? "" : String(viewerId());
+    const saving = byId("settings-saving");
+    saving.replaceChildren(new Option("Yok", ""), ...savingCategories().map((c) => new Option(c.name, String(c.id))));
+    saving.value = String((row ? row.saving_category_id : defaults.saving) || "");
+    byId("settings-payment-day").value = row && row.payment_day ? String(row.payment_day) : "";
+    byId("settings-statement-day").value = row && row.statement_day ? String(row.statement_day) : "";
+    byId("settings-limit").value = row && row.credit_limit_minor !== null && row.credit_limit_minor !== undefined ? formatSigned(row.credit_limit_minor / 100) : "";
+    byId("settings-limit").setCustomValidity("");
+    byId("settings-track").checked = row ? Boolean(row.track_balance) : false;
+    byId("settings-opening").value = row && row.track_balance ? formatSigned(row.opening_balance_minor / 100) : "";
+    byId("settings-opening-date").value = row && row.opening_date ? row.opening_date : currentDateValue();
+    toggleBalanceFields();
+    togglePaymentDay();
+  }
+  if (kind === "recurring") {
+    byId("settings-amount").value = formatSigned(row.amount_minor / 100);
+    byId("settings-frequency").value = row.frequency;
+    byId("settings-next-date").value = row.next_date;
+    byId("settings-end-date").value = row.end_date || "";
+    byId("settings-recurring-what").textContent = `${TYPE_LABELS[row.transaction_type]}, ${recurringDescription(row).what}`;
+  }
+  if (kind === "goals") {
+    const member = byId("settings-goal-member");
+    member.replaceChildren();
+    if (canManage() || (row && !row.member_id)) member.add(new Option("Aile (ortak hedef)", ""));
+    settings.members.filter((m) => (m.active && controlsOwner(m.id)) || (row && m.id === row.member_id)).forEach((m) => member.add(new Option(m.name, String(m.id))));
+    member.value = row ? String(row.member_id || "") : String(defaults.member || (canManage() ? "" : viewerId()));
+    const account = byId("settings-goal-account");
+    account.replaceChildren(new Option("Ben elle gireceğim", ""));
+    settings.accounts.filter((a) => (a.active && a.track_balance && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer")) || (row && a.id === row.account_id)).forEach((a) => {
+      const taken = settings.goals.some((g) => g.active && g.account_id === a.id && (!row || g.id !== row.id));
+      const option = new Option(`${a.name} bakiyesi${taken ? " (başka hedefte)" : ""}`, String(a.id));
+      option.disabled = taken;
+      account.add(option);
+    });
+    account.value = row && row.account_id ? String(row.account_id) : "";
+    byId("settings-goal-target").value = row ? formatSigned(row.target_minor / 100) : "";
+    byId("settings-goal-target").setCustomValidity("");
+    byId("settings-goal-date").value = row && row.target_date ? row.target_date : "";
+  }
+  if (kind === "categories") {
+    const groups = [...new Set(settings.categories.map((c) => c.group_name))];
+    byId("settings-groups").replaceChildren(...groups.map((g) => new Option(g)));
+    byId("settings-group").value = row ? row.group_name : "";
+    byId("settings-behavior").value = row ? row.behavior : "expense";
+    const year = planYear();
+    const current = categories.find((c) => row && c.id === row.id);
+    byId("settings-rate").value = current ? formatRate(yearClosed(year) ? rateFor(current, year) : yearRate(current, year)) : "0";
+    byId("settings-rate").disabled = yearClosed(year);
+    byId("settings-rate-label").textContent = `${year} yılı oranı (%)`;
+    byId("settings-rate-note").textContent = yearClosed(year)
+      ? `${year} yılı kapatıldı; oranları değiştirmek için yılı yeniden açın.`
+      : `${year} yılından itibaren geçerli olur; önceki yıllar değişmez.`;
+    byId("settings-is-family").checked = Boolean(row && row.is_family);
+    toggleRate();
+  }
+  const dialog = byId("settings-dialog");
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+function closeSettingsDialog() {
+  const dialog = byId("settings-dialog");
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+  settingsEditing = null;
+}
+
+function formatSigned(value) {
+  return new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+}
+
+// Formlardaki seçimin altında ne anlama geldiğini yazan açıklamalar.
+const ACCOUNT_KIND_HELP = {
+  banka: "Maaşın yattığı, faturaların ödendiği banka hesabı.",
+  ortak: "Birden çok kişinin kullandığı hesap. Yeni ortak hesap aile kasası sayılır.",
+  kredi_karti: "Harcamalar kart borcunda birikir. Ekstreyi ödediğinizde bankadan karta \"Hesap transferi\" girin.",
+  nakit: "Cüzdandaki ya da evdeki nakit.",
+  birikim: "Vadeli ya da para biriktirilen hesap. Buraya aktarmak harcama sayılmaz.",
+  yatirim: "Aracı kurum hesabı. Fon, hisse ve altın alışları bu hesaptan düşülür."
+};
+const OWNER_HELP = {
+  shared: " Sahibi \"Ortak\" olan hesap ailenindir.",
+  member: " Sahibi olan hesabı yalnız o kişi (ve yönetici) değiştirir; onun sayfasında görünür."
+};
+const BEHAVIOR_HELP = {
+  expense: "Gelirin bir oranı bu kaleme aylık bütçe olur; girdiğiniz harcamalar bu bütçeden düşer.",
+  donation: "Harcama gibi bütçeden düşer; bağış ve zekât ayrı görünür.",
+  reserve: "Acil durum ve sağlık için kenara ayrılan pay. Harcama sayılmaz.",
+  investment_allocation: "Yatırıma ayrılan pay. Harcama sayılmaz.",
+  personal_goal: "Hedefler için ayrılan pay. Harcama sayılmaz.",
+  income: "Gelir girerken seçilen tür (maaş, kira geliri). Oranı yoktur."
+};
+const TRANSACTION_TYPE_HELP = {
+  expense: "Seçtiğiniz hesaptan ya da karttan çıkan para.",
+  income: "Hesaba giren para: maaş, kira, ek iş.",
+  transfer: "Paranın hesaplar arasında yer değiştirmesi: kart borcu ödemek, birikime ya da kasaya aktarmak. Harcama sayılmaz.",
+  refund: "Daha önceki bir harcamadan geri gelen para; o kategorinin harcamasını azaltır."
+};
+
+function describeAccountKind() {
+  byId("settings-kind-help").textContent = ACCOUNT_KIND_HELP[byId("settings-kind").value]
+    + OWNER_HELP[byId("settings-owner").value ? "member" : "shared"];
+}
+
+function toggleBalanceFields() {
+  byId("settings-balance-fields").hidden = !byId("settings-track").checked;
+  byId("settings-opening-help").hidden = !byId("settings-track").checked;
+}
+
+function togglePaymentDay() {
+  byId("settings-card-fields").hidden = byId("settings-kind").value !== "kredi_karti";
+  byId("settings-kasa-field").hidden = !canManage() || ["kredi_karti", "yatirim"].includes(byId("settings-kind").value);
+  byId("settings-saving-field").hidden = !canManage() || byId("settings-kind").value === "kredi_karti" || Boolean(byId("settings-owner").value);
+  describeAccountKind();
+}
+
+function toggleRate() {
+  const income = byId("settings-behavior").value === "income";
+  byId("settings-rate-field").hidden = income;
+  byId("settings-rate-note").hidden = income;
+  if (income) byId("settings-rate").value = "0";
+  byId("settings-family-field").hidden = !["expense", "donation"].includes(byId("settings-behavior").value);
+  byId("settings-behavior-help").textContent = BEHAVIOR_HELP[byId("settings-behavior").value] || "";
+}
+
+// ---- Yönetici: katılma istekleri, PIN sıfırlama, yönetici şifresi ----
+async function adminStep(action, done) {
+  try {
+    await action();
+    await refreshAfterSettingsChange();
+    showToast(done);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+function resetPin(member) {
+  if (!window.confirm(`${member.name} adlı üyenin PIN'i sıfırlansın mı? Üye ilk girişinde yeni PIN belirler.`)) return;
+  adminStep(() => sessionRequest("DELETE", `api/members/${member.id}/pin`), `${member.name} adlı üyenin PIN'i sıfırlandı.`);
+}
+
+function renderJoinRequests() {
+  const requests = settings.join_requests || [];
+  byId("join-card").hidden = !requests.length;
+  byId("join-rows").replaceChildren(...requests.map((request) => {
+    const item = document.createElement("li");
+    const who = document.createElement("div");
+    who.appendChild(makeElement("strong", "", request.name));
+    who.appendChild(makeElement("small", "card-muted", ` ${formatDate(request.created_at.slice(0, 10))} tarihinde istek gönderdi`));
+    const actions = makeElement("div", "card-actions");
+    actions.appendChild(actionButton("Onayla", `${request.name} isteğini onayla`,
+      () => adminStep(() => sessionRequest("POST", `api/join/${request.id}`), `${request.name} aileye eklendi. Gelirini ve hesaplarını girin.`), "btn btn-sm btn-primary"));
+    actions.appendChild(actionButton("Reddet", `${request.name} isteğini reddet`,
+      () => adminStep(() => sessionRequest("DELETE", `api/join/${request.id}`), "İstek reddedildi."), "btn btn-sm"));
+    item.append(who, actions);
+    return item;
+  }));
+}
+
+byId("trades-more").addEventListener("click", () => {
+  showAllTrades = !showAllTrades;
+  renderTrades();
+});
+byId("join-alert").addEventListener("click", () => showPage("members"));
+byId("admin-logout").addEventListener("click", () => leaveSession());
+byId("admin-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const password = byId("admin-edit-new").value;
+  if (password && password.length < 6) {
+    showToast("Yeni şifre en az 6 karakter olmalıdır.");
+    return;
+  }
+  adminStep(async () => {
+    await sessionRequest("PUT", "api/admin", { name: byId("admin-edit-name").value.trim(), current_password: byId("admin-edit-current").value, password });
+    byId("admin-edit-current").value = "";
+    byId("admin-edit-new").value = "";
+  }, "Yönetici hesabı kaydedildi.");
+});
+
+async function refreshAfterSettingsChange() {
+  await loadSettings();
+  await loadPortfolio();
+  await loadPersistedTransactions();
+  renderSummary();
+}
+
+async function sendSettings(method, kind, id, body) {
+  const response = await fetch(id ? `api/${kind}/${id}` : `api/${kind}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Kaydedilemedi.");
+  return result;
+}
+
+byId("settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!settingsEditing) return;
+  const { kind, id } = settingsEditing;
+  const body = { name: byId("settings-name").value.trim() };
+  if (id) body.active = byId("settings-active").checked;
+  if (kind === "members") {
+    const raw = byId("settings-income").value.trim();
+    const income = raw ? parseAmount(raw) : 0;
+    if (Number.isNaN(income)) {
+      byId("settings-income").setCustomValidity("Geliri 1.234,56 biçiminde girin.");
+      byId("settings-income").reportValidity();
+      return;
+    }
+    const newIncome = Math.round(income * 100);
+    const current = id ? settings.members.find((member) => member.id === id) : null;
+    if (!current || current.monthly_income_minor !== newIncome || byId("settings-income-from").value !== (settings.today || currentDateValue()).slice(0, 7)) {
+      body.monthly_income_minor = newIncome;
+      if (id && byId("settings-income-from").value) body.income_from = byId("settings-income-from").value;
+    }
+    const rawExpected = byId("settings-kasa-expected").value.trim();
+    const expected = rawExpected ? parseAmount(rawExpected) : 0;
+    if (Number.isNaN(expected)) {
+      byId("settings-kasa-expected").setCustomValidity("Tutarı 24.000 ya da 24.000,00 biçiminde girin.");
+      byId("settings-kasa-expected").reportValidity();
+      return;
+    }
+    body.kasa_expected_minor = expected ? Math.round(expected * 100) : null;
+    if (!byId("settings-manage-field").hidden) body.can_manage = byId("settings-can-manage").checked;
+  }
+  if (kind === "accounts") {
+    body.kind = byId("settings-kind").value;
+    body.owner_member_id = byId("settings-owner").value ? Number(byId("settings-owner").value) : null;
+    const isCard = body.kind === "kredi_karti";
+    body.payment_day = isCard && byId("settings-payment-day").value ? Number(byId("settings-payment-day").value) : null;
+    body.statement_day = isCard && byId("settings-statement-day").value ? Number(byId("settings-statement-day").value) : null;
+    const rawLimit = isCard ? byId("settings-limit").value.trim() : "";
+    const limit = rawLimit ? parseAmount(rawLimit) : null;
+    if (Number.isNaN(limit)) {
+      byId("settings-limit").setCustomValidity("Limiti 50.000 ya da 50.000,00 biçiminde girin.");
+      byId("settings-limit").reportValidity();
+      return;
+    }
+    body.credit_limit_minor = limit === null ? null : Math.round(limit * 100);
+    body.is_kasa = !byId("settings-kasa-field").hidden && byId("settings-is-kasa").checked;
+    body.saving_category_id = !byId("settings-saving-field").hidden && byId("settings-saving").value ? Number(byId("settings-saving").value) : null;
+    body.track_balance = byId("settings-track").checked;
+    if (body.track_balance) {
+      const raw = byId("settings-opening").value.trim();
+      const negative = /^[-−]/.test(raw);
+      const opening = raw ? parseAmount(raw.replace(/^[-−]\s*/, "")) : 0;
+      if (Number.isNaN(opening)) {
+        byId("settings-opening").setCustomValidity("Bakiyeyi 1.234,56 ya da kart borcu için -1.234,56 biçiminde girin.");
+        byId("settings-opening").reportValidity();
+        return;
+      }
+      body.opening_balance_minor = Math.round(opening * 100) * (negative ? -1 : 1);
+      body.opening_date = byId("settings-opening-date").value || currentDateValue();
+    }
+  }
+  if (kind === "recurring") {
+    body.title = body.name;
+    delete body.name;
+    const amount = parseAmount(byId("settings-amount").value);
+    if (!(amount > 0)) {
+      byId("settings-amount").setCustomValidity("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+      byId("settings-amount").reportValidity();
+      return;
+    }
+    body.amount_minor = Math.round(amount * 100);
+    body.frequency = byId("settings-frequency").value;
+    body.next_date = byId("settings-next-date").value;
+    body.end_date = byId("settings-end-date").value || null;
+  }
+  if (kind === "goals") {
+    const target = parseAmount(byId("settings-goal-target").value);
+    if (!(target > 0)) {
+      byId("settings-goal-target").setCustomValidity("Tutarı 60.000 ya da 60.000,00 biçiminde, sıfırdan büyük girin.");
+      byId("settings-goal-target").reportValidity();
+      return;
+    }
+    body.target_minor = Math.round(target * 100);
+    body.target_date = byId("settings-goal-date").value || null;
+    body.member_id = byId("settings-goal-member").value ? Number(byId("settings-goal-member").value) : null;
+    body.account_id = byId("settings-goal-account").value ? Number(byId("settings-goal-account").value) : null;
+  }
+  if (kind === "categories") {
+    body.group_name = byId("settings-group").value.trim();
+    body.behavior = byId("settings-behavior").value;
+    const rate = body.behavior === "income" ? 0 : parseRate(byId("settings-rate").value);
+    if (Number.isNaN(rate)) {
+      byId("settings-rate").setCustomValidity("Oranı 0-100 arasında girin, örn. 12 ya da 2,5.");
+      byId("settings-rate").reportValidity();
+      return;
+    }
+    if (!byId("settings-rate").disabled) {
+      body.rate_bp = rate;
+      body.year = planYear();
+    }
+    body.is_family = !byId("settings-family-field").hidden && byId("settings-is-family").checked;
+  }
+  try {
+    await sendSettings(id ? "PUT" : "POST", kind, id, body);
+    closeSettingsDialog();
+    await refreshAfterSettingsChange();
+    showToast(id ? "Değişiklik kaydedildi." : "Kayıt eklendi.");
+  } catch (error) {
+    showToast(`Kaydedilemedi: ${error.message}`);
+  }
+});
+
+byId("settings-delete").addEventListener("click", async () => {
+  if (!settingsEditing || !settingsEditing.id) return;
+  const { kind, id } = settingsEditing;
+  const name = byId("settings-name").value.trim();
+  if (!window.confirm(`“${name}” silinsin mi? Kullanılmışsa pasifleştirilir, geçmiş kayıtlar korunur.`)) return;
+  try {
+    const result = await sendSettings("DELETE", kind, id);
+    closeSettingsDialog();
+    await refreshAfterSettingsChange();
+    showToast(result.deactivated ? "Kayıtlarda kullanıldığı için pasifleştirildi; geçmiş korunuyor." : "Silindi.");
+  } catch (error) {
+    showToast(`İşlem yapılamadı: ${error.message}`);
+  }
+});
+
+byId("settings-cancel").addEventListener("click", closeSettingsDialog);
+byId("settings-close").addEventListener("click", closeSettingsDialog);
+byId("settings-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeSettingsDialog();
+});
+byId("me-add-goal").addEventListener("click", () => openSettingsDialog("goals", null, { member: currentMember()?.id }));
+byId("me-transactions").addEventListener("click", () => {
+  const member = currentMember();
+  if (member) showTransactions({ member: String(member.id) });
+});
+byId("add-goal").addEventListener("click", () => openSettingsDialog("goals", null));
+byId("goal-entry-cancel").addEventListener("click", closeGoalEntry);
+byId("goal-entry-close").addEventListener("click", closeGoalEntry);
+byId("goal-entry-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeGoalEntry();
+});
+byId("goal-entry-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!goalEntryFor) return;
+  const amount = parseAmount(byId("goal-entry-amount").value);
+  if (!(amount > 0)) {
+    byId("goal-entry-amount").setCustomValidity("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+    byId("goal-entry-amount").reportValidity();
+    return;
+  }
+  const direction = Number(byId("goal-entry-direction").value);
+  try {
+    await sendSettings("POST", "goal_entries", null, { goal_id: goalEntryFor.id, amount_minor: Math.round(amount * 100) * direction,
+      entry_date: byId("goal-entry-date").value, note: byId("goal-entry-note").value.trim() });
+    closeGoalEntry();
+    await refreshAfterSettingsChange();
+    showToast(direction > 0 ? "Birikim hedefe eklendi." : "Birikim hedeften düşüldü.");
+  } catch (error) {
+    showToast(`Kaydedilemedi: ${error.message}`);
+  }
+});
+byId("kasa-add-account").addEventListener("click", () => openSettingsDialog("accounts", null, { kind: "ortak" }));
+byId("settings-kind").addEventListener("change", () => {
+  togglePaymentDay();
+  if (settingsEditing && !settingsEditing.id) byId("settings-is-kasa").checked = byId("settings-kind").value === "ortak";
+});
+byId("settings-track").addEventListener("change", toggleBalanceFields);
+byId("settings-owner").addEventListener("change", togglePaymentDay);
+byId("open-distribute").addEventListener("click", openDistribute);
+byId("distribute-form").addEventListener("submit", submitDistribute);
+byId("distribute-close").addEventListener("click", closeDistribute);
+byId("distribute-cancel").addEventListener("click", closeDistribute);
+byId("distribute-source").addEventListener("change", () => { fillDistributeAccounts(); updateDistributeSummary(); });
+byId("distribute-rows").addEventListener("input", (event) => { event.target.setCustomValidity(""); updateDistributeSummary(); });
+byId("settings-behavior").addEventListener("change", toggleRate);
+["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));

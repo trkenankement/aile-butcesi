@@ -1,0 +1,112 @@
+// Aile ve Hesaplar listesi.
+
+function renderMembers() {
+  const list = byId("member-list");
+  list.replaceChildren();
+  if (!members.length) {
+    list.appendChild(makeElement("p", "body-copy", "Henüz üye yok. \"Üye ekle\" ile aile üyelerini ve düzenli aylık gelirlerini tanımlayın."));
+  }
+  members.forEach((member, index) => {
+    const card = makeElement("article", `member-card${member.active ? "" : " inactive-row"}`);
+    const heading = makeElement("div", "member-heading");
+    heading.appendChild(makeElement("span", `member-avatar${index % 2 ? " alt" : ""}`, member.name.slice(0, 1).toLocaleUpperCase("tr-TR")));
+    const identity = document.createElement("div");
+    identity.appendChild(makeElement("strong", "", member.name));
+    const notes = [member.active ? "Aile üyesi" : "Pasif üye"];
+    if (member.active && settings.admin && !member.has_pin) notes.push("PIN'ini ilk girişte belirler");
+    if (member.active && !member.can_manage) notes.push("aile ayarlarını değiştiremez");
+    identity.appendChild(makeElement("small", "", notes.join(", ")));
+    heading.appendChild(identity);
+    const income = makeElement("div", "member-income");
+    income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
+    income.appendChild(makeElement("strong", "", formatMoney(member.income)));
+    const thisMonth = (settings.today || currentDateValue()).slice(0, 7);
+    const upcoming = (settings.member_incomes || []).find((row) => row.member_id === member.id && row.effective_month > thisMonth);
+    if (upcoming) income.appendChild(makeElement("small", "", `${formatMonth(upcoming.effective_month)} itibarıyla ${formatMoney(upcoming.monthly_income_minor / 100)}`));
+    const owned = settings.accounts.filter((account) => account.owner_member_id === member.id && account.active);
+    const accounts = makeElement("div", "account-tags");
+    if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
+    owned.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
+    const actions = makeElement("div", "card-actions");
+    if (isAdminAccount() && member.active && member.has_pin) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
+    if (isAdmin() || member.id === viewerId()) actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
+    card.append(heading, income, accounts, actions);
+    list.appendChild(card);
+  });
+
+  renderJoinRequests();
+
+  const body = byId("account-rows");
+  body.replaceChildren();
+  if (!settings.accounts.length) {
+    const row = document.createElement("tr");
+    addCell(row, "Henüz hesap yok. \"Hesap ekle\" ile nakit, banka ve kart hesaplarını tanımlayın.", "empty-transactions").colSpan = 6;
+    body.appendChild(row);
+  }
+  const addAccountRow = (account) => {
+    const row = document.createElement("tr");
+    if (!account.active) row.classList.add("inactive-row");
+    const nameCell = addCell(row, account.name, "plan-category");
+    if (account.is_kasa) nameCell.appendChild(makeElement("span", "kind-tag", "Kasa"));
+    if (!account.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
+    addCell(row, ACCOUNT_KIND_LABELS[account.kind] || account.kind, "type-label");
+    const owner = members.find((member) => member.id === account.owner_member_id);
+    addCell(row, owner ? owner.name : "Ortak");
+    const days = [];
+    if (account.statement_day) days.push(`kesim ${account.statement_day}`);
+    if (account.payment_day) days.push(`son ödeme ${account.payment_day}`);
+    addCell(row, account.kind === "kredi_karti" && days.length ? days.join(", ") : "—");
+    const balance = balanceText(account);
+    addCell(row, balance.text, `align-right ${balance.className}`);
+    const actions = document.createElement("td");
+    if (editsOwner(account.owner_member_id)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    row.appendChild(actions);
+    body.appendChild(row);
+  };
+  // Hesaplar yan paneldeki gibi türe göre gruplanır; pasifler grubun sonunda, toplama girmez.
+  SIDE_GROUPS.forEach(([title, kinds]) => {
+    const rows = settings.accounts.filter((account) => kinds.includes(account.kind))
+      .sort((a, b) => Boolean(b.active) - Boolean(a.active));
+    if (!rows.length) return;
+    const head = makeElement("tr", "group-row");
+    const name = makeElement("th", "", title);
+    name.scope = "rowgroup";
+    head.appendChild(name);
+    for (let i = 0; i < 3; i += 1) head.appendChild(document.createElement("td"));  // dar ekranda sütunlarla birlikte gizlenir
+    const tracked = rows.filter((a) => a.active && !a.private && a.track_balance && typeof a.balance_minor === "number");
+    const total = tracked.reduce((sum, a) => sum + a.balance_minor, 0);
+    addCell(head, tracked.length ? formatMoneySigned(total / 100) : "", `align-right ${total < 0 ? "over-text" : ""}`);
+    head.appendChild(document.createElement("td"));
+    body.appendChild(head);
+    rows.forEach(addAccountRow);
+  });
+}
+
+// Bakiye metni: izlenmeyen hesapta rakam gösterilmez; kartta eksi bakiye borçtur.
+function balanceText(account) {
+  if (account.private) return { text: "Gizli", className: "type-label" };
+  if (!account.track_balance || account.balance_minor === null || account.balance_minor === undefined) {
+    return { text: "İzlenmiyor", className: "type-label" };
+  }
+  const value = account.balance_minor / 100;
+  if (account.kind === "kredi_karti" && value < 0) return { text: `Borç ${formatMoney(-value)}`, className: "amount-out over-text" };
+  return { text: formatMoneySigned(value), className: value < 0 ? "amount-out over-text" : value > 0 ? "amount-in" : "" };
+}
+
+const FREQUENCY_LABELS = { weekly: "Her hafta", monthly: "Her ay", yearly: "Her yıl" };
+const TYPE_LABELS = { income: "Gelir", expense: "Gider", transfer: "Transfer" };
+
+function recurringDescription(rule) {
+  const category = settings.categories.find((c) => c.id === rule.category_id);
+  const account = settings.accounts.find((a) => a.id === rule.account_id);
+  const target = settings.accounts.find((a) => a.id === rule.target_account_id);
+  const what = rule.transaction_type === "transfer" ? `${account ? account.name : "?"} → ${target ? target.name : "?"}` : `${category ? category.name : "?"}, ${account ? account.name : "?"}`;
+  const when = rule.frequency === "monthly" ? `Her ay ${rule.anchor_day}'inde` : FREQUENCY_LABELS[rule.frequency];
+  return { what, when };
+}
+
+function addDays(isoDate, days) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const value = new Date(Date.UTC(y, m - 1, d + days));
+  return value.toISOString().slice(0, 10);
+}

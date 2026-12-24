@@ -1,0 +1,697 @@
+"""HTTP istekleri: adres çözümleme, oturum çerezi, yanıtlar."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import sys
+import traceback
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlparse
+
+import access
+import clock
+import config
+from access import ApiError
+from backup import export_data, restore_from
+from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
+    WEB_ROOT)
+from db import backup_dir, backup_files, create_backup, database
+from family import (approve_join_request, create_join_request, load_settings, may_create_admin, save_household,
+    save_me, session_info)
+from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
+from investments import portfolio, upsert_fx, upsert_price
+from market import check_price, fetch_prices, fetch_tcmb
+from plan import close_year, reopen_year, report_csv, year_report, year_summary
+from writes import RESOURCES, apply_write, distribute_savings
+
+def guarded(handler):
+    """Beklenmeyen girdi ya da hata bağlantıyı yanıtsız koparmasın. Yarım yazma database() bağlamında geri alınır.
+    Günlüğe yalnız hatanın türü ve satırı yazılır; kayıt içeriği yazılmaz."""
+    def wrapper(self) -> None:
+        try:
+            handler(self)
+        except ConnectionError:
+            raise
+        except Exception as error:
+            last = traceback.extract_tb(error.__traceback__)[-1]
+            print(f"Beklenmeyen hata: {self.command} {urlparse(self.path).path}: "
+                  f"{type(error).__name__} ({Path(last.filename).name}:{last.lineno})", file=sys.stderr)
+            self.close_connection = True
+            wrong_shape = isinstance(error, (TypeError, OverflowError))
+            self.send_json(400 if wrong_shape else 500,
+                           {"error": "İstek beklenen biçimde değil" if wrong_shape else "İstek işlenemedi; kayıt değişmedi"})
+    return wrapper
+
+
+class RequestHandler(BaseHTTPRequestHandler):
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        if config.INGRESS_PROXY and self.client_address[0] != config.INGRESS_PROXY:
+            self.close_connection = True
+            self.send_error(403)
+            return False
+        return True
+
+    def session_cookie(self, token: str) -> str:
+        # Home Assistant altında çerez yalnız bu uygulamanın adresine gönderilsin.
+        prefix = self.headers.get("X-Ingress-Path") or "" if config.INGRESS_PROXY else ""
+        path = f"{prefix}/" if INGRESS_PATH_PATTERN.fullmatch(prefix) else "/"
+        return f"ab_oturum_{PORT}={token}; HttpOnly; SameSite=Strict; Path={path}"
+
+    def session_token(self) -> str | None:
+        try:
+            cookie = SimpleCookie(self.headers.get("Cookie") or "").get(f"ab_oturum_{PORT}")
+        except CookieError:
+            return None
+        return cookie.value if cookie else None
+
+    def current_viewer(self, connection: sqlite3.Connection) -> access.Viewer | None:
+        member = access.SESSIONS.member_for(self.session_token())
+        if member is None:
+            return None
+        if member == access.ADMIN_ID:
+            return access.Viewer(connection, member) if access.admin_account(connection) is not None else None
+        if connection.execute("SELECT 1 FROM members WHERE id = ? AND active = 1", (member,)).fetchone() is None:
+            return None
+        return access.Viewer(connection, member)
+
+    def require_manager(self, connection: sqlite3.Connection) -> access.Viewer | None:
+        viewer = self.current_viewer(connection)
+        if viewer is not None and not viewer.can_manage:
+            raise ApiError(403, access.NOT_ALLOWED)
+        return viewer
+
+    def authorized(self, path: str) -> bool:
+        """PIN kullanılıyorsa veri yolları oturum ister; yedek ve dışa aktarma yalnız yöneticiye açıktır."""
+        if not path.startswith("/api/") or path == "/api/session":
+            return True
+        with database() as connection:
+            viewer = self.current_viewer(connection)
+            locked = access.is_locked(connection)
+        if viewer is None and locked:
+            self.close_connection = True
+            self.send_json(401, {"error": "Önce giriş yapın", "login": True})
+            return False
+        if viewer is None:
+            return True
+        data_file = path in ("/api/export", "/api/restore") or path.startswith("/api/backups")
+        if data_file and not viewer.is_admin:
+            self.close_connection = True
+            self.send_json(403, {"error": "Yedek ve dışa aktarma yalnız yöneticiye açıktır"})
+            return False
+        # Verinin tamamını okuyan ya da değiştiren istekler: PIN kullanılıyorsa yöneticide de PIN olmalı.
+        if data_file and locked and path != "/api/backups" and not viewer.sees_all:
+            with database() as connection:
+                protected = access.has_pin(connection, viewer.id)
+            if not protected:
+                self.close_connection = True
+                self.send_json(403, {"error": access.ADMIN_NEEDS_PIN})
+                return False
+        return True
+
+    def session_action(self, method: str) -> None:
+        if not self.host_allowed() or (method != "GET" and not self.same_origin()):
+            return
+        if method == "DELETE":
+            access.SESSIONS.drop(self.session_token())
+            self.close_connection = True
+            self.send_json(200, {"member_id": None}, {"Set-Cookie": self.session_cookie("") + "; Max-Age=0"})
+            return
+        if method == "GET":
+            with database() as connection:
+                self.send_json(200, session_info(connection, self.current_viewer(connection)))
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            data = require_object(payload)
+            member_id = data.get("member_id")
+            if isinstance(member_id, bool) or not isinstance(member_id, int):
+                raise ApiError(400, "Üye bulunamadı")
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                account = access.admin_account(connection)
+                if member_id == access.ADMIN_ID:
+                    if account is None:
+                        raise ApiError(400, "Yönetici hesabı kurulmamış")
+                    access.SESSIONS.require_pin(member_id, data.get("password"), account["password_hash"], "Şifre yanlış")
+                else:
+                    row = connection.execute("SELECT id, pin_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
+                    if row is None:
+                        raise ApiError(400, "Üye bulunamadı")
+                    if row["pin_hash"] is not None:
+                        access.SESSIONS.require_pin(row["id"], data.get("pin"), row["pin_hash"])
+                    elif account is not None:
+                        # İlk giriş: üye kendi PIN'ini belirler.
+                        if data.get("new_pin") is None:
+                            raise ApiError(409, "Önce kendinize bir PIN belirleyin")
+                        connection.execute("UPDATE members SET pin_hash = ? WHERE id = ?", (access.hash_pin(data["new_pin"]), member_id))
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.start_session(200, member_id)
+
+    def start_session(self, status: int, member_id: int) -> None:
+        access.SESSIONS.drop(self.session_token())
+        cookie = self.session_cookie(access.SESSIONS.create(member_id))
+        self.send_json(status, {"member_id": member_id}, {"Set-Cookie": cookie})
+
+    def admin_action(self, method: str) -> None:
+        """Yönetici hesabını kurar (POST, bir kez) ya da adını ve şifresini değiştirir (PUT)."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            data = require_object(payload)
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                viewer = self.current_viewer(connection)
+                account = access.admin_account(connection)
+                if method == "POST":
+                    if not may_create_admin(connection, viewer):
+                        raise ApiError(403, "Yönetici hesabı zaten var" if account is not None
+                                       else "Yönetici hesabını PIN'i olan ilk üye kurabilir")
+                    connection.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, ?, ?)",
+                                       (clean_name(data.get("name") or "Yönetici", "Yönetici adı"),
+                                        access.hash_password(data.get("password"))))
+                else:
+                    if viewer is None or not viewer.sees_all:
+                        raise ApiError(403, "Yönetici hesabını yalnız yönetici değiştirebilir")
+                    access.SESSIONS.require_pin(access.ADMIN_ID, data.get("current_password"), account["password_hash"], "Şifre yanlış")
+                    connection.execute("UPDATE admin_account SET name = ?, password_hash = ? WHERE id = 1", (
+                        clean_name(data.get("name") or account["name"], "Yönetici adı"),
+                        access.hash_password(data["password"]) if data.get("password") else account["password_hash"]))
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        if method == "POST":
+            self.start_session(201, access.ADMIN_ID)
+            return
+        access.SESSIONS.drop_member(access.ADMIN_ID, keep=self.session_token())
+        self.send_json(200, {"member_id": access.ADMIN_ID})
+
+    def join_action(self, method: str, request_id: int | None) -> None:
+        """Katılma isteği: giriş yapmadan açılır (id yok); yönetici onaylar (POST) ya da reddeder (DELETE)."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = None
+        if request_id is None:
+            payload = self.read_json_body()
+            if payload is None:
+                return
+        else:
+            self.close_connection = True  # gövde kullanılmaz
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                if request_id is None:
+                    status, body = 201, create_join_request(connection, payload)
+                else:
+                    viewer = self.current_viewer(connection)
+                    if viewer is None or not viewer.is_admin:
+                        raise ApiError(403, "Katılma isteklerini yalnız yönetici onaylar")
+                    if method == "POST":
+                        status, body = 201, approve_join_request(connection, request_id, viewer)
+                    else:
+                        connection.execute("DELETE FROM join_requests WHERE id = ?", (request_id,))
+                        status, body = 200, {"deleted_id": request_id}
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        except sqlite3.IntegrityError:
+            self.send_json(409, {"error": "Bu adla bir üye zaten var"})
+            return
+        self.send_json(status, body)
+
+    def me_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                viewer = self.current_viewer(connection)
+                if viewer is None:
+                    raise ApiError(401, "Önce giriş yapın")
+                body = save_me(connection, viewer, payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        if "pin" in payload:
+            access.SESSIONS.drop_member(viewer.id, keep=self.session_token())
+        self.send_json(200, body)
+
+    def pin_reset(self, member_id: int) -> None:
+        """Yönetici, PIN'ini unutan üyenin PIN'ini kaldırır."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True
+        with database() as connection:
+            viewer = self.current_viewer(connection)
+            if viewer is None or not viewer.is_admin:
+                self.send_json(403, {"error": "PIN sıfırlamak yalnız yöneticiye açıktır"})
+                return
+            # PIN'siz yönetici hesabına herkes girebilir; o zaman başkasının PIN'i kaldırılamamalı.
+            if not viewer.sees_all and not access.has_pin(connection, viewer.id):
+                self.send_json(403, {"error": access.ADMIN_NEEDS_PIN})
+                return
+            changed = connection.execute("UPDATE members SET pin_hash = NULL WHERE id = ?", (member_id,)).rowcount
+        if not changed:
+            self.send_json(404, {"error": "Üye bulunamadı"})
+            return
+        access.SESSIONS.drop_member(member_id, keep=self.session_token())
+        self.send_json(200, {"id": member_id})
+
+    def send_json(self, status: int, payload: object, headers: dict[str, str] | None = None) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_download(self, body: bytes, content_type: str, filename: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def same_origin(self) -> bool:
+        """Başka bir siteden gelen form ya da betik isteklerini reddeder (tarayıcı Origin gönderir)."""
+        origin = self.headers.get("Origin")
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        hosts = {(self.headers.get("Host") or "").strip().lower()}
+        if config.INGRESS_PROXY:
+            hosts.add((self.headers.get("X-Forwarded-Host") or "").strip().lower())
+        if fetch_site in ("cross-site", "same-site") or (origin and urlparse(origin).netloc.lower() not in hosts):
+            self.close_connection = True
+            self.send_json(403, {"error": "Bu istek uygulamanın kendi sayfasından gelmedi"})
+            return False
+        return True
+
+    def host_allowed(self) -> bool:
+        if config.INGRESS_PROXY:  # adresi Home Assistant belirler; bağlantı zaten yalnız ara sunucudan gelir
+            return True
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host.startswith("["):
+            name = host.split("]", 1)[0] + "]"
+        else:
+            name = host.rsplit(":", 1)[0] if ":" in host else host
+        if name in ALLOWED_HOSTS:
+            return True
+        self.close_connection = True
+        self.send_json(421, {"error": "Bu adres üzerinden erişime izin verilmiyor"})
+        return False
+
+    def route(self) -> tuple[str, int | None] | None:
+        """/api/{kaynak} ya da /api/{kaynak}/{id} yolunu çözer; tanınmayan yolda 404 gönderir."""
+        parts = urlparse(self.path).path.strip("/").split("/")
+        action = parts.pop() if len(parts) == 4 and parts[1] == "recurring" and parts[3] in ("post", "skip") else None
+        if len(parts) not in (2, 3) or parts[0] != "api" or (parts[1] != "transactions" and parts[1] not in RESOURCES):
+            self.send_error(404)
+            return None
+        if len(parts) == 2:
+            return parts[1], None
+        if not parts[2].isdecimal() or int(parts[2]) <= 0:
+            self.send_json(400, {"error": "Kimlik pozitif tam sayı olmalıdır"})
+            return None
+        return (f"recurring/{action}" if action else parts[1]), int(parts[2])
+
+    def write(self, method: str) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        route = self.route()
+        if route is None:
+            return
+        resource, item_id = route
+        is_action = resource.startswith("recurring/")
+        if (method == "POST") != (item_id is None or is_action) or (is_action and method != "POST"):
+            self.send_json(405, {"error": "Bu yöntem bu adreste kullanılamaz"})
+            return
+        payload = None
+        if is_action and int(self.headers.get("Content-Length") or 0) == 0:
+            payload = {}
+        elif method != "DELETE":
+            payload = self.read_json_body()
+            if payload is None:
+                return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                status, body = apply_write(connection, method, resource, item_id, payload, self.current_viewer(connection))
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        except sqlite3.IntegrityError:
+            self.send_json(409, {"error": "Bu adla bir kayıt zaten var"})
+            return
+        self.send_json(status, body)
+
+    def read_json_body(self) -> object | None:
+        if self.headers.get_content_type() != "application/json":
+            self.close_connection = True
+            self.send_json(415, {"error": "Content-Type application/json olmalıdır"})
+            return None
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.close_connection = True
+            self.send_json(400, {"error": "Content-Length geçersiz"})
+            return None
+        if length <= 0:
+            self.send_json(400, {"error": "İstek gövdesi boş olamaz"})
+            return None
+        if length > MAX_REQUEST_BYTES:
+            self.close_connection = True
+            self.send_json(413, {"error": "İstek gövdesi izin verilen boyutu aşıyor"})
+            return None
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_json(400, {"error": "Geçersiz JSON"})
+            return None
+        if body is None:  # "null": yanıtsız kalmasın
+            self.send_json(400, {"error": "İstek gövdesi JSON nesnesi olmalıdır"})
+        return body
+
+    @guarded
+    def do_GET(self) -> None:
+        if not self.host_allowed():
+            return
+        path = urlparse(self.path).path
+        if path == "/api/session":
+            self.session_action("GET")
+            return
+        if not self.authorized(path):
+            return
+        if path == "/api/transactions":
+            with database() as connection:
+                rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date DESC, t.id DESC")]
+                viewer = self.current_viewer(connection)
+            if viewer is not None:
+                shown, totals, _ = access.hidden_totals(viewer, rows)
+                rows = shown + totals
+            self.send_json(200, rows)
+            return
+        if path == "/api/settings":
+            with database() as connection:
+                self.send_json(200, load_settings(connection, self.current_viewer(connection)))
+            return
+        year = self.year_route(path)
+        if year is not None:
+            with database() as connection:
+                self.send_json(200, year_summary(connection, year))
+            return
+        match = re.fullmatch(r"/api/reports/(\d{4})(\.csv)?", path)
+        if match:
+            report_year = int(match.group(1))
+            if not MIN_DATE.year <= report_year <= MAX_DATE.year:
+                self.send_json(400, {"error": "Yıl 2000-2100 aralığında olmalıdır"})
+                return
+            with database() as connection:
+                report = year_report(connection, report_year, self.current_viewer(connection))
+            if match.group(2):
+                self.send_download(report_csv(report), "text/csv; charset=utf-8", f"aile-butcesi-rapor-{report_year}.csv")
+            else:
+                self.send_json(200, report)
+            return
+        if path == "/api/portfolio":
+            with database() as connection:
+                self.send_json(200, portfolio(connection, clock.today().isoformat(), self.current_viewer(connection)))
+            return
+        if path == "/api/export":
+            with database() as connection:
+                data = export_data(connection)
+            body = json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8")
+            self.send_download(body, "application/json; charset=utf-8", f"aile-butcesi-{clock.today().isoformat()}.json")
+            return
+        if path == "/api/backups":
+            self.send_json(200, [
+                {"name": p.name, "size": p.stat().st_size, "manual": p.name.endswith("-elle.sqlite3")} for p in backup_files()
+            ])
+            return
+        if path.startswith("/api/backups/"):
+            name = path.rsplit("/", 1)[1]
+            target = backup_dir() / name
+            if not BACKUP_NAME.match(name) or not target.is_file():
+                self.send_json(404, {"error": "Yedek bulunamadı"})
+                return
+            self.send_download(target.read_bytes(), "application/vnd.sqlite3", name)
+            return
+
+        if path == "/":
+            path = "/index.html"
+        requested = (WEB_ROOT / path.lstrip("/")).resolve()
+        if WEB_ROOT.resolve() not in requested.parents or not requested.is_file():
+            self.send_error(404)
+            return
+
+        content_types = {
+            ".html": "text/html; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".woff2": "font/woff2",
+            ".txt": "text/plain; charset=utf-8",
+        }
+        body = requested.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_types.get(requested.suffix, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
+    @staticmethod
+    def year_route(path: str) -> int | None:
+        parts = path.strip("/").split("/")
+        if len(parts) == 4 and parts[:2] == ["api", "years"] and parts[3] == "close" and parts[2].isdecimal() and len(parts[2]) == 4:
+            year = int(parts[2])
+            return year if MIN_DATE.year <= year <= MAX_DATE.year else None
+        return None
+
+    def year_action(self, year: int, method: str) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True  # gövde kullanılmaz
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                self.require_manager(connection)
+                body = close_year(connection, year) if method == "POST" else reopen_year(connection, year)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
+
+    def market_action(self, path: str) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                if path == "/api/prices":
+                    access.check_price_write(self.current_viewer(connection), require_object(payload).get("asset_id"))
+                    body = upsert_price(connection, payload)
+                else:
+                    self.require_manager(connection)  # kur bütün ailenin değerlemesini değiştirir
+                    body = upsert_fx(connection, payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
+
+    @guarded
+    def do_POST(self) -> None:
+        path = urlparse(self.path).path
+        if path == "/api/session":
+            self.session_action("POST")
+            return
+        # Giriş yapmadan kullanılan iki adres: yönetici kurulumu ve katılma isteği.
+        if path == "/api/admin":
+            self.admin_action("POST")
+            return
+        if path == "/api/join":
+            self.join_action("POST", None)
+            return
+        if not self.authorized(path):
+            return
+        join = re.fullmatch(r"/api/join/([0-9]{1,9})", path)
+        if join:
+            self.join_action("POST", int(join.group(1)))
+            return
+        if path in ("/api/fx/tcmb", "/api/prices/fetch"):
+            self.tcmb_action(path)
+            return
+        if path in ("/api/prices", "/api/fx"):
+            self.market_action(path)
+            return
+        if path == "/api/prices/check":
+            self.price_check_action()
+            return
+        year = self.year_route(path)
+        if year is not None:
+            self.year_action(year, "POST")
+            return
+        if path in ("/api/backups", "/api/restore") or (path.startswith("/api/backups/") and path.endswith("/restore")):
+            self.data_action(path)
+            return
+        if path == "/api/kasa/distribute":
+            self.distribute_action()
+            return
+        self.write("POST")
+
+    def distribute_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                body = distribute_savings(connection, payload, self.require_manager(connection))
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(201, body)
+
+    def data_action(self, path: str) -> None:
+        """Yedek alma ve geri yükleme. Geri yüklemeden önce mevcut veri her zaman yedeklenir."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        query = urlparse(self.path).query
+        dry_run = query == "dry_run=1"
+        try:
+            if path == "/api/backups":
+                self.close_connection = True  # gövde kullanılmaz; bağlantı kapatılarak okunmadan bırakılır
+                self.send_json(201, {"name": create_backup("elle").name})
+                return
+            if path == "/api/restore":
+                content_type = self.headers.get_content_type()
+                kinds = {"application/json": "json", "application/vnd.sqlite3": "sqlite", "application/octet-stream": "sqlite"}
+                if content_type not in kinds:
+                    self.close_connection = True
+                    self.send_json(415, {"error": "Dosya .json ya da .sqlite3 olmalıdır"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    length = -1
+                if length <= 0 or length > MAX_RESTORE_BYTES:
+                    self.close_connection = True
+                    self.send_json(413 if length > 0 else 400, {"error": "Dosya boş ya da 50 MB'tan büyük"})
+                    return
+                body = self.rfile.read(length)
+                self.send_json(200, restore_from(kinds[content_type], body, dry_run))
+                return
+            name = path.split("/")[3]
+            target = backup_dir() / name
+            if not BACKUP_NAME.match(name) or not target.is_file():
+                self.send_json(404, {"error": "Yedek bulunamadı"})
+                return
+            self.send_json(200, restore_from("sqlite", target.read_bytes(), dry_run))
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+
+    def price_check_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            body = check_price(payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
+
+    def tcmb_action(self, path: str) -> None:
+        """Merkez Bankası kurlarını ya da varlık fiyatlarını kaynaklarından alır."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True  # gövde kullanılmaz
+        automatic = urlparse(self.path).query == "auto=1"
+        try:
+            body = fetch_tcmb(automatic) if path == "/api/fx/tcmb" else fetch_prices(automatic)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
+
+    def household_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                self.require_manager(connection)
+                body = save_household(connection, payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
+
+    @guarded
+    def do_PUT(self) -> None:
+        path = urlparse(self.path).path
+        if not self.authorized(path):
+            return
+        if path == "/api/me":
+            self.me_action()
+            return
+        if path == "/api/admin":
+            self.admin_action("PUT")
+            return
+        if path == "/api/household":
+            self.household_action()
+            return
+        self.write("PUT")
+
+    @guarded
+    def do_DELETE(self) -> None:
+        path = urlparse(self.path).path
+        if path == "/api/session":
+            self.session_action("DELETE")
+            return
+        if not self.authorized(path):
+            return
+        join = re.fullmatch(r"/api/join/([0-9]{1,9})", path)
+        if join:
+            self.join_action("DELETE", int(join.group(1)))
+            return
+        reset = re.fullmatch(r"/api/members/([0-9]{1,9})/pin", path)
+        if reset:
+            self.pin_reset(int(reset.group(1)))
+            return
+        year = self.year_route(path)
+        if year is not None:
+            self.year_action(year, "DELETE")
+            return
+        self.write("DELETE")
+
+    def log_message(self, format: str, *args: object) -> None:
+        # Yalnız yöntem, yol ve durum kodu yazılır; tutar ve açıklama loglanmaz.
+        print(f"{self.address_string()} - {format % args}")

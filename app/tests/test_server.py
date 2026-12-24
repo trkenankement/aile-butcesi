@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from unittest import mock
 from pathlib import Path
 from http.server import ThreadingHTTPServer
@@ -16,22 +17,30 @@ from http.server import ThreadingHTTPServer
 SERVER_DIR = Path(__file__).resolve().parents[1] / "src" / "server"
 sys.path.insert(0, str(SERVER_DIR))
 
+import access
+import balances
+import clock
+import config
+import db
+import fields
+import market
 import server
+import web
 import seed_demo_data
 
 
 class TransactionApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.original_data_dir = server.DATA_DIR
-        self.original_database_path = server.DATABASE_PATH
-        server.DATA_DIR = Path(self.temp_dir.name)
-        server.DATABASE_PATH = server.DATA_DIR / "test.sqlite3"
-        server.initialize_database()
-        with server.database() as connection:
+        self.original_data_dir = config.DATA_DIR
+        self.original_database_path = config.DATABASE_PATH
+        config.DATA_DIR = Path(self.temp_dir.name)
+        config.DATABASE_PATH = config.DATA_DIR / "test.sqlite3"
+        db.initialize_database()
+        with db.database() as connection:
             connection.executemany("INSERT INTO members (name, monthly_income_minor) VALUES (?, ?)", [("Elif", 4750000), ("Mert", 5300000)])
             connection.executemany("INSERT INTO accounts (name, kind) VALUES (?, ?)", [("Banka hesabı", "banka"), ("Elif vadesiz", "banka"), ("Ortak hesap", "ortak")])
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.RequestHandler)
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.RequestHandler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
         self.port = self.httpd.server_address[1]
@@ -40,8 +49,8 @@ class TransactionApiTests(unittest.TestCase):
         self.httpd.shutdown()
         self.httpd.server_close()
         self.thread.join()
-        server.DATA_DIR = self.original_data_dir
-        server.DATABASE_PATH = self.original_database_path
+        config.DATA_DIR = self.original_data_dir
+        config.DATABASE_PATH = self.original_database_path
         self.temp_dir.cleanup()
 
     def request(self, method: str, path: str, payload: object | None = None, headers: dict[str, str] | None = None):
@@ -110,7 +119,7 @@ class TransactionApiTests(unittest.TestCase):
         connection.request(
             "POST",
             "/api/transactions",
-            body=body + b" " * (server.MAX_REQUEST_BYTES + 1 - len(body)),
+            body=body + b" " * (config.MAX_REQUEST_BYTES + 1 - len(body)),
             headers={"Content-Type": "application/json"},
         )
         response = connection.getresponse()
@@ -158,25 +167,25 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
 
     def test_migrates_database_created_by_first_version(self) -> None:
-        old_path = server.DATA_DIR / "eski.sqlite3"
+        old_path = config.DATA_DIR / "eski.sqlite3"
         connection = sqlite3.connect(old_path)
-        connection.executescript((server.MIGRATIONS_DIR / "001_transactions.sql").read_text(encoding="utf-8"))
+        connection.executescript((config.MIGRATIONS_DIR / "001_transactions.sql").read_text(encoding="utf-8"))
         connection.execute(
             "INSERT INTO transactions (title, category, member_name, account_name, transaction_date, amount_minor, transaction_type) "
             "VALUES ('Eski', 'Mutfak', 'Elif', 'Nakit', '2026-12-01', 100, 'expense')"
         )
         connection.commit()
         connection.close()
-        server.DATABASE_PATH = old_path
-        server.initialize_database()
-        server.initialize_database()
+        config.DATABASE_PATH = old_path
+        db.initialize_database()
+        db.initialize_database()
         connection = sqlite3.connect(old_path)
         columns = {row[1] for row in connection.execute("PRAGMA table_info(transactions)")}
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.close()
         self.assertIn("target_account_name", columns)
-        self.assertEqual((version, count), (len(server.migration_files()), 1))
+        self.assertEqual((version, count), (len(db.migration_files()), 1))
         connection = sqlite3.connect(old_path)
         linked = connection.execute(
             "SELECT m.name, a.name, c.name FROM transactions t JOIN members m ON m.id = t.member_id "
@@ -272,12 +281,12 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(created["opening_date"], date.today().isoformat())
 
     def test_month_end_shift(self) -> None:
-        self.assertEqual(server.shift_date(date(2027, 1, 31), "monthly", 31), date(2027, 2, 28))
-        self.assertEqual(server.shift_date(date(2027, 2, 28), "monthly", 31), date(2027, 3, 31))
-        self.assertEqual(server.shift_date(date(2028, 1, 31), "monthly", 31), date(2028, 2, 29))
-        self.assertEqual(server.shift_date(date(2026, 12, 15), "monthly", 15), date(2027, 1, 15))
-        self.assertEqual(server.shift_date(date(2028, 2, 29), "yearly", 29), date(2029, 2, 28))
-        self.assertEqual(server.shift_date(date(2026, 12, 29), "weekly", 29), date(2027, 1, 5))
+        self.assertEqual(fields.shift_date(date(2027, 1, 31), "monthly", 31), date(2027, 2, 28))
+        self.assertEqual(fields.shift_date(date(2027, 2, 28), "monthly", 31), date(2027, 3, 31))
+        self.assertEqual(fields.shift_date(date(2028, 1, 31), "monthly", 31), date(2028, 2, 29))
+        self.assertEqual(fields.shift_date(date(2026, 12, 15), "monthly", 15), date(2027, 1, 15))
+        self.assertEqual(fields.shift_date(date(2028, 2, 29), "yearly", 29), date(2029, 2, 28))
+        self.assertEqual(fields.shift_date(date(2026, 12, 29), "weekly", 29), date(2027, 1, 5))
 
     def test_transaction_with_repeat_creates_rule_and_posting_advances(self) -> None:
         rent = self.valid_transaction(title="Kira", category="Kira ve Aidat", transaction_date="2026-10-31", amount_minor=2250000, repeat="monthly")
@@ -336,7 +345,7 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("attachment", headers["Content-Disposition"])
         data = json.loads(exported)
-        self.assertEqual((data["app"], data["format"], data["schema_version"]), ("aile-butcesi", 1, server.latest_version()))
+        self.assertEqual((data["app"], data["format"], data["schema_version"]), ("aile-butcesi", 1, db.latest_version()))
         self.assertEqual(len(data["tables"]["transactions"]), 27)
         self.assertEqual(len(data["tables"]["recurring"]), 1)
         before = self.json_request("GET", "/api/transactions")[1]
@@ -354,7 +363,7 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("GET", "/api/transactions")[1], before)
         self.assertNotIn("Geçici", [m["name"] for m in self.json_request("GET", "/api/settings")[1]["members"]])
         # Geri yüklemeden önceki hal yedekte duruyor.
-        with sqlite3.connect(server.backup_dir() / result["backup"]) as old:
+        with sqlite3.connect(db.backup_dir() / result["backup"]) as old:
             self.assertEqual(old.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], 26)
         # Geri yüklenen veriye yeni kayıt eklenebiliyor (kimlik sırası bozulmadı).
         self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction())[0], 201)
@@ -412,30 +421,30 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.raw("POST", "/api/backups/..%2Faile.sqlite3/restore")[0], 404)
         self.assertEqual(self.raw("GET", "/api/backups/aile-butcesi.sqlite3")[0], 404)
         self.assertEqual(self.json_request("GET", "/api/transactions")[1], before)
-        self.assertEqual(server.backup_files(), [], "reddedilen dosya yedek de üretmemeli")
+        self.assertEqual(db.backup_files(), [], "reddedilen dosya yedek de üretmemeli")
 
     def test_migration_takes_backup_first_and_prunes_automatic_only(self) -> None:
-        old_path = server.DATA_DIR / "eski.sqlite3"
+        old_path = config.DATA_DIR / "eski.sqlite3"
         with sqlite3.connect(old_path, isolation_level=None) as old:
-            server.apply_migrations(old, upto=4)
+            db.apply_migrations(old, upto=4)
             old.execute("INSERT INTO members (name) VALUES ('Elif')")
-        server.DATABASE_PATH = old_path
-        server.initialize_database()
-        names = [p.name for p in server.backup_files()]
+        config.DATABASE_PATH = old_path
+        db.initialize_database()
+        names = [p.name for p in db.backup_files()]
         self.assertEqual(len(names), 1)
         self.assertTrue(names[0].endswith("-goc-oncesi-v4.sqlite3"))
-        with sqlite3.connect(server.backup_dir() / names[0]) as backup:
+        with sqlite3.connect(db.backup_dir() / names[0]) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 4)
-        with server.database() as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], server.latest_version())
-        server.initialize_database()
-        self.assertEqual(len(server.backup_files()), 1, "güncel şemada tekrar yedek alınmaz")
-        server.create_backup("elle")
-        for _ in range(server.AUTO_BACKUP_KEEP + 3):
-            server.create_backup("gunluk")
-        files = server.backup_files()
+        with db.database() as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], db.latest_version())
+        db.initialize_database()
+        self.assertEqual(len(db.backup_files()), 1, "güncel şemada tekrar yedek alınmaz")
+        db.create_backup("elle")
+        for _ in range(config.AUTO_BACKUP_KEEP + 3):
+            db.create_backup("gunluk")
+        files = db.backup_files()
         self.assertEqual(sum(1 for p in files if p.name.endswith("-elle.sqlite3")), 1)
-        self.assertEqual(sum(1 for p in files if not p.name.endswith("-elle.sqlite3")), server.AUTO_BACKUP_KEEP)
+        self.assertEqual(sum(1 for p in files if not p.name.endswith("-elle.sqlite3")), config.AUTO_BACKUP_KEEP)
 
     def test_year_close_transfers_leftover_freezes_rates_and_locks_year(self) -> None:
         def add(kind: str, category: str, amount: int, day: str, title: str = "Kayıt") -> int:
@@ -552,7 +561,7 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(status, 403)
         status, _ = self.request("POST", "/api/transactions", self.valid_transaction(), {"Origin": f"http://127.0.0.1:{self.port}", "Sec-Fetch-Site": "same-origin"})
         self.assertEqual(status, 201)
-        self.assertEqual(server.backup_files(), [])
+        self.assertEqual(db.backup_files(), [])
 
     def test_member_income_history_by_month(self) -> None:
         this_month = date.today().strftime("%Y-%m")
@@ -642,7 +651,7 @@ class TransactionApiTests(unittest.TestCase):
 
     def test_goal_progress_from_entries_and_monthly_need(self) -> None:
         today = date.today()
-        target = server.day_of_month(today.year, today.month + 4, 15).isoformat()
+        target = balances.day_of_month(today.year, today.month + 4, 15).isoformat()
         status, goal = self.json_request("POST", "/api/goals", {"name": "Tatil", "target_minor": 100_000, "target_date": target})
         self.assertEqual(status, 201, goal)
         row = lambda: next(g for g in self.json_request("GET", "/api/settings")[1]["goals"] if g["id"] == goal["id"])
@@ -747,14 +756,14 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("PUT", f"/api/members/{elif_['id']}", {"remove_income_from": "2030-06"})[0], 404)
         # Pasifleştirme sonraki aydan 0 yazar; geri etkinleştirme bunu geri alır.
         this_month = date.today().strftime("%Y-%m")
-        following = server.next_month(this_month)
+        following = fields.next_month(this_month)
         self.json_request("PUT", f"/api/members/{elif_['id']}", {"active": False})
         self.assertEqual(history(), [("2000-01", 4750000), (following, 0)])
         self.json_request("PUT", f"/api/members/{elif_['id']}", {"active": True})
         self.assertNotIn((following, 0), history())
         self.assertEqual(next(m for m in self.json_request("GET", "/api/settings")[1]["members"] if m["id"] == elif_["id"])["monthly_income_minor"], 4750000)
-        self.assertEqual(server.next_month("2026-12"), "2027-01")
-        self.assertEqual(server.next_month("2026-03"), "2026-04")
+        self.assertEqual(fields.next_month("2026-12"), "2027-01")
+        self.assertEqual(fields.next_month("2026-03"), "2026-04")
         # Geri yüklenen dosyada gelir geçmişi boşsa üyelerin gelirinden başlatılır.
         data = json.loads(self.request("GET", "/api/export")[1])
         data["tables"]["member_incomes"] = []
@@ -853,9 +862,9 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("POST", "/api/trades", {"asset_id": fund["id"], "trade_type": "fee", "trade_date": "2026-01-01", "amount_minor": 1})[0], 400)
         trades = self.json_request("GET", "/api/settings")[1]["trades"]
         self.assertEqual(trades[0]["cash_try_minor"], -1000)
-        self.assertEqual(server.div_round(5, 10), 1)
-        self.assertEqual(server.div_round(-5, 10), -1)
-        self.assertEqual(server.div_round(4, 10), 0)
+        self.assertEqual(fields.div_round(5, 10), 1)
+        self.assertEqual(fields.div_round(-5, 10), -1)
+        self.assertEqual(fields.div_round(4, 10), 0)
 
     def test_scenarios_rules_and_validation(self) -> None:
         settings = self.json_request("GET", "/api/settings")[1]
@@ -900,7 +909,7 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("PUT", f"/api/scenarios/{created['id']}", {"note": 5})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/scenarios", {"name": "İŞSİZLİK"})[0], 409)
         self.assertIn("deleted_id", self.json_request("DELETE", f"/api/scenarios/{created['id']}")[1])
-        with server.database() as connection:
+        with db.database() as connection:
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM scenario_rules WHERE scenario_id = ?", (created["id"],)).fetchone()[0], 0)
 
     def test_split_transactions(self) -> None:
@@ -1079,7 +1088,7 @@ class TransactionApiTests(unittest.TestCase):
     def test_app_version_matches_changelog(self) -> None:
         changelog = (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
         newest = re.search(r"^## (\d+\.\d+\.\d+)", changelog, re.MULTILINE).group(1)
-        self.assertEqual(server.APP_VERSION, newest)
+        self.assertEqual(config.APP_VERSION, newest)
         self.assertEqual(self.json_request("GET", "/api/settings")[1]["app_version"], newest)
         self.assertEqual(json.loads(self.request("GET", "/api/export")[1])["app_version"], newest)
 
@@ -1093,11 +1102,11 @@ class TransactionApiTests(unittest.TestCase):
 </Tarih_Date>""".encode("utf-8")
 
     def test_tcmb_rates(self) -> None:
-        original = server.read_tcmb_xml
-        self.addCleanup(setattr, server, "read_tcmb_xml", original)
-        server.TCMB_STATE.update(last_attempt=0.0, last_error=None, last_success=None)
+        original = market.read_tcmb_xml
+        self.addCleanup(setattr, market, "read_tcmb_xml", original)
+        market.TCMB_STATE.update(last_attempt=0.0, last_error=None, last_success=None)
         day = date.today()
-        server.read_tcmb_xml = lambda: self.tcmb_xml(day)
+        market.read_tcmb_xml = lambda: self.tcmb_xml(day)
         status, body = self.json_request("POST", "/api/fx/tcmb")
         self.assertEqual(status, 200, body)
         self.assertEqual(body["rates"], {"USD": 34_123_400, "EUR": 36_501_200, "GBP": 43_100_000})
@@ -1106,19 +1115,19 @@ class TransactionApiTests(unittest.TestCase):
         # Kendiliğinden çağrı 3 saat içinde tekrar denemez; elle girilen aynı günün kuru korunur.
         self.assertEqual(self.json_request("POST", "/api/fx/tcmb?auto=1")[1]["skipped"], "yakın zamanda denendi")
         self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": day.isoformat(), "rate_micro": 35_000_000})[0], 200)
-        server.read_tcmb_xml = lambda: self.tcmb_xml(day, usd="40.0")
+        market.read_tcmb_xml = lambda: self.tcmb_xml(day, usd="40.0")
         self.assertEqual(self.json_request("POST", "/api/fx/tcmb")[0], 200)
         latest = self.json_request("GET", "/api/portfolio")[1]["fx_latest"]
         self.assertEqual((latest["USD"]["rate_micro"], latest["USD"]["source"]), (35_000_000, "elle"))
         self.assertEqual(self.json_request("POST", "/api/fx/tcmb")[1]["kept_manual"], ["USD"])
         # Kapatılınca kendiliğinden alınmaz; elle düğmeyle yine alınır.
-        server.TCMB_STATE["last_attempt"] = 0.0
+        market.TCMB_STATE["last_attempt"] = 0.0
         self.assertEqual(self.json_request("PUT", "/api/household", {"auto_fx": False})[0], 200)
         self.assertEqual(self.json_request("POST", "/api/fx/tcmb?auto=1")[1]["skipped"], "kapalı")
         self.assertFalse(self.json_request("GET", "/api/settings")[1]["household"]["auto_fx"])
         self.assertEqual(self.json_request("PUT", "/api/household", {"auto_fx": "evet"})[0], 400)
         # Birim 10 olan kur birime bölünür; bozuk, eski tarihli ya da ulaşılamayan dosya 502 döner ve veri değişmez.
-        server.read_tcmb_xml = lambda: self.tcmb_xml(day, unit_eur="10")
+        market.read_tcmb_xml = lambda: self.tcmb_xml(day, unit_eur="10")
         self.assertEqual(self.json_request("POST", "/api/fx/tcmb")[1]["rates"]["EUR"], 3_650_120)
         def offline():
             raise OSError("ağ yok")
@@ -1129,7 +1138,7 @@ class TransactionApiTests(unittest.TestCase):
         for reader in (lambda: b"<html>bakim</html>", lambda: b"not xml", partial, lambda: doctype,
                        lambda: self.tcmb_xml(day, usd="NaN").replace(b"36.5012", b"Infinity").replace(b"43.1", b"-1"), lambda: self.tcmb_xml(day - timedelta(days=30)), offline,
                        lambda: self.tcmb_xml(day + timedelta(days=2))):
-            server.read_tcmb_xml = reader
+            market.read_tcmb_xml = reader
             status, body = self.json_request("POST", "/api/fx/tcmb")
             self.assertEqual(status, 502, body)
         portfolio = self.json_request("GET", "/api/portfolio")[1]
@@ -1142,7 +1151,7 @@ class TransactionApiTests(unittest.TestCase):
         status, account = self.json_request("POST", "/api/accounts", {"name": "Yatırım hesabı", "kind": "yatirim", "track_balance": True,
                                                                       "opening_balance_minor": 1_000_000, "opening_date": "2026-01-01"})
         self.assertEqual(status, 201, account)
-        day = datetime.now(server.TURKEY_TZ).date().isoformat()
+        day = datetime.now(market.TURKEY_TZ).date().isoformat()
         asset = {"name": "Fon", "asset_type": "fon", "account_id": account["id"]}
         # Alım geçersizse varlık da eklenmez.
         status, error = self.json_request("POST", "/api/assets", {**asset, "first_trade": {"trade_date": day, "quantity_micro": 0, "price_minor": 100}})
@@ -1211,19 +1220,19 @@ class TransactionApiTests(unittest.TestCase):
 
     def test_price_request_can_be_sent(self) -> None:
         # Gerçek http_read ile istek gider; başlıklarda gönderilemeyen bir harf olsa burada düşer.
-        self.assertTrue(server.http_read(f"http://127.0.0.1:{self.port}/api/settings"))
+        self.assertTrue(market.http_read(f"http://127.0.0.1:{self.port}/api/settings"))
 
     def test_price_check_does_not_save(self) -> None:
-        original = server.http_read
-        self.addCleanup(setattr, server, "http_read", original)
-        epoch = int(datetime.now(server.TURKEY_TZ).timestamp())
+        original = market.http_read
+        self.addCleanup(setattr, market, "http_read", original)
+        epoch = int(datetime.now(market.TURKEY_TZ).timestamp())
 
         def reader(url, data=None, headers=None):
             if "ALTINS1.IS" in url:
                 return json.dumps({"chart": {"result": [{"meta": {"currency": "TRY", "regularMarketPrice": 68.04,
                                                                   "regularMarketTime": epoch, "gmtoffset": 10800}}]}}).encode()
             raise OSError("ağ yok")
-        server.http_read = reader
+        market.http_read = reader
         check = lambda **kw: self.json_request("POST", "/api/prices/check", kw)
         status, found = check(price_source="yahoo", price_code="altins1.is", currency="TRY")
         self.assertEqual((status, found["price_code"], found["price_e10"]), (200, "ALTINS1.IS", 680_400_000_000), found)
@@ -1235,10 +1244,10 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(status, 403)
 
     def test_price_sources(self) -> None:
-        original = server.http_read
-        self.addCleanup(setattr, server, "http_read", original)
-        server.PRICE_STATE.update(last_attempt=0.0, last_error=None, last_success=None, failed=[], all_failed=False)
-        now = datetime.now(server.TURKEY_TZ)
+        original = market.http_read
+        self.addCleanup(setattr, market, "http_read", original)
+        market.PRICE_STATE.update(last_attempt=0.0, last_error=None, last_success=None, failed=[], all_failed=False)
+        now = datetime.now(market.TURKEY_TZ)
         today = now.date().isoformat()
         calls = []
         responses = {}
@@ -1251,7 +1260,7 @@ class TransactionApiTests(unittest.TestCase):
                         raise value
                     return value
             raise OSError("ağ yok")
-        server.http_read = reader
+        market.http_read = reader
         epoch = int(now.timestamp())
         responses["fonkod=AFT"] = json.dumps({"data": [
             {"TARIH": str((epoch - 86400) * 1000), "FONKODU": "AFT", "FIYAT": 0.012001},
@@ -1262,7 +1271,7 @@ class TransactionApiTests(unittest.TestCase):
                                                                          "regularMarketTime": epoch, "gmtoffset": 0}}]}}).encode()
         responses["ids=bitcoin"] = json.dumps({"bitcoin": {"usd": 95000.5, "last_updated_at": epoch}}).encode()
         responses["ids=yok-coin"] = b"{}"
-        responses["NOPE"] = server.urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+        responses["NOPE"] = urllib.error.HTTPError("u", 404, "Not Found", {}, None)
         make = lambda **kw: self.json_request("POST", "/api/assets", kw)
         status, fund = make(name="Altın fonu", asset_type="fon", price_source="tefas", price_code=" aft ")
         self.assertEqual(status, 201, fund)
@@ -1312,11 +1321,11 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(rows["Bitcoin"]["auto_source"], "coingecko")
         self.assertIn("4 varlığın fiyatı alınamadı", portfolio["prices_auto"]["last_error"])
         # Bir kısmı alındıysa kendiliğinden deneme 3 saat bekler; hiçbiri alınamadıysa 15 dakika.
-        server.PRICE_STATE["last_attempt"] -= server.TCMB_RETRY_INTERVAL + 1
+        market.PRICE_STATE["last_attempt"] -= market.TCMB_RETRY_INTERVAL + 1
         self.assertEqual(self.json_request("POST", "/api/prices/fetch?auto=1")[1]["skipped"], "yakın zamanda denendi")
-        server.PRICE_STATE.update(all_failed=True)
+        market.PRICE_STATE.update(all_failed=True)
         self.assertNotIn("skipped", self.json_request("POST", "/api/prices/fetch?auto=1")[1])
-        server.PRICE_STATE["last_attempt"] = 0.0
+        market.PRICE_STATE["last_attempt"] = 0.0
         self.assertEqual(self.json_request("PUT", "/api/household", {"auto_fx": False})[0], 200)
         self.assertEqual(self.json_request("POST", "/api/prices/fetch?auto=1")[1]["skipped"], "kapalı")
         # Bozuk, eski ya da aşırı değer kaydedilmez.
@@ -1346,12 +1355,12 @@ class TransactionApiTests(unittest.TestCase):
         status, _ = self.request("POST", "/api/prices/fetch", None, {"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(status, 403)
         # Tek seferde tek alım: sürerken gelen elle istek 409 alır.
-        server.PRICE_STATE["running"] = True
+        market.PRICE_STATE["running"] = True
         try:
             self.assertEqual(self.json_request("POST", "/api/prices/fetch")[0], 409)
             self.assertEqual(self.json_request("POST", "/api/prices/fetch?auto=1")[1]["skipped"], "alım sürüyor")
         finally:
-            server.PRICE_STATE["running"] = False
+            market.PRICE_STATE["running"] = False
 
     def test_seed_adds_two_synthetic_members_and_refuses_to_duplicate(self) -> None:
         count = seed_demo_data.seed_demo_data()
@@ -1432,9 +1441,9 @@ class TransactionApiTests(unittest.TestCase):
                     "member_name": "Elif", "account_id": bank["id"], "target_account_id": card["id"]}
         self.assertEqual(self.request("POST", "/api/transactions", transfer)[0], 201)
 
-        with server.database() as connection:
+        with db.database() as connection:
             row = dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (card["id"],)).fetchone())
-            result = server.card_summary(connection, row, date(2026, 3, 20))
+            result = balances.card_summary(connection, row, date(2026, 3, 20))
         self.assertEqual((result["statement_date"], result["due_date"]), ("2026-03-15", "2026-03-25"))
         self.assertEqual((result["statement_minor"], result["paid_minor"], result["remaining_minor"]), (120_000, 40_000, 80_000))
         self.assertEqual((result["period_start"], result["period_end"], result["period_due_date"]), ("2026-03-16", "2026-04-15", "2026-04-25"))
@@ -1443,11 +1452,11 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual([p["spent_minor"] for p in result["periods"]][-3:], [30_000, 90_000, 50_000])
 
     def test_card_cut_dates_clamp_to_month_end(self) -> None:
-        cuts = server.statement_cuts(None, date(2027, 2, 28))
+        cuts = balances.statement_cuts(None, date(2027, 2, 28))
         self.assertEqual([c.isoformat() for c in cuts[-3:]], ["2026-12-31", "2027-01-31", "2027-02-28"])
-        self.assertEqual(server.statement_cuts(31, date(2027, 3, 1))[-2].isoformat(), "2027-02-28")
-        self.assertEqual(server.due_after(date(2027, 1, 31), 31).isoformat(), "2027-02-28")
-        self.assertEqual(server.due_after(date(2027, 1, 5), 15).isoformat(), "2027-01-15")
+        self.assertEqual(balances.statement_cuts(31, date(2027, 3, 1))[-2].isoformat(), "2027-02-28")
+        self.assertEqual(balances.due_after(date(2027, 1, 31), 31).isoformat(), "2027-02-28")
+        self.assertEqual(balances.due_after(date(2027, 1, 5), 15).isoformat(), "2027-01-15")
 
     def test_card_fields_are_validated_and_cleared_for_other_accounts(self) -> None:
         self.assertEqual(self.json_request("POST", "/api/accounts", {"name": "K", "kind": "kredi_karti", "statement_day": 32})[0], 400)
@@ -1461,7 +1470,7 @@ class TransactionApiTests(unittest.TestCase):
         # setUp'ın üye ve hesapları var; örnek aile boş veritabanı ister.
         with self.assertRaises(RuntimeError):
             seed_demo_data.seed_family_demo()
-        server.DATABASE_PATH = server.DATA_DIR / "aile.sqlite3"
+        config.DATABASE_PATH = config.DATA_DIR / "aile.sqlite3"
         count = seed_demo_data.seed_family_demo()
         self.assertGreater(count, 1500)
 
@@ -1499,15 +1508,15 @@ class TransactionApiTests(unittest.TestCase):
                 def today(cls, frozen=day):
                     return frozen
 
-            server.DATABASE_PATH = server.DATA_DIR / f"ileri-{index}.sqlite3"
-            with mock.patch.object(server, "date", Frozen), mock.patch.object(seed_demo_data, "date", Frozen):
+            config.DATABASE_PATH = config.DATA_DIR / f"ileri-{index}.sqlite3"
+            with mock.patch.object(clock, "today", lambda day=day: day), mock.patch.object(seed_demo_data, "date", Frozen):
                 seed_demo_data.seed_family_demo()
-                with server.database() as connection:
+                with db.database() as connection:
                     accounts = [dict(row) for row in connection.execute("SELECT * FROM accounts WHERE kind != 'kredi_karti'")]
                     for offset in range(-34, 1):
                         month_end = min(seed_demo_data.month_start(day, offset + 1) - timedelta(days=1), day)
                         for account in accounts:
-                            balance = server.account_balance(connection, account, month_end.isoformat())
+                            balance = balances.account_balance(connection, account, month_end.isoformat())
                             self.assertGreaterEqual(balance, 0, f"{day} kurulumu: {account['name']} {month_end}")
 
 
@@ -1520,7 +1529,7 @@ class SavingsBoxTests(unittest.TestCase):
 
     def boxes(self) -> tuple[dict, dict]:
         """(kategori adı -> kimlik, hesap adı -> kimlik)"""
-        with server.database() as connection:
+        with db.database() as connection:
             connection.execute("UPDATE accounts SET is_kasa = 1 WHERE name = 'Ortak hesap'")
             for name in ("Acil birikim", "Aracı kurum"):
                 connection.execute("INSERT INTO accounts (name, kind) VALUES (?, 'birikim')", (name,))
@@ -1668,7 +1677,7 @@ class AdminAccountTests(unittest.TestCase):
                                   account_id=3, target_account_id=wallet)[0], 403)
         self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=2, account_id=3, repeat="monthly")[0], 403)
         self.assertEqual(self.add(mert, transaction_type="refund", category_id=self.kitchen, member_id=2, account_id=3)[0], 403)
-        with server.database() as connection:
+        with db.database() as connection:
             reserve = connection.execute("SELECT id FROM categories WHERE behavior = 'reserve'").fetchone()[0]
         box = self.call("POST", "/api/accounts", {"name": "Acil kutusu", "kind": "birikim", "saving_category_id": reserve}, self.admin)[1]["id"]
         self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=2, account_id=box)[0], 403)
@@ -1708,8 +1717,8 @@ class PrivacyTests(unittest.TestCase):
 
     def setUp(self) -> None:
         TransactionApiTests.setUp(self)
-        server.access.SESSIONS.clear()
-        with server.database() as connection:
+        access.SESSIONS.clear()
+        with db.database() as connection:
             connection.execute("UPDATE accounts SET owner_member_id = 1, track_balance = 1, opening_date = '2000-01-01' WHERE name = 'Elif vadesiz'")
             connection.execute("UPDATE accounts SET is_kasa = 1 WHERE name = 'Ortak hesap'")
             self.personal = connection.execute("SELECT id FROM categories WHERE name = 'Kişisel Bakım'").fetchone()[0]
@@ -1824,7 +1833,7 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/export", cookie=self.elif_cookie)[0], 200)
 
     def test_shared_account_cannot_be_claimed_to_reveal_lines(self) -> None:
-        with server.database() as connection:
+        with db.database() as connection:
             connection.execute("INSERT INTO accounts (name, kind) VALUES ('Nakit', 'nakit')")
             cash = connection.execute("SELECT id FROM accounts WHERE name = 'Nakit'").fetchone()[0]
         self.assertEqual(self.add(self.mert_cookie, title="Harçlık", category_id=self.personal, member_id=2, account_id=cash)[0], 201)
@@ -1838,7 +1847,7 @@ class PrivacyTests(unittest.TestCase):
                    "splits": [{"category_id": self.kitchen, "amount_minor": 100}, {"category_id": self.personal, "amount_minor": 200}]}
         status, created = self.call("POST", "/api/transactions", payload, self.mert_cookie)[:2]
         self.assertEqual(status, 201, created)
-        with server.database() as connection:
+        with db.database() as connection:
             connection.execute("UPDATE transactions SET account_id = NULL, is_family = CASE WHEN category_id = ? THEN 1 ELSE 0 END",
                                (self.kitchen,))
         self.assertEqual(self.call("DELETE", f"/api/transactions/{created['ids'][0]}", cookie=self.elif_cookie)[0], 403)
@@ -1878,14 +1887,14 @@ class HomeAssistantTests(unittest.TestCase):
         return response.status, data, response.headers
 
     def test_only_the_ingress_proxy_is_accepted(self) -> None:
-        with mock.patch.object(server, "INGRESS_PROXY", "172.30.32.2"):
+        with mock.patch.object(config, "INGRESS_PROXY", "172.30.32.2"):
             for path in ("/", "/api/settings", "/api/session"):
                 self.assertEqual(self.call("GET", path)[0], 403)
 
     def test_ingress_accepts_home_assistant_address_and_scopes_the_cookie(self) -> None:
         self.assertEqual(self.call("GET", "/api/settings", Host="ha.ornek:8123")[0], 421)
         prefix = "/api/hassio_ingress/abc-123_x"
-        with mock.patch.object(server, "INGRESS_PROXY", "127.0.0.1"):
+        with mock.patch.object(config, "INGRESS_PROXY", "127.0.0.1"):
             self.assertEqual(self.call("GET", "/api/settings", Host="ha.ornek:8123")[0], 200)
             member = {"member_id": 1}
             status, _, headers = self.call("POST", "/api/session", member, Host="ha.ornek:8123",
@@ -1903,14 +1912,14 @@ class HomeAssistantTests(unittest.TestCase):
 
     def test_addon_option_resets_the_admin_once(self) -> None:
         def admin_exists() -> bool:
-            with server.database() as connection:
-                return server.access.admin_account(connection) is not None
+            with db.database() as connection:
+                return access.admin_account(connection) is not None
 
         def make_admin() -> None:
-            with server.database() as connection:
+            with db.database() as connection:
                 connection.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, 'Y', 'x')")
 
-        options = server.DATA_DIR / "options.json"
+        options = config.DATA_DIR / "options.json"
         make_admin()
         server.apply_addon_options()
         self.assertTrue(admin_exists())
@@ -1928,8 +1937,8 @@ class HomeAssistantTests(unittest.TestCase):
 
     def test_addon_package_matches_the_app(self) -> None:
         addon = Path(__file__).resolve().parents[2] / "deployment" / "home-assistant-addon"
-        config = (addon / "aile_butcesi" / "config.yaml").read_text(encoding="utf-8")
-        self.assertIn(f'version: "{server.APP_VERSION}"', config)
+        addon_config = (addon / "aile_butcesi" / "config.yaml").read_text(encoding="utf-8")
+        self.assertIn(f'version: "{config.APP_VERSION}"', addon_config)
         sys.path.insert(0, str(addon))
         try:
             import paketle
@@ -1942,14 +1951,14 @@ class HomeAssistantTests(unittest.TestCase):
         self.assertFalse([name for name in names if name.endswith(("demo.py", "seed_demo_data.py", ".sqlite3", ".pyc"))])
 
     def test_wrong_pin_waits_grow_longer(self) -> None:
-        store = server.access.SessionStore()
-        stored = server.access.hash_pin("1234")
+        store = access.SessionStore()
+        stored = access.hash_pin("1234")
         clock = [1000.0]
-        with mock.patch.object(server.access.time, "monotonic", lambda: clock[0]):
+        with mock.patch.object(access.time, "monotonic", lambda: clock[0]):
             def attempt(pin: str) -> int:
                 try:
                     store.require_pin(1, pin, stored)
-                except server.access.ApiError as error:
+                except access.ApiError as error:
                     return error.status
                 return 200
 

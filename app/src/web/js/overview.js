@@ -1,0 +1,134 @@
+// Genel Bakış: vadesi gelenler, tekrar eden işlemler, bakiyeler.
+
+// Genel Bakış: gecikmiş ve önümüzdeki 7 gün içinde vadesi gelen tekrar eden işlemler.
+// Ayın belirli gününe (ay sonuna sıkıştırarak) denk gelen tarih.
+
+// Ödenmemiş son ekstre, son ödeme günü 7 gün içindeyse ya da geçtiyse hatırlatılır.
+// Karta her ay ödeme yapan etkin bir tekrar eden kural varsa hatırlatma o kurala bırakılır.
+function cardPaymentsDue(today) {
+  const covered = new Set((settings.recurring || [])
+    .filter((rule) => rule.active && rule.transaction_type === "transfer" && rule.frequency === "monthly" && rule.target_account_id)
+    .map((rule) => rule.target_account_id));
+  const limit = addDays(today, 7);
+  return settings.accounts
+    .filter((account) => account.active && account.card && !covered.has(account.id) && controlsOwner(account.owner_member_id))
+    .filter((account) => account.card.remaining_minor > 0 && account.card.due_date && account.card.due_date <= limit)
+    .map((card) => ({ card, dueDate: card.card.due_date, debt: card.card.remaining_minor / 100 }));
+}
+
+function payCard(item) {
+  const card = item.card;
+  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && a.id !== card.id && mayRecordFrom(a.id, "transfer"));
+  const source = sources.find((a) => a.owner_member_id && a.owner_member_id === card.owner_member_id) || sources.find((a) => a.kind === "ortak") || sources[0];
+  const payer = settings.members.find((m) => m.active && m.id === card.owner_member_id) || settings.members.find((m) => m.active);
+  openDialog({
+    type: "transfer",
+    amount: item.debt,
+    date: currentDateValue(),
+    memberId: payer ? payer.id : null,
+    accountId: source ? source.id : null,
+    targetAccountId: card.id,
+    title: `${card.name} ekstre ödemesi`
+  });
+}
+
+function renderDue() {
+  const list = byId("due-list");
+  list.replaceChildren();
+  const today = settings.today || currentDateValue();
+  const limit = addDays(today, 7);
+  const due = (settings.recurring || []).filter((rule) => rule.active && rule.next_date <= limit && controlsAccount(rule.account_id));
+  const cards = cardPaymentsDue(today);
+  byId("due-empty").hidden = due.length + cards.length > 0;
+  byId("due-count").textContent = due.length + cards.length ? `${due.length + cards.length} kayıt` : "";
+  cards.forEach((item) => {
+    const row = makeElement("div", "due-row card-due");
+    const info = document.createElement("div");
+    const title = makeElement("strong", "", `${item.card.name} ödemesi`);
+    if (item.dueDate < today) title.appendChild(makeElement("span", "status-tag", "Gecikti"));
+    info.appendChild(title);
+    info.appendChild(makeElement("small", "", `${formatDate(item.card.card.statement_date)} ekstresi, son ödeme ${formatDate(item.dueDate)}`));
+    const amount = makeElement("strong", "", formatMoney(item.debt));
+    const actions = makeElement("div", "due-actions");
+    actions.appendChild(actionButton("Ödemeyi gir", `${item.card.name} ekstre ödemesini gir`, () => payCard(item), "btn btn-primary btn-sm"));
+    row.append(info, amount, actions);
+    list.appendChild(row);
+  });
+  due.forEach((rule) => {
+    const row = makeElement("div", "due-row");
+    const info = document.createElement("div");
+    const title = makeElement("strong", "", rule.title);
+    if (rule.next_date < today) title.appendChild(makeElement("span", "status-tag", "Gecikti"));
+    info.appendChild(title);
+    const { what } = recurringDescription(rule);
+    info.appendChild(makeElement("small", "", `${formatDate(rule.next_date)}, ${what}`));
+    const amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
+    const actions = makeElement("div", "due-actions");
+    if (canChangeRecord(rule.member_id, rule.account_id)) {
+      actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false), "btn btn-primary btn-sm"));
+      actions.appendChild(actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm"));
+    }
+    row.append(info, amount, actions);
+    list.appendChild(row);
+  });
+}
+
+function renderRecurring() {
+  const body = byId("recurring-rows");
+  body.replaceChildren();
+  const rules = settings.recurring || [];
+  if (!rules.length) {
+    const row = document.createElement("tr");
+    addCell(row, "Henüz tekrar eden işlem yok. İşlem eklerken \"Tekrarla\" seçebilirsiniz.", "empty-transactions").colSpan = 6;
+    body.appendChild(row);
+  }
+  rules.forEach((rule) => {
+    const row = document.createElement("tr");
+    if (!rule.active) row.classList.add("inactive-row");
+    const nameCell = addCell(row, rule.title, "plan-category");
+    if (!rule.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
+    const { what, when } = recurringDescription(rule);
+    addCell(row, `${TYPE_LABELS[rule.transaction_type]}, ${what}`);
+    addCell(row, when);
+    addCell(row, rule.active ? formatDate(rule.next_date) : "—");
+    addCell(row, formatMoney(rule.amount_minor / 100), "align-right");
+    const actions = document.createElement("td");
+    if (canChangeRecord(rule.member_id, rule.account_id)) actions.appendChild(actionButton("Düzenle", `${rule.title} tekrarını düzenle`, () => openSettingsDialog("recurring", rule)));
+    row.appendChild(actions);
+    body.appendChild(row);
+  });
+}
+
+async function postRecurring(rule, skip) {
+  try {
+    const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, { method: "POST" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
+    await loadSettings();
+    await loadPersistedTransactions();
+    renderSummary();
+    const next = result.active ? `Sonraki: ${formatDate(result.next_date)}.` : "Bitiş tarihine ulaşıldı.";
+    showToast(skip ? `${rule.title} bu sefer atlandı. ${next}` : `${rule.title} kaydedildi. ${next}`);
+  } catch (error) {
+    showToast(`İşlem yapılamadı: ${error.message}`);
+  }
+}
+
+function renderBalances() {
+  const list = byId("balance-list");
+  list.replaceChildren();
+  const tracked = settings.accounts.filter((account) => account.active && account.track_balance);
+  byId("balance-empty").hidden = tracked.length > 0;
+  byId("balance-total-row").hidden = tracked.length === 0;
+  tracked.forEach((account) => {
+    const row = makeElement("div", "balance-row");
+    const label = makeElement("span", "", account.name);
+    label.appendChild(makeElement("small", "balance-kind", ACCOUNT_KIND_LABELS[account.kind] || account.kind));
+    const balance = balanceText(account);
+    row.append(label, makeElement("strong", balance.className, balance.text));
+    list.appendChild(row);
+  });
+  const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100;
+  byId("balance-total").textContent = formatMoney(total);
+  byId("balance-date").textContent = settings.today ? `${formatDate(settings.today)} itibarıyla` : "";
+}

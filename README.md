@@ -92,8 +92,9 @@ Aile Bütçesi/
 ├── run-local.ps1                 # Windows'ta başlatma betiği
 ├── docs/                         # gereksinimler, mimari, iş akışları, kararlar, QA sonuçları
 ├── app/
-│   ├── src/server/               # server.py (HTTP + SQLite), access.py (giriş ve görünürlük), demo.py
-│   ├── src/web/                  # index.html, app.js, session.js, styles.css, icons.js, vendor/
+│   ├── src/server/               # server.py (giriş noktası), web.py (HTTP), access.py (giriş ve görünürlük),
+│   │                             # db, ledger, records, plan, investments, market ... (konu modülleri), demo.py
+│   ├── src/web/                  # index.html, js/ (sayfa sayfa), session.js, styles.css, icons.js, vendor/
 │   ├── migrations/               # 001-022 şema dosyaları
 │   └── tests/                    # birim ve API testleri
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz

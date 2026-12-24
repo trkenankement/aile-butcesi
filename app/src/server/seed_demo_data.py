@@ -7,8 +7,16 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import access
-from server import (ApiError, RequestHandler, TRANSACTION_TYPES, account_balance, close_year, database, initialize_database,
-                    save_household, statement_cuts, sync_member_income, upsert_fx, upsert_price, validate_transaction)
+from access import ApiError
+from balances import account_balance, statement_cuts
+from db import database, initialize_database
+from family import save_household
+from fields import TRANSACTION_TYPES
+from investments import upsert_fx, upsert_price
+from ledger import validate_transaction
+from plan import close_year
+from records import sync_member_income
+from writes import apply_write
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATASET_PATH = PROJECT_ROOT / "sample-data" / "demo-household.json"
@@ -114,11 +122,11 @@ class Seeder:
         self.categories = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM categories")}
 
     def add(self, resource: str, payload: dict) -> int:
-        _, body = RequestHandler.apply(self.connection, "POST", resource, None, payload)
+        _, body = apply_write(self.connection, "POST", resource, None, payload)
         return body["id"]
 
     def change(self, resource: str, item_id: int, payload: dict) -> None:
-        RequestHandler.apply(self.connection, "PUT", resource, item_id, payload)
+        apply_write(self.connection, "PUT", resource, item_id, payload)
 
     def month(self, offset: int) -> date:
         return month_start(self.today, offset)
@@ -350,7 +358,7 @@ def seed_month(seeder: Seeder, offset: int) -> None:
     split_day = seeder.when(offset, 11)
     if split_day and offset % 3 == 0:
         parts = (("Mutfak", 1850), ("Kedi", 420), ("Ev İçi Diğer Giderler", 385.5))
-        RequestHandler.apply(seeder.connection, "POST", "transactions", None, {
+        apply_write(seeder.connection, "POST", "transactions", None, {
             "title": "Büyük market alışverişi", "transaction_date": split_day.isoformat(), "transaction_type": "expense",
             "member_id": seeder.members["Elif"], "account_id": seeder.accounts[KASA],
             "splits": [{"category_id": seeder.categories[name], "amount_minor": cost(amount)} for name, amount in parts]})

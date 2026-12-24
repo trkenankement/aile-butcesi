@@ -19,13 +19,15 @@ os.environ["AILE_BUTCESI_DATA_DIR"] = str(DEMO_DIR)
 os.environ.setdefault("AILE_BUTCESI_PORT", "8766")
 
 import access  # noqa: E402
-import seed_demo_data  # noqa: E402  (server ayarlarını yukarıdaki ortamdan okur)
+import config  # noqa: E402  (ayarlarını yukarıdaki ortamdan okur)
+import db  # noqa: E402
+import seed_demo_data  # noqa: E402
 import server  # noqa: E402
 
 
 def has_demo_login() -> bool:
     """Klasördeki veri, şifreleri bilinen örnek aile mi?"""
-    with server.database() as connection:
+    with db.database() as connection:
         account = access.admin_account(connection)
     return account is not None and access.secret_matches(seed_demo_data.DEMO_ADMIN_PASSWORD, account["password_hash"])
 
@@ -33,7 +35,7 @@ def has_demo_login() -> bool:
 def main() -> None:
     if "--yenile" in sys.argv[1:]:
         try:
-            server.DATABASE_PATH.unlink(missing_ok=True)
+            config.DATABASE_PATH.unlink(missing_ok=True)
         except PermissionError:
             raise SystemExit("Deneme veritabanı kullanımda. Önce açık olan deneme sunucusunu durdurun.") from None
     try:
@@ -49,7 +51,7 @@ def main() -> None:
         print("Bu klasördeki veri eski bir deneme. Üç yıllık yeni örnek aile için --yenile ekleyin.")
     if "--ac" in sys.argv[1:]:
         # Sunucu dinlemeye başlayana kadar kısa bir pay bırakılır.
-        threading.Timer(1.5, webbrowser.open, [f"http://{server.HOST}:{server.PORT}"]).start()
+        threading.Timer(1.5, webbrowser.open, [f"http://{config.HOST}:{config.PORT}"]).start()
     server.run()
 
 

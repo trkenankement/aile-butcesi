@@ -1,0 +1,412 @@
+"""İnternetten kur ve fiyat okuma (Merkez Bankası, TEFAS, Yahoo, CoinGecko)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+import http.client
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ElementTree
+from decimal import Decimal, InvalidOperation
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote, urlencode
+
+from access import ApiError
+from config import APP_VERSION
+from db import database
+from fields import MAX_AMOUNT_MINOR, div_round, require_object
+
+# ---- Yatırımlar ----
+PRICE_SOURCES = {"elle", "tefas", "yahoo", "coingecko"}
+
+
+PRICE_CODE_PATTERNS = {"tefas": re.compile(r"[A-Z0-9]{2,6}"), "yahoo": re.compile(r"[A-Z0-9][A-Z0-9.=^-]{0,19}"),
+                       "coingecko": re.compile(r"[a-z0-9][a-z0-9-]{0,79}")}
+
+
+PRICE_CODE_HINTS = {"tefas": "TEFAS fon kodu 2-6 harf ya da rakam olmalıdır (örn. AFT)",
+                    "yahoo": "Yahoo Finance sembolü girilmelidir (örn. THYAO.IS, VOO)",
+                    "coingecko": "CoinGecko kimliği küçük harf ve tire olmalıdır (örn. bitcoin)"}
+
+
+CURRENCIES = {"TRY", "USD", "EUR", "GBP"}
+
+
+MICRO = 1_000_000
+
+
+def clean_price_source(price_source: object, raw_code: object, currency: str) -> str | None:
+    """Fiyat kaynağı ve kaynaktaki kod; elle girilen fiyatta kod yoktur."""
+    if price_source not in PRICE_SOURCES:
+        raise ApiError(400, "Fiyat kaynağı elle, TEFAS, Yahoo Finance ya da CoinGecko olmalıdır")
+    if price_source == "elle":
+        return None
+    raw = raw_code.strip() if isinstance(raw_code, str) else ""
+    price_code = raw.lower() if price_source == "coingecko" else raw.upper()
+    if not PRICE_CODE_PATTERNS[price_source].fullmatch(price_code):
+        raise ApiError(400, PRICE_CODE_HINTS[price_source])
+    if price_source == "tefas" and currency != "TRY":
+        raise ApiError(400, "TEFAS fon fiyatları TL'dir; varlığın para birimi TRY olmalıdır")
+    return price_code
+
+
+# Merkez Bankası günlük kurları: hafta sonu ve tatilde son iş gününün dosyası gelir.
+# Test ve çevrimdışı deneme için ortam değişkeniyle başka bir adres (ör. file://) verilebilir.
+TCMB_URL = os.environ.get("AILE_BUTCESI_TCMB_URL", "https://www.tcmb.gov.tr/kurlar/today.xml")
+
+
+TCMB_SOURCE = "TCMB"
+
+
+TCMB_MAX_BYTES = 512 * 1024
+
+
+TCMB_AUTO_INTERVAL = 3 * 60 * 60  # başarılı alımdan sonra kendiliğinden deneme en fazla 3 saatte bir
+
+
+TCMB_RETRY_INTERVAL = 15 * 60  # başarısız denemeden sonra 15 dakikada bir
+
+
+TURKEY_TZ = timezone(timedelta(hours=3))  # Türkiye 2016'dan beri yaz saati uygulamıyor
+
+
+TCMB_STATE: dict[str, object] = {"last_attempt": 0.0, "last_error": None, "last_success": None, "running": False}
+
+
+TCMB_LOCK = threading.Lock()
+
+
+def read_tcmb_xml() -> bytes:
+    """today.xml dosyasını indirir (testlerde değiştirilir)."""
+    request = urllib.request.Request(TCMB_URL, headers={"User-Agent": "aile-butcesi"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        body = response.read(TCMB_MAX_BYTES + 1)
+    if len(body) > TCMB_MAX_BYTES:
+        raise ValueError("yanıt beklenenden büyük")
+    return body
+
+
+def parse_tcmb(body: bytes) -> tuple[str, dict[str, int]]:
+    """Kur tarihini ve USD, EUR, GBP için döviz alış kurunu (1 birim = TL, milyonda bir) döner."""
+    # Varlık (entity) tanımı içeren dosya ayrıştırılmaz; Merkez Bankası dosyasında yoktur.
+    if b"<!DOCTYPE" in body.upper() or b"<!ENTITY" in body.upper():
+        raise ValueError("kur dosyası beklenmeyen biçimde")
+    root = ElementTree.fromstring(body)
+    raw_date = root.get("Tarih") or ""
+    try:
+        rate_date = datetime.strptime(raw_date, "%d.%m.%Y").date()
+    except ValueError:
+        raise ValueError("kur dosyasında tarih okunamadı") from None
+    today = datetime.now(TURKEY_TZ).date()
+    if rate_date > today or rate_date < today - timedelta(days=14):
+        raise ValueError("kur dosyasının tarihi beklenen aralıkta değil")
+    rates: dict[str, int] = {}
+    for currency in root.iter("Currency"):
+        code = currency.get("CurrencyCode") or currency.get("Kod")
+        if code not in ("USD", "EUR", "GBP"):
+            continue
+        try:
+            unit = int((currency.findtext("Unit") or "1").strip())
+            value = Decimal((currency.findtext("ForexBuying") or "").strip())
+        except (ValueError, InvalidOperation):
+            continue
+        if unit <= 0 or not value.is_finite() or value <= 0:
+            continue
+        micro = int((value * MICRO / unit).to_integral_value())
+        if 0 < micro <= MAX_AMOUNT_MINOR:
+            rates[code] = micro
+    if not rates:
+        raise ValueError("kur dosyasında USD, EUR ya da GBP bulunamadı")
+    return rate_date.isoformat(), rates
+
+
+def fetch_tcmb(automatic: bool) -> dict[str, object]:
+    """Kurları alır ve kaydeder. Kendiliğinden çağrı kapalıysa hiç, yakın zamanda denendiyse yeniden denenmez.
+    İndirme kilit dışında yapılır; aynı anda ikinci bir alım başlatılmaz."""
+    with TCMB_LOCK:
+        if TCMB_STATE["running"]:
+            if automatic:
+                return {"skipped": "alım sürüyor", **tcmb_status()}
+            raise ApiError(409, "Kurlar şu anda alınıyor; birkaç saniye sonra yeniden deneyin.")
+        if automatic:
+            with database() as connection:
+                row = connection.execute("SELECT auto_fx FROM household WHERE id = 1").fetchone()
+            if row is not None and not row["auto_fx"]:
+                return {"skipped": "kapalı", **tcmb_status()}
+            interval = TCMB_RETRY_INTERVAL if TCMB_STATE["last_error"] else TCMB_AUTO_INTERVAL
+            if time.time() - float(TCMB_STATE["last_attempt"]) < interval:
+                return {"skipped": "yakın zamanda denendi", **tcmb_status()}
+        TCMB_STATE["last_attempt"] = time.time()
+        TCMB_STATE["running"] = True
+    try:
+        try:
+            rate_date, rates = parse_tcmb(read_tcmb_xml())
+        except Exception as error:  # ağ, HTTP, ayrıştırma: hepsi aynı kullanıcı mesajına iner
+            TCMB_STATE["last_error"] = f"Merkez Bankası kurları alınamadı ({type(error).__name__})"
+            raise ApiError(502, "Merkez Bankası kurları alınamadı; internet bağlantısını kontrol edip yeniden deneyin. "
+                                "Kurları elle de girebilirsiniz.") from None
+        kept_manual = []
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                for currency, rate in rates.items():
+                    # Aynı gün için elle girilmiş kur korunur.
+                    cursor = connection.execute(
+                        "INSERT INTO fx_rates (currency, rate_date, rate_micro, source) VALUES (?, ?, ?, ?)"
+                        " ON CONFLICT (currency, rate_date) DO UPDATE SET rate_micro = excluded.rate_micro, source = excluded.source"
+                        " WHERE fx_rates.source <> 'elle'", (currency, rate_date, rate, TCMB_SOURCE))
+                    if cursor.rowcount == 0:
+                        kept_manual.append(currency)
+        except sqlite3.Error:
+            TCMB_STATE["last_error"] = "Kurlar kaydedilemedi (veritabanı meşgul)"
+            raise ApiError(503, "Kurlar alındı ama kaydedilemedi; birkaç saniye sonra yeniden deneyin.") from None
+        TCMB_STATE["last_error"] = None
+        TCMB_STATE["last_success"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        return {"rate_date": rate_date, "rates": rates, "kept_manual": kept_manual, **tcmb_status()}
+    finally:
+        TCMB_STATE["running"] = False
+
+
+def tcmb_status() -> dict[str, object]:
+    return {"last_error": TCMB_STATE["last_error"], "last_success": TCMB_STATE["last_success"]}
+
+
+PRICE_SCALE = 10 ** 10  # price_e10 = birim fiyat × 10^10 (çok ucuz kripto ve 6 ondalıklı fonlar için)
+
+
+PRICE_E10_PER_MINOR = PRICE_SCALE // 100
+
+
+PRICE_E10_MAX = 9_000_000_000_000_000_000  # SQLite 64 bit sınırının altında
+
+
+PRICE_MAX_BYTES = 512 * 1024
+
+
+PRICE_MAX_AGE_DAYS = 14
+
+
+TEFAS_URL = os.environ.get("AILE_BUTCESI_TEFAS_URL", "https://www.tefas.gov.tr/api/DB/BindHistoryInfo")
+
+
+YAHOO_URL = os.environ.get("AILE_BUTCESI_YAHOO_URL", "https://query1.finance.yahoo.com/v8/finance/chart/{code}?range=5d&interval=1d")
+
+
+COINGECKO_URL = os.environ.get(
+    "AILE_BUTCESI_COINGECKO_URL",
+    "https://api.coingecko.com/api/v3/simple/price?ids={code}&vs_currencies={currency}&include_last_updated_at=true&precision=full")
+
+
+PRICE_SOURCE_LABELS = {"tefas": "TEFAS", "yahoo": "Yahoo Finance", "coingecko": "CoinGecko"}
+
+
+# Uygulama kendini olduğu gibi tanıtır; bir kaynak isteği geri çevirirse o varlık için hata gösterilir.
+# HTTP başlığında Türkçe harf gönderilemez; yalnız ASCII kullanın, yoksa her fiyat isteği düşer.
+CLIENT_HEADERS = {"User-Agent": f"aile-butcesi/{APP_VERSION}", "Accept": "application/json"}
+
+
+PRICE_STATE: dict[str, object] = {"last_attempt": 0.0, "last_error": None, "last_success": None, "running": False, "failed": [],
+                                  "all_failed": False}
+
+
+PRICE_LOCK = threading.Lock()
+
+
+class PriceError(ValueError):
+    """Kullanıcıya gösterilecek kısa neden."""
+
+
+def http_read(url: str, data: bytes | None = None, headers: dict[str, str] | None = None) -> bytes:
+    """Bir fiyat kaynağını okur (testlerde değiştirilir)."""
+    request = urllib.request.Request(url, data=data, headers={**CLIENT_HEADERS, **(headers or {})})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        body = response.read(PRICE_MAX_BYTES + 1)
+    if len(body) > PRICE_MAX_BYTES:
+        raise PriceError("yanıt beklenenden büyük")
+    return body
+
+
+def checked_price(value: object, day: date) -> tuple[str, int]:
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise PriceError("fiyat okunamadı") from None
+    if not number.is_finite() or number <= 0:
+        raise PriceError("fiyat okunamadı")
+    today = datetime.now(TURKEY_TZ).date()
+    if day > today + timedelta(days=1) or day < today - timedelta(days=PRICE_MAX_AGE_DAYS):
+        raise PriceError(f"son {PRICE_MAX_AGE_DAYS} günde fiyat yok")
+    scaled = int((number * PRICE_SCALE).to_integral_value())
+    if not 0 < scaled <= PRICE_E10_MAX:
+        raise PriceError("fiyat beklenen aralıkta değil")
+    return min(day, today).isoformat(), scaled
+
+
+def json_object(body: bytes) -> dict:
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        raise PriceError("yanıt okunamadı") from None
+    if not isinstance(data, dict):
+        raise PriceError("yanıt okunamadı")
+    return data
+
+
+def price_from_tefas(code: str, currency: str) -> tuple[str, int]:
+    """Önce yatırım fonlarında (YAT), bulunamazsa emeklilik fonlarında (EMK) arar."""
+    today = datetime.now(TURKEY_TZ).date()
+    for fund_kind in ("YAT", "EMK"):
+        form = urlencode({"fontip": fund_kind, "sfontur": "", "fonkod": code, "fongrup": "", "fonturkod": "", "fonunvantip": "",
+                          "kurucukod": "", "bastarih": f"{today - timedelta(days=PRICE_MAX_AGE_DAYS):%d.%m.%Y}",
+                          "bittarih": f"{today:%d.%m.%Y}"}).encode()
+        body = http_read(TEFAS_URL.replace("{code}", quote(code, safe="")), form,
+                         {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"})
+        rows = json_object(body).get("data")
+        best = None
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or str(row.get("FONKODU", code)).upper() != code:
+                continue
+            try:
+                day = datetime.fromtimestamp(int(row.get("TARIH")) / 1000, TURKEY_TZ).date()
+            except (TypeError, ValueError, OverflowError, OSError):
+                continue
+            if row.get("FIYAT") and (best is None or day > best[0]):
+                best = (day, row["FIYAT"])
+        if best is not None:
+            return checked_price(best[1], best[0])
+    raise PriceError("TEFAS'ta bu kodla son günlerde fiyat yok")
+
+
+def price_from_yahoo(code: str, currency: str) -> tuple[str, int]:
+    try:
+        body = http_read(YAHOO_URL.replace("{code}", quote(code, safe="")))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise PriceError("Yahoo Finance'te bu sembol yok") from None
+        raise PriceError(f"Yahoo Finance isteği geri çevirdi (HTTP {error.code})") from None
+    chart = json_object(body).get("chart")
+    results = chart.get("result") if isinstance(chart, dict) else None
+    meta = results[0].get("meta") if isinstance(results, list) and results and isinstance(results[0], dict) else None
+    if not isinstance(meta, dict) or meta.get("regularMarketPrice") is None:
+        raise PriceError("Yahoo Finance'te bu sembol yok")
+    if meta.get("currency") != currency:
+        raise PriceError(f"Yahoo Finance fiyatı {meta.get('currency') or 'bilinmeyen'} para biriminde, varlık {currency}")
+    try:
+        moment = int(meta.get("regularMarketTime")) + int(meta.get("gmtoffset") or 0)
+        day = datetime.fromtimestamp(moment, timezone.utc).date()
+    except (TypeError, ValueError, OverflowError, OSError):
+        raise PriceError("fiyat tarihi okunamadı") from None
+    return checked_price(meta["regularMarketPrice"], day)
+
+
+def price_from_coingecko(code: str, currency: str) -> tuple[str, int]:
+    body = http_read(COINGECKO_URL.replace("{code}", quote(code, safe="")).replace("{currency}", currency.lower()))
+    item = json_object(body).get(code)
+    if not isinstance(item, dict) or item.get(currency.lower()) is None:
+        raise PriceError("CoinGecko'da bu kimlik yok")
+    try:
+        day = datetime.fromtimestamp(int(item.get("last_updated_at")), TURKEY_TZ).date()
+    except (TypeError, ValueError, OverflowError, OSError):
+        raise PriceError("fiyat tarihi okunamadı") from None
+    return checked_price(item[currency.lower()], day)
+
+
+PRICE_READERS = {"tefas": price_from_tefas, "yahoo": price_from_yahoo, "coingecko": price_from_coingecko}
+
+
+def check_price(payload: object) -> dict[str, object]:
+    """Kaydetmeden dener: seçilen kaynak bu kodla fiyat veriyor mu."""
+    payload = require_object(payload)
+    source = payload.get("price_source")
+    currency = payload.get("currency", "TRY")
+    if currency not in CURRENCIES:
+        raise ApiError(400, "Para birimi TRY, USD, EUR ya da GBP olmalıdır")
+    code = clean_price_source(source, payload.get("price_code"), currency)
+    if code is None:
+        raise ApiError(400, "Elle girilen fiyatta denenecek kod yoktur")
+    label = PRICE_SOURCE_LABELS[source]
+    try:
+        price_date, scaled = PRICE_READERS[source](code, currency)
+    except PriceError as error:
+        raise ApiError(502, str(error)) from None
+    except (OSError, http.client.HTTPException):
+        raise ApiError(502, f"{label} kaynağına ulaşılamadı") from None
+    except Exception:
+        raise ApiError(502, f"{label} yanıtı işlenemedi") from None
+    return {"price_code": code, "price_date": price_date, "price_e10": scaled, "source": label}
+
+
+def fetch_prices(automatic: bool) -> dict[str, object]:
+    """Fiyat kaynağı seçilmiş etkin varlıkların fiyatını alır. Bir varlıktaki hata diğerlerini durdurmaz;
+    aynı gün elle girilmiş fiyat korunur. Zamanlama ve kilit Merkez Bankası kurlarıyla aynı kurala uyar."""
+    with PRICE_LOCK:
+        if PRICE_STATE["running"]:
+            if automatic:
+                return {"skipped": "alım sürüyor", **prices_status()}
+            raise ApiError(409, "Fiyatlar şu anda alınıyor; birkaç saniye sonra yeniden deneyin.")
+        with database() as connection:
+            household = connection.execute("SELECT auto_fx FROM household WHERE id = 1").fetchone()
+            assets = [dict(row) for row in connection.execute(
+                "SELECT id, name, currency, price_source, price_code FROM assets WHERE active = 1 AND price_source <> 'elle' ORDER BY name")]
+        if not assets:
+            PRICE_STATE.update(failed=[], last_error=None, all_failed=False)
+            return {"updated": [], "kept_manual": [], "failed": [], **prices_status()}
+        if automatic:
+            if household is not None and not household["auto_fx"]:
+                return {"skipped": "kapalı", **prices_status()}
+            # Bir varlığın kodu yanlışsa diğerleri yüzünden sık deneme yapılmaz; yalnızca hiçbiri alınamadıysa 15 dakikada bir.
+            interval = TCMB_RETRY_INTERVAL if PRICE_STATE["all_failed"] else TCMB_AUTO_INTERVAL
+            if time.time() - float(PRICE_STATE["last_attempt"]) < interval:
+                return {"skipped": "yakın zamanda denendi", **prices_status()}
+        PRICE_STATE["last_attempt"] = time.time()
+        PRICE_STATE["running"] = True
+    try:
+        fetched, failed = [], []
+        for asset in assets:
+            label = PRICE_SOURCE_LABELS[asset["price_source"]]
+            try:
+                if not asset["price_code"]:
+                    raise PriceError("kaynaktaki kodu girilmemiş")
+                price_date, scaled = PRICE_READERS[asset["price_source"]](asset["price_code"], asset["currency"])
+                fetched.append((asset, price_date, scaled))
+            except PriceError as error:
+                failed.append({"name": asset["name"], "error": str(error)})
+            except (OSError, http.client.HTTPException):  # ağ, zaman aşımı, yarım yanıt
+                failed.append({"name": asset["name"], "error": f"{label} kaynağına ulaşılamadı"})
+            except Exception:
+                failed.append({"name": asset["name"], "error": f"{label} yanıtı işlenemedi"})
+        updated, kept_manual = [], []
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                for asset, price_date, scaled in fetched:
+                    cursor = connection.execute(
+                        "INSERT INTO asset_prices (asset_id, price_date, price_minor, price_e10, source) VALUES (?, ?, ?, ?, ?)"
+                        " ON CONFLICT (asset_id, price_date) DO UPDATE SET price_minor = excluded.price_minor,"
+                        " price_e10 = excluded.price_e10, source = excluded.source WHERE asset_prices.source <> 'elle'",
+                        (asset["id"], price_date, max(1, div_round(scaled, PRICE_E10_PER_MINOR)), scaled,
+                         PRICE_SOURCE_LABELS[asset["price_source"]]))
+                    if cursor.rowcount:
+                        updated.append({"name": asset["name"], "price_date": price_date})
+                    else:
+                        kept_manual.append(asset["name"])
+        except sqlite3.Error:
+            PRICE_STATE["last_error"] = "Fiyatlar kaydedilemedi (veritabanı meşgul)"
+            raise ApiError(503, "Fiyatlar alındı ama kaydedilemedi; birkaç saniye sonra yeniden deneyin.") from None
+        PRICE_STATE["failed"] = failed
+        PRICE_STATE["all_failed"] = bool(failed) and not fetched
+        PRICE_STATE["last_error"] = (f"{len(failed)} varlığın fiyatı alınamadı: " + ", ".join(item["name"] for item in failed)) if failed else None
+        if fetched:
+            PRICE_STATE["last_success"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        return {"updated": updated, "kept_manual": kept_manual, "failed": failed, **prices_status()}
+    finally:
+        PRICE_STATE["running"] = False
+
+
+def prices_status() -> dict[str, object]:
+    return {"last_error": PRICE_STATE["last_error"], "last_success": PRICE_STATE["last_success"], "failed": PRICE_STATE["failed"]}

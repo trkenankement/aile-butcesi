@@ -1,0 +1,195 @@
+"""Hesap bakiyesi, kart ekstresi, aile kasası ve birikim özetleri."""
+
+from __future__ import annotations
+
+import calendar
+import sqlite3
+from datetime import date, timedelta
+
+from fields import next_month
+from investments import investment_cash
+
+BALANCE_SQL = """
+    SELECT COALESCE(SUM(CASE
+        WHEN transaction_type = 'income' AND account_id = :id THEN amount_minor
+        WHEN transaction_type IN ('expense', 'transfer') AND account_id = :id THEN -amount_minor
+        WHEN transaction_type = 'transfer' AND target_account_id = :id THEN amount_minor
+        ELSE 0 END), 0)
+    FROM transactions
+    WHERE (account_id = :id OR target_account_id = :id)
+      AND transaction_date >= :start AND transaction_date <= :today
+"""
+
+
+def account_balance(connection: sqlite3.Connection, account: dict, today: str) -> int | None:
+    """Açılış bakiyesi + açılış tarihinden bugüne kadarki hareketler. Kredi kartında eksi değer borçtur."""
+    if not account["track_balance"]:
+        return None
+    start = account["opening_date"] or "0000-00-00"
+    movement = connection.execute(BALANCE_SQL, {"id": account["id"], "start": start, "today": today}).fetchone()[0]
+    return account["opening_balance_minor"] + movement + investment_cash(connection, account["id"], start, today)
+
+
+def day_of_month(year: int, month: int, day: int) -> date:
+    """Ayın `day` günü; kısa ayda son güne kayar. `month` 1-12 dışında verilebilir (0 = önceki yılın aralığı)."""
+    year, month = year + (month - 1) // 12, (month - 1) % 12 + 1
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+CARD_PERIODS = 6
+
+
+def statement_cuts(statement_day: int | None, today: date) -> list[date]:
+    """Geçmiş son 6 hesap kesim tarihi ve sıradaki kesim (en yenisi sonda). Kesim günü boşsa ay sonu alınır.
+    Kesim günündeki harcama o ekstreye girer; bu yüzden kesim günü bugünse dönem henüz açıktır."""
+    day = statement_day or 31
+    offset = 0 if day_of_month(today.year, today.month, day) < today else -1
+    return [day_of_month(today.year, today.month + offset + step, day) for step in range(1 - CARD_PERIODS, 2)]
+
+
+def due_after(cut: date, payment_day: int | None) -> date | None:
+    """Kesimden sonraki ilk son ödeme günü."""
+    if payment_day is None:
+        return None
+    due = day_of_month(cut.year, cut.month, payment_day)
+    return due if due > cut else day_of_month(cut.year, cut.month + 1, payment_day)
+
+
+def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dict[str, object]:
+    """Ekstre dönemi harcaması, son ekstrenin ödenme durumu ve limit kullanımı."""
+
+    def total(where: str, *values: object) -> int:
+        return connection.execute(f"SELECT COALESCE(SUM(amount_minor), 0) FROM transactions WHERE {where}", values).fetchone()[0]
+
+    def spent(after: date, until: date) -> int:
+        # Harcama ve karttan yapılan aktarma; iade eksi tutar olduğundan kendiliğinden düşer.
+        return total("account_id = ? AND transaction_type IN ('expense', 'transfer') AND transaction_date > ? AND transaction_date <= ?",
+                     card["id"], after.isoformat(), until.isoformat())
+
+    cuts = statement_cuts(card["statement_day"], today)
+    previous, last, upcoming = cuts[-3], cuts[-2], cuts[-1]
+    tracked = bool(card["track_balance"])
+    # Bakiye izleniyorsa ekstre, kesim günündeki borçtur (ödenmeyen eski borç dahil).
+    if tracked and (card["opening_date"] or "") <= last.isoformat():
+        statement = max(0, -account_balance(connection, card, last.isoformat()))
+    else:
+        statement = max(0, spent(previous, last))
+    paid = total("((transaction_type = 'transfer' AND target_account_id = ?) OR (transaction_type = 'income' AND account_id = ?))"
+                 " AND transaction_date > ? AND transaction_date <= ?", card["id"], card["id"], last.isoformat(), today.isoformat())
+    paid = min(paid, statement)
+    if tracked:
+        # Güncel borç ve ileri tarihli harcamalar limitten düşer.
+        used = max(0, -account_balance(connection, card, today.isoformat()) + spent(today, date(9999, 1, 1)))
+    else:
+        used = max(0, statement - paid + spent(last, date(9999, 1, 1)))
+    limit = card["credit_limit_minor"]
+    due = due_after(last, card["payment_day"])
+    next_due = due_after(upcoming, card["payment_day"])
+    return {
+        "statement_date": last.isoformat(),
+        "due_date": due.isoformat() if due else None,
+        "statement_minor": statement,
+        "paid_minor": paid,
+        "remaining_minor": statement - paid,
+        "period_start": (last + timedelta(days=1)).isoformat(),
+        "period_end": upcoming.isoformat(),
+        "period_due_date": next_due.isoformat() if next_due else None,
+        "period_spent_minor": spent(last, upcoming),
+        "used_minor": used,
+        "available_minor": None if limit is None else limit - used,
+        "periods": [{"start": (start + timedelta(days=1)).isoformat(), "end": end.isoformat(), "spent_minor": spent(start, end)}
+                    for start, end in zip(cuts, cuts[1:])],
+    }
+
+
+def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, object]]:
+    """Aile kasasının ay ay dökümü, ilk kasa hareketinden bu aya.
+
+    Katkı: kasa dışı hesaptan kasaya transfer (kaynak hesabın sahibine, sahibi yoksa işlemdeki üyeye yazılır)
+    ve kasaya doğrudan girilen gelir. Kasadan bir üyenin kendi hesabına dönen para o üyenin geri aldığıdır.
+    Kasa hesapları arasındaki transfer ve ileri tarihli kayıtlar sayılmaz. Üye bilinmiyorsa anahtar "0"dır."""
+    accounts = {row["id"]: dict(row) for row in connection.execute("SELECT * FROM accounts")}
+    kasa = [account for account in accounts.values() if account["is_kasa"]]
+    if not kasa:
+        return []
+    ids = [account["id"] for account in kasa]
+    marks = ", ".join("?" * len(ids))
+    rows = connection.execute(
+        "SELECT t.*, COALESCE(c.name, t.category) AS category_name FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
+        f" WHERE t.transaction_date <= ? AND (t.account_id IN ({marks}) OR t.target_account_id IN ({marks}))",
+        (today, *ids, *ids)).fetchall()
+    months: dict[str, dict] = {}
+
+    def month_entry(month: str) -> dict:
+        return months.setdefault(month, {"month": month, "contributions": {}, "withdrawals": {}, "spent_minor": 0,
+                                         "card_paid_minor": 0, "moved_minor": 0, "categories": {}, "balance_minor": None,
+                                         "family_paid": {}, "saved": {}, "from_savings_minor": 0})
+
+    def add(totals: dict, key: str, amount: int) -> None:
+        totals[key] = totals.get(key, 0) + amount
+
+    for row in rows:
+        entry = month_entry(row["transaction_date"][:7])
+        amount, source, target = row["amount_minor"], row["account_id"], row["target_account_id"]
+        if row["transaction_type"] == "income" and source in ids:
+            add(entry["contributions"], str(row["member_id"] or 0), amount)
+        elif row["transaction_type"] == "expense" and source in ids:
+            entry["spent_minor"] += amount
+            add(entry["categories"], row["category_name"], amount)
+        elif row["transaction_type"] == "transfer" and (source in ids) != (target in ids):
+            if target in ids:
+                # Birikimden kasaya dönen para bir üyenin katkısı değildir.
+                if accounts.get(source, {}).get("saving_category_id"):
+                    entry["from_savings_minor"] += amount
+                    continue
+                owner = accounts.get(source, {}).get("owner_member_id")
+                add(entry["contributions"], str(owner or row["member_id"] or 0), amount)
+                continue
+            other = accounts.get(target, {})
+            if other.get("kind") == "kredi_karti":
+                entry["card_paid_minor"] += amount
+            elif other.get("saving_category_id"):
+                add(entry["saved"], str(other["saving_category_id"]), amount)
+            elif other.get("owner_member_id"):
+                add(entry["withdrawals"], str(other["owner_member_id"]), amount)
+            else:
+                entry["moved_minor"] += amount
+
+    # Üyenin kendi hesabından ya da kartından ödediği aile harcaması (kasaya katkıdan ayrı gösterilir).
+    for row in connection.execute(
+            "SELECT t.transaction_date, t.amount_minor, COALESCE(a.owner_member_id, t.member_id) AS payer"
+            " FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id"
+            " WHERE t.transaction_type = 'expense' AND t.is_family = 1 AND COALESCE(a.is_kasa, 0) = 0 AND t.transaction_date <= ?",
+            (today,)):
+        add(month_entry(row["transaction_date"][:7])["family_paid"], str(row["payer"] or 0), row["amount_minor"])
+
+    month = min(months, default=today[:7])
+    while month <= today[:7]:
+        entry = month_entry(month)
+        year, number = int(month[:4]), int(month[5:])
+        end = min(day_of_month(year, number, 31).isoformat(), today)
+        tracked = [a for a in kasa if a["track_balance"] and (a["opening_date"] or "") <= end]
+        if tracked:
+            entry["balance_minor"] = sum(account_balance(connection, a, end) for a in tracked)
+        month = next_month(month)
+    return [months[month] for month in sorted(months)]
+
+
+def savings_summary(connection: sqlite3.Connection, today: str) -> dict[str, dict[str, int]]:
+    """Ay ay birikim kutularına ayrılan tutar: {ay: {kategori kimliği: kuruş}}.
+
+    Kutunun hesaplarına dışarıdan gelen transfer eksi dışarıya giden. Aynı kutunun hesapları arasındaki
+    aktarım sayılmaz; kutudan yapılan harcama bakiyeyi düşürür ama "ayrılan" tutarı değiştirmez."""
+    boxes = {row["id"]: row["saving_category_id"] for row in connection.execute("SELECT id, saving_category_id FROM accounts")}
+    months: dict[str, dict[str, int]] = {}
+    for row in connection.execute(
+            "SELECT transaction_date, amount_minor, account_id, target_account_id FROM transactions"
+            " WHERE transaction_type = 'transfer' AND transaction_date <= ?", (today,)):
+        source, target = boxes.get(row["account_id"]), boxes.get(row["target_account_id"])
+        if source == target:
+            continue
+        month = months.setdefault(row["transaction_date"][:7], {})
+        for box, amount in ((source, -row["amount_minor"]), (target, row["amount_minor"])):
+            if box is not None:
+                month[str(box)] = month.get(str(box), 0) + amount
+    return months

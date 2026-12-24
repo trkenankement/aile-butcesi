@@ -1,0 +1,197 @@
+"""Kayıt ekleme, düzeltme ve silmenin tek kapısı: yetki denetimi burada yapılır."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+
+import access
+from access import ApiError
+from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, require_object, shift_date
+from investments import check_positions, validate_asset, validate_trade
+from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
+    save_split, validate_recurring, validate_transaction)
+from plan import check_rate_totals
+from records import (save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
+    validate_goal_entry, validate_member, validate_scenario)
+
+RESOURCES = {
+    "members": ("members", validate_member,
+                "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"
+                " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id) + (SELECT COUNT(*) FROM assets WHERE owner_member_id = :id)"
+                " + (SELECT COUNT(*) FROM goals WHERE member_id = :id) + (SELECT COUNT(*) FROM scenarios WHERE member_id = :id)"),
+    "accounts": ("accounts", validate_account,
+                 "SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id)"
+                 " + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR target_account_id = :id)"
+                 " + (SELECT COUNT(*) FROM assets WHERE account_id = :id) + (SELECT COUNT(*) FROM goals WHERE account_id = :id)"),
+    "categories": ("categories", validate_category,
+                   "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)"
+                   " + (SELECT COUNT(*) FROM plan_rates WHERE category_id = :id) + (SELECT COUNT(*) FROM year_closings WHERE target_category_id = :id)"),
+    "recurring": ("recurring", validate_recurring,
+                  "SELECT COUNT(*) FROM transactions WHERE recurring_id = :id"),
+    "assets": ("assets", validate_asset,
+               "SELECT (SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id) + (SELECT COUNT(*) FROM asset_prices WHERE asset_id = :id)"),
+    "trades": ("investment_trades", validate_trade, "SELECT 0"),
+    "scenarios": ("scenarios", validate_scenario, "SELECT 0"),
+    "goals": ("goals", validate_goal, "SELECT COUNT(*) FROM goal_entries WHERE goal_id = :id"),
+    "goal_entries": ("goal_entries", validate_goal_entry, "SELECT 0"),
+}
+
+
+def apply_write(connection: sqlite3.Connection, method: str, resource: str, item_id: int | None, payload: object,
+                viewer: access.Viewer | None = None) -> tuple[int, dict]:
+    if resource.startswith("recurring/"):
+        rule = connection.execute("SELECT * FROM recurring WHERE id = ?", (item_id,)).fetchone()
+        if rule is not None:
+            access.check_write(connection, viewer, method, resource, rule, payload)
+        return post_recurring(connection, item_id, require_object(payload), resource.endswith("skip"))
+    table = "transactions" if resource == "transactions" else RESOURCES[resource][0]
+    current = None
+    if item_id is not None:
+        current = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (item_id,)).fetchone()
+        if current is None:
+            raise ApiError(404, "Kayıt bulunamadı")
+        if resource == "transactions":
+            ensure_year_open(connection, current["transaction_date"])
+    access.check_write(connection, viewer, method, resource, current, payload)
+
+    if resource == "transactions" and method != "DELETE":
+        installments = payload.get("installments") if isinstance(payload, dict) else None
+        grouped = current is not None and current["installment_group"] is not None
+        if grouped and installments is None:
+            raise ApiError(400, "Taksitli alışveriş bütün olarak düzenlenir (installments)")
+        if grouped or installments not in (None, 1):
+            return save_installments(connection, payload, current)
+    if resource == "transactions" and method != "DELETE" and (
+            (isinstance(payload, dict) and "splits" in payload) or (current is not None and current["split_group"] is not None)):
+        if not (isinstance(payload, dict) and "splits" in payload):
+            raise ApiError(400, "Bölünmüş işlem parçalarıyla birlikte düzenlenir (splits)")
+        return save_split(connection, payload, current)
+    if method == "DELETE" and resource == "transactions" and current["installment_group"] is not None:
+        rows = installment_rows(connection, current)
+        for row in rows:
+            ensure_year_open(connection, row["transaction_date"])
+        connection.execute("DELETE FROM transactions WHERE installment_group = ?", (current["installment_group"],))
+        return 200, {"deleted_id": item_id, "deleted_ids": [row["id"] for row in rows]}
+    if method == "DELETE" and resource == "transactions" and current["split_group"] is not None:
+        ids = [row[0] for row in connection.execute("SELECT id FROM transactions WHERE split_group = ?", (current["split_group"],))]
+        connection.execute("DELETE FROM transactions WHERE split_group = ?", (current["split_group"],))
+        return 200, {"deleted_id": item_id, "deleted_ids": ids}
+    if method == "DELETE" and resource == "trades":
+        ensure_year_open(connection, current["trade_date"])
+        check_positions([dict(row) for row in connection.execute(
+            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))])
+    if method == "DELETE":
+        if resource != "transactions":
+            usage_sql = RESOURCES[resource][2]
+            if connection.execute(usage_sql, {"id": item_id}).fetchone()[0]:
+                # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
+                connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
+                return 200, {"id": item_id, "deactivated": True}
+        connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
+        return 200, {"deleted_id": item_id}
+
+    if resource == "transactions":
+        values = validate_transaction(connection, payload, current)
+    else:
+        values = RESOURCES[resource][1](connection, payload, current)
+    income_from = values.pop("_income_from", None)
+    remove_income_from = values.pop("_remove_income_from", None)
+    was_active = values.pop("_was_active", True)
+    rules = values.pop("_rules", None)
+    year_rate = values.pop("_year_rate", None)
+    rate_year = values.pop("_rate_year", None)
+    columns = list(values)
+
+    def save_rate(category_id: int) -> None:
+        if year_rate is not None:
+            connection.execute(
+                "INSERT INTO year_rates (year, category_id, rate_bp) VALUES (?, ?, ?)"
+                " ON CONFLICT (year, category_id) DO UPDATE SET rate_bp = excluded.rate_bp", (year_rate[0], category_id, year_rate[1]))
+        check_rate_totals(connection, rate_year)
+    if method == "POST":
+        cursor = connection.execute(
+            f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values
+        )
+        result = {"id": cursor.lastrowid}
+        repeat = payload.get("repeat") if resource == "transactions" else None
+        if repeat not in (None, "", "none"):
+            # İlk işlem kaydedilir, sonraki tarihten itibaren tekrar kuralı oluşturulur.
+            if repeat not in FREQUENCIES:
+                raise ApiError(400, "Tekrar sıklığı weekly, monthly ya da yearly olmalıdır")
+            first = date.fromisoformat(values["transaction_date"])
+            rule = {field: values[field] for field in RECURRING_TX_FIELDS}
+            rule.update(frequency=repeat, anchor_day=first.day, next_date=shift_date(first, repeat, first.day).isoformat())
+            rule_cursor = connection.execute(
+                f"INSERT INTO recurring ({', '.join(rule)}) VALUES ({', '.join(':' + c for c in rule)})", rule
+            )
+            connection.execute("UPDATE transactions SET recurring_id = ? WHERE id = ?", (rule_cursor.lastrowid, cursor.lastrowid))
+            result["recurring_id"] = rule_cursor.lastrowid
+        if resource == "assets" and payload.get("first_trade") is not None:
+            # Varlık ve ilk alımı birlikte kaydedilir; alım geçersizse varlık da eklenmez.
+            first_trade = {**require_object(payload["first_trade"]), "asset_id": cursor.lastrowid, "trade_type": "buy"}
+            trade = validate_trade(connection, first_trade, None)
+            trade_cursor = connection.execute(
+                f"INSERT INTO investment_trades ({', '.join(trade)}) VALUES ({', '.join(':' + c for c in trade)})", trade)
+            result["trade_id"] = trade_cursor.lastrowid
+        if resource == "members":
+            sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True)
+        if rules is not None:
+            save_scenario_rules(connection, cursor.lastrowid, rules)
+        if resource == "categories":
+            save_rate(cursor.lastrowid)
+        return 201, result
+    extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
+    connection.execute(
+        f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}
+    )
+    if resource == "members":
+        sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
+                           isinstance(payload, dict) and "monthly_income_minor" in payload,
+                           remove_income_from, was_active, bool(values["active"]))
+    if rules is not None:
+        save_scenario_rules(connection, item_id, rules)
+    if resource == "categories":
+        save_rate(item_id)
+    return 200, {"id": item_id}
+
+
+def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: access.Viewer | None) -> dict[str, object]:
+    """Kasadaki parayı birikim kutularına ayırır: her kutu için kasa hesabından kutunun hesabına bir transfer.
+    Hepsi birlikte kaydedilir; henüz kutusu olmayan hesap o kutuya bağlanır."""
+    payload = require_object(payload)
+
+    def account_of(value: object, label: str) -> sqlite3.Row:
+        clean_int(value, label, 1, 2**62)
+        row = connection.execute("SELECT * FROM accounts WHERE id = ?", (value,)).fetchone()
+        if row is None:
+            raise ApiError(400, f"{label} bulunamadı")
+        return row
+
+    source = account_of(payload.get("source_account_id"), "Kaynak hesap")
+    if not source["is_kasa"]:
+        raise ApiError(400, "Dağıtım bir aile kasası hesabından yapılır")
+    items = payload.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= 20:
+        raise ApiError(400, "Dağıtılacak en az bir tutar girin")
+    # Yönetici hesabı aile üyesi değildir; kayıtlar ilk üyenin adına yazılır.
+    member = viewer.id if viewer is not None and not viewer.sees_all else access.first_member_id(connection)
+    ids = []
+    for item in items:
+        item = require_object(item)
+        clean_int(item.get("category_id"), "Birikim kutusu", 1, 2**62)
+        category = connection.execute("SELECT * FROM categories WHERE id = ? AND active = 1", (item["category_id"],)).fetchone()
+        if category is None or category["behavior"] not in SAVING_BEHAVIORS:
+            raise ApiError(400, "Birikim kutusu bulunamadı")
+        account = account_of(item.get("account_id"), "Birikim hesabı")
+        if account["id"] == source["id"] or account["owner_member_id"] is not None or account["kind"] == "kredi_karti":
+            raise ApiError(400, "Birikim hesabı, kaynaktan farklı bir aile hesabı olmalıdır")
+        if account["saving_category_id"] not in (None, category["id"]):
+            raise ApiError(400, f"{account['name']} başka bir birikim kutusunda")
+        connection.execute("UPDATE accounts SET saving_category_id = ? WHERE id = ?", (category["id"], account["id"]))
+        _, body = apply_write(connection, "POST", "transactions", None, {
+            "title": f"{category['name']} birikimi"[:TEXT_LIMITS["title"]], "transaction_date": payload.get("date"),
+            "amount_minor": item.get("amount_minor"), "transaction_type": "transfer", "member_id": member,
+            "account_id": source["id"], "target_account_id": account["id"]}, viewer)
+        ids.append(body["id"])
+    return {"ids": ids}

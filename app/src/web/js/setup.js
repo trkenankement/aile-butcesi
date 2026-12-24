@@ -26,7 +26,7 @@ function renderHousehold() {
   applyPermissions();
   if (isAdminAccount() && document.activeElement?.id !== "admin-edit-name") byId("admin-edit-name").value = settings.admin?.name || "";
   // Aile tanımlarını değiştiren düğmeler yalnız yetkisi olanda görünür.
-  ["family-settings", "category-note", "open-distribute", "kasa-expected-link", "scenario-new", "scenario-save", "scenario-reset", "scenario-activate"]
+  ["family-settings", "category-note", "plan-year-add", "open-distribute", "kasa-expected-link", "scenario-new", "scenario-save", "scenario-reset", "scenario-activate"]
     .forEach((id) => { byId(id).hidden = !canManage(); });
   document.querySelector('.nav-link[data-page="me"] .nav-label').textContent = isAdminAccount() ? "Üye Sayfaları" : "Benim Sayfam";
   const waiting = (settings.join_requests || []).length;

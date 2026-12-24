@@ -61,9 +61,9 @@ Telefondan erişim, kayıtların yeri ve güncelleme: [Windows belgesi](https://
 - **Kartlar:** kart başına hesap kesim dönemine göre harcama, son ekstrenin ödenme durumu, limit ve kullanılabilir tutar, altı dönemlik grafik, kategori ve kişi kırılımı, süren taksitler.
 - **Taksitli alışveriş:** toplam tutar ve taksit sayısı girilir; her ayın taksiti o ayın harcamasıdır, kalan taksitler kart limitinden düşer.
 - **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü. Sağlık, yatırım ve hedef birikimlerinin güncel tutarı, plana göre bu ay ayrılan ve "Kalanı dağıt" ile bu hesaplara aktarma.
-- **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden okunur ve her hedefte hangisi olduğu yazar. Bütçedeki "Özel Hedefler" payı hedeflerin bu ay istediği tutarla karşılaştırılır.
-- **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
-- **Yıllık Plan:** yıl seçip gelirin kategorilere yüzdelerle dağıtılması (oranlar yıla özel, önceki yıllar değişmez); beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
+- **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden okunur ve her hedefte hangisi olduğu yazar. Kişinin "Özel Hedefler" payı, harcadığı ve kişisel hedeflerinin bu ay istediği tutar birlikte gösterilir.
+- **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, kişisel kategorilerdeki harcama sınırı ve kalanı, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
+- **Yıllık Plan:** "Yıl ekle" ile yılın oranlarını ve kategorilerini birlikte girme (oranlar yalnız o yılındır), kategori ve grup düzenleme, kişi başına düşen pay; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
 - **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
@@ -174,7 +174,7 @@ Aile Bütçesi/
 │   ├── src/server/               # server.py (giriş noktası), web.py (HTTP), access.py (giriş ve görünürlük),
 │   │                             # db, ledger, records, plan, investments, market ... (konu modülleri), demo.py
 │   ├── src/web/                  # index.html, js/ (sayfa sayfa), session.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-025 şema dosyaları
+│   ├── migrations/               # 001-026 şema dosyaları
 │   └── tests/                    # birim, API ve paket testleri; smoke.py çalışan kurulumu dener
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi

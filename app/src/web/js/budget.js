@@ -3,7 +3,14 @@
 const byId = (id) => document.getElementById(id);
 const monthYear = () => Number(selectedMonth.slice(0, 4));
 let planChoice = null;  // Yıllık Plan'da seçilen yıl; boşsa seçili ayın yılı
-const planYear = () => planChoice || monthYear();
+const planYears = () => settings.plan_years || [];
+const yearPlanned = (year) => !planYears().length || planYears().includes(year);
+// Plan yalnız eklenmiş yılları gösterir; seçili ayın yılı ekli değilse ondan önceki son yıl açılır.
+function planYear() {
+  if (planChoice && yearPlanned(planChoice)) return planChoice;
+  if (yearPlanned(monthYear())) return monthYear();
+  return planYears().filter((year) => year < monthYear()).pop() || planYears()[0];
+}
 const frozenRates = (year = monthYear()) => (settings.plan_rates || {})[String(year)];
 const yearClosed = (year = monthYear()) => Boolean(frozenRates(year));
 // O yıl ya da daha önceki bir yıl için en son girilen oran; hiç girilmediyse kategorinin genel oranı.
@@ -83,11 +90,22 @@ function budgetRow(category, target) {
     amount.appendChild(makeElement("strong", over ? "over-text" : "", formatMoney(spent)));
     amount.appendChild(document.createTextNode(` / ${formatMoney(target)}`));
   } else {
+    // Sağlık ve yatırım: bu ay kutusuna aktarılan tutar, planlanan payla karşılaştırılır.
+    const known = sees("kasa");
+    const saved = known ? savedIn(category, selectedMonth) : 0;
     const fill = makeElement("div", "bar-fill reserved");
-    fill.style.width = target ? "100%" : "0%";
+    const share = target ? Math.max(0, Math.min(100, saved / target * 100)) : saved > 0 ? 100 : 0;
+    fill.style.width = `${known ? share : 0}%`;
     track.appendChild(fill);
-    amount.appendChild(makeElement("strong", "", formatMoney(target)));
-    amount.appendChild(document.createTextNode(" ayrıldı"));
+    if (known) {
+      track.setAttribute("role", "img");
+      track.setAttribute("aria-label", `Bu ayki payın %${Math.round(share)} kadarı ayrıldı`);
+      amount.appendChild(makeElement("strong", "", formatMoney(saved)));
+      amount.appendChild(document.createTextNode(` / ${formatMoney(target)} ayrıldı`));
+    } else {
+      amount.appendChild(makeElement("strong", "", formatMoney(target)));
+      amount.appendChild(document.createTextNode(" ayrılacak"));
+    }
   }
   row.append(categoryBadge(category.name), name, track, amount);
   return row;

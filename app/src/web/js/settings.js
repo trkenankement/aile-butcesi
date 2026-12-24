@@ -135,8 +135,8 @@ function openSettingsDialog(kind, row, defaults = {}) {
   if (kind === "categories") {
     const groups = [...new Set(settings.categories.map((c) => c.group_name))];
     byId("settings-groups").replaceChildren(...groups.map((g) => new Option(g)));
-    byId("settings-group").value = row ? row.group_name : "";
-    byId("settings-behavior").value = row ? row.behavior : "expense";
+    byId("settings-group").value = row ? row.group_name : defaults.group || "";
+    byId("settings-behavior").value = row ? row.behavior : defaults.behavior || "expense";
     const year = planYear();
     const current = categories.find((c) => row && c.id === row.id);
     byId("settings-rate").value = current ? formatRate(yearClosed(year) ? rateFor(current, year) : yearRate(current, year)) : "0";
@@ -144,8 +144,9 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-rate-label").textContent = `${year} yılı oranı (%)`;
     byId("settings-rate-note").textContent = yearClosed(year)
       ? `${year} yılı kapatıldı; oranları değiştirmek için yılı yeniden açın.`
-      : `${year} yılından itibaren geçerli olur; önceki yıllar değişmez.`;
-    byId("settings-is-family").checked = Boolean(row && row.is_family);
+      : `Yalnız ${year} planını değiştirir; diğer yıllar aynı kalır.`;
+    byId("settings-is-family").value = !row || row.is_family ? "family" : "personal";
+    byId("settings-is-regular").checked = Boolean(row && row.is_regular);
     toggleRate();
   }
   const dialog = byId("settings-dialog");
@@ -180,12 +181,17 @@ const OWNER_HELP = {
 const BEHAVIOR_HELP = {
   expense: "Gelirin bir oranı bu kaleme aylık bütçe olur; girdiğiniz harcamalar bu bütçeden düşer.",
   donation: "Harcama gibi bütçeden düşer; bağış ve zekât ayrı görünür.",
-  reserve: "Acil durum ve sağlık için kenara ayrılan pay. Harcama sayılmaz.",
-  investment_allocation: "Yatırıma ayrılan pay. Harcama sayılmaz.",
-  personal_goal: "Hedefler için ayrılan pay. Harcama sayılmaz.",
+  reserve: "Sağlık ve acil durum için kenara ayrılan aile payı. Aile Kasası'nda birikir, harcama sayılmaz.",
+  investment_allocation: "Yatırıma ayrılan aile payı. Aile Kasası'nda birikir; nereye yatırıldığını Yatırımlar sayfasında işlersiniz.",
+  personal_goal: "Kişinin kendisi için yaptığı harcama (kurs, hobi, alışveriş). Pay üyelere eşit bölünür ve yıl içinde birikir.",
   income: "Gelir girerken seçilen tür (maaş, kira geliri). Oranı yoktur."
 };
+const FAMILY_HELP = {
+  family: "Ortak harcama: bütçesi aileye aittir, bütçeyi görenler satırları görür. Örnek: kira, mutfak, faturalar.",
+  personal: "Bütçesi üyelere eşit bölünür; herkes kendi sınırını Benim Sayfam'da görür. Örnek: harçlık, kişisel bakım."
+};
 const TRANSACTION_TYPE_HELP = {
+  saving: "Aile bütçesindeki sağlık ya da yatırım payını kutusuna aktarır. Bütçede o kalemde görünür, harcama sayılmaz.",
   expense: "Seçtiğiniz hesaptan ya da karttan çıkan para.",
   income: "Hesaba giren para: maaş, kira, ek iş.",
   transfer: "Paranın hesaplar arasında yer değiştirmesi: kart borcu ödemek, birikime ya da kasaya aktarmak. Harcama sayılmaz.",
@@ -215,6 +221,8 @@ function toggleRate() {
   byId("settings-rate-note").hidden = income;
   if (income) byId("settings-rate").value = "0";
   byId("settings-family-field").hidden = !["expense", "donation"].includes(byId("settings-behavior").value);
+  byId("settings-family-help").textContent = byId("settings-family-field").hidden ? "" : FAMILY_HELP[byId("settings-is-family").value];
+  byId("settings-regular-field").hidden = !income;
   byId("settings-behavior-help").textContent = BEHAVIOR_HELP[byId("settings-behavior").value] || "";
 }
 
@@ -412,7 +420,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
       body.rate_bp = rate;
       body.year = planYear();
     }
-    body.is_family = !byId("settings-family-field").hidden && byId("settings-is-family").checked;
+    if (!byId("settings-family-field").hidden) body.is_family = byId("settings-is-family").value === "family";
+    if (body.behavior === "income") body.is_regular = byId("settings-is-regular").checked;
   }
   try {
     await sendSettings(id ? "PUT" : "POST", kind, id, body);
@@ -491,5 +500,5 @@ byId("distribute-close").addEventListener("click", closeDistribute);
 byId("distribute-cancel").addEventListener("click", closeDistribute);
 byId("distribute-source").addEventListener("change", () => { fillDistributeAccounts(); updateDistributeSummary(); });
 byId("distribute-rows").addEventListener("input", (event) => { event.target.setCustomValidity(""); updateDistributeSummary(); });
-byId("settings-behavior").addEventListener("change", toggleRate);
+["settings-behavior", "settings-is-family"].forEach((id) => byId(id).addEventListener("change", toggleRate));
 ["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));

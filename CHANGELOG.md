@@ -12,7 +12,16 @@
 - **Düzeltme:** kendi girişini yapan üyenin adına başkası (yönetici dahil) kart ya da kişisel hesap ekleyemez, değiştiremez, silemez. Henüz girişi olmayan üyeninkini yetkili tanımlar.
 - **Düzeltme:** Türkçe harf yazamayan Windows konsolunda şifre sıfırlama artık durmaz.
 - Her değişiklik Linux, Windows ve Home Assistant imajında (64 bit ARM ve x86-64) kendiliğinden denenir.
-- Şema sürümü 25 (değişmedi).
+- **Yıllar "Yıl ekle" ile açılır:** Yıllık Plan yalnız eklenen yılları gösterir. Yıl eklerken bütün oranlar ve isterseniz yeni kategoriler aynı pencerede girilir. Yıl eklenmediyse kayıt engellenmez; önceki yılın oranları geçici kullanılır ve ekranda yazar. Oran değişikliği yalnız o yılı etkiler.
+- **Kategoriler ve gruplar sizin:** hazır kategoriler başlangıç olarak gelir; kategori ve grup eklenir, adı ve sırası değişir, kaldırılır. Kaydı olan kategori silinmez, pasifleşir.
+- **Kişisel harcama sınırı:** her kategorinin bütçesi üyelere eşit bölünmüş gösterilir. Kişisel kategorilerde (Harçlık, Özel Hedefler gibi) herkes kendi sınırını, harcadığını ve kalanını Benim Sayfam'da görür. Özel Hedefler artık kişinin kendisi için yaptığı giderdir; payı yıl içinde birikir.
+- **"Aile harcaması" kutusu kalktı:** harcamanın aileye mi kişiye mi ait olduğunu kategori belirler. Aile kasasından ödenen harcama her zaman ailenindir.
+- **Aile Kasası'nda** yalnız sağlık/acil durum ve yatırım payı durur.
+- **Yatırım akışı:** "Birikime / yatırıma ayır" işlemi bütçede o kalemde görünür. Yatırımlar sayfası ay ay ayrılanı, varlığa döneni ve bekleyeni gösterir; işlenmeyen tutar Genel Bakış'ta da hatırlatılır. Hesapta duran para "Nakit" varlığı olarak işlenebilir.
+- **Kişisel yatırımlar** paylaşım açık olsa da yalnız sahibine ve yöneticiye görünür.
+- Yatırım ya da birikim hesabından ödeme girerken hesaptaki nakit ve önce satış girmek gerekip gerekmediği yazar.
+- "Kedi" kategorisi "Evcil Hayvan" oldu (kayıtlar korunur).
+- Şema sürümü 26.
 
 ## 1.14.0 (24 Aralık 2026)
 

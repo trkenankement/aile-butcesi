@@ -14,20 +14,20 @@ Numaralar sabittir. **Kol A:** `claude/admiring-babbage-f1v7u9` dalı; göç ist
 | 5 | ✔ Sol özette yalnız giriş yapanın hesapları | |
 | 6 | ✔ Menü sırası | Genel Bakış, Benim Sayfam, İşlemler, Kartlar, Aile Kasası, Yatırımlar, Hedefler, Yıllık Plan, Senaryolar, Raporlar, Aile ve Hesaplar, Ayarlar |
 | 7 | ✔ Tarihler gün/ay/yıl | |
-| 8 | Yıllar yalnız "Yıl ekle" ile, oranlarıyla birlikte | Göç |
-| 9 | Kategori ve grupları kullanıcı tanımlar; hazır olanlar yalnız öneri | Göç |
-| 10 | "Kedi" → "Evcil Hayvan" | Göç |
-| 11 | Aile Kasası'nda yalnız sağlık/acil ve yatırım | Göç |
-| 12 | Özel Hedefler ve Harçlık kişisel; kategoriler aile / kişisel ayrılır | Göç |
-| 13 | Kişisel yatırımı yalnız sahibi ve yönetici görür | |
-| 14 | Yatırım hesabından borç ve kira ödemesi anlaşılır olsun | |
+| 8 | ✔ Yıllar yalnız "Yıl ekle" ile, oranlarıyla birlikte | Göç |
+| 9 | ✔ Kategori ve grupları kullanıcı tanımlar; hazır olanlar başlangıç olarak gelir | Göç |
+| 10 | ✔ "Kedi" → "Evcil Hayvan" | Göç |
+| 11 | ✔ Aile Kasası'nda yalnız sağlık/acil ve yatırım | Göç |
+| 12 | ✔ Özel Hedefler ve Harçlık kişisel; kategoriler aile / kişisel ayrılır | Göç |
+| 13 | ✔ Kişisel yatırımı yalnız sahibi ve yönetici görür | |
+| 14 | ✔ Yatırım hesabından borç ve kira ödemesi anlaşılır olsun | |
 | 18 | İlk kurulumda demo verisi sorulsun; sonradan silinebilsin | |
 | 19 | Oturum ve güvenlik sertleştirmesi | |
 | 21 | İşlem listesi parça parça yüklensin | Tarayıcıdaki toplamlar bozulmamalı |
 | 25 | İş listesi depoda (`docs/is-listesi.md`) | Bu dosya |
-| 29 | "Aile harcaması" kutusu | Karar bekliyor; öneri: kategoriden belirlensin |
-| 30 | Tüm veriler şifreli | Anahtar yöntemi onay bekliyor |
-| 32 | Ay sonu yatırım akışı: transfer yatırım kalemi sayılır; Yatırımlar'da ayrılan, işlenen, kalan, kasada nakit ve hatırlatma | Göç |
+| 29 | ✔ "Aile harcaması" kutusu | Kaldırıldı; kategori belirler |
+| 30 | Tüm veriler şifreli | Onaylandı; yedekler de şifreli (Bitwarden düzeni) |
+| 32 | ✔ Ay sonu yatırım akışı: transfer yatırım kalemi sayılır; Yatırımlar'da ayrılan, işlenen, kalan, kasada nakit ve hatırlatma | Göç |
 | 33 | Ayarlar ekranı (özellik aç/kapat) | Göç |
 
 ## Sahibinde ve sonraya

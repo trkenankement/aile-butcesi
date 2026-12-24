@@ -9,7 +9,7 @@ async function loadYearClose() {
   const request = ++yearCloseRequest;
   const panel = byId("year-close-panel");
   // Başlamamış yılın yıl sonu yoktur.
-  if (year > Number((settings.today || currentDateValue()).slice(0, 4))) {
+  if (!year || year > Number((settings.today || currentDateValue()).slice(0, 4))) {
     panel.hidden = true;
     return;
   }
@@ -247,6 +247,7 @@ byId("asset-price-source").addEventListener("change", () => {
   applyPriceSource(true);
 });
 byId("asset-type").addEventListener("change", () => {
+  applyAssetType();
   // Yeni varlıkta kaynak elle seçilmediyse türe uygun kaynak önerilir.
   if (byId("asset-price-source").dataset.touched) return;
   byId("asset-price-source").value = DEFAULT_PRICE_SOURCE[byId("asset-type").value] || "elle";
@@ -312,7 +313,6 @@ byId("family-settings").addEventListener("click", () => openSetup("family"));
 byId("member-note").addEventListener("click", () => openSettingsDialog("members"));
 byId("role-note").addEventListener("click", () => openSettingsDialog("roles"));
 byId("account-note").addEventListener("click", () => openSettingsDialog("accounts"));
-byId("category-note").addEventListener("click", () => openSettingsDialog("categories"));
 byId("month-select").addEventListener("change", (event) => {
   if (!event.target.value) {
     event.target.value = selectedMonth;
@@ -321,11 +321,6 @@ byId("month-select").addEventListener("change", (event) => {
   selectedMonth = event.target.value;
   planChoice = null;
   renderSummary();
-});
-byId("plan-year").addEventListener("change", (event) => {
-  planChoice = Number(event.target.value);
-  renderPlan();
-  loadYearClose();
 });
 
 byId("transaction-date").value = currentDateValue();

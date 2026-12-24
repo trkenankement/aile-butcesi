@@ -9,10 +9,11 @@ from datetime import date
 import access
 import clock
 from access import ApiError
-from balances import account_balance, card_summary, kasa_summary, savings_summary
+from balances import account_balance, card_summary, investment_flow, kasa_summary, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
-from investments import to_try, trade_cash_minor
+from investments import asset_kind, to_try, trade_cash_minor
+from plan import personal_limits, plan_years
 from records import goal_summary
 from writes import RESOURCES, apply_write
 
@@ -38,6 +39,9 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row.update({key: bool(row[key]) for key in (*access.ROLE_PERMISSIONS, "is_admin")})
             if table == "categories":
                 row["is_family"] = bool(row["is_family"])
+                row["is_regular"] = bool(row["is_regular"])
+            if table == "assets":
+                row["asset_type"] = asset_kind(row)
             if table == "accounts":
                 row["created_on"] = (created or "")[:10] or None
             if table == "recurring":
@@ -66,6 +70,9 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
             member["monthly_income_minor"] = valid[-1]["monthly_income_minor"]
     result["kasa"] = kasa_summary(connection, today)
     result["savings"] = savings_summary(connection, today)
+    result["investment_flow"] = investment_flow(connection, today)
+    result["plan_years"] = plan_years(connection)
+    result["limits"] = personal_limits(connection, today)
     result["closings"] = [dict(row) for row in connection.execute("SELECT * FROM year_closings ORDER BY year")]
     plan_rates: dict[str, dict[str, int]] = {}
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):

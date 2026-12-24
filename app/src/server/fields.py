@@ -34,10 +34,12 @@ KASA_KINDS = {"nakit", "banka", "ortak", "birikim"}  # aile kasası sayılabilen
 CATEGORY_BEHAVIORS = {"expense", "donation", "reserve", "investment_allocation", "personal_goal", "income"}
 
 
-EXPENSE_BEHAVIORS = {"expense", "donation"}
+# Kişisel hedef, kişinin kendisi için yaptığı harcamadır.
+EXPENSE_BEHAVIORS = {"expense", "donation", "personal_goal"}
 
 
-SAVING_BEHAVIORS = {"reserve", "investment_allocation", "personal_goal"}
+# Aile Kasası'nda kutusu olan birikimler: sağlık / acil durum ve yatırım.
+SAVING_BEHAVIORS = {"reserve", "investment_allocation"}
 
 
 MAX_AMOUNT_MINOR = 9_000_000_000_000_000

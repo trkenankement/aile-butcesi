@@ -11,7 +11,7 @@ from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, r
 from investments import check_positions, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
-from plan import check_rate_totals
+from plan import check_rate_totals, set_year_rate
 from records import (save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
 
@@ -93,14 +93,15 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]:
             raise ApiError(409, "Bu rol kullanılıyor; önce o üyelere başka bir rol verin")
     if method == "DELETE":
-        if resource not in ("transactions", "roles"):
-            usage_sql = RESOURCES[resource][2]
-            if connection.execute(usage_sql, {"id": item_id}).fetchone()[0]:
-                # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
-                connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
-                return 200, {"id": item_id, "deactivated": True}
-        connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
-        return 200, {"deleted_id": item_id}
+        used = resource not in ("transactions", "roles") and connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]
+        if used:
+            # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
+            connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
+        else:
+            connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
+        if resource == "categories":
+            keep_regular_income(connection, current)
+        return 200, {"id": item_id, "deactivated": True} if used else {"deleted_id": item_id}
 
     if resource == "transactions":
         values = validate_transaction(connection, payload, current)
@@ -116,9 +117,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
 
     def save_rate(category_id: int) -> None:
         if year_rate is not None:
-            connection.execute(
-                "INSERT INTO year_rates (year, category_id, rate_bp) VALUES (?, ?, ?)"
-                " ON CONFLICT (year, category_id) DO UPDATE SET rate_bp = excluded.rate_bp", (year_rate[0], category_id, year_rate[1]))
+            set_year_rate(connection, year_rate[0], category_id, year_rate[1])
         check_rate_totals(connection, rate_year)
     if method == "POST":
         cursor = connection.execute(
@@ -166,7 +165,14 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         save_scenario_rules(connection, item_id, rules)
     if resource == "categories":
         save_rate(item_id)
+        keep_regular_income(connection, current)
     return 200, {"id": item_id}
+
+
+def keep_regular_income(connection: sqlite3.Connection, before: sqlite3.Row) -> None:
+    """Beklenen maaş, düzenli gelir türüyle girilen gelirle karşılaştırılır; o tür tamamen kalkamaz."""
+    if before["is_regular"] and connection.execute("SELECT 1 FROM categories WHERE is_regular = 1 AND active = 1").fetchone() is None:
+        raise ApiError(409, "En az bir düzenli gelir türü kalmalıdır; önce başka bir gelir türünü düzenli gelir olarak işaretleyin")
 
 
 def check_admin_change(connection: sqlite3.Connection, viewer: access.Viewer | None, method: str,

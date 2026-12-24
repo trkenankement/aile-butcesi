@@ -11,7 +11,13 @@
 - [x] Yıllık oranlar aile gelirine uygulanacak; hedefler aylara eşit bölünecek.
 - [x] Ek gelir de aynı yüzdelerle ilgili ayın bütçesini artıracak.
 - [x] Kategori bütçesi devretmeyecek; yıl sonu kalan yatırım tahsisine aktarılacak.
-- [x] Burs giderdir; acil durum tasarruf rezervidir; özel hedefler kişisel yatırım/hedeftir.
+- [x] Burs giderdir; acil durum tasarruf rezervidir; özel hedefler kişinin kendisi için yaptığı giderdir.
+- [x] Bütün kategoriler toplam gelirin tamamını dağıtır; her kategorinin bütçesi etkin üyelere eşit bölünür. Aile kategorileri ortak kalır, kişisel kategorilerde pay üyenin harcama sınırıdır.
+- [x] Aile / kişisel ayrımını kategori belirler; işlemde ayrı kutu yoktur.
+- [x] Hazır kategoriler başlangıç olarak gelir; kullanıcı değiştirir, siler, ekler.
+- [x] Plana eklenmeyen yılda kayıt engellenmez; önceki yılın oranları geçici kullanılır.
+- [x] Kişisel yatırımı yalnız sahibi ve yönetici görür.
+- [x] Veriler ve yedekler şifreli olacak (Bitwarden/Vaultwarden düzeni: rastgele veri anahtarı, yönetici şifresi ve kurtarma anahtarıyla sarılır). Henüz yapılmadı.
 - [x] Kategori tipi/ davranışı kişiye göre değişebilir.
 - [x] Kart ödeme günü tutulabilir, kart bakiyesi zorunlu değildir.
 - [x] Tasarruf, transfer, yatırım alımı ve günlük gider birbirinden ayrılacak.

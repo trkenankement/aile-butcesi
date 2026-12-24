@@ -66,6 +66,7 @@ byId("transaction-type").addEventListener("change", (event) => {
 byId("transaction-amount").addEventListener("input", (event) => {
   event.target.setCustomValidity("");
   updateInstallmentHint();
+  describeEntry();
   if (splitActive) updateSplitRemaining();
 });
 byId("split-toggle").addEventListener("click", () => {
@@ -81,8 +82,7 @@ byId("split-add").addEventListener("click", () => {
 });
 byId("transaction-refund-of").addEventListener("change", applyRefundOriginal);
 byId("transaction-account").addEventListener("change", toggleInstallments);
-byId("transaction-category").addEventListener("change", syncFamily);
-byId("transaction-family").addEventListener("change", () => { familyTouched = true; });
+["transaction-category", "transaction-member", "transaction-date"].forEach((id) => byId(id).addEventListener("change", describeEntry));
 byId("transaction-installments").addEventListener("change", updateInstallmentHint);
 byId("refund-from").addEventListener("click", () => {
   const original = editingTransaction;
@@ -97,7 +97,9 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const formElement = event.currentTarget;
   const form = new FormData(formElement);
-  const type = form.get("type");
+  // "Birikime / yatırıma ayır", kutunun hesabına yapılan aktarmadır.
+  const saving = form.get("type") === "saving";
+  const type = saving ? "transfer" : form.get("type");
   const amountInput = byId("transaction-amount");
   const amount = parseAmount(form.get("amount"));
   if (!(amount > 0)) {
@@ -111,7 +113,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   const categoryName = type === "transfer" ? "" : (categoryOption ? categoryOption.textContent.split(" · ")[0] : "");
   const numberOrNull = (value) => (value ? Number(value) : null);
   const body = {
-    title: description || (type === "transfer" ? "Hesap transferi" : categoryName || "İşlem"),
+    title: description || (saving ? `${byId("transaction-target").selectedOptions[0].textContent.replace(/ \(.*$/, "")} için ayrılan` : type === "transfer" ? "Hesap transferi" : categoryName || "İşlem"),
     member_id: numberOrNull(form.get("member")),
     account_id: numberOrNull(form.get("account")),
     target_account_id: type === "transfer" ? numberOrNull(form.get("target_account")) : null,
@@ -124,7 +126,6 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   if (installments > 1 || (editingTransaction && editingTransaction.installmentGroup)) body.installments = installments;
   if (!editingId && type !== "refund" && !splitActive && installments === 1 && form.get("repeat") && form.get("repeat") !== "none") body.repeat = form.get("repeat");
   if (type === "refund") body.refund_of = numberOrNull(byId("transaction-refund-of").value);
-  if (!byId("family-field").hidden) body.is_family = byId("transaction-family").checked;
   if (splitActive) {
     const parts = splitParts();
     if (parts.some((part) => !part.categoryId || !(part.amount > 0))) {
@@ -161,7 +162,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     await loadPersistedTransactions();
     if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince Genel Bakış'ta onayınızı bekler.`);
     else if (body.installments > 1) showToast(`${body.installments} taksit olarak kaydedildi.`);
-    else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? "Gelir kaydedildi." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
+    else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? "Gelir kaydedildi." : saving ? "Ayrılan tutar kaydedildi; bütçede o kalemde görünür." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
   } catch (error) {
     console.error(error);
     showToast(`Kaydedilemedi: ${error.message} Bilgiler formda korundu.`);
@@ -207,8 +208,8 @@ function renderIncomeCheck() {
   members.forEach((member) => {
     const expected = expectedIncomeFor(member, selectedMonth);
     const own = monthTransactions.filter((transaction) => transaction.memberId === member.id);
-    const regular = own.filter((transaction) => transaction.category === "Düzenli gelir").reduce((sum, transaction) => sum + transaction.amount, 0);
-    const extra = own.filter((transaction) => transaction.category !== "Düzenli gelir").reduce((sum, transaction) => sum + transaction.amount, 0);
+    const regular = own.filter(isRegular).reduce((sum, transaction) => sum + transaction.amount, 0);
+    const extra = own.filter((transaction) => !isRegular(transaction)).reduce((sum, transaction) => sum + transaction.amount, 0);
     if (!member.active && !regular && !extra && !expected) return;
     shown += 1;
     const row = makeElement("div", "income-row");

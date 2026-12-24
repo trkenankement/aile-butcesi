@@ -15,7 +15,7 @@ function actionButton(label, ariaLabel, onClick, className = "text-action") {
   return button;
 }
 
-const ASSET_TYPE_LABELS = { hisse: "Hisse", fon: "Fon", etf: "ETF", altin: "Altın", doviz: "Döviz", kripto: "Kripto", tahvil: "Tahvil / bono", diger: "Diğer" };
+const ASSET_TYPE_LABELS = { hisse: "Hisse", fon: "Fon", etf: "ETF", altin: "Altın", doviz: "Döviz", kripto: "Kripto", tahvil: "Tahvil / bono", nakit: "Nakit", diger: "Diğer" };
 const TRADE_LABELS = { buy: "Alım", sell: "Satış", dividend: "Temettü / faiz", fee: "Masraf" };
 const formatQuantity = (micro) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 6 }).format(micro / 1e6);
 const formatNative = (minor, currency) => new Intl.NumberFormat("tr-TR", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
@@ -43,6 +43,28 @@ function suggestedPriceCode(source) {
   if (source === "yahoo") return byId("asset-currency").value === "TRY" && !symbol.includes(".") ? `${symbol}.IS` : symbol;
   if (source === "coingecko") return COINGECKO_IDS[symbol] || symbol.toLowerCase();
   return "";
+}
+
+// Nakit: fiyatı ve kuru yoktur, yalnız tutar girilir.
+function applyAssetType() {
+  const cash = byId("asset-type").value === "nakit";
+  const used = Boolean((settings.assets || []).find((item) => item.id === investEditing.id)?.used);
+  if (cash) {
+    byId("asset-currency").value = "TRY";
+    byId("asset-price-source").value = "elle";
+    byId("first-price").value = "1";
+    byId("first-fee").value = "";
+    applyPriceSource(false);
+  } else if (byId("first-price").value === "1") {
+    byId("first-price").value = "";
+  }
+  byId("asset-currency").disabled = cash || used;
+  ["asset-source-row", "asset-source-note", "first-price-field", "first-fee-field"].forEach((id) => { byId(id).hidden = cash; });
+  byId("first-title").textContent = cash ? "Nakit tutulan tutar" : "İlk alım";
+  byId("first-quantity-label").textContent = cash ? "Tutar (TL)" : "Adet";
+  byId("first-help").textContent = cash ? "Yatırım hesabında duran ve şimdilik nakit kalacak parayı girin."
+    : "Elinizde olanı ya da yeni aldığınızı girin. Boş bırakırsanız yalnız varlık tanımlanır.";
+  updateAssetNotes();
 }
 
 function applyPriceSource(fillCode) {
@@ -221,17 +243,18 @@ function renderHoldings() {
     const owner = settings.members.find((member) => member.id === asset.owner_member_id);
     const account = settings.accounts.find((item) => item.id === asset.account_id);
     addCell(row, [account ? account.name : null, owner ? owner.name : "Aile"].filter(Boolean).join(", "));
-    addCell(row, formatQuantity(asset.quantity_micro), "align-right");
+    const cash = asset.asset_type === "nakit";
+    addCell(row, cash ? "—" : formatQuantity(asset.quantity_micro), "align-right");
     addCell(row, formatMoney(asset.cost_minor / 100), "align-right");
     const valueCell = addCell(row, asset.value_minor === null ? "Fiyat yok" : formatMoney(asset.value_minor / 100), "align-right");
-    if (asset.price_date) {
+    if (asset.price_date && !cash) {
       const origin = asset.price_source === "son işlem" ? " (son işlem)" : asset.price_source && asset.price_source !== "elle" ? `, ${asset.price_source}` : "";
       const note = `${formatUnitPrice(asset.price_e10, asset.currency)}, ${formatDate(asset.price_date)}${origin}`;
       valueCell.appendChild(makeElement("small", "price-meta", note));
     }
     if (asset.stale) valueCell.appendChild(makeElement("span", "status-tag", "fiyat eski"));
     const difference = asset.unrealized_minor;
-    addCell(row, difference === null ? "—" : `${difference >= 0 ? "+" : "−"}${formatMoney(Math.abs(difference) / 100)}`, `align-right ${difference === null ? "" : difference >= 0 ? "amount-in" : "over-text"}`);
+    addCell(row, difference === null || cash ? "—" : `${difference >= 0 ? "+" : "−"}${formatMoney(Math.abs(difference) / 100)}`, `align-right ${difference === null || cash ? "" : difference >= 0 ? "amount-in" : "over-text"}`);
     const actions = document.createElement("td");
     if (editsOwner(assetOwner(asset))) actions.appendChild(actionButton("Düzenle", `${asset.name} varlığını düzenle`, () => openInvestDialog("asset", asset)));
     row.appendChild(actions);
@@ -253,9 +276,70 @@ function renderHoldings() {
 }
 
 // Yatırım payı olarak ayrılıp henüz bir varlığa dönmemiş para: o hesapların bakiyesi.
+function investmentBoxes() {
+  const ids = new Set(savingCategories().filter((c) => c.behavior === "investment_allocation").map((c) => c.id));
+  return settings.accounts.filter((a) => ids.has(a.saving_category_id) && a.active && a.track_balance && typeof a.balance_minor === "number");
+}
+const waitingInvestment = () => investmentBoxes().reduce((sum, a) => sum + a.balance_minor, 0) / 100;
+
+// Ayrılan para bir varlığa işlenmediyse hatırlatır; Genel Bakış'ta ve Yatırımlar'da görünür.
+function investmentNotice(onPage) {
+  const waiting = waitingInvestment();
+  if (waiting < 1 || !sees("kasa") || !sees("investments")) return null;
+  const box = makeElement("div", "notice notice-action");
+  box.appendChild(makeElement("span", "", `Yatırıma ayrılan ${formatMoney(waiting)} henüz işlenmedi. Hangi fona, hisseye ya da altına gittiğini girin; hesapta duracaksa nakit olarak işaretleyin.`));
+  if (!canManage()) return box;
+  const actions = makeElement("span", "card-actions");
+  if (onPage) {
+    actions.append(actionButton("Alım gir", "Yatırım alımı gir", () => openInvestDialog((settings.assets || []).some((a) => a.active && !a.owner_member_id && a.asset_type !== "nakit") ? "trade" : "asset"), "btn btn-sm btn-primary"),
+      actionButton("Nakit olarak tut", "Bekleyen parayı nakit olarak işaretle", keepAsCash, "btn btn-sm"));
+  } else {
+    actions.appendChild(actionButton("Yatırımlara git", "Yatırımlar sayfasını aç", () => showPage("investments"), "btn btn-sm btn-primary"));
+  }
+  box.appendChild(actions);
+  return box;
+}
+
+function keepAsCash() {
+  const account = investmentBoxes().sort((a, b) => b.balance_minor - a.balance_minor)[0];
+  if (!account || account.balance_minor <= 0) return;
+  const amount = formatSigned(account.balance_minor / 100);
+  const asset = (settings.assets || []).find((a) => a.active && a.asset_type === "nakit" && a.account_id === account.id);
+  if (asset) {
+    openInvestDialog("trade");
+    byId("trade-asset").value = String(asset.id);
+    applyTradeType();
+    byId("trade-quantity").value = amount;
+    updateTradeSummary();
+    return;
+  }
+  openInvestDialog("asset");
+  byId("asset-type").value = "nakit";
+  applyAssetType();
+  byId("asset-name").value = "Nakit";
+  byId("asset-account").value = String(account.id);
+  byId("first-quantity").value = amount;
+  updateAssetNotes();
+}
+
+// Ay ay: yatırıma ayrılan, varlığa dönen ve ay sonunda bekleyen para.
+function renderInvestmentFlow() {
+  const rows = [...(settings.investment_flow || [])].reverse().slice(0, 12);
+  byId("invest-flow-card").hidden = !rows.length;
+  byId("invest-flow-rows").replaceChildren(...rows.map((month) => {
+    const row = document.createElement("tr");
+    addCell(row, formatMonth(month.month), "plan-category");
+    addCell(row, formatMoneySigned(month.allocated_minor / 100), "align-right");
+    addCell(row, formatMoneySigned(month.invested_minor / 100), "align-right");
+    addCell(row, formatMoneySigned(month.waiting_minor / 100), "align-right");
+    return row;
+  }));
+}
+
 function renderInvestWaiting() {
-  const investment = savingCategories().find((c) => c.behavior === "investment_allocation");
-  const tracked = investment ? boxAccounts(investment).filter((a) => a.active && a.track_balance && typeof a.balance_minor === "number") : [];
+  const tracked = investmentBoxes();
+  byId("invest-notice").replaceChildren(...[investmentNotice(true)].filter(Boolean));
+  renderInvestmentFlow();
   byId("invest-waiting").closest(".stat").hidden = !sees("kasa"); // yatırım birikimi aile kasasının parçasıdır
   byId("invest-waiting").textContent = tracked.length ? formatMoneySigned(tracked.reduce((sum, a) => sum + a.balance_minor, 0) / 100) : "—";
   byId("invest-waiting-note").textContent = tracked.length
@@ -285,7 +369,7 @@ function renderTrades() {
     addCell(row, formatDate(trade.trade_date));
     addCell(row, asset.name, "plan-category");
     addCell(row, TRADE_LABELS[trade.trade_type], "type-label");
-    addCell(row, trade.quantity_micro ? `${formatQuantity(trade.quantity_micro)} × ${formatNative(trade.price_minor, asset.currency)}` : formatNative(trade.amount_minor, asset.currency), "align-right");
+    addCell(row, asset.asset_type === "nakit" && trade.quantity_micro ? formatMoney(trade.quantity_micro / 1e6) : trade.quantity_micro ? `${formatQuantity(trade.quantity_micro)} × ${formatNative(trade.price_minor, asset.currency)}` : formatNative(trade.amount_minor, asset.currency), "align-right");
     addCell(row, formatMoneySigned(trade.cash_try_minor / 100), `align-right ${trade.cash_try_minor >= 0 ? "amount-in" : "amount-out"}`);
     const actions = document.createElement("td");
     if (editsOwner(assetOwner(asset))) actions.appendChild(actionButton("Sil", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını sil`, () => deleteTrade(trade, asset)));
@@ -366,7 +450,7 @@ function openInvestDialog(mode, row) {
       const box = investment && boxAccounts(investment).find((a) => a.active && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
       if (box) byId("asset-account").value = String(box.id);
     }
-    updateAssetNotes();
+    applyAssetType();
     if (asset) {
       byId("invest-delete").hidden = !asset.active;
       byId("invest-delete").textContent = asset.used ? "Pasifleştir" : "Sil";
@@ -383,7 +467,7 @@ function openInvestDialog(mode, row) {
     byId("price-kind").querySelector('option[value="asset"]').disabled = !assets.length;
     byId("price-kind").querySelector('option[value="fx"]').disabled = !canManage();
     byId("price-date").max = currentDateValue();
-    fillSelect(byId("price-asset"), assets, (a) => `${a.name} (${a.currency})`);
+    fillSelect(byId("price-asset"), assets.filter((a) => a.asset_type !== "nakit"), (a) => `${a.name} (${a.currency})`);
     byId("price-date").value = currentDateValue();
     applyPriceKind();
   }
@@ -410,12 +494,18 @@ function applyTradeType() {
   const type = byId("trade-type").value;
   const asset = selectedTradeAsset();
   const priced = type === "buy" || type === "sell";
+  // Nakitte adet, tutarın kendisidir; birim fiyat hep 1 TL.
+  const cash = asset?.asset_type === "nakit";
+  byId("trade-quantity-label").textContent = cash ? "Tutar (TL)" : "Adet";
+  byId("trade-price-field").hidden = cash;
+  if (cash) byId("trade-price").value = "1";
+  else if (byId("trade-price").value === "1") byId("trade-price").value = "";
   byId("trade-qty-row").hidden = !priced;
   byId("trade-quantity").required = priced;
   byId("trade-price").required = priced;
   byId("trade-amount-field").hidden = priced;
   byId("trade-amount").required = !priced;
-  byId("trade-fee-field").hidden = type === "fee";
+  byId("trade-fee-field").hidden = type === "fee" || (cash && priced);
   const foreign = asset && asset.currency !== "TRY";
   byId("trade-fx-field").hidden = !foreign;
   byId("trade-fx").required = Boolean(foreign);

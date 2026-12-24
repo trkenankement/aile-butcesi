@@ -13,7 +13,7 @@
 - Kategori bütçesi devretmez; yıl sonu kalan yatırım tahsisine aktarılır.
 - Burs, kişiye/kuruma verilen bir giderdir.
 - Sağlık ve Acil Durum, kullanıcıya göre yapılandırılan likit tasarruf rezervidir.
-- Özel Hedefler kişiye özel yatırım/hedef; Yatırım genel yatırım tahsisidir.
+- Özel Hedefler kişinin kendisi için yaptığı giderdir; Yatırım ailenin yatırım payıdır.
 - Kart ödeme günü saklanabilir; kart borç bakiyesi zorunlu değildir.
 - Kategori tipi ve davranışı kullanıcı/kişi bazında değişebilir.
 - Tasarruf tahsisi, hesap transferi ve yatırım alımı tüketim gideri sayılmaz.
@@ -23,9 +23,9 @@
 
 | Grup | Kategoriler |
 |---|---|
-| Temel ihtiyaçlar | Kira ve Aidat, Mutfak, Ev İçi Diğer Giderler, Faturalar, Ulaşım ve Araç, Eğitim, Kedi, Harçlık |
-| İstekler | Kişisel Bakım, Tatil ve Eğlence, Dışarda Yemek, Hobi/Spor Aktiviteleri, Burs |
-| Yatırım | Sağlık ve Acil Durum, Yatırım, Özel Hedefler |
+| Temel ihtiyaçlar | Kira ve Aidat, Mutfak, Ev İçi Diğer Giderler, Faturalar, Ulaşım ve Araç, Eğitim, Evcil Hayvan, Harçlık |
+| İstekler | Kişisel Bakım, Tatil ve Eğlence, Dışarda Yemek, Hobi/Spor Aktiviteleri, Burs, Özel Hedefler |
+| Yatırım | Sağlık ve Acil Durum, Yatırım |
 
 Kategoriler düzenlenebilir, yeni kategori eklenebilir. Kullanılmış kategori silinmek yerine pasifleştirilir.
 

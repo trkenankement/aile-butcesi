@@ -252,6 +252,18 @@ button:disabled { cursor: default; }
 .toolbar-actions .form-select { width: auto; min-width: 180px; }
 .notice { padding: 10px 12px; border-left: 3px solid var(--blue); background: #eef5fc; border-radius: 4px; font-size: 13.5px; margin: 10px 0; }
 .notice.danger { border-color: var(--bad); background: #fdf0f0; }
+.notice-action { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 0 0 12px; }
+.notice-action > span:first-child { flex: 1 1 320px; }
+.limit-list { list-style: none; margin: 0; padding: 0; }
+.plan-table .group-row > th:first-child { padding-left: 16px; }
+.group-actions { white-space: nowrap; text-align: right; }
+.year-rates td, .year-rates th { padding: 5px 8px; vertical-align: middle; }
+.app-dialog .rate-input { width: 84px; margin: 0; text-align: right; }
+.year-category { border: 0; border-top: 1px solid var(--line); margin: 12px 0 0; padding: 8px 0 0; }
+.year-category legend { float: left; width: 100%; margin: 0 0 6px; font-size: 14.5px; font-weight: 600; }
+.year-category .form-row { clear: both; }
+.app-dialog .year-category .rate-input { width: 100%; text-align: left; margin-top: 4px; }
+.year-total { flex: 1 1 200px; margin: 0; font-size: 13px; font-weight: 600; }
 
 /* ---- Özet şeridi ---- */
 .stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -331,7 +343,7 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .progress-line span { display: block; height: 100%; width: 0; background: var(--series-1); }
 .budget-list { padding-bottom: 4px; }
 .budget-head { display: flex; justify-content: space-between; padding: 8px 16px 4px; color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom: 1px solid var(--line); }
-.budget-row { display: grid; grid-template-columns: 30px minmax(120px, 1.1fr) minmax(60px, 1fr) minmax(150px, auto); gap: 12px; align-items: center; padding: 6px 16px; }
+.budget-row { display: grid; grid-template-columns: 30px minmax(120px, 1.1fr) minmax(60px, 1fr) minmax(178px, auto); gap: 12px; align-items: center; padding: 6px 16px; }
 .budget-name { font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-track { height: 6px; border-radius: 4px; background: #e9edf3; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--series-1); border-radius: 4px; }
@@ -465,7 +477,7 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; margin: 0; }
 .dialog-note { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
 .dialog-note:empty { display: none; }
-.app-dialog label:has(+ .field-help), .app-dialog .form-row:has(+ .field-help) label { margin-bottom: 4px; }
+.app-dialog label:has(+ .field-help:not(:empty)), .app-dialog .form-row:has(+ .field-help:not(:empty)) label { margin-bottom: 4px; }
 .field-help { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .field-help:empty { display: none; }
 .dialog-subtitle { font-size: 15px; font-weight: 600; margin: 4px 0; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -551,7 +563,8 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
   /* Telefonda oran ve aylık hedef görünsün; davranış ve yıllık hedef gizlenir. */
   .plan-table th:nth-child(2), .plan-table td:nth-child(2), .plan-table th:nth-child(4), .plan-table td:nth-child(4) { display: none; }
   .plan-table th, .plan-table td { padding-left: 8px; padding-right: 8px; }
-  .plan-table .group-label { display: block; }
+  .plan-table .group-add { display: none; }
+  #page-plan .toolbar-actions { margin-left: 0; }
   /* Hesap adı, bakiye ve düzenle sığsın; tür, sahibi ve ödeme günü gizlenir. */
   .account-table th:nth-child(2), .account-table td:nth-child(2), .account-table th:nth-child(3), .account-table td:nth-child(3),
   .account-table th:nth-child(4), .account-table td:nth-child(4) { display: none; }

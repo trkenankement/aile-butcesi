@@ -106,11 +106,13 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
     """Aile kasasının ay ay dökümü, ilk kasa hareketinden bu aya.
 
     Katkı: kasa dışı hesaptan kasaya transfer (kaynak hesabın sahibine, sahibi yoksa işlemdeki üyeye yazılır)
-    ve kasaya doğrudan girilen gelir. Kasadan bir üyenin kendi hesabına dönen para o üyenin geri aldığıdır.
+    ve kasaya doğrudan girilen gelir. Kendi hesabından doğrudan birikim kutusuna aktarılan para da katkıdır:
+    kasaya girip aynı gün kutuya ayrılmış sayılır. Kasadan bir üyenin kendi hesabına dönen para o üyenin geri aldığıdır.
     Kasa hesapları arasındaki transfer ve ileri tarihli kayıtlar sayılmaz. Üye bilinmiyorsa anahtar "0"dır."""
     accounts = {row["id"]: dict(row) for row in connection.execute("SELECT * FROM accounts")}
     kasa = [account for account in accounts.values() if account["is_kasa"]]
-    if not kasa:
+    boxes = {account["id"] for account in accounts.values() if account["saving_category_id"] and not account["is_kasa"]}
+    if not kasa and not boxes:
         return []
     ids = [account["id"] for account in kasa]
     marks = ", ".join("?" * len(ids))
@@ -155,6 +157,24 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
             else:
                 entry["moved_minor"] += amount
 
+    for row in connection.execute("SELECT * FROM transactions WHERE transaction_type = 'transfer' AND transaction_date <= ?", (today,)):
+        source, target = row["account_id"], row["target_account_id"]
+        if source in ids or target in ids or (source in boxes) == (target in boxes):
+            continue
+        entry = month_entry(row["transaction_date"][:7])
+        if target in boxes:
+            add(entry["contributions"], str(accounts.get(source, {}).get("owner_member_id") or row["member_id"] or 0), row["amount_minor"])
+            add(entry["saved"], str(accounts[target]["saving_category_id"]), row["amount_minor"])
+            continue
+        other = accounts.get(target, {})
+        entry["from_savings_minor"] += row["amount_minor"]
+        if other.get("kind") == "kredi_karti":
+            entry["card_paid_minor"] += row["amount_minor"]
+        elif other.get("owner_member_id"):
+            add(entry["withdrawals"], str(other["owner_member_id"]), row["amount_minor"])
+        else:
+            entry["moved_minor"] += row["amount_minor"]
+
     # Üyenin kendi hesabından ya da kartından ödediği aile harcaması (kasaya katkıdan ayrı gösterilir).
     for row in connection.execute(
             "SELECT t.transaction_date, t.amount_minor, COALESCE(a.owner_member_id, t.member_id) AS payer"
@@ -173,6 +193,40 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
             entry["balance_minor"] = sum(account_balance(connection, a, end) for a in tracked)
         month = next_month(month)
     return [months[month] for month in sorted(months)]
+
+
+FLOW_MONTHS = 24
+
+
+def investment_flow(connection: sqlite3.Connection, today: str) -> list[dict[str, object]]:
+    """Yatırım kutusunun ay ay dökümü (son 24 ay): kutuya ayrılan, varlığa dönen ve ay sonunda hesapta
+    bekleyen para. Bekleyen, bakiyesi izlenen kutu hesaplarının toplamıdır; satıştan dönen para da oradadır."""
+    boxes = [dict(row) for row in connection.execute(
+        "SELECT a.* FROM accounts a JOIN categories c ON c.id = a.saving_category_id"
+        " WHERE c.behavior = 'investment_allocation' AND a.track_balance = 1")]
+    if not boxes:
+        return []
+    since = {box["id"]: box["opening_date"] or "0000-00-00" for box in boxes}
+    moved: dict[str, int] = {}
+    for row in connection.execute("SELECT transaction_date, amount_minor, account_id, target_account_id FROM transactions"
+                                  " WHERE transaction_type = 'transfer' AND transaction_date <= ?", (today,)):
+        day, month = row["transaction_date"], row["transaction_date"][:7]
+        source, target = (key in since and day >= since[key] for key in (row["account_id"], row["target_account_id"]))
+        if source != target:
+            moved[month] = moved.get(month, 0) + (row["amount_minor"] if target else -row["amount_minor"])
+    last = today[:7]
+    first = min([since[box["id"]][:7] for box in boxes if box["opening_date"]] + list(moved), default=last)
+    year, number = int(last[:4]), int(last[5:]) - FLOW_MONTHS + 1
+    month = max(first, day_of_month(year, number, 1).isoformat()[:7])
+    months = []
+    while month <= last:
+        start, end = f"{month}-01", min(day_of_month(int(month[:4]), int(month[5:]), 31).isoformat(), today)
+        months.append({
+            "month": month, "allocated_minor": moved.get(month, 0),
+            "invested_minor": -sum(investment_cash(connection, box["id"], max(start, since[box["id"]]), end) for box in boxes),
+            "waiting_minor": sum(account_balance(connection, box, end) for box in boxes if since[box["id"]] <= end)})
+        month = next_month(month)
+    return months
 
 
 def savings_summary(connection: sqlite3.Connection, today: str) -> dict[str, dict[str, int]]:

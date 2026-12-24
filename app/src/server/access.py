@@ -224,12 +224,16 @@ class Viewer:
             return True
         return allowed and (owner is None or owner in self.sharing)
 
+    def sees_investment(self, owner: int | None) -> bool:
+        """Kişisel yatırımı yalnız sahibi ve yönetici görür; paylaşım bunu açmaz. Aileninki rol izniyle açılır."""
+        return self.sees_all or owner == self.id or (owner is None and self.sees_investments)
+
     def sees_account(self, account_id: int | None) -> bool:
         owner, kasa = self.accounts.get(account_id, (None, False))
         if kasa:
             return self.sees_kasa or owner == self.id
         if account_id in self.investment_accounts:
-            return self.open_to(owner, self.sees_investments)
+            return self.sees_investment(owner)
         return self.open_to(owner, self.sees_kasa if owner is None else self.sees_budget)
 
     def sees_goal(self, member_id: int | None) -> bool:
@@ -241,7 +245,7 @@ class Viewer:
         return kasa or self.owns(owner)
 
     def sees_asset(self, asset_id: int) -> bool:
-        return self.open_to(self.assets.get(asset_id), self.sees_investments)
+        return self.sees_investment(self.assets.get(asset_id))
 
     def sees_movement(self, row) -> bool:
         """İşlem ya da tekrar kuralının satır ayrıntısı görülebilir mi."""
@@ -256,6 +260,10 @@ class Viewer:
             transfer and (row["account_id"] in self.boxes or row["target_account_id"] in self.boxes))
         if shared_money and self.sees_kasa:
             return True
+        # Kişisel yatırım hesabına aktarma, paylaşan üyede de yalnız sahibine ve yöneticiye açıktır.
+        if transfer and any(key in self.investment_accounts and self.accounts[key][0] is not None
+                            for key in (row["account_id"], row["target_account_id"])):
+            return False
         # Kasaya ve kutulara aktarma yalnız kasayı görene açıktır; kasadan yapılan aile harcaması bütçeye de girer.
         if not self.sees_budget or (shared_money and transfer):
             return False
@@ -496,7 +504,10 @@ def filter_settings(viewer: Viewer, result: dict) -> None:
             account.pop("card", None)
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]
     result["trades"] = [row for row in result["trades"] if viewer.sees_asset(row["asset_id"])]
-    result["goals"] = [row for row in result["goals"] if viewer.sees_goal(row["member_id"])]
+    result["goals"] = [row for row in result["goals"] if viewer.sees_goal(row["member_id"])
+                       and (row["member_id"] is None or row["account_id"] is None or viewer.sees_account(row["account_id"]))]
+    if not (viewer.sees_kasa and viewer.sees_investments):
+        result["investment_flow"] = []
     goals = {row["id"] for row in result["goals"]}
     result["goal_entries"] = [row for row in result["goal_entries"] if row["goal_id"] in goals]
     result["recurring"] = [row for row in result["recurring"] if viewer.sees_movement(row)]

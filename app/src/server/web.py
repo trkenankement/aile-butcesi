@@ -27,6 +27,7 @@ from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_ob
 from investments import portfolio, upsert_fx, upsert_price
 from market import check_price, fetch_prices, fetch_tcmb
 from plan import close_year, reopen_year, report_csv, year_report, year_summary
+from planning import add_year, change_group, remove_year
 from writes import RESOURCES, apply_write, distribute_savings
 
 def is_ip_address(name: str) -> bool:
@@ -540,6 +541,29 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.send_json(200, body)
 
+    def plan_action(self, action) -> None:
+        """Yıl ekleme, yıl silme ve kategori grupları; `action` açık işlem içinde çağrılır."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload: object = {}
+        if self.command == "DELETE":
+            self.close_connection = True  # gövde kullanılmaz
+        else:
+            payload = self.read_json_body()
+            if payload is None:
+                return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                body = action(connection, payload, self.require_manager(connection))
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        except sqlite3.IntegrityError:
+            self.send_json(409, {"error": "Bu adla bir kategori zaten var"})
+            return
+        self.send_json(201 if self.command == "POST" else 200, body)
+
     def market_action(self, path: str) -> None:
         if not self.host_allowed() or not self.same_origin():
             return
@@ -587,6 +611,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/prices/check":
             self.price_check_action()
+            return
+        if path == "/api/years":
+            self.plan_action(add_year)
             return
         year = self.year_route(path)
         if year is not None:
@@ -712,6 +739,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/household":
             self.household_action()
             return
+        if path == "/api/category-groups":
+            self.plan_action(change_group)
+            return
         self.write("PUT")
 
     @guarded
@@ -732,6 +762,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         reset = re.fullmatch(r"/api/members/([0-9]{1,9})/pin", path)
         if reset:
             self.pin_reset(int(reset.group(1)))
+            return
+        added = re.fullmatch(r"/api/years/([0-9]{4})", path)
+        if added:
+            self.plan_action(lambda connection, _, __: remove_year(connection, int(added.group(1))))
             return
         year = self.year_route(path)
         if year is not None:

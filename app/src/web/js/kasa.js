@@ -150,8 +150,8 @@ function renderKasa() {
   });
 }
 
-// ---- Birikim kutuları: sağlık, yatırım ve hedef payları ----
-const SAVING_BEHAVIORS = ["reserve", "investment_allocation", "personal_goal"];
+// ---- Birikim kutuları: sağlık / acil durum ve yatırım payları ----
+const SAVING_BEHAVIORS = ["reserve", "investment_allocation"];
 const savingCategories = () => categories.filter((category) => category.active && SAVING_BEHAVIORS.includes(category.behavior));
 const boxAccounts = (category) => settings.accounts.filter((account) => account.saving_category_id === category.id);
 const savedIn = (category, month) => (((settings.savings || {})[month] || {})[category.id] || 0) / 100;

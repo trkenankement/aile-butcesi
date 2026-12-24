@@ -179,7 +179,7 @@ ELIF_CARD, MERT_CARD, CASH = "Elif kredi kartı", "Mert kredi kartı", "Nakit"
 EMERGENCY, ELIF_SAVINGS, BROKER = "Acil durum birikimi", "Elif birikim hesabı", "Yatırım hesabı"
 GOAL_SAVINGS, DENIZ_WALLET, DENIZ_SAVINGS = "Hedef birikimi", "Deniz cüzdanı", "Deniz kumbarası"
 # Birikim kutuları: hesap -> kategori
-SAVING_BOXES = {EMERGENCY: "Sağlık ve Acil Durum", BROKER: "Yatırım", GOAL_SAVINGS: "Özel Hedefler"}
+SAVING_BOXES = {EMERGENCY: "Sağlık ve Acil Durum", BROKER: "Yatırım"}
 
 # Kart: hesap kesim günü, son ödeme günü, limit (TL)
 CARD_TERMS = {ELIF_CARD: (30, 10, 90000), MERT_CARD: (17, 27, 120000)}
@@ -209,7 +209,7 @@ MONTHLY_EXPENSES = (
     (11, "Toplu taşıma kartı", "Ulaşım ve Araç", 600, CASH, "Elif", True),
     (7, "Temizlik malzemeleri", "Ev İçi Diğer Giderler", 950, ELIF_CARD, "Elif", False),
     (4, "Kurs ücreti", "Eğitim", 1600, KASA, "Mert", True),
-    (8, "Kedi maması ve kumu", "Kedi", 1900, ELIF_CARD, "Elif", False),
+    (8, "Kedi maması ve kumu", "Evcil Hayvan", 1900, ELIF_CARD, "Elif", False),
     (10, "Kuaför", "Kişisel Bakım", 950, ELIF_CARD, "Elif", False),
     (17, "Saç kesimi", "Kişisel Bakım", 430, CASH, "Mert", False),
     (14, "Sinema biletleri", "Tatil ve Eğlence", 560, MERT_CARD, "Mert", False),
@@ -281,11 +281,13 @@ def seed_year_rates(seeder: Seeder) -> None:
         (first_year + 1, (("Kira ve Aidat", 21), ("Mutfak", 13), ("Yatırım", 10), ("Özel Hedefler", 6))),
         (first_year + 2, (("Kira ve Aidat", 20), ("Mutfak", 12), ("Yatırım", 12))),
     )
+    seeder.connection.execute("DELETE FROM plan_years")
+    # Yıllar sırayla açılır: her biri öncekinin oranlarıyla başlar, yalnız değişenler yazılır.
     # Toplam hiçbir adımda %100'ü aşmasın diye önce azalanlar yazılır.
-    for year, rates in plans:
-        if year > seeder.today.year:
-            continue
-        for name, percent in rates:
+    plans = dict(plans)
+    for year in range(first_year, seeder.today.year + 1):
+        seeder.connection.execute("INSERT INTO plan_years (year) VALUES (?)", (year,))
+        for name, percent in plans.get(year, ()):
             seeder.change("categories", seeder.categories[name], {"rate_bp": percent * 100, "year": year})
 
 
@@ -307,10 +309,10 @@ def seed_month(seeder: Seeder, offset: int) -> None:
     record(offset, 1, "transfer", "Nakit çekme", tl(round(3600 * level + 3150 * prices, -2)), "Elif", KASA, target=CASH)
     record(offset, 2, "transfer", "Deniz'e harçlık", seeder.fixed(offset, 1000), "Deniz", KASA, target=DENIZ_WALLET)
     record(offset, 6, "transfer", "Kumbaraya", seeder.fixed(offset, 200), "Deniz", DENIZ_WALLET, target=DENIZ_SAVINGS)
-    record(offset, 3, "transfer", "Acil durum birikimine", share(8000), "Elif", KASA, target=EMERGENCY)
-    # Bu ayın hedef payı henüz ayrılmadı: "Kalanı dağıt" denenebilsin.
+    # Bu ayın acil durum payı henüz ayrılmadı: "Kalanı dağıt" denenebilsin.
     if offset:
-        record(offset, 4, "transfer", "Hedef birikimine", share(6000), "Elif", KASA, target=GOAL_SAVINGS)
+        record(offset, 3, "transfer", "Acil durum birikimine", share(8000), "Elif", KASA, target=EMERGENCY)
+    record(offset, 4, "transfer", "Tatil birikimine", share(6000), "Elif", KASA, target=GOAL_SAVINGS)
     record(offset, 3, "transfer", "Kişisel birikim", share(8000), "Elif", ELIF_BANK, target=ELIF_SAVINGS)
     record(offset, 3, "transfer", "Yatırım için", share(12000), "Mert", MERT_BANK, target=BROKER)
 
@@ -324,6 +326,11 @@ def seed_month(seeder: Seeder, offset: int) -> None:
         record(offset, 23, "expense", "Mutfak eşyası", cost(1350), "Elif", ELIF_CARD, "Ev İçi Diğer Giderler")
     else:
         record(offset, 18, "expense", "Konser biletleri", cost(1900), "Mert", MERT_CARD, "Tatil ve Eğlence")
+    # Özel hedefler: kişinin kendisi için yaptığı harcamalar
+    if offset % 3 == 1:
+        record(offset, 12, "expense", "Fotoğrafçılık kursu", cost(5200), "Elif", ELIF_CARD, "Özel Hedefler")
+    if offset % 4 == 2:
+        record(offset, 13, "expense", "Motosiklet kursu", cost(6400), "Mert", MERT_CARD, "Özel Hedefler")
 
     # Yılın belli aylarında tekrar edenler
     if month.month in HOLIDAY_MONTHS.get(month.year, ()):
@@ -333,7 +340,7 @@ def seed_month(seeder: Seeder, offset: int) -> None:
     if month.month == 3:
         record(offset, 12, "expense", "Kasko ve trafik sigortası", seeder.fixed(offset, 16000), "Mert", MERT_CARD, "Ulaşım ve Araç")
     if month.month == 5:
-        record(offset, 14, "expense", "Veteriner kontrolü", cost(2400), "Elif", ELIF_CARD, "Kedi")
+        record(offset, 14, "expense", "Veteriner kontrolü", cost(2400), "Elif", ELIF_CARD, "Evcil Hayvan")
     if month.month == 7:
         day = seeder.when(offset, 9)
         if day:
@@ -358,7 +365,7 @@ def seed_month(seeder: Seeder, offset: int) -> None:
     # Arada bir bölünmüş market fişi
     split_day = seeder.when(offset, 11)
     if split_day and offset % 3 == 0:
-        parts = (("Mutfak", 1850), ("Kedi", 420), ("Ev İçi Diğer Giderler", 385.5))
+        parts = (("Mutfak", 1850), ("Evcil Hayvan", 420), ("Ev İçi Diğer Giderler", 385.5))
         apply_write(seeder.connection, "POST", "transactions", None, {
             "title": "Büyük market alışverişi", "transaction_date": split_day.isoformat(), "transaction_type": "expense",
             "member_id": seeder.members["Elif"], "account_id": seeder.accounts[KASA],
@@ -480,6 +487,7 @@ def seed_investments(seeder: Seeder) -> None:
          ((-33, 5, 8), (-27, 6, 6), (-19, 6, 6), (-11, 7, 5), (-5, 5, 4))),
         ("ABD örnek ETF", "OETF", "etf", "USD", "Elif", ELIF_SAVINGS, path(392, 537.1, 0.04), ((-22, 11, 3), (-8, 11, 2))),
         ("Bitcoin", "BTC", "kripto", "USD", "Elif", ELIF_SAVINGS, path(43000, 58500, 0.12), ((-18, 7, 0.01), (-6, 7, 0.006))),
+        ("Nakit", "TL", "nakit", "TRY", None, BROKER, [1.0] * HISTORY_MONTHS, ((-2, 6, 5000),)),
     )
     for name, symbol, kind, currency, owner, account, prices, buys in assets:
         asset_id = seeder.add("assets", {
@@ -494,6 +502,8 @@ def seed_investments(seeder: Seeder) -> None:
             seeder.add("trades", {"asset_id": asset_id, "trade_type": "buy", "trade_date": value.isoformat(),
                                   "quantity_micro": round(amount * 1e6), "price_minor": tl(price),
                                   "fx_rate_micro": round((rate_at(offset) if currency == "USD" else 1) * 1e6), "fee_minor": 0})
+        if kind == "nakit":
+            continue
         for offset, price in zip(range(FIRST, 1), prices):
             upsert_price(seeder.connection, {"asset_id": asset_id, "price_date": on(offset).isoformat(), "price_minor": tl(price)})
         upsert_price(seeder.connection, {"asset_id": asset_id, "price_date": yesterday.isoformat(), "price_minor": tl(prices[-1])})

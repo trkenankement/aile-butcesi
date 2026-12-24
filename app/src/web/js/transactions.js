@@ -1,4 +1,4 @@
-// İşlem listesi, arama, filtre ve Yıllık Plan.
+// İşlem listesi, arama ve filtre.
 
 // Günlere ayrılmış hareket listesi; gün başlığında o günün gelir eksi gider farkı durur.
 // ---- İşlem arama ve filtre ----
@@ -28,11 +28,11 @@ function filteredTransactions() {
     if (type === "refund" ? !isRefund(t) : type && t.type !== type) return false;
     if (account && t.accountId !== account && t.targetAccountId !== account) return false;
     if (txFilter.member && t.memberId !== Number(txFilter.member)) return false;
-    if (txFilter.category && t.categoryId !== Number(txFilter.category)) return false;
+    if (txFilter.category && t.categoryId !== Number(txFilter.category) && savingMove(t)?.category.id !== Number(txFilter.category)) return false;
     const amount = Math.abs(t.amount);
     if (amount < min || amount > max) return false;
     if (!words.length) return true;
-    const haystack = searchFold([t.title, t.category, t.member, t.account, t.targetAccount, formatMoney(amount), amount.toFixed(2).replace(".", ",")].join(" "));
+    const haystack = searchFold([t.title, t.category, savingMove(t)?.category.name || "", t.member, t.account, t.targetAccount, formatMoney(amount), amount.toFixed(2).replace(".", ",")].join(" "));
     return words.every((word) => haystack.includes(word));
   }).sort(compareNewestFirst);
 }
@@ -198,6 +198,16 @@ function dayRow(date, net, allowDelete) {
   return row;
 }
 
+// Birikim kutusuna giden ya da kutudan çıkan aktarma: bütçede o kategorinin kalemi olarak görünür.
+function savingMove(transaction) {
+  if (transaction.type !== "transfer") return null;
+  const box = (id) => settings.accounts.find((account) => account.id === id && account.saving_category_id);
+  const target = box(transaction.targetAccountId), source = box(transaction.accountId);
+  if (Boolean(target) === Boolean(source)) return null;
+  const category = categories.find((c) => c.id === (target || source).saving_category_id);
+  return category ? { category, saved: Boolean(target) } : null;
+}
+
 function transactionRow(transaction, allowDelete) {
   const row = makeElement("tr", "tx-row");
   const refund = isRefund(transaction);
@@ -227,10 +237,11 @@ function transactionRow(transaction, allowDelete) {
     title.appendChild(tag);
   }
   const account = transfer && transaction.targetAccount ? `${transaction.account} → ${transaction.targetAccount}` : transaction.account;
-  const sub = makeElement("span", "tx-sub", transfer ? "Transfer" : transaction.category);
+  const move = savingMove(transaction);
+  const sub = makeElement("span", "tx-sub", move ? `${move.category.name}: ${move.saved ? "ayrılan" : "geri alınan"}` : transfer ? "Transfer" : transaction.category);
   if (!transaction.private) sub.appendChild(makeElement("span", "tx-who", `, ${transaction.member}, ${account}`));
   textBox.append(title, sub);
-  cell.append(categoryBadge(transaction.category, transaction.type, refund), textBox);
+  cell.append(move ? categoryBadge(move.category.name) : categoryBadge(transaction.category, transaction.type, refund), textBox);
   main.appendChild(cell);
   row.appendChild(main);
   addCell(row, transaction.member, "tx-member");
@@ -256,88 +267,3 @@ const installmentsOf = (transaction) => transactions.filter((t) => t.installment
 // Taksitli alışverişte tutar, bütün taksitlerin toplamıdır.
 const purchaseTotal = (transaction) => Math.round((transaction.installmentGroup
   ? installmentsOf(transaction).reduce((sum, t) => sum + t.amount, 0) : transaction.amount) * 100) / 100;
-
-// Önceki yılın kapanışından bu yılın yatırım tahsisine devreden tutar (TL).
-function carriedInFor(category, year = monthYear()) {
-  const previous = (settings.closings || []).find((closing) => closing.year === year - 1);
-  return previous && previous.target_category_id === category.id ? previous.transfer_minor / 100 : 0;
-}
-
-// Yıl listesi: ilk kaydın yılından üç yıl sonrasına kadar.
-function planYears() {
-  const current = Number((settings.today || currentDateValue()).slice(0, 4));
-  const known = [current, planYear(), ...Object.keys(settings.year_rates || {}).map(Number), ...(settings.closings || []).map((c) => c.year),
-    ...transactions.map((t) => Number(normalizeDate(t.date).slice(0, 4))).filter(Boolean)];
-  const first = Math.min(...known), last = Math.max(current + 3, ...known);
-  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
-}
-
-function renderPlanStats(year) {
-  byId("plan-year").replaceChildren(...planYears().map((y) => new Option(String(y), String(y))));
-  byId("plan-year").value = String(year);
-  byId("plan-title").textContent = `${year} planı${yearClosed(year) ? " (kapatıldı)" : ""}`;
-  const income = expectedAnnualIncome(year);
-  byId("annual-income").textContent = formatMoney(income);
-  byId("plan-source").textContent = income > 0 ? "üyelerin ay ay geçerli düzenli gelirleri" : "üye geliri tanımlı değil";
-  const rateTotal = categories.reduce((sum, category) => sum + rateFor(category, year), 0);
-  byId("rate-total").textContent = `%${formatRate(rateTotal)}`;
-  byId("rate-note").textContent = rateTotal < 100 ? `%${formatRate(100 - rateTotal)} dağıtılmamış` : "Oran toplamı";
-  byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + income / 12 * rateFor(category, year) / 100 + carriedInFor(category, year) / 12, 0));
-  const carried = categories.reduce((sum, category) => sum + carriedInFor(category, year), 0);
-  byId("monthly-note").textContent = carried > 0 ? "Ek gelir hariç, geçen yıldan devreden dahil" : "Ek gelir hariç";
-}
-
-function renderPlan() {
-  const year = planYear();
-  renderPlanStats(year);
-  const body = byId("plan-categories");
-  body.replaceChildren();
-  const annualBase = expectedAnnualIncome(year);
-  categories.forEach((category) => {
-    const rate = rateFor(category, year);
-    const carried = carriedInFor(category, year);
-    const annual = annualBase * rate / 100 + carried;
-    const row = document.createElement("tr");
-    if (!category.active) row.classList.add("inactive-row");
-    const nameCell = document.createElement("td");
-    nameCell.appendChild(makeElement("span", "group-label", category.group));
-    nameCell.appendChild(document.createTextNode(" "));
-    nameCell.appendChild(makeElement("span", "plan-category", category.name));
-    if (!category.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
-    if (carried) nameCell.appendChild(makeElement("span", "carry-tag", `+${formatMoney(carried)} ${year - 1}'den devreden`));
-    row.appendChild(nameCell);
-    addCell(row, category.type, "type-label");
-    const rateCell = addCell(row, `%${formatRate(rate)}`, "align-right");
-    const before = rateFor(category, year - 1);
-    if (before !== rate) rateCell.appendChild(makeElement("small", "price-meta", `${year - 1}: %${formatRate(before)}`));
-    addCell(row, formatMoney(annual), "align-right");
-    addCell(row, formatMoney(annual / 12), "align-right");
-    const actions = document.createElement("td");
-    if (canManage()) actions.appendChild(actionButton("Düzenle", `${category.name} kategorisini düzenle`, () => openSettingsDialog("categories", category)));
-    row.appendChild(actions);
-    body.appendChild(row);
-  });
-  // Gelir türleri de aynı yerden yönetilir; oranları yoktur.
-  settings.categories.filter((category) => category.behavior === "income").forEach((category) => {
-    const row = document.createElement("tr");
-    if (!category.active) row.classList.add("inactive-row");
-    const nameCell = document.createElement("td");
-    nameCell.appendChild(makeElement("span", "group-label", category.group_name));
-    nameCell.appendChild(document.createTextNode(" "));
-    nameCell.appendChild(makeElement("span", "plan-category", category.name));
-    if (!category.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
-    row.appendChild(nameCell);
-    addCell(row, BEHAVIOR_LABELS.income, "type-label");
-    addCell(row, "—", "align-right");
-    addCell(row, "—", "align-right");
-    addCell(row, "—", "align-right");
-    const actions = document.createElement("td");
-    if (canManage()) actions.appendChild(actionButton("Düzenle", `${category.name} gelir türünü düzenle`, () => openSettingsDialog("categories", category)));
-    row.appendChild(actions);
-    body.appendChild(row);
-  });
-}
-
-function formatRate(value) {
-  return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(value);
-}

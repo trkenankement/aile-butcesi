@@ -9,10 +9,10 @@ import access
 import clock
 from access import ApiError
 from balances import account_balance
-from fields import (ACCOUNT_KINDS, CATEGORY_BEHAVIORS, EXPENSE_BEHAVIORS, FIRST_MONTH, KASA_KINDS, MAX_AMOUNT_MINOR,
+from fields import (ACCOUNT_KINDS, CATEGORY_BEHAVIORS, FIRST_MONTH, KASA_KINDS, MAX_AMOUNT_MINOR,
     MAX_DATE, MIN_DATE, SAVING_BEHAVIORS, clean_active, clean_date, clean_int, clean_month, clean_name, next_month,
     optional_ref, require_object, turkish_fold)
-from plan import effective_rates
+from plan import effective_rates, plan_years
 
 def validate_member(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
@@ -202,7 +202,7 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         clean_int(saving, "Birikim kutusu", 1, 2**62)
         box = connection.execute("SELECT behavior FROM categories WHERE id = ?", (saving,)).fetchone()
         if box is None or box["behavior"] not in SAVING_BEHAVIORS:
-            raise ApiError(400, "Birikim kutusu yalnız sağlık, yatırım ya da hedef kategorisi olabilir")
+            raise ApiError(400, "Birikim kutusu yalnız sağlık / acil durum ya da yatırım kategorisi olabilir")
     # Yeni ortak hesap kendiliğinden aile kasası sayılır.
     kasa = payload.get("is_kasa", bool(current["is_kasa"]) if current else kind == "ortak")
     if not isinstance(kasa, bool):
@@ -248,11 +248,13 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
         raise ApiError(400, "Kategori davranışı geçersiz")
     rate = clean_int(payload.get("rate_bp", current["rate_bp"] if current else 0), "Oran", 0, 10000)
     active = clean_active(payload, current["active"] if current else 1)
-    # "year" gelirse oran o yıldan itibaren geçerlidir ve genel oran (önceki yıllar) değişmez.
+    # "year" gelirse oran o yılın planına yazılır; genel oran (önceki yıllar) ve eklenmiş sonraki yıllar değişmez.
     year = payload.get("year")
     year_rate = None
     if year is not None:
         clean_int(year, "Yıl", MIN_DATE.year, MAX_DATE.year)
+        if year not in plan_years(connection):
+            raise ApiError(400, f"Önce Yıllık Plan'da {year} yılını ekleyin")
     if behavior == "income":
         rate = 0
         if current is not None:
@@ -276,11 +278,17 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
     family = payload.get("is_family", bool(current["is_family"]) if current else False)
     if family not in (True, False):
         raise ApiError(400, "is_family alanı true/false olmalıdır")
+    # Sağlık ve yatırım payı ailenindir, kişisel hedef kişinindir; harcama ve bağışta kullanıcı seçer.
+    family = behavior in SAVING_BEHAVIORS or (bool(family) and behavior in ("expense", "donation"))
+    regular = payload.get("is_regular", bool(current["is_regular"]) if current else False)
+    if regular not in (True, False):
+        raise ApiError(400, "is_regular alanı true/false olmalıdır")
     return {
         "_year_rate": year_rate,
         # Yeniden etkinleştirmede oran bütün yıllara döner; hepsi denetlenir.
         "_rate_year": None if current is not None and active and not current["active"] else year,
-        "is_family": int(bool(family) and behavior in EXPENSE_BEHAVIORS),
+        "is_family": int(family),
+        "is_regular": int(bool(regular) and behavior == "income"),
         "name": name,
         "group_name": clean_name(payload.get("group_name", current["group_name"] if current else None), "Grup"),
         "behavior": behavior,

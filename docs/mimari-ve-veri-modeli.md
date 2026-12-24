@@ -68,6 +68,8 @@ Aile Bütçesi/
 
 ## Yıla özel oranlar (şema sürümü 20)
 
+`plan_years` (yıl): plana eklenmiş yıllar. `POST /api/years` yılı oranları ve yeni kategorileriyle ekler, `DELETE /api/years/{yıl}` siler, `PUT /api/category-groups` grubu adlandırır, taşır ya da kaldırır. Oran yalnız eklenmiş yıla yazılır; bir yılı değiştirmek sonraki yılı değiştirmez. `/api/settings` yanıtındaki `limits` kişisel kategorilerin üye başına aylık payı, `investment_flow` ay ay ayrılan, varlığa dönen ve bekleyen yatırımdır.
+
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
 ## Uygulanan veri modeli (şema sürümü 13)

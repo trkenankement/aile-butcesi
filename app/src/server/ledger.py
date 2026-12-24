@@ -77,7 +77,7 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         if category["behavior"] not in allowed:
             raise ApiError(400, "Kategori bu işlem türüne uygun değil")
 
-    refund_of = None
+    refund_of = original = None
     if refund:
         refund_of = payload.get("refund_of")
         if refund_of is not None:
@@ -103,15 +103,19 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if existing is not None:
         ensure_refunds_fit(connection, existing["id"], amount if transaction_type == "expense" and not refund else 0, transaction_date)
 
-    # Aile harcamasını herkes görür. Verilmezse kategorinin varsayılanı; kasadan ödenen her zaman aileye aittir.
+    # Harcamanın aileye mi kişiye mi ait olduğunu kategori belirler; kasadan ödenen her zaman ailenindir.
+    # Kategorisi ve hesabı değişmeyen eski kaydın işareti korunur: gizli duran bir satır düzeltmeyle açılmaz.
     family = 0
     if transaction_type == "expense":
-        requested = payload.get("is_family", keep("is_family"))
-        if requested is None:
-            requested = category["is_family"]
-        if requested not in (True, False):
-            raise ApiError(400, "is_family alanı true/false olmalıdır")
-        family = 1 if account["is_kasa"] else int(requested)
+        if account["is_kasa"]:
+            family = 1
+        elif original is not None:
+            family = original["is_family"]
+        elif existing is not None and existing["transaction_type"] == "expense" \
+                and (existing["category_id"], existing["account_id"]) == (category["id"], account["id"]):
+            family = existing["is_family"]
+        else:
+            family = category["is_family"]
 
     return {
         "title": title,

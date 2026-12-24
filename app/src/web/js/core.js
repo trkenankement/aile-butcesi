@@ -12,12 +12,13 @@ const money = new Intl.NumberFormat("tr-TR", {
 let settings = { members: [], accounts: [], categories: [] };
 let members = [];
 let categories = [];
+let regularIncome = new Set();  // beklenen maaşla karşılaştırılan gelir türleri
 
 const BEHAVIOR_LABELS = {
   expense: "Harcama",
-  donation: "Bağış / gider",
-  reserve: "Tasarruf rezervi",
-  investment_allocation: "Yatırım tahsisi",
+  donation: "Bağış",
+  reserve: "Birikim",
+  investment_allocation: "Yatırım payı",
   personal_goal: "Kişisel hedef",
   income: "Gelir"
 };
@@ -32,15 +33,16 @@ const ACCOUNT_KIND_LABELS = {
 
 let portfolioData = { assets: [], value_minor: 0, cost_minor: 0, unrealized_minor: 0, realized_minor: 0, income_minor: 0, fees_minor: 0, missing_price: [], latest_price_date: null };
 
-// Harcama ve bağış kategorileri "harcanabilir" bütçeyi oluşturur; rezerv, yatırım ve
-// kişisel hedef tahsisleri ayrılır ve kalan bütçeye dahil edilmez.
-const SPENDING_BEHAVIORS = new Set(["expense", "donation"]);
+// Harcama, bağış ve kişisel hedef kategorileri "harcanabilir" bütçeyi oluşturur; sağlık ve yatırım
+// payları ayrılır, kalan bütçeye katılmaz.
+const SPENDING_BEHAVIORS = new Set(["expense", "donation", "personal_goal"]);
 const isSpending = (category) => SPENDING_BEHAVIORS.has(category.behavior);
 
 function applySettings(data) {
   settings = data;
   renderHousehold();
   members = data.members.map((member) => ({ ...member, income: member.monthly_income_minor / 100 }));
+  regularIncome = new Set(data.categories.filter((category) => category.is_regular).map((category) => category.id));
   categories = data.categories
     .filter((category) => category.behavior !== "income")
     .map((category) => ({ ...category, group: category.group_name, type: BEHAVIOR_LABELS[category.behavior], rate: category.rate_bp / 100 }));
@@ -137,7 +139,7 @@ function expectedIncomeFor(member, month) {
 const expectedIncome = (month = selectedMonth) => members.reduce((sum, member) => sum + expectedIncomeFor(member, month), 0);
 // İade, eksi tutarlı gider olarak saklanır; kategori harcamasından düşer.
 const isRefund = (transaction) => transaction.type === "expense" && transaction.amount < 0;
-const isRegular = (transaction) => transaction.category === "Düzenli gelir";
+const isRegular = (transaction) => regularIncome.has(transaction.categoryId);
 const recordedRegular = () => transactionsForSelectedMonth().filter((t) => t.type === "income" && isRegular(t)).reduce((sum, t) => sum + t.amount, 0);
 const yearMonths = (year) => Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, "0")}`);
 const expectedAnnualIncome = (year = monthYear()) => yearMonths(year).reduce((sum, month) => sum + expectedIncome(month), 0);

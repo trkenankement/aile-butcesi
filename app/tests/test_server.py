@@ -4,6 +4,7 @@ import http.client
 import json
 import re
 import sqlite3
+from contextlib import closing
 from datetime import datetime, date, timedelta
 import sys
 import tempfile
@@ -369,7 +370,7 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("GET", "/api/transactions")[1], before)
         self.assertNotIn("Geçici", [m["name"] for m in self.json_request("GET", "/api/settings")[1]["members"]])
         # Geri yüklemeden önceki hal yedekte duruyor.
-        with sqlite3.connect(db.backup_dir() / result["backup"]) as old:
+        with closing(sqlite3.connect(db.backup_dir() / result["backup"])) as old:
             self.assertEqual(old.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], 26)
         # Geri yüklenen veriye yeni kayıt eklenebiliyor (kimlik sırası bozulmadı).
         self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction())[0], 201)
@@ -431,7 +432,7 @@ class TransactionApiTests(unittest.TestCase):
 
     def test_migration_takes_backup_first_and_prunes_automatic_only(self) -> None:
         old_path = config.DATA_DIR / "eski.sqlite3"
-        with sqlite3.connect(old_path, isolation_level=None) as old:
+        with closing(sqlite3.connect(old_path, isolation_level=None)) as old:
             db.apply_migrations(old, upto=4)
             old.execute("INSERT INTO members (name) VALUES ('Elif')")
         config.DATABASE_PATH = old_path
@@ -439,7 +440,7 @@ class TransactionApiTests(unittest.TestCase):
         names = [p.name for p in db.backup_files()]
         self.assertEqual(len(names), 1)
         self.assertTrue(names[0].endswith("-goc-oncesi-v4.sqlite3"))
-        with sqlite3.connect(db.backup_dir() / names[0]) as backup:
+        with closing(sqlite3.connect(db.backup_dir() / names[0])) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 4)
         with db.database() as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], db.latest_version())
@@ -716,7 +717,7 @@ class TransactionApiTests(unittest.TestCase):
 
     def test_migration_to_one_switch_never_opens_more_than_before(self) -> None:
         old_path = config.DATA_DIR / "eski-paylasim.sqlite3"
-        with sqlite3.connect(old_path, isolation_level=None) as old:
+        with closing(sqlite3.connect(old_path, isolation_level=None)) as old:
             db.apply_migrations(old, upto=22)
             for name, details, wealth in (("Hepsi", "all", 1), ("Yalnız satır", "all", 0), ("Yalnız varlık", "none", 1),
                                           ("Bazı kategoriler", "categories", 1), ("Kapalı", "none", 0)):
@@ -1837,7 +1838,7 @@ class AdminAccountTests(unittest.TestCase):
 
     def test_migration_to_roles_keeps_who_could_change_settings(self) -> None:
         path = config.DATA_DIR / "eski-yetki.sqlite3"
-        with sqlite3.connect(path, isolation_level=None) as old:
+        with closing(sqlite3.connect(path, isolation_level=None)) as old:
             db.apply_migrations(old, upto=23)
             old.execute("INSERT INTO members (name, can_manage) VALUES ('Yetkili', 1), ('Yetkisiz', 0)")
             db.apply_migrations(old)

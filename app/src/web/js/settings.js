@@ -88,7 +88,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     const owner = byId("settings-owner");
     owner.replaceChildren();
     if (canManage()) owner.add(new Option("Ortak (kişiye ait değil)", ""));
-    settings.members.filter((m) => (m.active && (canManage() || m.id === viewerId())) || (row && m.id === row.owner_member_id))
+    settings.members.filter((m) => (m.active && !hasOwnLogin(m.id) && (canManage() || m.id === viewerId())) || (row && m.id === row.owner_member_id))
       .forEach((m) => owner.add(new Option(m.name, String(m.id))));
     byId("settings-kind").value = row ? row.kind : defaults.kind || "banka";
     byId("settings-is-kasa").checked = row ? Boolean(row.is_kasa) : byId("settings-kind").value === "ortak";
@@ -175,7 +175,7 @@ const ACCOUNT_KIND_HELP = {
 };
 const OWNER_HELP = {
   shared: " Sahibi \"Ortak\" olan hesap ailenindir.",
-  member: " Sahibi olan hesabı yalnız o kişi (ve yönetici) değiştirir; onun sayfasında görünür."
+  member: " Sahibi kendi girişini yapıyorsa hesabı yalnız o değiştirir; onun sayfasında görünür."
 };
 const BEHAVIOR_HELP = {
   expense: "Gelirin bir oranı bu kaleme aylık bütçe olur; girdiğiniz harcamalar bu bütçeden düşer.",

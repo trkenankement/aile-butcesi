@@ -17,6 +17,10 @@ const sees = (area) => settings.permissions?.[area] !== false;
 const controlsOwner = (owner) => seesAll() || !owner || owner === viewerId();
 // Tanımı (hesap, hedef, varlık) düzenlemek: aileye ait olan için yetki gerekir.
 const editsOwner = (owner) => (owner ? controlsOwner(owner) : canManage());
+// Kendi girişi olan üyenin kartı ve hesabı yalnız kendisinindir (sunucu da aynısını uygular).
+const hasOwnLogin = (owner) => Boolean(owner) && owner !== viewerId()
+  && (settings.members || []).some((m) => m.id === owner && m.active && m.has_pin);
+const editsAccount = (account) => !hasOwnLogin(account.owner_member_id) && editsOwner(account.owner_member_id);
 function controlsAccount(id) {
   const account = settings.accounts.find((item) => item.id === id);
   return !account || Boolean(account.is_kasa) || controlsOwner(account.owner_member_id);

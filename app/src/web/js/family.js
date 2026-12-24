@@ -93,7 +93,7 @@ function renderMembers() {
     const balance = balanceText(account);
     addCell(row, balance.text, `align-right ${balance.className}`);
     const actions = document.createElement("td");
-    if (editsOwner(account.owner_member_id)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    if (editsAccount(account)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     row.appendChild(actions);
     body.appendChild(row);
   };

@@ -145,7 +145,7 @@ function renderKasa() {
     name.append(makeElement("strong", "", account.name), makeElement("small", "card-muted", `${ACCOUNT_KIND_LABELS[account.kind]}${account.active ? "" : ", pasif"}`));
     const balance = balanceText(account);
     item.append(name, makeElement("span", `kasa-amount ${balance.className}`, balance.text));
-    if (editsOwner(account.owner_member_id)) item.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    if (editsAccount(account)) item.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     list.appendChild(item);
   });
 }

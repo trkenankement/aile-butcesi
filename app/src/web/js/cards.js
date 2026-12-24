@@ -37,7 +37,7 @@ function limitFigure(account) {
   const card = account.card;
   if (card.available_minor === null) {
     const actions = makeElement("div", "card-figure-actions");
-    actions.appendChild(actionButton("Limit ekle", `${account.name} için limit ekle`, () => openSettingsDialog("accounts", account)));
+    if (editsAccount(account)) actions.appendChild(actionButton("Limit ekle", `${account.name} için limit ekle`, () => openSettingsDialog("accounts", account)));
     return cardFigure("Kullanılan", formatMoney(card.used_minor / 100), "Limit girilmemiş", actions);
   }
   const share = account.credit_limit_minor ? Math.min(100, card.used_minor / account.credit_limit_minor * 100) : 100;
@@ -165,7 +165,7 @@ function cardPanel(account) {
   title.appendChild(makeElement("span", "card-meta", about.join(", ")));
   const actions = makeElement("div", "card-actions");
   actions.appendChild(actionButton("İşlemleri gör", `${account.name} işlemlerini gör`, () => showTransactions({ account: String(account.id), scope: "all" })));
-  actions.appendChild(actionButton("Kartı düzenle", `${account.name} kartını düzenle`, () => openSettingsDialog("accounts", account), "btn btn-sm"));
+  if (editsAccount(account)) actions.appendChild(actionButton("Kartı düzenle", `${account.name} kartını düzenle`, () => openSettingsDialog("accounts", account), "btn btn-sm"));
   header.append(title, actions);
 
   const figures = makeElement("div", "card-figures");

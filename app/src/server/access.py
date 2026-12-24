@@ -41,6 +41,7 @@ LOCKOUT_SECONDS = (60, 300, 900, 3600)
 DENIED = "Bu kayıt başka bir üyeye ait; yalnız sahibi değiştirebilir"
 ADMIN_NEEDS_PIN = "Bunun için yönetici olarak önce kendi PIN'inizi belirleyin (Benim Sayfam)"
 NOT_ALLOWED = "Aile ayarlarını değiştirme yetkiniz yok; yöneticiden isteyin"
+OTHERS_ACCOUNT = "Bu kişi kendi girişini yapıyor; kartını ve hesabını yalnız kendisi ekleyip değiştirebilir"
 NOT_OWN_RECORD = "Yalnız kendi adınıza yazılmış kayıtları değiştirebilirsiniz; ortak hesapta yalnız harcamalarınızı"
 OWN_MONEY_ONLY = "Yalnız kendi adınıza kayıt girebilirsiniz; ortak hesaba yalnız harcama yazılır, oradan para aktarılamaz"
 SELF_ACTIVE = "Kendinizi pasifleştiremezsiniz; yöneticiden isteyin"
@@ -266,9 +267,13 @@ class Viewer:
 def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: str, resource: str,
                 current: sqlite3.Row | None, payload: object) -> None:
     """Başkasına ait kayıt ya da hesap üzerinde değişiklik engellenir."""
-    if viewer is None or viewer.sees_all:
+    if viewer is None:
         return
     data = payload if isinstance(payload, dict) else {}
+    if resource == "accounts":
+        check_personal_account(connection, viewer, method, current, data)
+    if viewer.sees_all:
+        return
     if resource == "roles" and not viewer.is_admin:
         raise ApiError(403, ROLES_ADMIN_ONLY)
     if not viewer.can_manage:
@@ -338,6 +343,21 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
             raise ApiError(403, ROLES_ADMIN_ONLY)
         if not viewer.is_admin and data.get("active", True) is not True:
             raise ApiError(403, SELF_ACTIVE)
+
+
+def check_personal_account(connection: sqlite3.Connection, viewer: Viewer, method: str,
+                           current: sqlite3.Row | None, data: dict) -> None:
+    """Kendi girişi olan üyenin kartı ve kişisel hesabı yalnız kendisinindir: yönetici de onun adına açamaz,
+    değiştiremez, silemez. Henüz girişi olmayan (ilk kurulum, çocuk) ya da ayrılmış üye için yetkili tanımlar."""
+    owners = [current["owner_member_id"]] if current is not None else []
+    if method != "DELETE":
+        owners.append(data.get("owner_member_id"))
+    for owner in owners:
+        if not isinstance(owner, int) or isinstance(owner, bool) or owner == viewer.id:
+            continue
+        if connection.execute("SELECT 1 FROM members WHERE id = ? AND active = 1 AND pin_hash IS NOT NULL",
+                              (owner,)).fetchone() is not None:
+            raise ApiError(403, OTHERS_ACCOUNT)
 
 
 def check_price_write(viewer: Viewer | None, asset_id: object) -> None:

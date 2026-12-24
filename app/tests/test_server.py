@@ -1676,6 +1676,18 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/export", cookie=member)[0], 403)
         self.assertEqual(self.call("GET", "/api/export", cookie=self.admin)[0], 200)
 
+    def test_nobody_adds_a_card_for_a_member_who_signs_in(self) -> None:
+        card = {"name": "Mert kartı", "kind": "kredi_karti", "owner_member_id": 2}
+        # Mert henüz giriş yapmadı: yönetici onun adına tanımlayabilir (ilk kurulum, çocuk).
+        status, created, _ = self.call("POST", "/api/accounts", card, self.admin)
+        self.assertEqual(status, 201, created)
+        mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
+        self.assertEqual(self.call("POST", "/api/accounts", {**card, "name": "İkinci kart"}, self.admin)[0], 403)
+        self.assertEqual(self.call("PUT", f"/api/accounts/{created['id']}", {"name": "Başka ad"}, self.admin)[0], 403)
+        # Ortak bir hesabı onun üstüne yazmak da aynı şeydir.
+        self.assertEqual(self.call("PUT", "/api/accounts/3", {"owner_member_id": 2}, self.admin)[0], 403)
+        self.assertEqual(self.call("PUT", f"/api/accounts/{created['id']}", {"name": "Benim kartım"}, mert)[0], 200)
+
     def test_login_is_required_and_admin_is_created_once(self) -> None:
         self.assertEqual(self.call("GET", "/api/settings")[0], 401)
         self.assertEqual(self.call("POST", "/api/admin", {"password": "baska123"})[0], 403)

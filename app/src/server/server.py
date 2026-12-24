@@ -19,6 +19,11 @@ from web import RequestHandler
 
 BACKUP_CHECK_SECONDS = 60 * 60
 
+# Eski Windows konsolu Türkçe harfi yazamazsa program durmaz; yazılamayan harf "?" olur.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(errors="replace")
+
 
 def keep_daily_backups(stop: threading.Event) -> None:
     """Uygulama günlerce açık kalırsa (ev sunucusu) her günün yedeği yine alınır."""

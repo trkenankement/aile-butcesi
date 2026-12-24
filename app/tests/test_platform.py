@@ -132,6 +132,13 @@ class LauncherTests(unittest.TestCase):
                 running.kill()
                 running.wait(timeout=30)
 
+    def test_admin_reset_works_on_a_console_without_turkish_letters(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run([sys.executable, "-B", str(ROOT / "app" / "src" / "server" / "server.py"), "--yonetici-sifirla"],
+                                  env={**os.environ, "AILE_BUTCESI_DATA_DIR": folder, "PYTHONIOENCODING": "cp1252"},
+                                  capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr[-500:])
+
     def test_a_second_server_cannot_take_the_same_port(self) -> None:
         first = server.Server(("127.0.0.1", 0), web.RequestHandler)
         thread = threading.Thread(target=first.serve_forever, daemon=True)

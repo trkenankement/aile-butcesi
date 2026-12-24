@@ -26,6 +26,7 @@ import db
 import fields
 import market
 import server
+import vault
 import web
 import seed_demo_data
 
@@ -2551,6 +2552,181 @@ class SettingsAndDemoTests(unittest.TestCase):
             connection.close()
             self.assertIn("frame-ancestors 'self'", response.getheader("Content-Security-Policy"))
             self.assertEqual(response.getheader("X-Content-Type-Options"), "nosniff")
+
+
+@unittest.skipIf(vault.sqlcipher is None, "app/requirements.txt kurulu değil")
+class EncryptionTests(unittest.TestCase):
+    """Ayarlar'daki şifreleme: açma, kilit, şifre değişikliği, yedek ve kapatma."""
+    call = lambda self, *args, **kwargs: PrivacyTests.call(self, *args, **kwargs)
+    first_admin = MemberAdminTests.first_admin
+    settings = MemberAdminTests.settings
+    login = MemberAdminTests.login
+
+    def setUp(self) -> None:
+        costs = mock.patch.dict(vault.KDF, iterations=1, lanes=1, memory_cost=64)
+        costs.start()
+        self.addCleanup(costs.stop)
+        self.addCleanup(vault.set_key, None)
+        TransactionApiTests.setUp(self)
+
+    tearDown = TransactionApiTests.tearDown
+
+    def turn_on(self) -> tuple[str, str]:
+        """Bir kayıt girer, şifrelemeyi açar; (oturum, kurtarma anahtarı) döner."""
+        admin = self.first_admin()
+        self.assertEqual(self.call("POST", "/api/transactions", TransactionApiTests.valid_transaction(), admin)[0], 201)
+        self.assertEqual(self.call("POST", "/api/backups", cookie=admin)[0], 201)
+        self.assertEqual(self.call("POST", "/api/encryption", {"password": "yanlis1"}, admin)[0], 401)
+        recovery = self.call("POST", "/api/encryption", {"password": "gizli123"}, admin)[1]["recovery_key"]
+        self.assertTrue(vault.is_plain(config.DATABASE_PATH))  # onaydan önce hiçbir dosya değişmez
+        self.assertFalse(vault.key_file().exists())
+        for body in ({"last": recovery[-4:]}, {"last": "AAAA", "understood": True}):
+            self.assertEqual(self.call("POST", "/api/encryption/confirm", body, admin)[0], 400)
+        status, body, _ = self.call("POST", "/api/encryption/confirm", {"last": recovery[-4:].lower(), "understood": True}, admin)
+        self.assertEqual((status, body["on"], body["failed_backups"], body["plain_backups"]), (200, True, 0, 0))
+        return admin, recovery
+
+    def restart(self) -> None:
+        access.SESSIONS.clear()
+        vault.set_key(None)
+
+    def titles(self, cookie: str) -> list[str]:
+        return [row["title"] for row in self.call("GET", "/api/transactions", cookie=cookie)[1]]
+
+    def test_nothing_readable_is_left_on_disk(self) -> None:
+        admin, recovery = self.turn_on()
+        title = TransactionApiTests.valid_transaction()["title"]
+        self.assertEqual(self.titles(admin), [title])
+        self.assertEqual(self.call("POST", "/api/backups", cookie=admin)[0], 201)
+        files = [path for path in config.DATA_DIR.rglob("*") if path.is_file()]
+        self.assertEqual(sorted(path.suffix for path in files), [".aile-yedek", ".aile-yedek", ".json", ".sqlite3"])
+        for path in files:
+            data = path.read_bytes()
+            for secret in (title.encode(), b"SQLite format", b"gizli123", vault.plain_recovery(recovery).encode(), vault._key, vault._key.hex().encode()):
+                self.assertNotIn(secret, data, path.name)
+
+    def test_locked_until_admin_password_or_recovery_key(self) -> None:
+        _, recovery = self.turn_on()
+        self.restart()
+        self.assertTrue(self.call("GET", "/api/session")[1]["sealed"])
+        self.assertEqual(self.call("GET", "/api/settings")[0], 401)
+        self.assertEqual(self.login(1, pin="gizli123")[0], 401)
+        db.daily_backup()  # kilitliyken sessizce geçilir
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "yanlis1"})[0], 401)
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "gizli123", "reset_admin": True})[0], 400)
+        status, body, cookie = self.call("POST", "/api/unlock", {"secret": "gizli123"})
+        self.assertEqual((status, body["member_id"]), (200, 1))
+        self.assertEqual(len(self.titles(cookie)), 1)
+        self.restart()
+        status, body, _ = self.call("POST", "/api/unlock", {"secret": recovery.lower().replace("-", " ")})
+        self.assertEqual((status, body["member_id"]), (200, None))
+        self.assertEqual(self.login(1, pin="gizli123")[0], 200)
+
+    def test_wrong_attempts_wait(self) -> None:
+        self.turn_on()
+        self.restart()
+        for _ in range(access.MAX_PIN_FAILURES):
+            self.assertEqual(self.call("POST", "/api/unlock", {"secret": "yanlis1"})[0], 401)
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "gizli123"})[0], 429)
+
+    def test_password_changes_follow(self) -> None:
+        admin, _ = self.turn_on()
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "yenisifre1", "current_pin": "gizli123"}, admin)[0], 200)
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "gizli123"})[0], 401)
+        admin = self.call("POST", "/api/unlock", {"secret": "yenisifre1"})[2]
+        # İkinci yöneticinin şifresi de açar; yöneticilikten çıkınca açmaz.
+        role = next(r["id"] for r in self.settings(admin)["roles"] if r["is_admin"])
+        member = {key: self.settings(admin)["members"][1][key] for key in ("name",)}
+        self.assertEqual(self.call("PUT", "/api/members/2", {**member, "role_id": role, "new_password": "ikinci12"}, admin)[0], 200)
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "ikinci12"})[1]["member_id"], 2)
+        admin = self.login(1, pin="yenisifre1")[2]
+        self.assertEqual(self.call("PUT", "/api/members/2", {**member, "role_id": access.DEFAULT_ROLE_ID}, admin)[0], 200)
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "ikinci12"})[0], 401)
+
+    def test_forgotten_password_with_recovery_key(self) -> None:
+        _, recovery = self.turn_on()
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": recovery, "reset_admin": True})[0], 200)
+        self.assertEqual(self.login(1, new_pin="baska1234")[0], 200)
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "gizli123"})[0], 401)
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "baska1234"})[0], 200)
+
+    def test_opens_by_itself_only_when_chosen(self) -> None:
+        admin, _ = self.turn_on()
+        self.assertEqual(self.call("PUT", "/api/encryption", {"password": "gizli123", "auto_open": True}, admin)[0], 200)
+        self.restart()
+        vault.open_from_device()
+        self.assertFalse(vault.locked())
+        admin = self.login(1, pin="gizli123")[2]
+        self.assertEqual(self.call("PUT", "/api/encryption", {"password": "gizli123", "auto_open": False}, admin)[0], 200)
+        self.restart()
+        vault.open_from_device()
+        self.assertTrue(vault.locked())
+
+    def test_new_recovery_key_replaces_the_old_one(self) -> None:
+        admin, old = self.turn_on()
+        new = self.call("PUT", "/api/encryption", {"password": "gizli123", "new_recovery_key": True}, admin)[1]["recovery_key"]
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": old})[0], 401)
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": new})[0], 200)
+
+    def restore(self, body: bytes, cookie: str, key: str = "") -> int:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port)
+        connection.request("POST", "/api/restore", body, {"Content-Type": "application/octet-stream", "Cookie": cookie, "X-Backup-Key": key})
+        response = connection.getresponse()
+        response.read()
+        connection.close()
+        return response.status
+
+    def test_encrypted_backup_opens_here_and_after_turning_off(self) -> None:
+        admin, recovery = self.turn_on()
+        backup = db.backup_files()[0].read_bytes()
+        self.assertEqual(self.call("DELETE", "/api/transactions/1", cookie=admin)[0], 200)
+        self.assertEqual(self.restore(backup, admin), 200)  # aynı anahtar: şifre sorulmaz
+        admin = self.login(1, pin="gizli123")[2]
+        self.assertEqual(len(self.titles(admin)), 1)
+        self.assertEqual(self.call("PUT", "/api/encryption", {"password": "gizli123", "on": False}, admin)[1]["on"], False)
+        self.assertTrue(vault.is_plain(config.DATABASE_PATH))
+        self.assertFalse(vault.key_file().exists())
+        self.assertEqual(len(self.titles(admin)), 1)
+        self.assertEqual(self.restore(backup, admin), 428)
+        self.assertEqual(self.restore(backup, admin, "yanlis"), 428)
+        self.assertEqual(self.restore(backup[:-5000], admin, recovery), 400)
+        self.assertEqual(self.restore(backup, admin, recovery), 200)
+        self.assertTrue(vault.is_plain(config.DATABASE_PATH))
+
+    def test_plain_backup_and_export_restore_into_encrypted(self) -> None:
+        admin = self.first_admin()
+        self.assertEqual(self.call("POST", "/api/transactions", TransactionApiTests.valid_transaction(), admin)[0], 201)
+        plain = db.create_backup("elle").read_bytes()
+        export = self.call("GET", "/api/export", cookie=admin)[1]
+        recovery = self.call("POST", "/api/encryption", {"password": "gizli123"}, admin)[1]["recovery_key"]
+        self.assertEqual(self.call("POST", "/api/encryption/confirm", {"last": recovery[-4:], "understood": True}, admin)[0], 200)
+        self.assertEqual(self.restore(plain, admin), 200)
+        admin = self.login(1, pin="gizli123")[2]
+        self.assertEqual(self.call("POST", "/api/restore", export, admin)[0], 200)
+        self.assertFalse(vault.is_plain(config.DATABASE_PATH))
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "gizli123"})[0], 200)
+
+    def test_failed_conversion_changes_nothing(self) -> None:
+        admin = self.first_admin()
+        recovery = self.call("POST", "/api/encryption", {"password": "gizli123"}, admin)[1]["recovery_key"]
+        with mock.patch.object(vault, "convert", side_effect=access.ApiError(500, "deneme")):
+            self.assertEqual(self.call("POST", "/api/encryption/confirm", {"last": recovery[-4:], "understood": True}, admin)[0], 500)
+        self.assertTrue(vault.is_plain(config.DATABASE_PATH))
+        self.assertEqual(self.call("GET", "/api/settings", cookie=admin)[0], 200)
+
+    def test_only_an_admin_with_password_changes_it(self) -> None:
+        self.first_admin()
+        mert = self.login(2, new_pin="2222")[2]
+        self.assertEqual(self.call("POST", "/api/encryption", {"password": "2222"}, mert)[0], 403)
+        self.assertEqual(self.call("POST", "/api/encryption", {"password": "gizli123"})[0], 401)
+        self.assertNotIn("encryption", self.settings(mert))
 
 
 class NetworkModeTests(unittest.TestCase):

@@ -72,4 +72,4 @@ Yönetici giriş ekranında adına dokunup yeni şifre belirler. Kayıtlar silin
   Tailscale gibi bir VPN ya da HTTPS sağlayan bir ters vekil kullanın (alan adını `AILE_BUTCESI_ALLOWED_HOSTS`'a yazın).
 - Veriye giriş yapmadan ulaşılamaz; giriş ekranı ağdaki herkese üyelerin adlarını gösterir.
 - Yanlış PIN denemeleri sayılır ve bekleme süresi uzar.
-- Sunucuyu yöneten kişi dosyaları okuyabilir; uygulama içi gizlilik ona karşı korumaz.
+- Sunucuyu yöneten kişi dosyaları okuyabilir. **Ayarlar > Şifreleme** açılırsa kayıtlar ve yedekler yönetici şifresi ya da kurtarma anahtarı olmadan okunamaz; kap her yeniden başladığında bir yöneticinin kilidi açması gerekir.

@@ -77,7 +77,7 @@ function showLogin(mode) {
   const screen = el("login");
   const list = el("login-members");
   const error = el("login-error");
-  const panels = ["login-members", "login-form", "login-setpin", "login-join-form", "login-admin-form", "login-done"];
+  const panels = ["login-members", "login-unlock", "login-form", "login-setpin", "login-join-form", "login-admin-form", "login-done"];
   let chosen = null;
   const fail = (problem) => {
     error.textContent = problem.message;
@@ -201,6 +201,11 @@ function showLogin(mode) {
     new_pin: checked(el("setpin-new").value, el("setpin-again").value,
       chosen.admin ? passwordRule : (v) => PIN_RULE.test(v), chosen.admin ? passwordMessage : pinMessage)
   }));
+  submitting("login-unlock", async () => {
+    const result = await sessionRequest("POST", "api/unlock", { secret: el("unlock-secret").value, reset_admin: el("unlock-reset").checked });
+    if (result.member_id === null) sessionStorage.setItem("unlocked", "1");
+    location.reload();
+  });
   submitting("login-join-form", async () => {
     const pin = checked(el("join-pin").value, el("join-again").value, (v) => PIN_RULE.test(v), pinMessage);
     await sessionRequest("POST", "api/join", { name: el("join-name").value.trim(), pin });
@@ -214,7 +219,9 @@ function showLogin(mode) {
 
   document.querySelector(".app-shell").inert = true;
   screen.hidden = false;
-  if (mode === "setup") {
+  if (mode === "sealed") {
+    show("login-unlock", "Kayıtlar kilitli", "Kayıtlarınız şifreli. Uygulama yeniden başladığı için bir yöneticinin kilidi açması gerekiyor; bir kez açılınca herkes girebilir.");
+  } else if (mode === "setup") {
     // PIN kullanan eski kurulumda yönetici, giriş yapmış olan üyenin kendisidir.
     const me = session.members.find((member) => member.id === session.member_id);
     el("admin-names").replaceChildren(...session.members.map((member) => new Option(member.name)));
@@ -231,7 +238,8 @@ function showLogin(mode) {
 async function startSession() {
   session = await sessionRequest("GET", "api/session");
   const signedIn = session.member_id !== null && session.member_id !== undefined;
-  if (!session.has_admin && session.can_create_admin) showLogin("setup");
+  if (session.sealed) showLogin("sealed");
+  else if (!session.has_admin && session.can_create_admin) showLogin("setup");
   else if (!signedIn && (session.has_admin || session.members.length)) showLogin("choose");
   else return;
   await new Promise(() => {}); // Girişten sonra sayfa yeniden yüklenir.

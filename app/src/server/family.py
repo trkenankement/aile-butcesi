@@ -9,6 +9,7 @@ from datetime import date
 import access
 import clock
 import db
+import encryption
 from access import ApiError
 from balances import account_balance, card_summary, investment_flow, kasa_summary, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
@@ -91,6 +92,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result["year_rates"] = year_rates
     result["household"] = household_settings(connection)
     result["demo"] = db.demo_active()
+    if viewer is None or viewer.is_admin:
+        result["encryption"] = encryption.status()
     result["today"] = today
     result["app_version"] = APP_VERSION
     result["viewer_id"] = viewer.id if viewer else None

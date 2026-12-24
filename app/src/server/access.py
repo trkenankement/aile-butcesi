@@ -15,7 +15,7 @@ Hesaplar:
 - Her üye ayrıca tek bir seçim yapar: paylaşıyorum ya da paylaşmıyorum.
   Paylaşmayanın kişisel harcama satırları, hesapları, kartları, yatırımları ve hedefleri görünmez;
   bütçeyi görenler yalnız ay içinde kategori başına ne kadar harcadığını görür.
-Veritabanı dosyasına erişebilen biri her şeyi okuyabilir; bu kurallar uygulama ekranı içindir."""
+Bu kurallar uygulama ekranı içindir: Ayarlar'dan şifreleme açılmadıysa veritabanı dosyasına erişen biri her şeyi okuyabilir."""
 from __future__ import annotations
 
 import calendar
@@ -73,7 +73,13 @@ def hash_pin(pin: object) -> str:
 def hash_password(password: object) -> str:
     if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
         raise ApiError(400, f"Şifre {PASSWORD_MIN}-{PASSWORD_MAX} karakter olmalıdır")
-    return _hash(password)
+    secret_hash = _hash(password)
+    on_admin_password(secret_hash, password)
+    return secret_hash
+
+
+def on_admin_password(secret_hash: str, password: str) -> None:
+    """Şifreleme açıksa vault bu işlevin yerine geçer: yeni yönetici şifresi de veri anahtarını açabilsin."""
 
 
 def secret_matches(secret: object, stored: str) -> bool:
@@ -132,6 +138,9 @@ class SessionStore:
             self._failures.clear()
 
     def require_pin(self, member_id: int, pin: object, stored: str, wrong: str = "PIN yanlış") -> None:
+        self.require(member_id, lambda: secret_matches(pin, stored), wrong)
+
+    def require(self, member_id: int, check, wrong: str) -> None:
         """Yanlış PIN ya da şifre denemeleri sayılır; her 5 yanlışta bekleme süresi uzar. Doğru giriş sayacı sıfırlar."""
         with self._lock:
             count, until = self._failures.get(member_id, (0, 0.0))
@@ -139,7 +148,7 @@ class SessionStore:
         if remaining > 0:
             minutes = int(remaining // 60) + (remaining % 60 > 0)
             raise ApiError(429, f"Çok fazla yanlış deneme. {minutes} dakika sonra yeniden deneyin.")
-        if secret_matches(pin, stored):
+        if check():
             with self._lock:
                 self._failures.pop(member_id, None)
             return
@@ -185,6 +194,13 @@ def store_secret(connection: sqlite3.Connection, member_id: int, secret_hash: st
     """Üyenin giriş özetini yazar; `password` girişin PIN değil şifre olduğunu belirtir. None girişi kaldırır."""
     connection.execute("UPDATE members SET pin_hash = ?, has_password = ?, login_code_hash = NULL WHERE id = ?",
                        (secret_hash, int(password and secret_hash is not None), member_id))
+
+
+def clear_admin_secrets(connection: sqlite3.Connection) -> None:
+    """Unutulan yönetici şifresini kaldırır; yönetici giriş ekranında yenisini belirler. Kayıtlara dokunulmaz."""
+    connection.execute("DELETE FROM admin_account")
+    connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0"
+                       " WHERE role_id IN (SELECT id FROM roles WHERE is_admin = 1)")
 
 
 def admin_can_sign_in(connection: sqlite3.Connection) -> bool:

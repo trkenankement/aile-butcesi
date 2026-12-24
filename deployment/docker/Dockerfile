@@ -11,6 +11,10 @@ ENV AILE_BUTCESI_HOST=0.0.0.0 \
 # Uygulama yetkisiz bir kullanıcıyla çalışır; yalnız veri klasörüne yazar.
 RUN useradd --no-create-home --uid 10001 aile && mkdir /data && chown aile /data
 
+# Yalnız Ayarlar'daki şifreleme için; sürüm ve özetler dosyada sabittir.
+COPY app/requirements.txt /opt/aile/app/requirements.txt
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r /opt/aile/app/requirements.txt
+
 COPY app/src /opt/aile/app/src
 COPY app/migrations /opt/aile/app/migrations
 

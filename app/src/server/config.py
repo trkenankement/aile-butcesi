@@ -26,7 +26,7 @@ DATABASE_PATH = DATA_DIR / "aile-butcesi.sqlite3"
 AUTO_BACKUP_KEEP = 30
 
 
-BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite3$")
+BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.(?:sqlite3|aile-yedek)$")
 
 
 # Dışa aktarma dosyası ve yedek yükleme için üst sınır.

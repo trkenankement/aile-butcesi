@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 import access
+import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
 from db import apply_migrations, create_backup, database, has_data_tables, latest_version
@@ -86,7 +87,7 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
             columns = list(row)
             try:
                 work.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})", [row[c] for c in columns])
-            except sqlite3.IntegrityError:
+            except vault.IntegrityError:
                 raise ApiError(400, f"{table} tablosunda kurallara uymayan ya da yinelenen kayıt var") from None
     if "member_incomes" in present:
         work.execute("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor)"
@@ -96,18 +97,45 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
     apply_migrations(work)
 
 
-def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connection:
+def open_copy(body: bytes, secret: object, work_path: Path, key: bytes | None) -> None:
+    """Yüklenen veritabanını geçici dosyaya, bugünkü kayıtlarla aynı biçimde (şifreli ya da şifresiz) yazar."""
+    body_key = None
+    if body.startswith(vault.BACKUP_HEADER):
+        if vault.sqlcipher is None:
+            raise ApiError(409, vault.UNAVAILABLE)
+        keys, body = vault.unpack_backup(body)
+        if key is not None and vault.key_id(key) == keys["key_id"]:
+            body_key = key
+        else:
+            opened = vault.open_with(keys, secret)
+            if opened is None:
+                raise ApiError(428, "Yanlış şifre ya da kurtarma anahtarı" if secret else "Bu yedek şifreli; alındığı günkü yönetici şifresini ya da kurtarma anahtarını yazın")
+            body_key = opened[0]
+    elif not body.startswith(vault.SQLITE_HEADER):
+        raise ApiError(400, "Bu dosya bir SQLite veritabanı ya da Aile Bütçesi yedeği değil")
+    if body_key == key:
+        work_path.write_bytes(body)
+        return
+    received = work_path.with_name("gelen.sqlite3")
+    received.write_bytes(body)
+    vault.convert(received, body_key, work_path, key)
+
+
+def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = None) -> sqlite3.Connection:
     """Yüklenen dosyayı geçici bir veritabanında hazırlar ve doğrular; asıl veriye dokunmaz."""
     if kind == "json":
         try:
             payload = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise ApiError(400, "Geçersiz JSON dosyası") from None
-    elif not body.startswith(b"SQLite format 3\x00"):
-        raise ApiError(400, "Bu dosya bir SQLite veritabanı değil")
-    else:
-        work_path.write_bytes(body)
-    work = sqlite3.connect(work_path, isolation_level=None)
+    key = vault.current_key() if vault.encrypted() else None
+    if kind != "json":
+        try:
+            open_copy(body, secret, work_path, key)
+        except vault.DatabaseError:
+            raise ApiError(400, "Dosya okunamadı ya da kurallara uymayan kayıt içeriyor") from None
+    work = vault.connect(work_path, key, isolation_level=None)
+    work.row_factory = None
     try:
         if kind == "json":
             build_from_export(payload, work)
@@ -128,13 +156,13 @@ def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connecti
         # Senaryo kuralı yalnız harcama kategorilerine ait olabilir; elle düzenlenmiş dosyadaki gelir kuralları atılır.
         work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")
         check_restored(work)
-    except sqlite3.DatabaseError:
+    except vault.DatabaseError:
         work.close()
         raise ApiError(400, "Dosya okunamadı ya da kurallara uymayan kayıt içeriyor") from None
     except BaseException:
         work.close()
         raise
-    work.row_factory = sqlite3.Row
+    work.row_factory = sqlite3.Row if key is None else vault.sqlcipher.Row
     return work
 
 
@@ -166,9 +194,9 @@ def keep_admins(connection: sqlite3.Connection, work: sqlite3.Connection) -> Non
     work.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, ?, ?)", (keep["name"], keep["password_hash"]))
 
 
-def restore_from(kind: str, body: bytes, dry_run: bool) -> dict[str, object]:
+def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None) -> dict[str, object]:
     with tempfile.TemporaryDirectory() as folder:
-        work = prepare_restore(kind, body, Path(folder) / "geri-yukleme.sqlite3")
+        work = prepare_restore(kind, body, Path(folder) / "geri-yukleme.sqlite3", secret)
         try:
             result: dict[str, object] = {"counts": counts(work)}
             if dry_run:
@@ -177,6 +205,7 @@ def restore_from(kind: str, body: bytes, dry_run: bool) -> dict[str, object]:
             with database() as connection:
                 keep_admins(connection, work)
                 work.backup(connection)
+                vault.sync(connection)
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
             access.SESSIONS.clear()
             return result

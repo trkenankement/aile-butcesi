@@ -261,6 +261,7 @@ button:disabled { cursor: default; }
 .toggle-list .form-check { margin: 0; min-height: 0; }
 #page-toggles .form-check-input, .toggle-list .form-check-input { float: none; margin: 0; }
 #page-plan .toolbar-actions { max-width: 100%; }
+.recovery-key { font: 600 17px/1.7 ui-monospace, Consolas, monospace; letter-spacing: 1px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: #f9fafc; overflow-wrap: anywhere; user-select: all; }
 .limit-list { list-style: none; margin: 0; padding: 0; }
 .plan-table .group-row > th:first-child { padding-left: 16px; }
 .group-actions { white-space: nowrap; text-align: right; }

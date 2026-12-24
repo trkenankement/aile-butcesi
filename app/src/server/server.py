@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import sys
 import threading
 from http.server import ThreadingHTTPServer
 
+import access
 import config
 import demo_mode
+import encryption
+import vault
 from config import HOST, PORT
 from db import backup_dir, daily_backup, database, demo_active, initialize_database, using
 from web import RequestHandler
@@ -31,7 +33,7 @@ def keep_daily_backups(stop: threading.Event) -> None:
     while not stop.wait(BACKUP_CHECK_SECONDS):
         try:
             daily_backup()
-        except (OSError, sqlite3.Error) as error:
+        except (OSError, *vault.AnyError) as error:
             print(f"Günlük yedek alınamadı: {type(error).__name__}", file=sys.stderr)
 
 
@@ -54,7 +56,8 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
 
 
-def run() -> None:
+def prepare() -> None:
+    """Kayıtlar okunabilir olunca (açılışta ya da kilit açılınca) bir kez çalışır."""
     with using(config.DATABASE_PATH):
         initialize_database()
     if demo_active():
@@ -62,6 +65,15 @@ def run() -> None:
     if config.INGRESS_PROXY:
         apply_addon_options()
     daily_backup()
+
+
+def run() -> None:
+    encryption.after_unlock = prepare
+    vault.open_from_device()
+    if vault.locked():
+        print("Kayıtlar şifreli ve kilitli: uygulamayı açıp yönetici şifresini ya da kurtarma anahtarını yazın.")
+    else:
+        prepare()
     stop = threading.Event()
     threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True).start()
     server = Server((HOST, PORT), RequestHandler)
@@ -79,8 +91,21 @@ def run() -> None:
         server.server_close()
 
 
+def still_locked() -> bool:
+    """Komut satırı ayrı bir süreçtir; şifreli kayıtları ancak anahtar bu cihazda saklanıyorsa açabilir."""
+    if vault._key is None:
+        vault.open_from_device()
+    if vault._key is not None or not vault.encrypted():
+        return False
+    print("Kayıtlar şifreli. Uygulamayı yeniden başlatın; kilit ekranında kurtarma anahtarını yazıp "
+          "\"Yönetici şifresini unuttum\" kutusunu işaretleyin.")
+    return True
+
+
 def reset_pin(name: str) -> None:
     """Yönetici PIN'ini unutursa: python app/src/server/server.py --pin-sifirla "Ad" """
+    if still_locked():
+        return
     demo_mode.close_demo()
     initialize_database()
     with database() as connection:
@@ -91,12 +116,12 @@ def reset_pin(name: str) -> None:
 def reset_admin() -> None:
     """Yönetici şifresi unutulursa: python app/src/server/server.py --yonetici-sifirla
     Yönetici üyelerin şifresi kaldırılır, eski ayrı yönetici hesabı silinir; kayıtlara dokunulmaz."""
+    if still_locked():
+        return
     demo_mode.close_demo()
     initialize_database()
     with database() as connection:
-        connection.execute("DELETE FROM admin_account")
-        connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0"
-                           " WHERE role_id IN (SELECT id FROM roles WHERE is_admin = 1)")
+        access.clear_admin_secrets(connection)
     print("Yönetici şifresi sıfırlandı. Yönetici giriş ekranında adına dokunup yeni şifre belirler; "
           "yönetici üye yoksa kurulum ekranı gelir.")
 

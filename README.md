@@ -111,7 +111,18 @@ Her üye ayrıca tek bir seçim yapar: **paylaşıyorum** ya da **paylaşmıyoru
 
 Yönetici şifresi unutulursa: Windows paketinde **Yönetici şifresini sıfırla**, Docker ve Home Assistant'ta kendi belgelerindeki adım, kaynak koddan çalıştırırken `python app/src/server/server.py --yonetici-sifirla`. Kayıtlar silinmez; yönetici üyeler giriş ekranında adlarına dokunup yeni şifre belirler (bunu hemen yapın). Üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
 
-Bu gizlilik uygulama içindir: bilgisayardaki veritabanı, yedek ve dışa aktarılan dosyaları açabilen kişi her şeyi okuyabilir.
+Bu gizlilik uygulama içindir: şifreleme kapalıyken bilgisayardaki veritabanını ve yedekleri açabilen kişi her şeyi okuyabilir.
+
+### Şifreleme (isteğe bağlı)
+
+**Ayarlar > Şifreleme** kayıt dosyasını ve yedekleri AES-256 ile şifreler; kurulumda kapalıdır. Çalışma biçimi Bitwarden'daki gibidir: veriyi rastgele bir anahtar şifreler, o anahtarı da yönetici şifreleri ve bir kez gösterilen **kurtarma anahtarı** korur.
+
+- Uygulama yeniden başlayınca kayıtlar kilitlidir; bir yönetici şifresini yazınca herkese açılır. İstenirse "kendiliğinden açılsın" seçilir; o zaman anahtar cihazda durur ve cihazı ele geçiren kişi kayıtları okuyabilir.
+- **Bütün yönetici şifreleri ve kurtarma anahtarı kaybolursa kayıtları ve yedekleri kimse açamaz.** Kurtarma anahtarını cihazın dışında saklayın.
+- Yönetici şifresi unutulursa uygulamayı yeniden başlatın, kilit ekranında kurtarma anahtarını yazıp "Yönetici şifresini unuttum" kutusunu işaretleyin.
+- Şifreli yedek (`.aile-yedek`) tek dosyadır; başka kurulumda da alındığı günkü yönetici şifresi ya da kurtarma anahtarıyla geri yüklenir.
+- Dışa aktarılan JSON ve CSV dosyaları şifrelenmez. Şifrelemeden önce başka yere kopyaladığınız yedekler ve Home Assistant'ın eski yedekleri de şifresiz kalır.
+- Kaynak koddan çalıştırırken önce `python -m pip install --only-binary=:all: --require-hashes -r app/requirements.txt` gerekir; hazır paketlerde kitaplıklar vardır.
 
 ## Kayıtlar
 

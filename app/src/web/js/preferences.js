@@ -36,6 +36,7 @@ function renderSettingsPage() {
   }));
   byId("session-minutes").value = String(household.session_minutes);
   byId("settings-auto-fx").checked = household.auto_fx;
+  renderEncryption();
   const demo = Boolean(settings.demo);
   byId("demo-open").hidden = demo;
   byId("demo-delete").hidden = !demo;

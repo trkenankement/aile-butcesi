@@ -81,9 +81,12 @@ class WindowsPackageTests(unittest.TestCase):
             with zipfile.ZipFile(nupkg, "w") as archive:
                 archive.writestr("tools/python.exe", b"exe")
                 archive.writestr("tools/Lib/os.py", b"")
-            target = paketle.build(nupkg, Path(folder))
+            wheel = Path(folder) / "sqlcipher3.whl"
+            with zipfile.ZipFile(wheel, "w") as archive:
+                archive.writestr("sqlcipher3/__init__.py", b"")
+            target = paketle.build(nupkg, Path(folder), [wheel])
             found = {path.relative_to(target).as_posix() for path in target.rglob("*") if path.is_file()}
-            for needed in ("python/python.exe", "python/Lib/os.py", "baslat.py", "BENIOKU.txt", "simge.ico",
+            for needed in ("python/python.exe", "python/Lib/os.py", "python/Lib/site-packages/sqlcipher3/__init__.py", "app/src/UCUNCU-TARAF.txt", "baslat.py", "BENIOKU.txt", "simge.ico",
                            "app/src/server/server.py", "app/src/web/index.html", "app/migrations/001_transactions.sql",
                            *paketle.LAUNCHERS):
                 self.assertIn(needed, found)

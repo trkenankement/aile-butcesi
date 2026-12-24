@@ -1,6 +1,6 @@
 """Çalışan bir kuruluma dışarıdan deneme: Windows paketi, Docker ve Home Assistant imajı aynı adımlardan geçer.
 
-    python app/tests/smoke.py http://adres:port          boş kurulumda yönetici, hesap ve harcama ekler
+    python app/tests/smoke.py http://adres:port          boş kurulumda yönetici, hesap ve harcama ekler, şifrelemeyi açar
     python app/tests/smoke.py http://adres:port --oku    yeniden başlatmadan sonra kayıt duruyor mu
     python app/tests/smoke.py http://adres:port --reddedilmeli   bu adresten bağlantı kabul edilmemeli
 
@@ -92,9 +92,20 @@ def first_run(base: str) -> None:
     status, body, _ = call(base, "GET", "/api/export", cookie=cookie)
     check(status == 200 and TITLE in body.decode("utf-8"), "dışa aktarma kaydı içeriyor")
     check(call(base, "GET", f"/api/reports/{date.today().year}", cookie=cookie)[0] == 200, "yıl raporu hazırlanıyor")
+    status, body, _ = call(base, "POST", "/api/encryption", {"password": PASSWORD}, cookie)
+    check(status == 200, f"kurtarma anahtarı verildi ({status} {'' if status == 200 else body.decode('utf-8')[:200]})")
+    last = json.loads(body)["recovery_key"][-4:]
+    status, body, _ = call(base, "POST", "/api/encryption/confirm", {"last": last, "understood": True}, cookie)
+    result = json.loads(body)
+    check(status == 200 and result["on"] and not result["failed_backups"] and not result["plain_backups"], f"kayıtlar ve yedekler şifrelendi ({status})")
+    check(TITLE in call(base, "GET", "/api/transactions", cookie=cookie)[1].decode("utf-8"), "şifreli kayıtlar okunuyor")
+    check(call(base, "POST", "/api/backups", cookie=cookie)[0] == 201, "şifreli yedek alınıyor")
 
 
 def read_back(base: str) -> None:
+    check(json.loads(call(base, "GET", "/api/session")[1]).get("sealed"), "yeniden başlayınca kayıtlar kilitli")
+    check(call(base, "GET", "/api/transactions")[0] == 401, "kilitliyken veri verilmiyor")
+    check(call(base, "POST", "/api/unlock", {"secret": PASSWORD})[0] == 200, "yönetici şifresi kilidi açıyor")
     session = json.loads(call(base, "GET", "/api/session")[1])
     member = next((m for m in session["members"] if m["name"] == NAME), None)
     check(member, "yönetici üye duruyor")

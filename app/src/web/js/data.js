@@ -100,11 +100,11 @@ const BACKUP_REASONS = {
 };
 
 function describeBackup(name) {
-  const match = /^aile-butcesi-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d+)?-(.+)\.sqlite3$/.exec(name);
+  const match = /^aile-butcesi-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d+)?-(.+)\.(?:sqlite3|aile-yedek)$/.exec(name);
   if (!match) return { when: name, kind: "" };
   const [, y, mo, d, h, mi, , reason] = match;
   const kind = BACKUP_REASONS[reason] || (reason.startsWith("goc-oncesi") ? "Şema güncellemesinden önce" : reason);
-  return { when: `${formatDate(`${y}-${mo}-${d}`)} ${h}:${mi}`, kind };
+  return { when: `${formatDate(`${y}-${mo}-${d}`)} ${h}:${mi}`, kind: name.endsWith(".aile-yedek") ? `${kind}, şifreli` : kind };
 }
 
 function formatSize(bytes) {
@@ -151,11 +151,17 @@ function countsText(counts) {
   return `${counts.members} üye, ${counts.accounts} hesap, ${counts.categories} kategori, ${counts.transactions} işlem, ${counts.recurring} tekrar eden kural${closed}`;
 }
 
-async function restoreData(url, body, contentType, label) {
-  const options = { method: "POST", headers: contentType ? { "Content-Type": contentType } : {}, body: body || undefined };
+async function restoreData(url, body, contentType, label, key = "") {
+  const headers = { ...(contentType && { "Content-Type": contentType }), ...(key && { "X-Backup-Key": encodeURIComponent(key) }) };
+  const options = { method: "POST", headers, body: body || undefined };
   try {
     const preview = await fetch(`${url}?dry_run=1`, options);
     const previewResult = await preview.json().catch(() => ({}));
+    if (preview.status === 428) { // başka bir anahtarla şifrelenmiş yedek
+      const given = window.prompt(`${previewResult.error}:`);
+      if (given) await restoreData(url, body, contentType, label, given);
+      return;
+    }
     if (!preview.ok) throw new Error(previewResult.error || "Dosya okunamadı.");
     const question = `${label} içinde ${countsText(previewResult.counts)} var.\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
     if (!window.confirm(question)) return;

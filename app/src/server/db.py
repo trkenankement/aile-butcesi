@@ -10,9 +10,54 @@ from datetime import datetime
 from pathlib import Path
 
 import config
+import vault
+from access import ApiError
 from config import AUTO_BACKUP_KEEP, BACKUP_NAME, MIGRATIONS_DIR
 
 _forced = threading.local()
+_gate = threading.Condition()
+_open = 0
+_closed = False
+GATE_SECONDS = 20
+
+
+@contextmanager
+def _entered() -> Iterator[None]:
+    """Açık bağlantılar sayılır; dosya değiştirilirken yeni bağlantı bekler. İç içe açılan bağlantı beklemez."""
+    global _open
+    depth = getattr(_forced, "depth", 0)
+    with _gate:
+        if depth == 0 and not _gate.wait_for(lambda: not _closed, GATE_SECONDS):
+            raise ApiError(503, "Kayıtlar şu anda dönüştürülüyor; birazdan yeniden deneyin")
+        _open += 1
+    _forced.depth = depth + 1
+    try:
+        yield
+    finally:
+        _forced.depth = depth
+        with _gate:
+            _open -= 1
+            _gate.notify_all()
+
+
+@contextmanager
+def exclusive() -> Iterator[None]:
+    """Veritabanı dosyası değiştirilirken hiçbir bağlantı açık olmaz."""
+    global _closed
+    with _gate:
+        if _closed:
+            raise ApiError(409, "Bir dönüştürme zaten sürüyor")
+        _closed = True
+        if not _gate.wait_for(lambda: _open == 0, GATE_SECONDS):
+            _closed = False
+            _gate.notify_all()
+            raise ApiError(503, "Uygulama meşgul; birazdan yeniden deneyin")
+    try:
+        yield
+    finally:
+        with _gate:
+            _closed = False
+            _gate.notify_all()
 
 
 def demo_folder() -> Path:
@@ -50,17 +95,21 @@ def current_path() -> Path:
 @contextmanager
 def database() -> Iterator[sqlite3.Connection]:
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(current_path())
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    try:
-        yield connection
-        connection.commit()
-    except Exception:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    with _entered():
+        path = current_path()
+        key = None if vault.is_plain(path) else vault.current_key()
+        connection = vault.connect(path, key)
+        try:
+            connection.execute("PRAGMA foreign_keys = ON")
+            yield connection
+            connection.commit()
+            if key and connection.total_changes:
+                vault.sync(connection)  # yönetici ya da şifresi değişmiş olabilir
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
 
 def migration_files() -> list[tuple[int, Path]]:
@@ -116,12 +165,19 @@ def create_backup(reason: str, connection: sqlite3.Connection | None = None) -> 
     folder = backup_dir()
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    target = folder / f"aile-butcesi-{stamp}-{reason}.sqlite3"
+    encrypted = vault.encrypted()
+    suffix = vault.BACKUP_SUFFIX if encrypted else ".sqlite3"
+    target = folder / f"aile-butcesi-{stamp}-{reason}{suffix}"
     counter = 1
     while target.exists():
         counter += 1
-        target = folder / f"aile-butcesi-{stamp}-{counter}-{reason}.sqlite3"
-    destination = sqlite3.connect(target)
+        target = folder / f"aile-butcesi-{stamp}-{counter}-{reason}{suffix}"
+    if encrypted:
+        copy = target.with_suffix(".kopya")
+        copy.unlink(missing_ok=True)
+        destination = vault.connect(copy, vault.current_key())
+    else:
+        destination = sqlite3.connect(target)
     try:
         if connection is None:
             with database() as source:
@@ -130,18 +186,29 @@ def create_backup(reason: str, connection: sqlite3.Connection | None = None) -> 
             connection.backup(destination)
     finally:
         destination.close()
+    if encrypted:
+        try:
+            vault.pack_backup(copy, target, vault.read_keys())
+        finally:
+            copy.unlink(missing_ok=True)
     prune_backups()
     return target
 
 
+def is_manual(path: Path) -> bool:
+    return path.stem.endswith("-elle")
+
+
 def prune_backups() -> None:
-    automatic = [p for p in backup_files() if not p.name.endswith("-elle.sqlite3")]
+    automatic = [p for p in backup_files() if not is_manual(p)]
     for old in automatic[AUTO_BACKUP_KEEP:]:
         old.unlink(missing_ok=True)
 
 
 def daily_backup() -> None:
     """Uygulama açılırken o gün henüz yedek yoksa bir kopya alır."""
+    if vault.locked() and vault._key is None:
+        return
     today = datetime.now().strftime("%Y%m%d")
     if not config.DATABASE_PATH.exists() or any(p.name.startswith(f"aile-butcesi-{today}-") for p in backup_files()):
         return

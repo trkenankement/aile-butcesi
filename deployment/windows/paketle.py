@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import shutil
 import struct
+import subprocess
 import sys
 import urllib.request
 import zipfile
@@ -51,6 +52,17 @@ def python_package(given: str | None, cache: Path) -> Path:
     return path
 
 
+def library_wheels(cache: Path) -> list[Path]:
+    """Şifreleme kitaplıklarının Windows dosyaları; sürüm ve özetleri app/requirements.txt'te sabittir."""
+    folder = cache / "kitapliklar"
+    shutil.rmtree(folder, ignore_errors=True)
+    subprocess.run([sys.executable, "-m", "pip", "download", "--quiet", "--disable-pip-version-check", "--no-deps",
+                    "--only-binary=:all:", "--require-hashes", "--platform", "win_amd64",
+                    "--python-version", PYTHON_VERSION.rsplit(".", 1)[0],
+                    "-r", str(ROOT / "app" / "requirements.txt"), "-d", str(folder)], check=True)
+    return sorted(folder.glob("*.whl"))
+
+
 def wanted_python_file(name: str) -> str | None:
     """NuGet paketindeki dosyanın python/ altındaki yeri; alınmayacaksa None."""
     parts = name.split("/")
@@ -75,7 +87,7 @@ def icon_file(png: bytes) -> bytes:
     return struct.pack("<HHH", 0, 1, 1) + entry + png
 
 
-def build(nupkg: Path, out: Path) -> Path:
+def build(nupkg: Path, out: Path, wheels: list[Path] | tuple = ()) -> Path:
     target = out / "windows" / FOLDER
     shutil.rmtree(target, ignore_errors=True)
     (target / "python").mkdir(parents=True)
@@ -86,6 +98,9 @@ def build(nupkg: Path, out: Path) -> Path:
                 destination = target / "python" / place
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(package.read(name))
+    for wheel in wheels:
+        with zipfile.ZipFile(wheel) as library:
+            library.extractall(target / "python" / "Lib" / "site-packages")
     for folder in ("app/src", "app/migrations"):
         for path in sorted((ROOT / folder).rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts and path.name not in LEFT_OUT:
@@ -115,7 +130,7 @@ def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
     out = Path(options.cikti).resolve()
-    target = build(python_package(options.python, out / "indirilen"), out)
+    target = build(python_package(options.python, out / "indirilen"), out, library_wheels(out / "indirilen"))
     archive = compress(target, out)
     print("Klasör:", target)
     print("Zip:", archive, f"({archive.stat().st_size / 1e6:.1f} MB)")

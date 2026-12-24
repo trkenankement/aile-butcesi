@@ -1,4 +1,5 @@
 *
 !app/src
+!app/requirements.txt
 !app/migrations
 **/__pycache__

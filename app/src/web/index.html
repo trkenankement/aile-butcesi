@@ -28,6 +28,7 @@
   <script src="js/entry.js" defer></script>
   <script src="js/settings.js" defer></script>
   <script src="js/preferences.js" defer></script>
+  <script src="js/encryption.js" defer></script>
   <script src="js/navigation.js" defer></script>
   <script src="js/data.js" defer></script>
   <script src="js/dates.js" defer></script>
@@ -44,6 +45,11 @@
         <label><span id="login-secret-label">PIN</span><input class="form-control" id="login-pin" type="password" autocomplete="current-password" required></label>
         <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">Giriş yap</button></div>
         <p class="card-muted" id="login-forgot"></p>
+      </form>
+      <form id="login-unlock" hidden>
+        <label>Yönetici şifresi ya da kurtarma anahtarı<input class="form-control" id="unlock-secret" type="password" autocomplete="current-password" maxlength="100" required></label>
+        <label class="check-field"><input type="checkbox" id="unlock-reset"> Yönetici şifresini unuttum, kurtarma anahtarıyla sıfırla</label>
+        <div class="login-actions"><span></span><button type="submit" class="btn btn-primary">Kilidi aç</button></div>
       </form>
       <form id="login-setpin" hidden>
         <label id="setpin-code-field">Giriş kodu (yönetici verir)<input class="form-control" id="setpin-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
@@ -468,12 +474,21 @@
             <button type="button" class="btn btn-sm btn-ghost-danger" id="admin-remove">Ayrı hesabı kaldır</button>
           </div>
         </section>
+        <section class="card" id="encryption-panel" hidden>
+          <div class="card-header"><h2 class="card-title">Şifreleme</h2><div class="card-actions"><span class="status-tag" id="encryption-state"></span><button type="button" class="btn btn-sm" id="encryption-open">Şifrelemeyi aç</button></div></div>
+          <div class="card-body"><p class="card-muted" id="encryption-note"></p><p class="notice" id="encryption-plain" hidden></p></div>
+          <ul class="value-list toggle-list" id="encryption-options" hidden>
+            <li><label class="toggle-text" for="encryption-auto">Yeniden başlatınca kendiliğinden açılsın<small class="card-muted">Anahtar bu cihazda saklanır; daha rahat ama daha az güvenli</small></label><span class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="encryption-auto"></span></li>
+            <li><span class="toggle-text">Kurtarma anahtarı<small class="card-muted">Kaybettiyseniz ya da başkası gördüyse yenileyin</small></span><button type="button" class="btn btn-sm" id="encryption-recovery">Yenisini oluştur</button></li>
+            <li><span class="toggle-text">Şifrelemeyi kapat<small class="card-muted">Kayıtlar yeniden şifresiz saklanır</small></span><button type="button" class="btn btn-sm" id="encryption-close">Kapat</button></li>
+          </ul>
+        </section>
         <section class="card" id="data-panel">
           <div class="card-header"><h2 class="card-title">Veri ve yedek</h2></div>
           <div class="card-body">
             <p class="card-muted">Kayıtlar yalnız uygulamanın çalıştığı cihazda durur. Dışa aktarma dosyasında PIN ve şifre bulunmaz ama bütün kayıtlar okunur biçimdedir; güvenli bir yerde saklayın. Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır; yedeği ayrı bir diske de kopyalayın.</p>
             <p class="notice" id="data-demo-note" hidden>Demo verisi açıkken yedek, dışa aktarma ve geri yükleme kapalıdır.</p>
-            <div class="data-actions"><a class="btn" id="export-json" href="api/export" download><span data-icon="download" class="icon-start"></span>Dışa aktar (JSON)</a><button type="button" class="btn" id="backup-now">Şimdi yedek al</button><input type="file" id="restore-file" accept=".json,.sqlite3,.sqlite,.db" class="visually-hidden"><label class="btn file-button" for="restore-file"><span data-icon="upload" class="icon-start"></span>Dosyadan geri yükle</label></div>
+            <div class="data-actions"><a class="btn" id="export-json" href="api/export" download><span data-icon="download" class="icon-start"></span>Dışa aktar (JSON)</a><button type="button" class="btn" id="backup-now">Şimdi yedek al</button><input type="file" id="restore-file" accept=".json,.sqlite3,.sqlite,.db,.aile-yedek" class="visually-hidden"><label class="btn file-button" for="restore-file"><span data-icon="upload" class="icon-start"></span>Dosyadan geri yükle</label></div>
           </div>
           <div class="table-wrap"><table class="table table-vcenter backup-table"><thead><tr><th scope="col">Yedek</th><th scope="col">Tür</th><th scope="col" class="align-right">Boyut</th><th scope="col"><span class="visually-hidden">Eylem</span></th></tr></thead><tbody id="backup-rows"></tbody></table></div>
         </section>
@@ -745,6 +760,28 @@
         <p class="notice danger" id="year-error" hidden role="alert"></p>
       </div>
       <div class="dialog-actions"><p class="year-total" id="year-total" aria-live="polite"></p><span class="spacer"></span><button type="button" class="btn" id="year-cancel">Vazgeç</button><button type="submit" class="btn btn-primary" id="year-save">Yılı ekle</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="encrypt-dialog" class="app-dialog" aria-labelledby="encrypt-title">
+    <form id="encrypt-form">
+      <div class="dialog-heading"><h2 id="encrypt-title">Şifreleme</h2><button type="button" class="btn-close" id="encrypt-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <p class="dialog-note" id="encrypt-note"></p>
+        <div id="encrypt-password-step"><label>Yönetici şifreniz<input id="encrypt-password" type="password" autocomplete="current-password" maxlength="64"></label></div>
+        <div id="encrypt-key-step" hidden>
+          <p class="dialog-note">Kurtarma anahtarınız aşağıdadır ve bir daha gösterilmez. Kâğıda yazın ya da şifre yöneticinize kaydedin; bu cihazda saklamayın.</p>
+          <p class="recovery-key" id="encrypt-key"></p>
+          <button type="button" class="btn btn-sm" id="encrypt-copy">Kopyala</button>
+        </div>
+        <div id="encrypt-confirm" hidden>
+          <label>Sakladığınız anahtarın son 4 karakteri<input id="encrypt-last" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+          <p class="notice danger">Bütün yönetici şifreleri ve bu anahtar kaybolursa kayıtları ve yedekleri kimse açamaz.</p>
+          <label class="check-field"><input type="checkbox" id="encrypt-understood"> Anahtarı sakladım; kaybedersem verilerin geri gelmeyeceğini biliyorum</label>
+        </div>
+        <p class="notice danger" id="encrypt-error" hidden role="alert"></p>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="encrypt-cancel">Vazgeç</button><button type="submit" class="btn btn-primary" id="encrypt-submit">Devam</button></div>
     </form>
   </dialog>
 

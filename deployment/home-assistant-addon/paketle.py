@@ -12,10 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # Eklenti dosyaları depo kökündedir (depo adresiyle kurulum için); uygulamadan yalnız çalışması gerekenler alınır.
-ADDON_FILES = ("config.yaml", "Dockerfile", "DOCS.md", "CHANGELOG.md", "icon.png")
+ADDON_FILES = ("config.yaml", "Dockerfile", "DOCS.md", "CHANGELOG.md", "icon.png", "app/requirements.txt")
 FOLDERS = ("translations", "app/src", "app/migrations")
 LEFT_OUT = {"demo.py"}
-TEXT_SUFFIXES = {".py", ".js", ".css", ".html", ".sql", ".yaml", ".yml", ".md", ".json", ""}
+TEXT_SUFFIXES = {".py", ".js", ".css", ".html", ".sql", ".yaml", ".yml", ".md", ".json", ".txt", ""}
 
 
 def package_files():

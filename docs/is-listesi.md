@@ -26,7 +26,7 @@ Numaralar sabittir. **Kol A:** `claude/admiring-babbage-f1v7u9` dalı; göç ist
 | 21 | İşlem listesi parça parça yüklensin | Tarayıcıdaki toplamlar bozulmamalı |
 | 25 | İş listesi depoda (`docs/is-listesi.md`) | Bu dosya |
 | 29 | ✔ "Aile harcaması" kutusu | Kaldırıldı; kategori belirler |
-| 30 | Tüm veriler şifreli | Onaylandı; yedekler de şifreli (Bitwarden düzeni) |
+| 30 | ✔ Tüm veriler şifreli | Onaylandı; yedekler de şifreli (Bitwarden düzeni) |
 | 32 | ✔ Ay sonu yatırım akışı: transfer yatırım kalemi sayılır; Yatırımlar'da ayrılan, işlenen, kalan, kasada nakit ve hatırlatma | Göç |
 | 33 | ✔ Ayarlar ekranı (özellik aç/kapat) | Göç |
 

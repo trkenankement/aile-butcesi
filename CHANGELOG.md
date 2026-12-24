@@ -23,6 +23,7 @@
 - "Kedi" kategorisi "Evcil Hayvan" oldu (kayıtlar korunur).
 - **Ayarlar sayfası** (yalnız yönetici): sayfaları menüden kaldırma, oturum süresi, günlük kur alma, demo verisi, yedek ve geri yükleme.
 - **Demo verisi** kurulumun ilk adımından ya da Ayarlar'dan açılır ve silinir. Ayrı bir veritabanındadır; kendi kayıtlarınıza dokunmaz. Örnek üyelere yöneticinin kendi şifresiyle girilir.
+- **Şifreleme** (Ayarlar'dan açılır, kurulumda kapalıdır): kayıtlar ve yedekler AES-256 ile şifrelenir; yönetici şifresi ya da kurtarma anahtarıyla açılır. İkisi de kaybolursa kayıtlar geri gelmez.
 - **Güvenlik:** kullanılmayan oturum kapanır (başlangıçta 12 saat); PIN'i olmayan üye ilk girişte yöneticinin verdiği 6 haneli kodu yazar; JSON dışa aktarmada PIN ve şifre özetleri yoktur; tarayıcıya güvenlik başlıkları gönderilir.
 - Şema sürümü 27.
 

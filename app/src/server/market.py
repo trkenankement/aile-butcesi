@@ -16,6 +16,7 @@ from decimal import Decimal, InvalidOperation
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 
+import vault
 from access import ApiError
 from config import APP_VERSION
 from db import database
@@ -162,7 +163,7 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
                         " WHERE fx_rates.source <> 'elle'", (currency, rate_date, rate, TCMB_SOURCE))
                     if cursor.rowcount == 0:
                         kept_manual.append(currency)
-        except sqlite3.Error:
+        except vault.AnyError:
             TCMB_STATE["last_error"] = "Kurlar kaydedilemedi (veritabanı meşgul)"
             raise ApiError(503, "Kurlar alındı ama kaydedilemedi; birkaç saniye sonra yeniden deneyin.") from None
         TCMB_STATE["last_error"] = None
@@ -399,7 +400,7 @@ def fetch_prices(automatic: bool) -> dict[str, object]:
                         updated.append({"name": asset["name"], "price_date": price_date})
                     else:
                         kept_manual.append(asset["name"])
-        except sqlite3.Error:
+        except vault.AnyError:
             PRICE_STATE["last_error"] = "Fiyatlar kaydedilemedi (veritabanı meşgul)"
             raise ApiError(503, "Fiyatlar alındı ama kaydedilemedi; birkaç saniye sonra yeniden deneyin.") from None
         PRICE_STATE["failed"] = failed

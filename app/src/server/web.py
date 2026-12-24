@@ -11,17 +11,19 @@ import traceback
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import access
 import clock
 import config
 import demo_mode
+import encryption
+import vault
 from access import ApiError
 from backup import export_data, restore_from
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
-from db import backup_dir, backup_files, create_backup, database, demo_active
+from db import backup_dir, backup_files, create_backup, database, demo_active, is_manual
 from family import (approve_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
@@ -54,6 +56,8 @@ def guarded(handler):
     Günlüğe yalnız hatanın türü ve satırı yazılır; kayıt içeriği yazılmaz."""
     def wrapper(self) -> None:
         try:
+            if vault.locked() and self.locked_action():
+                return
             handler(self)
         except ConnectionError:
             raise
@@ -77,6 +81,64 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_error(403)
             return False
         return True
+
+    def locked_action(self) -> bool:
+        """Kayıtlar şifreli ve kilitliyken yalnız sayfa dosyaları ve kilidi açma isteği çalışır."""
+        path = urlparse(self.path).path
+        if self.command == "GET" and not path.startswith("/api/"):
+            return False
+        if not self.host_allowed() or (self.command != "GET" and not self.same_origin()):
+            return True
+        if (self.command, path) == ("GET", "/api/session"):
+            self.send_json(200, {"sealed": True, "locked": True, "has_admin": True, "members": [], "member_id": None, "family": ""})
+        elif (self.command, path) == ("POST", "/api/unlock"):
+            self.unlock_action()
+        else:
+            self.close_connection = True
+            self.send_json(401, {"error": vault.LOCKED, "login": True})
+        return True
+
+    def unlock_action(self) -> None:
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            data = require_object(payload)
+            member_id = encryption.unlock(data.get("secret"), data.get("reset_admin") is True)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        if member_id is None:
+            self.send_json(200, {"member_id": None})
+        else:
+            self.start_session(200, member_id)
+
+    def encryption_action(self, path: str) -> None:
+        """Şifrelemeyi açma (hazırla, onayla) ve açıkken değiştirme."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            data = require_object(payload)
+            confirming = path.endswith("/confirm")
+            with database() as connection:
+                viewer = self.current_viewer(connection)
+                if not confirming:
+                    stored = encryption.check_password(connection, viewer, data.get("password"))
+                elif viewer is None or not viewer.is_admin or demo_active():
+                    raise ApiError(403, "Şifrelemeyi yalnız yönetici değiştirebilir")
+            if confirming:
+                body = encryption.finish(data.get("last"), data.get("understood"))
+            elif self.command == "POST":
+                body = {"recovery_key": encryption.start(stored, data["password"])}
+            else:
+                body = encryption.change(data)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
 
     def session_cookie(self, token: str) -> str:
         # Home Assistant altında çerez yalnız bu uygulamanın adresine gönderilsin.
@@ -171,6 +233,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         payload = self.read_json_body()
         if payload is None:
             return
+        login = None
         try:
             data = require_object(payload)
             member_id = data.get("member_id")
@@ -183,6 +246,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if account is None:
                         raise ApiError(400, "Yönetici hesabı kurulmamış")
                     access.SESSIONS.require_pin(member_id, data.get("password"), account["password_hash"], "Şifre yanlış")
+                    login = (account["password_hash"], data["password"])
                 else:
                     row = connection.execute("SELECT id, pin_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
                     if row is None:
@@ -190,6 +254,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     admin = access.is_admin_member(connection, member_id)
                     if row["pin_hash"] is not None:
                         access.SESSIONS.require_pin(row["id"], data.get("pin"), row["pin_hash"], "Şifre yanlış" if admin else "PIN yanlış")
+                        if admin and data.get("pin"):
+                            login = (row["pin_hash"], data["pin"])
                     elif access.has_admin(connection):
                         # İlk giriş: üye, yöneticinin verdiği kodla kendi PIN'ini (yönetici ise şifresini) belirler.
                         if data.get("new_pin") is None:
@@ -207,6 +273,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
+        if login and vault.encrypted() and not demo_active():
+            # Şifreleme açıldıktan sonra ilk kez giren yöneticinin şifresi de kilidi açabilsin.
+            vault.prepare(*login)
+            with database() as connection:
+                vault.sync(connection)
         self.start_session(200, member_id)
 
     def start_session(self, status: int, member_id: int) -> None:
@@ -289,7 +360,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
-        except sqlite3.IntegrityError:
+        except vault.IntegrityError:
             self.send_json(409, {"error": "Bu adla bir üye zaten var"})
             return
         self.send_json(status, body)
@@ -460,7 +531,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
-        except sqlite3.IntegrityError:
+        except vault.IntegrityError:
             self.send_json(409, {"error": "Bu adla bir kayıt zaten var"})
             return
         self.send_json(status, body)
@@ -549,7 +620,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/backups":
             self.send_json(200, [
-                {"name": p.name, "size": p.stat().st_size, "manual": p.name.endswith("-elle.sqlite3")} for p in backup_files()
+                {"name": p.name, "size": p.stat().st_size, "manual": is_manual(p)} for p in backup_files()
             ])
             return
         if path.startswith("/api/backups/"):
@@ -558,7 +629,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not BACKUP_NAME.match(name) or not target.is_file():
                 self.send_json(404, {"error": "Yedek bulunamadı"})
                 return
-            self.send_download(target.read_bytes(), "application/vnd.sqlite3", name)
+            self.send_download(target.read_bytes(), "application/octet-stream" if target.suffix == vault.BACKUP_SUFFIX else "application/vnd.sqlite3", name)
             return
 
         if path == "/":
@@ -623,7 +694,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
-        except sqlite3.IntegrityError:
+        except vault.IntegrityError:
             self.send_json(409, {"error": "Bu adla bir kategori zaten var"})
             return
         self.send_json(201 if self.command == "POST" else 200, body)
@@ -679,6 +750,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/demo":
             self.demo_action("POST")
             return
+        if path in ("/api/encryption", "/api/encryption/confirm"):
+            self.encryption_action(path)
+            return
         code = re.fullmatch(r"/api/members/([0-9]{1,9})/code", path)
         if code:
             self.login_code(int(code.group(1)))
@@ -713,6 +787,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.send_json(201, body)
 
+    def backup_secret(self) -> str:
+        """Şifreli yedeğin şifresi ya da kurtarma anahtarı; gövde dosyanın kendisi olduğundan başlıkla gelir."""
+        return unquote(self.headers.get("X-Backup-Key") or "")
+
     def data_action(self, path: str) -> None:
         """Yedek alma ve geri yükleme. Geri yüklemeden önce mevcut veri her zaman yedeklenir."""
         if not self.host_allowed() or not self.same_origin():
@@ -729,7 +807,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 kinds = {"application/json": "json", "application/vnd.sqlite3": "sqlite", "application/octet-stream": "sqlite"}
                 if content_type not in kinds:
                     self.close_connection = True
-                    self.send_json(415, {"error": "Dosya .json ya da .sqlite3 olmalıdır"})
+                    self.send_json(415, {"error": "Dosya .json, .sqlite3 ya da .aile-yedek olmalıdır"})
                     return
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
@@ -740,14 +818,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.send_json(413 if length > 0 else 400, {"error": "Dosya boş ya da 50 MB'tan büyük"})
                     return
                 body = self.rfile.read(length)
-                self.send_json(200, restore_from(kinds[content_type], body, dry_run))
+                self.send_json(200, restore_from(kinds[content_type], body, dry_run, self.backup_secret()))
                 return
             name = path.split("/")[3]
             target = backup_dir() / name
             if not BACKUP_NAME.match(name) or not target.is_file():
                 self.send_json(404, {"error": "Yedek bulunamadı"})
                 return
-            self.send_json(200, restore_from("sqlite", target.read_bytes(), dry_run))
+            self.send_json(200, restore_from("sqlite", target.read_bytes(), dry_run, self.backup_secret()))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
 
@@ -802,6 +880,9 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:
         path = urlparse(self.path).path
         if not self.authorized(path):
+            return
+        if path == "/api/encryption":
+            self.encryption_action(path)
             return
         if path == "/api/me":
             self.me_action()

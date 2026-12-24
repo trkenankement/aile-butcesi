@@ -2650,6 +2650,12 @@ class HomeAssistantTests(unittest.TestCase):
         server.apply_addon_options()
         self.assertFalse(admin_exists())
 
+    def test_image_context_keeps_every_module_the_server_imports(self) -> None:
+        left_out = (Path(__file__).resolve().parents[2] / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        for path in Path(server.__file__).parent.glob("*.py"):
+            if path.name != "demo.py":
+                self.assertNotIn(f"app/src/server/{path.name}", left_out)
+
     def test_addon_package_matches_the_app(self) -> None:
         root = Path(__file__).resolve().parents[2]
         addon = root / "deployment" / "home-assistant-addon"

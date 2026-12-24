@@ -195,6 +195,8 @@ function openSetup(mode) {
   showSetupStep(1);
 }
 
+const hasIncomeHistory = (memberId) => (settings.member_incomes || []).some((row) => row.member_id === memberId && row.monthly_income_minor > 0);
+
 async function saveSetupMembers() {
   const rows = [...byId("setup-members").children];
   const pending = [];
@@ -213,7 +215,10 @@ async function saveSetupMembers() {
       row.remove();
       continue;
     }
-    pending.push({ row, id, body: { name, monthly_income_minor: Math.round(income * 100) } });
+    const body = { name, monthly_income_minor: Math.round(income * 100) };
+    // Geliri ilk kez yazılan üyede tutar bütün yıl için geçerlidir; yoksa yıllık plan yalnız bu aydan sayardı.
+    if (id && !hasIncomeHistory(id)) body.income_from = "2000-01";
+    pending.push({ row, id, body });
   }
   if (!pending.length && !(settings.members || []).some((member) => member.active)) throw new Error("En az bir üye ekleyin.");
   for (const { row, id, body } of pending) {

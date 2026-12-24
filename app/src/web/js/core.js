@@ -147,14 +147,14 @@ const expectedAnnualIncome = (year = monthYear()) => yearMonths(year).reduce((su
 
 // Aylık tahsis gerçekleşen gelire göre yapılır; ay içinde hiç gelir girilmediyse beklenen gelir kullanılır.
 // İçinde bulunulan ve gelecek aylarda her üye için: maaşı girildiyse girilen, girilmediyse beklenen tutar.
-// Geçmiş aylarda gelir girildiyse yalnız girilenler sayılır; hiç girilmediyse beklenen gelir kullanılır.
+// Geçmiş aylarda maaş girildiyse yalnız girilenler sayılır; hiç maaş girilmediyse beklenen gelir kullanılır.
 // Ek gelirler her durumda üstüne eklenir.
 function budgetBase(month = selectedMonth) {
   const income = transactions.filter((t) => t.type === "income" && normalizeDate(t.date).slice(0, 7) === month);
   const pastMonth = month < (settings.today || currentDateValue()).slice(0, 7);
   if (pastMonth) {
     const actual = income.reduce((sum, t) => sum + t.amount, 0);
-    return actual > 0 ? { amount: actual, planned: false } : { amount: expectedIncome(month), planned: true };
+    return income.some((t) => isRegular(t) && t.amount > 0) ? { amount: actual, planned: false } : { amount: actual + expectedIncome(month), planned: true };
   }
   let amount = income.filter((t) => !isRegular(t)).reduce((sum, t) => sum + t.amount, 0);
   let planned = false;

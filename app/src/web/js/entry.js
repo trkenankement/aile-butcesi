@@ -80,8 +80,9 @@ function closeDialog() {
 function parseAmount(raw) {
   let text = String(raw).trim().replace(/\s|₺|TL/gi, "");
   if (!text) return NaN;
-  if (text.includes(",")) text = text.replace(/\./g, "").replace(",", ".");
-  else if (/^\d{1,3}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, "");
+  // Binlik nokta yalnız doğru yerdeyse silinir: "1.23,45" hatalı yazımdır, sessizce 123,45 olmaz.
+  if (/^([1-9]\d{0,2}(\.\d{3})+|\d+),\d+$/.test(text)) text = text.replace(/\./g, "").replace(",", ".");
+  else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, "");
   if (!/^\d+(\.\d{1,2})?$/.test(text)) return NaN;
   return Number(text);
 }
@@ -314,11 +315,12 @@ function fillRefundOptions(selectedId, selfId) {
   const select = byId("transaction-refund-of");
   select.replaceChildren(new Option("Bağımsız iade", ""));
   const refunded = (id) => -transactions.filter((t) => t.refundOf === id && t.id !== selfId).reduce((sum, t) => sum + t.amount, 0);
-  transactions
+  const choices = transactions
     .filter((t) => t.type === "expense" && t.amount > 0 && t.id && !t.private && controlsAccount(t.accountId) && (canManage() || t.memberId === viewerId()) && t.id !== selfId && (!t.installmentGroup || t.id === t.installmentGroup)
       && (t.id === selectedId || refunded(t.id) < purchaseTotal(t)))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
-    .slice(0, 60)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  // Seçili harcama ne kadar eski olursa olsun listede kalır; yoksa kaydederken iadenin bağı kopardı.
+  choices.filter((t, index) => index < 300 || t.id === selectedId)
     .forEach((t) => select.add(new Option(`${formatDate(t.date)}, ${t.title}, ${formatMoney(purchaseTotal(t))}`, String(t.id))));
   select.value = selectedId && [...select.options].some((o) => o.value === String(selectedId)) ? String(selectedId) : "";
 }

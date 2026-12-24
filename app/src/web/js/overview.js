@@ -109,8 +109,13 @@ function renderRecurring() {
 
 async function postRecurring(rule, skip) {
   try {
-    const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, { method: "POST" });
+    const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ occurrence: rule.next_date })
+    });
     const result = await response.json().catch(() => ({}));
+    if (response.status === 409) await refreshAfterSettingsChange();
     if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
     await loadSettings();
     await loadPersistedTransactions();

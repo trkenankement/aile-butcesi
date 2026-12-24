@@ -78,8 +78,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
       (settings.has_admin && seesAll()) || isAdminMember(row));
     describeRoleChoice();
     byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
-    byId("settings-income-from").value = row ? (settings.today || currentDateValue()).slice(0, 7) : "";
-    byId("settings-income-from-field").hidden = !row;
+    byId("settings-income-from").value = defaultIncomeMonth(row);
     renderIncomeHistory(row);
     byId("settings-kasa-expected").value = row && row.kasa_expected_minor ? formatSigned(row.kasa_expected_minor / 100) : "";
     byId("settings-kasa-expected").setCustomValidity("");
@@ -101,7 +100,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-limit").value = row && row.credit_limit_minor !== null && row.credit_limit_minor !== undefined ? formatSigned(row.credit_limit_minor / 100) : "";
     byId("settings-limit").setCustomValidity("");
     byId("settings-track").checked = row ? Boolean(row.track_balance) : false;
-    byId("settings-opening").value = row && row.track_balance ? formatSigned(row.opening_balance_minor / 100) : "";
+    byId("settings-opening").value = row && row.opening_date ? formatSigned(row.opening_balance_minor / 100) : "";
     byId("settings-opening-date").value = row && row.opening_date ? row.opening_date : currentDateValue();
     toggleBalanceFields();
     togglePaymentDay();
@@ -309,6 +308,19 @@ byId("admin-form").addEventListener("submit", (event) => {
   }, "Yönetici hesabı kaydedildi.");
 });
 
+// Gelirin geçerli olduğu ay: kayıtlar başladıysa bu ay (geçmiş aylar değişmez), henüz kayıt yoksa yılbaşı.
+function defaultIncomeMonth(member) {
+  const month = (settings.today || currentDateValue()).slice(0, 7);
+  return transactions.length || (member && hasIncomeHistory(member.id)) ? month : `${month.slice(0, 4)}-01`;
+}
+
+// İçinde para görünen hesap pasifleşince toplamlardan düşer; önce sorulur.
+function balanceWarning(id) {
+  const account = settings.accounts.find((row) => row.id === id);
+  return account && account.active && account.track_balance && account.balance_minor
+    ? `“${account.name}” hesabında ${formatMoneySigned(account.balance_minor / 100)} görünüyor. Pasifleştirilirse bu tutar toplamlardan çıkar.` : "";
+}
+
 async function refreshAfterSettingsChange() {
   await loadSettings();
   await loadPortfolio();
@@ -343,9 +355,9 @@ byId("settings-form").addEventListener("submit", async (event) => {
     }
     const newIncome = Math.round(income * 100);
     const current = id ? settings.members.find((member) => member.id === id) : null;
-    if (!current || current.monthly_income_minor !== newIncome || byId("settings-income-from").value !== (settings.today || currentDateValue()).slice(0, 7)) {
+    if (!current || current.monthly_income_minor !== newIncome || byId("settings-income-from").value !== defaultIncomeMonth(current)) {
       body.monthly_income_minor = newIncome;
-      if (id && byId("settings-income-from").value) body.income_from = byId("settings-income-from").value;
+      if (byId("settings-income-from").value) body.income_from = byId("settings-income-from").value;
     }
     const rawExpected = byId("settings-kasa-expected").value.trim();
     const expected = rawExpected ? parseAmount(rawExpected) : 0;
@@ -433,6 +445,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
     if (!byId("settings-family-field").hidden) body.is_family = byId("settings-is-family").value === "family";
     if (body.behavior === "income") body.is_regular = byId("settings-is-regular").checked;
   }
+  const warning = kind === "accounts" && id && !body.active ? balanceWarning(id) : "";
+  if (warning && !window.confirm(`${warning} Devam edilsin mi?`)) return;
   try {
     await sendSettings(id ? "PUT" : "POST", kind, id, body);
     closeSettingsDialog();
@@ -447,7 +461,7 @@ byId("settings-delete").addEventListener("click", async () => {
   if (!settingsEditing || !settingsEditing.id) return;
   const { kind, id } = settingsEditing;
   const name = byId("settings-name").value.trim();
-  const question = kind === "roles" ? `“${name}” rolü silinsin mi?` : `“${name}” silinsin mi? Kullanılmışsa pasifleştirilir, geçmiş kayıtlar korunur.`;
+  const question = kind === "roles" ? `“${name}” rolü silinsin mi?` : `“${name}” silinsin mi? Kullanılmışsa pasifleştirilir, geçmiş kayıtlar korunur.${kind === "accounts" && balanceWarning(id) ? ` ${balanceWarning(id)}` : ""}`;
   if (!window.confirm(question)) return;
   try {
     const result = await sendSettings("DELETE", kind, id);
@@ -509,6 +523,7 @@ byId("distribute-form").addEventListener("submit", submitDistribute);
 byId("distribute-close").addEventListener("click", closeDistribute);
 byId("distribute-cancel").addEventListener("click", closeDistribute);
 byId("distribute-source").addEventListener("change", () => { fillDistributeAccounts(); updateDistributeSummary(); });
+byId("distribute-date").addEventListener("change", renderDistributeRows);
 byId("distribute-rows").addEventListener("input", (event) => { event.target.setCustomValidity(""); updateDistributeSummary(); });
 ["settings-behavior", "settings-is-family"].forEach((id) => byId(id).addEventListener("change", toggleRate));
 ["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));

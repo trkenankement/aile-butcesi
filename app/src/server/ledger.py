@@ -11,8 +11,11 @@ from fields import (EXPENSE_BEHAVIORS, MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TEX
     clean_active, clean_int, clean_name, ensure_year_open, parse_iso_date, require_object, resolve, shift_date)
 
 def validate_transaction(connection: sqlite3.Connection, payload: object, existing: sqlite3.Row | None = None,
-                         check_year: bool = True) -> dict[str, object]:
+                         check_year: bool = True, rule: sqlite3.Row | None = None) -> dict[str, object]:
+    """existing düzenlenen işlemdir. rule tekrar eden kuraldır: pasif üye, hesap ve kategorisi korunur,
+    ama numarası işlem numarası değildir; iade denetimlerine girmez."""
     payload = require_object(payload)
+    source = rule if rule is not None else existing
     for field in ("title", "transaction_date", "amount_minor", "transaction_type"):
         if field not in payload:
             raise ApiError(400, f"{field} alanı zorunludur")
@@ -49,7 +52,7 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if check_year:
         ensure_year_open(connection, transaction_date)
 
-    keep = (lambda field: existing[field] if existing is not None else None)
+    keep = (lambda field: source[field] if source is not None else None)
     member = resolve(connection, "members", payload, "member_id", "member_name", "Üye", keep("member_id"))
     if member is None:
         raise ApiError(400, "Üye seçilmelidir")
@@ -111,9 +114,9 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
             family = 1
         elif original is not None:
             family = original["is_family"]
-        elif existing is not None and existing["transaction_type"] == "expense" \
-                and (existing["category_id"], existing["account_id"]) == (category["id"], account["id"]):
-            family = existing["is_family"]
+        elif source is not None and source["transaction_type"] == "expense" \
+                and (source["category_id"], source["account_id"]) == (category["id"], account["id"]):
+            family = source["is_family"]
         else:
             family = category["is_family"]
 
@@ -285,11 +288,12 @@ def validate_recurring(connection: sqlite3.Connection, payload: object, current:
     if tx.get("transaction_type") not in TRANSACTION_TYPES:
         raise ApiError(400, "Tekrar eden kural gelir, gider ya da transfer olmalıdır")
     # Kural tanımı kapalı yıla kayıt yazmaz; kayıt "Kaydet" ile oluşurken yıl yine denetlenir.
-    values = validate_transaction(connection, tx, current, check_year=False)
+    values = validate_transaction(connection, tx, check_year=False, rule=current)
     frequency = merged.get("frequency")
     if frequency not in FREQUENCIES:
         raise ApiError(400, "Tekrar sıklığı weekly, monthly ya da yearly olmalıdır")
-    if current is not None and "next_date" not in payload and "anchor_day" not in payload:
+    # Tarih değişmediyse ayın günü korunur: 31'indeki kural 28 Şubat'ta düzenlenince 28'ine kaymaz.
+    if current is not None and next_date.isoformat() == current["next_date"] and "anchor_day" not in payload:
         anchor = current["anchor_day"]
     else:
         anchor = clean_int(payload.get("anchor_day", next_date.day), "Ayın günü", 1, 31)
@@ -322,13 +326,16 @@ def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, 
         raise ApiError(404, "Kayıt bulunamadı")
     if not rule["active"]:
         raise ApiError(400, "Bu tekrar eden işlem pasif")
+    # İstemci hangi vadeyi gördüğünü söyler; başka bir ekrandan işlendiyse sonraki ayın kaydı yazılmaz.
+    if payload.get("occurrence") not in (None, rule["next_date"]):
+        raise ApiError(409, "Bu vade zaten işlendi; sayfa yenilendi")
     result: dict[str, object] = {"id": rule_id, "occurrence": rule["next_date"]}
     if not skip:
         tx = {field: rule[field] for field in RECURRING_TX_FIELDS}
         tx["transaction_date"] = payload.get("transaction_date", rule["next_date"])
         if "amount_minor" in payload:
             tx["amount_minor"] = payload["amount_minor"]
-        values = validate_transaction(connection, tx, rule)
+        values = validate_transaction(connection, tx, rule=rule)
         values["recurring_id"] = rule_id
         columns = list(values)
         cursor = connection.execute(

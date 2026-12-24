@@ -48,8 +48,9 @@ function scenarioBase() {
 
 function scenarioOutcome(scenario, rules) {
   const base = scenarioBase();
-  const rows = categories.filter((category) => category.active && rateFor(category) > 0).map((category) => {
-    const normal = base * rateFor(category) / 100;
+  const year = Number(scenarioMonth().slice(0, 4));
+  const rows = categories.filter((category) => category.active && rateFor(category, year) > 0).map((category) => {
+    const normal = base * rateFor(category, year) / 100;
     const cut = rules[String(category.id)] || 0;
     return { category, normal, cut, kept: normal * (10000 - cut) / 10000 };
   });

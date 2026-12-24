@@ -539,7 +539,9 @@ class TransactionApiTests(unittest.TestCase):
         settings = self.json_request("GET", "/api/settings")[1]
         tatil = next(c for c in settings["categories"] if c["name"] == "Tatil ve Eğlence")
         before = self.json_request("GET", "/api/years/2025/close")[1]
-        self.assertEqual(self.json_request("PUT", f"/api/categories/{tatil['id']}", {"active": False})[0], 200)
+        # Kategori 2025'te pasifleştirildi; sonraki yıllarda pasifleştirilseydi 2025'in payı değişmezdi.
+        with mock.patch.object(clock, "today", return_value=date(2025, 12, 1)):
+            self.assertEqual(self.json_request("PUT", f"/api/categories/{tatil['id']}", {"active": False})[0], 200)
         after = self.json_request("GET", "/api/years/2025/close")[1]
         self.assertEqual(after["allocated_minor"], before["allocated_minor"] - round(1_000_000 * tatil["rate_bp"] / 10000))
         self.assertNotIn("Tatil ve Eğlence", [r["name"] for r in after["categories"]])
@@ -770,7 +772,7 @@ class TransactionApiTests(unittest.TestCase):
             for row in data["tables"][table]:
                 row.pop("is_family")
         for row in data["tables"]["categories"]:
-            row.pop("is_regular")
+            row.pop("is_regular"), row.pop("inactive_from")
         for row in data["tables"]["accounts"]:
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:

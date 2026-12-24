@@ -6,6 +6,7 @@ import sqlite3
 from datetime import date
 
 import access
+import clock
 from access import ApiError
 from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, require_object, shift_date
 from investments import check_positions, validate_asset, validate_trade
@@ -85,6 +86,11 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         ensure_year_open(connection, current["trade_date"])
         check_positions([dict(row) for row in connection.execute(
             "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))])
+    if method == "DELETE" and resource == "goal_entries":
+        left = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id != ?",
+                                  (current["goal_id"], item_id)).fetchone()[0]
+        if left < 0:
+            raise ApiError(409, "Bu kayıt silinirse hedefteki birikim eksiye düşer; önce sonraki çekimi silin")
     if resource == "roles" and current is not None and current["is_admin"]:
         raise ApiError(409, "Yönetici rolü değiştirilemez ve silinemez")
     if method == "DELETE" and resource == "roles":
@@ -97,6 +103,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if used:
             # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
             connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
+            if resource == "categories" and current["active"]:
+                connection.execute("UPDATE categories SET inactive_from = ? WHERE id = ?", (clock.today().year, item_id))
         else:
             connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
         if resource == "categories":
@@ -145,7 +153,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
                 f"INSERT INTO investment_trades ({', '.join(trade)}) VALUES ({', '.join(':' + c for c in trade)})", trade)
             result["trade_id"] = trade_cursor.lastrowid
         if resource == "members":
-            sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True)
+            sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True)
             set_admin_secret(connection, cursor.lastrowid, secret)
         if rules is not None:
             save_scenario_rules(connection, cursor.lastrowid, rules)

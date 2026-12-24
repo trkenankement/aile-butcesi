@@ -138,7 +138,7 @@ def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dic
 
 
 def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: int, month: str, changed: bool,
-                       remove_month: str | None = None, was_active: bool = True, active: bool = True) -> None:
+                       remove_month: str | None = None, was_active: bool = True, active: bool = True, new: bool = False) -> None:
     """Gelir geçmişini günceller ve üyenin bugünkü gelirini geçmişten yeniden hesaplar.
     Pasifleştirilen üyenin geliri sonraki aydan 0 olur; böylece geçmiş ayların beklenen geliri korunur."""
     this_month = clock.today().strftime("%Y-%m")
@@ -146,7 +146,7 @@ def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: i
         # Geçmişi olmayan üye (eski kayıt ya da eksik geri yükleme): mevcut gelir başlangıç kabul edilir.
         current = connection.execute("SELECT monthly_income_minor FROM members WHERE id = ?", (member_id,)).fetchone()[0]
         connection.execute("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)",
-                           (member_id, FIRST_MONTH, amount if changed else current))
+                           (member_id, FIRST_MONTH, 0 if new and month > FIRST_MONTH else amount if changed else current))
     upsert = ("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)"
               " ON CONFLICT (member_id, effective_month) DO UPDATE SET monthly_income_minor = excluded.monthly_income_minor")
     if remove_month is not None:
@@ -158,10 +158,12 @@ def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: i
         connection.execute(upsert, (member_id, month, amount))
     if was_active and not active:
         connection.execute(upsert, (member_id, next_month(this_month), 0))
+        # İleri tarihli zam, ayrılan üyenin gelirini geri getirmesin.
+        connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month > ?", (member_id, next_month(this_month)))
     elif active and not was_active:
         last = connection.execute(
-            "SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND monthly_income_minor > 0"
-            " ORDER BY effective_month DESC LIMIT 1", (member_id,)).fetchone()
+            "SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND monthly_income_minor > 0 AND effective_month <= ?"
+            " ORDER BY effective_month DESC LIMIT 1", (member_id, this_month)).fetchone()
         if not changed and last:
             connection.execute(upsert, (member_id, this_month, last[0]))
         connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month > ? AND monthly_income_minor = 0",
@@ -285,6 +287,8 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
         raise ApiError(400, "is_regular alanı true/false olmalıdır")
     return {
         "_year_rate": year_rate,
+        # Pasif kategorinin payı bu yıldan başlayarak düşer; geçen yılın kapatılmamış planı değişmez.
+        "inactive_from": None if active else current["inactive_from"] if current is not None and not current["active"] else clock.today().year,
         # Yeniden etkinleştirmede oran bütün yıllara döner; hepsi denetlenir.
         "_rate_year": None if current is not None and active and not current["active"] else year,
         "is_family": int(family),

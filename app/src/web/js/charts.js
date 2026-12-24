@@ -63,7 +63,7 @@ const daysIn = (month) => {
 };
 const monthWord = (month) => formatMonth(month).split(" ")[0];
 const expensesIn = (month) => transactions.filter((t) => t.type === "expense" && t.date.slice(0, 7) === month);
-// [tarih, tutar] çiftleri. Paylaşılmayan harcamaların toplam satırı yerine günlük toplamları kullanılır.
+// [tarih, tutar] çiftleri. Paylaşılmayan harcamalar günlere eşit dağıtılmış gelir (sunucu gerçek günleri göndermez).
 const dailyExpenses = (month) => [
   ...expensesIn(month).filter((t) => !t.private).map((t) => [t.date, t.amount]),
   ...(settings.hidden_daily || []).filter((row) => row.date.slice(0, 7) === month).map((row) => [row.date, row.amount_minor / 100])
@@ -122,6 +122,9 @@ function renderSpendChart() {
     return item;
   };
   legend.replaceChildren(key("", monthWord(month)), ...(hasBefore ? [key("context", monthWord(before))] : []), ...(budget > 0 ? [key("limit", "Harcama bütçesi")] : []));
+  if ((settings.hidden_daily || []).some((row) => [month, before].includes(row.date.slice(0, 7)))) {
+    legend.append(makeElement("span", "card-muted", "Paylaşılmayan harcamalar günlere eşit dağıtıldı."));
+  }
 
   const ns = "http://www.w3.org/2000/svg";
   const width = Math.max(300, Math.min(960, Math.round(box.clientWidth || 720)));

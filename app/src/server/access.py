@@ -7,12 +7,13 @@ Hesaplar:
 
 Üyelerin ne gördüğü:
 - Aile harcaması, gelirler, aile kasasından geçen her şey ve birikim kutularına transferler herkese açıktır.
-- Kişisel harcamanın satırını yalnız sahibi görür; kategori toplamı herkese açıktır.
-  Sahibi isterse bütün satırlarını ya da seçtiği kategorileri açar.
-- Kişisel hesap, kart, yatırım ve hedefler, sahibi paylaşmadıkça görünmez.
+- Her üye tek bir seçim yapar: paylaşıyorum ya da paylaşmıyorum.
+  Paylaşmayanın kişisel harcama satırları, hesapları, kartları, yatırımları ve hedefleri görünmez;
+  yalnız ay içinde kategori başına ne kadar harcadığı görünür.
 Veritabanı dosyasına erişebilen biri her şeyi okuyabilir; bu kurallar uygulama ekranı içindir."""
 from __future__ import annotations
 
+import calendar
 import hashlib
 import hmac
 import re
@@ -32,7 +33,7 @@ LOCKOUT_SECONDS = (60, 300, 900, 3600)
 DENIED = "Bu kayıt başka bir üyeye ait; yalnız sahibi değiştirebilir"
 ADMIN_NEEDS_PIN = "Bunun için yönetici olarak önce kendi PIN'inizi belirleyin (Benim Sayfam)"
 NOT_ALLOWED = "Aile ayarlarını değiştirme yetkiniz yok; yöneticiden isteyin"
-NOT_OWN_RECORD = "Yalnız kendi adınıza ve kendi hesabınızdan yapılmış kayıtları değiştirebilirsiniz"
+NOT_OWN_RECORD = "Yalnız kendi adınıza yazılmış kayıtları değiştirebilirsiniz; ortak hesapta yalnız harcamalarınızı"
 OWN_MONEY_ONLY = "Yalnız kendi adınıza kayıt girebilirsiniz; ortak hesaba yalnız harcama yazılır, oradan para aktarılamaz"
 SELF_ACTIVE = "Kendinizi pasifleştiremezsiniz; yöneticiden isteyin"
 
@@ -157,11 +158,7 @@ class Viewer:
         self.is_admin = self.sees_all or (admin_account(connection) is None and member_id == first_member_id(connection))
         allowed = connection.execute("SELECT can_manage FROM members WHERE id = ?", (member_id,)).fetchone()
         self.can_manage = self.is_admin or bool(allowed and allowed["can_manage"])
-        shared: dict[int, set[int]] = {}
-        for row in connection.execute("SELECT member_id, category_id FROM member_shares"):
-            shared.setdefault(row["member_id"], set()).add(row["category_id"])
-        self.shares = {row["id"]: (row["share_details"], bool(row["share_wealth"]), shared.get(row["id"], set()))
-                       for row in connection.execute("SELECT id, share_details, share_wealth FROM members")}
+        self.sharing = {row["id"] for row in connection.execute("SELECT id FROM members WHERE sharing = 1")}
         self.accounts = {row["id"]: (row["owner_member_id"], bool(row["is_kasa"]))
                          for row in connection.execute("SELECT id, owner_member_id, is_kasa FROM accounts")}
         self.boxes = {row["id"] for row in connection.execute("SELECT id FROM accounts WHERE saving_category_id IS NOT NULL")}
@@ -171,12 +168,13 @@ class Viewer:
     def owns(self, owner: object) -> bool:
         return self.sees_all or owner is None or owner == self.id
 
-    def shares_wealth(self, owner: int | None) -> bool:
-        return self.owns(owner) or self.shares.get(owner, ("none", False, set()))[1]
+    def is_open(self, owner: int | None) -> bool:
+        """Sahibinin kayıtları bu kişiye açık mı: kendisininki, ailenin olanlar ya da paylaşan üyenin kayıtları."""
+        return self.owns(owner) or owner in self.sharing
 
     def sees_account(self, account_id: int | None) -> bool:
         owner, kasa = self.accounts.get(account_id, (None, False))
-        return kasa or self.shares_wealth(owner)
+        return kasa or self.is_open(owner)
 
     def controls_account(self, account_id: object) -> bool:
         """Bu hesaptan kayıt girebilir mi: kendi hesabı, sahipsiz hesap ya da aile kasası."""
@@ -184,7 +182,7 @@ class Viewer:
         return kasa or self.owns(owner)
 
     def sees_asset(self, asset_id: int) -> bool:
-        return self.shares_wealth(self.assets.get(asset_id))
+        return self.is_open(self.assets.get(asset_id))
 
     def sees_movement(self, row) -> bool:
         """İşlem ya da tekrar kuralının satır ayrıntısı görülebilir mi."""
@@ -198,11 +196,7 @@ class Viewer:
             return True
         if row["transaction_type"] == "transfer" and (row["account_id"] in self.boxes or row["target_account_id"] in self.boxes):
             return True
-        owner = source_owner or row["member_id"]
-        if owner is None or owner == self.id:
-            return True
-        details, _, categories = self.shares.get(owner, ("none", False, set()))
-        return details == "all" or (details == "categories" and row["category_id"] in categories)
+        return self.is_open(source_owner or row["member_id"])
 
 
 def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: str, resource: str,
@@ -293,10 +287,17 @@ def check_price_write(viewer: Viewer | None, asset_id: object) -> None:
 
 def check_restricted_movement(connection: sqlite3.Connection, viewer: Viewer, resource: str, method: str,
                               current: sqlite3.Row | None, data: dict) -> None:
-    """Yetkisi olmayan üyenin işlem ve tekrar kuralı sınırı: var olan kaydı yalnız kendi adına ve kendi hesabından
-    yapılmışsa değiştirir; ortak hesaba (kasa dahil) yalnız yeni bir harcama yazar."""
+    """Yetkisi olmayan üyenin işlem ve tekrar kuralı sınırı: yalnız kendi adına yazılı kaydı değiştirir.
+    Kendi hesabında her kaydını, ortak hesapta (kasa dahil, birikim kutusu hariç) yalnız harcamasını ve iadesini
+    ekler, düzeltir, siler; oradan para aktaramaz. Tekrar kuralları yalnız kendi hesabı içindir."""
     def own_account(account_id: object) -> bool:
         return viewer.accounts.get(account_id, (None, False))[0] == viewer.id
+
+    def shared_spending(account_id: object) -> bool:
+        if resource != "transactions" or account_id not in viewer.accounts or account_id in viewer.boxes:
+            return False
+        owner, kasa = viewer.accounts[account_id]
+        return kasa or owner is None
 
     def found(key: str, name_key: str, table: str) -> int | None:
         value = data.get(key)
@@ -307,7 +308,8 @@ def check_restricted_movement(connection: sqlite3.Connection, viewer: Viewer, re
             return row["id"] if row else None
         return None
 
-    if current is not None and not (current["member_id"] == viewer.id and own_account(current["account_id"])):
+    if current is not None and not (current["member_id"] == viewer.id and (own_account(current["account_id"]) or (
+            current["transaction_type"] == "expense" and shared_spending(current["account_id"])))):
         raise ApiError(403, NOT_OWN_RECORD)
     if method == "DELETE" or resource.startswith("recurring/"):
         return
@@ -320,13 +322,13 @@ def check_restricted_movement(connection: sqlite3.Connection, viewer: Viewer, re
         if original is not None and original["member_id"] != viewer.id:
             raise ApiError(403, OWN_MONEY_ONLY)
     account_id = found("account_id", "account_name", "accounts")
+    if account_id is None and current is not None:
+        account_id = current["account_id"]
     if account_id is None or own_account(account_id):
         return
-    owner, kasa = viewer.accounts.get(account_id, (None, False))
     kind = data.get("transaction_type")
     spending = kind == "expense" or (kind == "refund" and original is not None)
-    if current is None and resource == "transactions" and (kasa or owner is None) and account_id not in viewer.boxes and spending \
-            and data.get("repeat") in (None, "", "none"):
+    if shared_spending(account_id) and spending and data.get("repeat") in (None, "", "none"):
         return
     raise ApiError(403, OWN_MONEY_ONLY)
 
@@ -396,7 +398,7 @@ def filter_settings(viewer: Viewer, result: dict) -> None:
             account.pop("card", None)
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]
     result["trades"] = [row for row in result["trades"] if viewer.sees_asset(row["asset_id"])]
-    result["goals"] = [row for row in result["goals"] if viewer.shares_wealth(row["member_id"])]
+    result["goals"] = [row for row in result["goals"] if viewer.is_open(row["member_id"])]
     goals = {row["id"] for row in result["goals"]}
     result["goal_entries"] = [row for row in result["goal_entries"] if row["goal_id"] in goals]
     result["recurring"] = [row for row in result["recurring"] if viewer.sees_movement(row)]
@@ -432,3 +434,26 @@ def hidden_totals(viewer: Viewer, rows: list[dict]) -> tuple[list[dict], list[di
             }
         group["amount_minor"] += row["amount_minor"]
     return shown, [group for group in groups.values() if group["amount_minor"]], daily
+
+
+def spread_evenly(daily: dict[str, int], today: str) -> dict[str, int]:
+    """Gizli harcamaların günleri açıklanmaz: ayın geçen kısmındaki toplam o günlere eşit dağıtılır (grafik için).
+    Günü henüz gelmemiş tutar ayın son gününe yazılır."""
+    months: dict[str, list[int]] = {}
+    for day, amount in daily.items():
+        months.setdefault(day[:7], [0, 0])[1 if day > today else 0] += amount
+    spread: dict[str, int] = {}
+    for month, (past, later) in months.items():
+        year, number = int(month[:4]), int(month[5:])
+        last = calendar.monthrange(year, number)[1]
+        upto = int(today[8:]) if month == today[:7] else last
+        if past:
+            each, rest = divmod(past, upto)
+            for number_of_day in range(1, upto + 1):
+                amount = each + (1 if number_of_day <= rest else 0)
+                if amount:
+                    spread[f"{month}-{number_of_day:02d}"] = amount
+        if later:
+            day = f"{month}-{last:02d}"
+            spread[day] = spread.get(day, 0) + later
+    return spread

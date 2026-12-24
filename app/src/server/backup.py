@@ -11,7 +11,7 @@ from pathlib import Path
 
 import access
 from access import ApiError
-from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT
+from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
 from db import apply_migrations, create_backup, database, has_data_tables, latest_version
 from fields import FIRST_MONTH, require_object
 
@@ -52,12 +52,12 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
     if not isinstance(version, int) or isinstance(version, bool) or version < 5 or version > latest_version():
         raise ApiError(400, "Dosyanın şema sürümü bu uygulamayla uyumlu değil")
     tables = data.get("tables")
-    if not isinstance(tables, dict) or set(tables) - set(DATA_TABLES):
+    if not isinstance(tables, dict) or set(tables) - set(IMPORT_TABLES):
         raise ApiError(400, "Dosyadaki tablo listesi tanınmadı")
     apply_migrations(work, upto=version)
     work.execute("PRAGMA foreign_keys = OFF")
     work.execute("BEGIN")
-    present = [t for t in DATA_TABLES if work.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (t,)).fetchone()[0]]
+    present = [t for t in IMPORT_TABLES if work.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (t,)).fetchone()[0]]
     if set(tables) - set(present):
         raise ApiError(400, "Dosyadaki tablo listesi şema sürümüyle uyuşmuyor")
     # Göçlerin eklediği varsayılan kategoriler dosyadakiyle değiştirilir.

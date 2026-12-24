@@ -206,13 +206,11 @@ button:disabled { cursor: default; }
 .value-list li.card-muted { display: block; }
 .value-list .value-total { background: #f9fafc; font-weight: 600; }
 .sharing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
-.sharing-grid fieldset { border: 0; margin: 0 0 8px; padding: 0; }
-.sharing-grid legend { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.sharing-grid .share-switch { font-size: 15px; font-weight: 600; }
 .sharing-grid label { display: block; font-size: 14px; margin-bottom: 8px; }
 .sharing-grid .checkbox-label { display: flex; align-items: flex-start; gap: 8px; }
 .sharing-grid .checkbox-label input { flex: none; margin-top: 3px; }
 .sharing-grid input.form-control { margin-top: 4px; max-width: 220px; }
-.share-categories { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; margin: 0 0 8px 24px; }
 .sharing-grid p { margin-bottom: 10px; }
 .sharing-grid .card-actions { margin: 0; gap: 8px; }
 .sharing-grid .card-actions .btn { margin: 0; }

@@ -1,5 +1,13 @@
 # Değişiklik geçmişi
 
+## 1.13.0 (24 Aralık 2026)
+
+- **Paylaşım tek anahtar:** her üye “Kayıtlarımı ailemle paylaşıyorum” anahtarını açar ya da kapatır. Kategori seçimi ve ayrı varlık seçimi kalktı. Eski kurulumda yalnız her şeyi açmış olan üye “paylaşıyor” sayılır.
+- Yetkisi olmayan üye, ortak hesaptan ya da kasadan kendi adına yazılmış harcamayı düzeltebilir, iade alabilir ve silebilir.
+- Grafik, paylaşılmayan harcamaların hangi gün yapıldığını artık göstermez; tutarlar günlere eşit dağıtılır.
+- Kod konu dosyalarına bölündü (sunucu modülleri, `app/src/web/js/`).
+- Şema sürümü 23.
+
 ## 1.12.0 (24 Aralık 2026)
 
 Şema sürümü 22.

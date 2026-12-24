@@ -1,12 +1,11 @@
 // Benim Sayfam.
 
 // ---- Benim sayfam ----
-// Sayfa giriş yapanındır; başka bir üyenin sekmesi yalnız o üye bir şey paylaşıyorsa görünür.
+// Sayfa giriş yapanındır; başka bir üyenin sekmesi yalnız o üye paylaşıyorsa görünür.
 let pageMemberId = null;
-const shares = (member) => member.share_details !== "none" || member.share_wealth;
 
 function visibleMembers() {
-  return settings.members.filter((m) => m.active && (!viewerId() || m.id === viewerId() || shares(m)))
+  return settings.members.filter((m) => m.active && (!viewerId() || m.id === viewerId() || m.sharing))
     .sort((a, b) => (b.id === viewerId()) - (a.id === viewerId()));
 }
 
@@ -89,11 +88,6 @@ function renderMe() {
   if (!member) return;
 
   const mine = session.member_id === null || member.id === viewerId();
-  // Birikim, yatırım, hedef ve kartlar sahibi paylaşmadıkça gösterilmez; yönetici hesabı hepsini görür.
-  const open = mine || isAdminAccount() || member.share_wealth;
-  document.querySelectorAll("#page-me .me-private").forEach((card) => { card.hidden = !open; });
-  byId("me-closed").hidden = open;
-  byId("me-closed").textContent = open ? "" : `${member.name} birikim, yatırım, hedef ve kartlarını paylaşmıyor.`;
   byId("me-wealth-title").textContent = mine ? "Varlıklarım" : "Varlıkları";
   byId("me-goals-title").textContent = mine ? "Hedeflerim" : "Hedefleri";
   byId("me-spending-title").textContent = mine ? "Nereye harcadım" : "Nereye harcadı";
@@ -138,13 +132,11 @@ function renderMe() {
   byId("me-left").classList.toggle("negative", left < 0);
   byId("me-left-note").textContent = `${taken ? `Kasadan alınan ${formatMoney(taken)} dahil; ` : ""}kişisel harcama ve aile katkısı düşülünce`;
 
-  if (open) {
-    renderMyWealth(member);
-    renderMyCards(member);
-    const goals = (settings.goals || []).filter((g) => g.active && g.member_id === member.id);
-    byId("me-goals").replaceChildren(...(goals.length ? goals.map(goalItem)
-      : [makeElement("li", "goal-item card-muted", mine ? "Kişisel hedefiniz yok. “Hedef ekle” ile bir tane oluşturun." : "Kişisel hedef yok.")]));
-  }
+  renderMyWealth(member);
+  renderMyCards(member);
+  const goals = (settings.goals || []).filter((g) => g.active && g.member_id === member.id);
+  byId("me-goals").replaceChildren(...(goals.length ? goals.map(goalItem)
+    : [makeElement("li", "goal-item card-muted", mine ? "Kişisel hedefiniz yok. “Hedef ekle” ile bir tane oluşturun." : "Kişisel hedef yok.")]));
 
   const totals = new Map();
   expenses.forEach((t) => totals.set(t.category, (totals.get(t.category) || 0) + t.amount));

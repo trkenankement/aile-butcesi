@@ -523,11 +523,8 @@ def seed_users(seeder: Seeder) -> None:
                        (access.hash_password(DEMO_ADMIN_PASSWORD),))
     for name, pin in DEMO_PINS.items():
         connection.execute("UPDATE members SET pin_hash = ? WHERE id = ?", (access.hash_pin(pin), seeder.members[name]))
-    # Mert spor harcamalarının satırlarını açar, Deniz her şeyi; Elif yalnız kategori toplamlarını paylaşır.
-    connection.execute("UPDATE members SET share_details = 'categories' WHERE id = ?", (seeder.members["Mert"],))
-    connection.execute("INSERT INTO member_shares (member_id, category_id) VALUES (?, ?)",
-                       (seeder.members["Mert"], seeder.categories["Hobi/Spor Aktiviteleri"]))
-    connection.execute("UPDATE members SET share_details = 'all', share_wealth = 1 WHERE id = ?", (seeder.members["Deniz"],))
+    # Deniz kayıtlarını paylaşır; Elif ve Mert paylaşmaz (diğerleri yalnız kategori toplamlarını görür).
+    connection.execute("UPDATE members SET sharing = 1 WHERE id = ?", (seeder.members["Deniz"],))
     connection.execute("INSERT INTO join_requests (name, pin_hash) VALUES ('Nermin', ?)", (access.hash_pin("4444"),))
 
 

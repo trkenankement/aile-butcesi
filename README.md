@@ -1,4 +1,4 @@
-# Aile Bütçesi 1.12
+# Aile Bütçesi 1.13
 
 Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uygulama. Arayüz tarayıcıda `http://127.0.0.1:8765` adresinde açılır; kayıtlar bu bilgisayardaki SQLite dosyasında durur. Tüm işlemler elle girilir.
 
@@ -17,13 +17,12 @@ Uygulama Home Assistant OS (Raspberry Pi 5 dahil) üzerinde eklenti olarak da ç
 - **Yönetici:** kurulumu yapan kişinin ayrı hesabıdır, aile üyesi değildir ve 6-64 karakterli şifreyle girer. Paylaşım seçiminden bağımsız bütün kayıtları görür ve değiştirir; katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yetkileri ayarlar, yedek alır, dışa aktarır ve geri yükler.
 - **Aile üyesi:** kendi adı ve 4-8 rakamlı PIN'iyle girer. PIN'i olmayan üye ilk girişte belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
 
-Üyenin "Aile ayarlarını değiştirebilir" yetkisi kapatılırsa (örneğin çocuk) yalnız kendi adına kayıt girer ve kendi hesabındaki kayıtlarını değiştirir. Ortak hesaptan ve kasadan kendi adına harcama yazabilir, ama oradan para aktaramaz ve birikim hesaplarından harcama yazamaz. Kategorilere, bütçe oranlarına, ortak hesaplara, döviz kuruna, kendi gelirine, yıl kapanışına ve senaryolara dokunamaz.
+Üyenin "Aile ayarlarını değiştirebilir" yetkisi kapatılırsa (örneğin çocuk) yalnız kendi adına kayıt girer ve kendi adına yazılmış kayıtlarını değiştirir. Ortak hesaptan ve kasadan kendi adına harcama yazabilir, düzeltebilir ve silebilir, ama oradan para aktaramaz ve birikim hesaplarından harcama yazamaz. Kategorilere, bütçe oranlarına, ortak hesaplara, döviz kuruna, kendi gelirine, yıl kapanışına ve senaryolara dokunamaz.
 
 Üyeler arasında:
 
 - Aile harcamaları, gelirler ve aile kasası herkese açıktır.
-- Kişisel harcamaların kategori toplamı herkese görünür; satırları yalnız sahibi paylaşırsa görünür.
-- Birikim, yatırım, hedef ve kartlar yalnız sahibi paylaşırsa başkalarına görünür.
+- Her üye tek bir seçim yapar: **paylaşıyorum** ya da **paylaşmıyorum**. Paylaşmayanın harcama satırları, hesapları, kartları, birikim, yatırım ve hedefleri görünmez; yalnız ay içinde kategori başına ne kadar harcadığı görünür.
 
 Yönetici şifresi unutulursa sunucunun çalıştığı bilgisayarda `python app/src/server/server.py --yonetici-sifirla` (kayıtlar silinmez, açılışta yönetici yeniden kurulur), üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
 

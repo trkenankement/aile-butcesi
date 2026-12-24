@@ -33,9 +33,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
             if table == "members":
                 row["has_pin"] = row.pop("pin_hash") is not None
                 row["can_manage"] = bool(row["can_manage"])
-                row["share_wealth"] = bool(row["share_wealth"])
-                row["share_categories"] = [share[0] for share in connection.execute(
-                    "SELECT category_id FROM member_shares WHERE member_id = ? ORDER BY category_id", (row["id"],))]
+                row["sharing"] = bool(row["sharing"])
             if table == "categories":
                 row["is_family"] = bool(row["is_family"])
             if table == "accounts":
@@ -92,7 +90,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     if viewer is not None:
         access.filter_settings(viewer, result)
         rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " WHERE t.transaction_type = 'expense'")]
-        daily = access.hidden_totals(viewer, rows)[2]
+        daily = access.spread_evenly(access.hidden_totals(viewer, rows)[2], today)
         result["hidden_daily"] = [{"date": day, "amount_minor": daily[day]} for day in sorted(daily)]
     return result
 
@@ -153,23 +151,10 @@ def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: obje
         raise ApiError(400, "Yönetici hesabının paylaşım tercihi ve PIN'i yoktur")
     payload = require_object(payload)
     current = connection.execute("SELECT * FROM members WHERE id = ?", (viewer.id,)).fetchone()
-    details = payload.get("share_details", current["share_details"])
-    if details not in ("none", "categories", "all"):
-        raise ApiError(400, "Paylaşım seçimi none, categories ya da all olmalıdır")
-    wealth = payload.get("share_wealth", bool(current["share_wealth"]))
-    if wealth not in (True, False):
-        raise ApiError(400, "share_wealth alanı true/false olmalıdır")
-    connection.execute("UPDATE members SET share_details = ?, share_wealth = ? WHERE id = ?", (details, int(wealth), viewer.id))
-    if "share_categories" in payload:
-        chosen = payload["share_categories"]
-        if not isinstance(chosen, list) or any(isinstance(c, bool) or not isinstance(c, int) for c in chosen):
-            raise ApiError(400, "share_categories kategori kimliklerinden oluşan liste olmalıdır")
-        known = {row[0] for row in connection.execute("SELECT id FROM categories WHERE behavior IN ('expense', 'donation')")}
-        if set(chosen) - known:
-            raise ApiError(400, "Kategori bulunamadı")
-        connection.execute("DELETE FROM member_shares WHERE member_id = ?", (viewer.id,))
-        connection.executemany("INSERT INTO member_shares (member_id, category_id) VALUES (?, ?)",
-                               [(viewer.id, category) for category in sorted(set(chosen))])
+    sharing = payload.get("sharing", bool(current["sharing"]))
+    if not isinstance(sharing, bool):
+        raise ApiError(400, "sharing alanı true/false olmalıdır")
+    connection.execute("UPDATE members SET sharing = ? WHERE id = ?", (int(sharing), viewer.id))
     if "pin" in payload:
         if current["pin_hash"] is not None:
             access.SESSIONS.require_pin(viewer.id, payload.get("current_pin"), current["pin_hash"])

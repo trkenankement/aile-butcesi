@@ -17,8 +17,10 @@ function controlsAccount(id) {
   return !account || Boolean(account.is_kasa) || controlsOwner(account.owner_member_id);
 }
 const ownsAccount = (id) => settings.accounts.find((item) => item.id === id)?.owner_member_id === viewerId();
-// Yetkisi olmayan üye var olan kaydı yalnız kendi adına ve kendi hesabındansa değiştirir (sunucu da aynısını uygular).
-const canChangeRecord = (memberId, accountId) => controlsAccount(accountId) && (canManage() || (memberId === viewerId() && ownsAccount(accountId)));
+// Yetkisi olmayan üye yalnız kendi adına yazılı kaydı değiştirir: kendi hesabındakileri ve ortak hesaptan yaptığı harcamaları
+// (sunucu da aynısını uygular). `type` verilmeyen kayıtlar (tekrar kuralları) yalnız kendi hesabından değişir.
+const canChangeRecord = (memberId, accountId, type) => controlsAccount(accountId)
+  && (canManage() || (memberId === viewerId() && (ownsAccount(accountId) || (type === "expense" && isSharedSpending(accountId)))));
 // Sahipsiz ya da kasa olan, birikim kutusu olmayan hesap: aile adına harcama buradan yazılabilir.
 const isSharedSpending = (id) => {
   const account = settings.accounts.find((item) => item.id === id);
@@ -197,24 +199,7 @@ function renderSharing(member) {
   const card = byId("me-sharing");
   card.hidden = !member || !viewerId() || member.id !== viewerId();
   if (card.hidden) return;
-  if (!shareDirty) {
-    const radio = document.querySelector(`#share-form input[name="share_details"][value="${member.share_details}"]`);
-    if (radio) radio.checked = true;
-    byId("share-wealth").checked = Boolean(member.share_wealth);
-    const chosen = new Set(member.share_categories || []);
-    byId("share-categories").replaceChildren(...settings.categories
-      .filter((category) => isSpending(category) && (category.active || chosen.has(category.id)))
-      .map((category) => {
-        const label = makeElement("label", "checkbox-label");
-        const box = document.createElement("input");
-        box.type = "checkbox";
-        box.value = String(category.id);
-        box.checked = chosen.has(category.id);
-        label.append(box, makeElement("span", "", category.name));
-        return label;
-      }));
-    byId("share-categories").hidden = member.share_details !== "categories";
-  }
+  if (!shareDirty) byId("sharing").checked = Boolean(member.sharing);
   byId("pin-status").textContent = member.has_pin ? "PIN'iniz var." : "PIN'iniz yok; adınıza tıklayan herkes sizin sayfanızı açabilir.";
   byId("pin-current-field").hidden = !member.has_pin;
   byId("pin-remove").hidden = !member.has_pin || Boolean(settings.admin);
@@ -243,6 +228,9 @@ async function saveMe(body, message) {
     await refreshAfterSettingsChange();
     showToast(message);
   } catch (error) {
+    // Kaydedilemeyen anahtar eski durumuna döner.
+    shareDirty = false;
+    renderMe();
     showToast(`Kaydedilemedi: ${error.message}`);
   }
 }
@@ -261,17 +249,10 @@ function wireSession() {
   byId("data-panel").addEventListener("click", blockUnprotectedDownload);
   byId("switch-user").addEventListener("click", leaveSession);
   byId("logout").addEventListener("click", leaveSession);
-  byId("share-form").addEventListener("input", () => {
+  // Anahtar çevrilince hemen kaydedilir; ayrı bir Kaydet düğmesi yoktur.
+  byId("sharing").addEventListener("change", (event) => {
     shareDirty = true;
-    byId("share-categories").hidden = document.querySelector('#share-form input[name="share_details"]:checked')?.value !== "categories";
-  });
-  byId("share-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    saveMe({
-      share_details: document.querySelector('#share-form input[name="share_details"]:checked')?.value || "none",
-      share_categories: [...document.querySelectorAll("#share-categories input:checked")].map((box) => Number(box.value)),
-      share_wealth: byId("share-wealth").checked
-    }, "Paylaşım tercihiniz kaydedildi.");
+    saveMe({ sharing: event.target.checked }, event.target.checked ? "Artık kayıtlarınızı paylaşıyorsunuz." : "Artık kayıtlarınızı paylaşmıyorsunuz.");
   });
   byId("pin-form").addEventListener("submit", (event) => {
     event.preventDefault();

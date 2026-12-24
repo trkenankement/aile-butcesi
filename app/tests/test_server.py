@@ -708,12 +708,51 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("PUT", f"/api/members/{member}", {"kasa_expected_minor": None})[0], 200)
         self.assertIsNone(value())
 
+    def test_migration_to_one_switch_never_opens_more_than_before(self) -> None:
+        old_path = config.DATA_DIR / "eski-paylasim.sqlite3"
+        with sqlite3.connect(old_path, isolation_level=None) as old:
+            db.apply_migrations(old, upto=22)
+            for name, details, wealth in (("Hepsi", "all", 1), ("Yalnız satır", "all", 0), ("Yalnız varlık", "none", 1),
+                                          ("Bazı kategoriler", "categories", 1), ("Kapalı", "none", 0)):
+                old.execute("INSERT INTO members (name, share_details, share_wealth) VALUES (?, ?, ?)", (name, details, wealth))
+            category = old.execute("SELECT id FROM categories LIMIT 1").fetchone()[0]
+            old.execute("INSERT INTO member_shares (member_id, category_id) VALUES (4, ?)", (category,))
+            tables = {name: None for name in config.IMPORT_TABLES}
+            old.row_factory = sqlite3.Row
+            for name in tables:
+                tables[name] = [dict(row) for row in old.execute(f"SELECT * FROM {name}")]
+        exported = {"app": "aile-butcesi", "format": config.EXPORT_FORMAT, "schema_version": 22, "tables": tables}
+        expected = [("Hepsi", 1), ("Yalnız satır", 0), ("Yalnız varlık", 0), ("Bazı kategoriler", 0), ("Kapalı", 0)]
+
+        def shared() -> list[tuple[str, int]]:
+            with db.database() as connection:
+                return [(r[0], r[1]) for r in connection.execute("SELECT name, sharing FROM members ORDER BY id")]
+
+        # Veritabanı yerinde güncellenirken
+        current_path = config.DATABASE_PATH
+        config.DATABASE_PATH = old_path
+        db.initialize_database()
+        self.assertEqual(shared(), expected)
+        config.DATABASE_PATH = current_path
+        # ve eski dışa aktarma dosyası yüklenirken aynı kural uygulanır.
+        status, body = self.request("POST", "/api/restore", exported)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(shared(), expected)
+
+    def test_hidden_amounts_are_spread_without_revealing_days(self) -> None:
+        daily = {"2026-03-02": 1_000, "2026-03-09": 2, "2026-02-14": 280, "2026-03-20": 500, "2026-04-05": 90}
+        spread = access.spread_evenly(daily, "2026-03-10")
+        self.assertEqual([spread[f"2026-03-{day:02d}"] for day in range(1, 11)], [101, 101, 100, 100, 100, 100, 100, 100, 100, 100])
+        self.assertEqual({v for d, v in spread.items() if d.startswith("2026-02")}, {10})
+        self.assertEqual((spread["2026-03-31"], spread["2026-04-30"]), (500, 90))
+        self.assertEqual(sum(spread.values()), sum(daily.values()))
+
     def test_restore_of_older_export_seeds_income_history(self) -> None:
         seed_demo_data.seed_demo_data()
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
-                      "goals", "goal_entries", "member_shares", "year_rates", "admin_account"):
+                      "goals", "goal_entries", "year_rates", "admin_account"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
@@ -724,7 +763,7 @@ class TransactionApiTests(unittest.TestCase):
         for row in data["tables"]["accounts"]:
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
-            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("share_details"), row.pop("share_wealth"), row.pop("can_manage"), row.pop("kasa_expected_from")
+            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("sharing"), row.pop("can_manage"), row.pop("kasa_expected_from")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
@@ -1683,10 +1722,29 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=2, account_id=box)[0], 403)
         # Kendi cüzdanındaki kaydı ekler, kasaya katkı yapar, kaydını siler.
         own = self.add(mert, category_id=self.kitchen, member_id=2, account_id=wallet)[1]["id"]
-        self.assertEqual(self.call("PUT", f"/api/transactions/{own}", change, mert)[0], 403)  # kasaya taşıyamaz
         self.assertEqual(self.add(mert, transaction_type="transfer", category_id=None, member_id=2,
                                   account_id=wallet, target_account_id=3)[0], 201)
         self.assertEqual(self.call("DELETE", f"/api/transactions/{own}", cookie=mert)[0], 200)
+        # Ortak kasadan kendi adına yaptığı harcamayı düzeltir, iade alır ve siler.
+        status, spent = self.add(mert, title="Ekmek", amount_minor=5_000, category_id=self.kitchen, member_id=2, account_id=3)
+        self.assertEqual(status, 201, spent)
+        path = f"/api/transactions/{spent['id']}"
+        self.assertEqual(self.call("PUT", path, {**change, "amount_minor": 6_000}, mert)[0], 200)
+        refund = {**change, "transaction_type": "refund", "refund_of": spent["id"], "amount_minor": 1_000}
+        status, returned, _ = self.call("POST", "/api/transactions", refund, mert)
+        self.assertEqual(status, 201, returned)
+        self.assertEqual(self.call("DELETE", f"/api/transactions/{returned['id']}", cookie=mert)[0], 200)
+        # Harcamayı başka bir şeye çeviremez: transfer, gelir, başkasının adı, birikim kutusu, kişi alanı boş bir transfer.
+        moves = ({"transaction_type": "transfer", "category_id": None, "target_account_id": wallet},
+                 {"transaction_type": "income"}, {"member_id": 1}, {"account_id": box})
+        for move in moves:
+            self.assertIn(self.call("PUT", path, {**change, **move}, mert)[0], (400, 403), move)
+        partial = {key: value for key, value in change.items() if key not in ("account_id", "member_id")}
+        partial.update(transaction_type="transfer", category_id=None, target_account_id=wallet)
+        self.assertIn(self.call("PUT", path, partial, mert)[0], (400, 403))
+        self.assertEqual(self.call("DELETE", path, cookie=mert)[0], 200)
+        # Başkasının adına yazılı ortak harcamaya yine dokunamaz.
+        self.assertEqual(self.call("DELETE", f"/api/transactions/{rent}", cookie=mert)[0], 403)
         # Kur, gelir ve üyelik durumu da kapalıdır.
         rate = {"currency": "USD", "rate_date": "2026-01-02", "rate_micro": 40_000_000}
         self.assertEqual(self.call("POST", "/api/fx", rate, mert)[0], 403)
@@ -1763,24 +1821,32 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual((hidden["amount_minor"], hidden["category_id"], hidden["member_id"], hidden["account_id"]),
                          (70_000, self.personal, 1, None))
         settings = self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]
+        # Grafiğe giden günlük tutarlar gerçek günleri göstermez: ayın geçen günlerine eşit dağıtılır.
         self.assertEqual(sum(day["amount_minor"] for day in settings["hidden_daily"]), 70_000)
+        self.assertEqual(len(settings["hidden_daily"]), date.today().day)
         account = next(a for a in settings["accounts"] if a["name"] == "Elif vadesiz")
         self.assertTrue(account["private"])
         self.assertIsNone(account["balance_minor"])
         top = self.call("GET", f"/api/reports/{date.today().year}", cookie=self.mert_cookie)[1]["top_expenses"]
         self.assertNotIn("Kuaför", [t["title"] for t in top])
 
-    def test_sharing_opens_chosen_categories_and_wealth(self) -> None:
+    def test_sharing_is_one_switch(self) -> None:
         self.add(self.elif_cookie, title="Kuaför", amount_minor=50_000, category_id=self.personal, member_id=1, account_id=2)
-        status = self.call("PUT", "/api/me", {"share_details": "categories", "share_categories": [self.personal]}, self.elif_cookie)[0]
-        self.assertEqual(status, 200)
-        rows = self.call("GET", "/api/transactions", cookie=self.mert_cookie)[1]
-        self.assertEqual([t["title"] for t in rows], ["Kuaför"])
-        self.assertEqual(self.call("PUT", "/api/me", {"share_details": "none", "share_wealth": True}, self.elif_cookie)[0], 200)
-        rows = self.call("GET", "/api/transactions", cookie=self.mert_cookie)[1]
-        self.assertTrue(rows[0]["private"])
-        account = next(a for a in self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]["accounts"] if a["name"] == "Elif vadesiz")
-        self.assertEqual(account["balance_minor"], -50_000)
+        self.assertEqual(self.call("POST", "/api/goals", {"name": "Tatil", "member_id": 1, "target_minor": 100_000}, self.elif_cookie)[0], 201)
+
+        def seen():
+            rows = self.call("GET", "/api/transactions", cookie=self.mert_cookie)[1]
+            settings = self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]
+            account = next(a for a in settings["accounts"] if a["name"] == "Elif vadesiz")
+            return [t["title"] for t in rows], account["balance_minor"], [g["name"] for g in settings["goals"]]
+
+        closed = (["Ayrıntısı gizli harcamalar"], None, [])
+        self.assertEqual(seen(), closed)
+        self.assertEqual(self.call("PUT", "/api/me", {"sharing": True}, self.elif_cookie)[0], 200)
+        self.assertEqual(seen(), (["Kuaför"], -50_000, ["Tatil"]))
+        self.assertEqual(self.call("PUT", "/api/me", {"sharing": False}, self.elif_cookie)[0], 200)
+        self.assertEqual(seen(), closed)
+        self.assertEqual(self.call("PUT", "/api/me", {"sharing": "all"}, self.elif_cookie)[0], 400)
 
     def test_others_records_cannot_be_changed(self) -> None:
         status, created = self.add(self.elif_cookie, title="Kuaför", category_id=self.personal, member_id=1, account_id=2)

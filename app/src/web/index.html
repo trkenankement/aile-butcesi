@@ -282,14 +282,13 @@
             <div class="stat"><div class="stat-label">Aileye katkı</div><div class="stat-value" id="me-kasa">—</div><div class="stat-note" id="me-kasa-note"></div></div>
             <div class="stat"><div class="stat-label">Gelirden kalan</div><div class="stat-value" id="me-left">—</div><div class="stat-note" id="me-left-note"></div></div>
           </div>
-          <p class="notice" id="me-closed" hidden></p>
           <div class="overview-grid">
             <div class="column">
-              <section class="card me-private">
+              <section class="card">
                 <div class="card-header"><h2 class="card-title" id="me-wealth-title">Varlıklarım</h2><span class="card-meta">Bugün itibarıyla</span></div>
                 <ul class="value-list" id="me-wealth"></ul>
               </section>
-              <section class="card me-private">
+              <section class="card">
                 <div class="card-header"><h2 class="card-title" id="me-goals-title">Hedeflerim</h2><button type="button" class="btn btn-link btn-sm" id="me-add-goal">Hedef ekle</button></div>
                 <ul class="goal-list" id="me-goals"></ul>
               </section>
@@ -299,7 +298,7 @@
                 <div class="card-header"><h2 class="card-title" id="me-spending-title">Nereye harcadım</h2><button type="button" class="btn btn-link btn-sm" id="me-transactions">İşlemleri gör</button></div>
                 <div class="card-body" id="me-spending"></div>
               </section>
-              <section class="card me-private">
+              <section class="card">
                 <div class="card-header"><h2 class="card-title" id="me-cards-title">Kartlarım</h2><button type="button" class="btn btn-link btn-sm" data-go="cards" id="me-cards-link">Kartlar</button></div>
                 <ul class="value-list" id="me-cards"></ul>
               </section>
@@ -309,17 +308,13 @@
             <div class="card-header"><h2 class="card-title">Paylaşım ve güvenlik</h2><button type="button" class="btn btn-link btn-sm" id="logout">Çıkış yap</button></div>
             <div class="card-body sharing-grid">
               <form id="share-form">
-                <fieldset>
-                  <legend>Kişisel harcamalarımın satırları</legend>
-                  <label class="checkbox-label"><input type="radio" name="share_details" value="none"> Diğerleri yalnız kategori toplamını görsün</label>
-                  <label class="checkbox-label"><input type="radio" name="share_details" value="categories"> Seçtiğim kategorilerde satırları da görsün</label>
-                  <div class="share-categories" id="share-categories" hidden></div>
-                  <label class="checkbox-label"><input type="radio" name="share_details" value="all"> Bütün satırları görsün</label>
-                </fieldset>
-                <label class="checkbox-label"><input type="checkbox" id="share-wealth"> Birikim, yatırım, hedef ve kartlarımı da görsün</label>
-                <p class="card-muted">Aile harcamaları, gelirler ve aile kasası herkese açıktır.</p>
+                <label class="form-check form-switch share-switch">
+                  <input class="form-check-input" type="checkbox" role="switch" id="sharing">
+                  <span class="form-check-label">Kayıtlarımı ailemle paylaşıyorum</span>
+                </label>
+                <p class="card-muted">Açıkken aile üyeleri harcama satırlarınızı, hesap ve kartlarınızı, birikim, yatırım ve hedeflerinizi görür. Kapalıyken yalnız ay içinde hangi kategoride ne kadar harcadığınızı görürler.</p>
+                <p class="card-muted">Aile harcamaları, gelirler ve aile kasası her zaman herkese açıktır.</p>
                 <p class="card-muted" id="share-admin-note" hidden>Yönetici hesabı, paylaşım seçiminizden bağımsız olarak bütün kayıtları görür.</p>
-                <button type="submit" class="btn btn-primary btn-sm">Paylaşımı kaydet</button>
               </form>
               <form id="pin-form">
                 <p id="pin-status"></p>

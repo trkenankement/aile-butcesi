@@ -44,8 +44,11 @@ EXPORT_FORMAT = 1
 DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "year_rates", "member_shares", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries",
                "admin_account")
-APP_VERSION = "1.11.1"
-HOST = "127.0.0.1"
+APP_VERSION = "1.12.0"
+# Home Assistant eklentisi: ağ bağlantısı yalnız Home Assistant'ın ara sunucusundan (ingress) kabul edilir.
+INGRESS_PROXY = os.environ.get("AILE_BUTCESI_INGRESS_PROXY", "").strip()
+INGRESS_PATH_PATTERN = re.compile(r"/api/hassio_ingress/[A-Za-z0-9_-]+")
+HOST = "0.0.0.0" if INGRESS_PROXY else "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
 MAX_JOIN_REQUESTS = 10
@@ -2396,6 +2399,21 @@ def guarded(handler):
 
 
 class RequestHandler(BaseHTTPRequestHandler):
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        if INGRESS_PROXY and self.client_address[0] != INGRESS_PROXY:
+            self.close_connection = True
+            self.send_error(403)
+            return False
+        return True
+
+    def session_cookie(self, token: str) -> str:
+        # Home Assistant altında çerez yalnız bu uygulamanın adresine gönderilsin.
+        prefix = self.headers.get("X-Ingress-Path") or "" if INGRESS_PROXY else ""
+        path = f"{prefix}/" if INGRESS_PATH_PATTERN.fullmatch(prefix) else "/"
+        return f"ab_oturum_{PORT}={token}; HttpOnly; SameSite=Strict; Path={path}"
+
     def session_token(self) -> str | None:
         try:
             cookie = SimpleCookie(self.headers.get("Cookie") or "").get(f"ab_oturum_{PORT}")
@@ -2450,11 +2468,10 @@ class RequestHandler(BaseHTTPRequestHandler):
     def session_action(self, method: str) -> None:
         if not self.host_allowed() or (method != "GET" and not self.same_origin()):
             return
-        cookie = f"ab_oturum_{PORT}={{}}; HttpOnly; SameSite=Strict; Path=/"
         if method == "DELETE":
             access.SESSIONS.drop(self.session_token())
             self.close_connection = True
-            self.send_json(200, {"member_id": None}, {"Set-Cookie": cookie.format("") + "; Max-Age=0"})
+            self.send_json(200, {"member_id": None}, {"Set-Cookie": self.session_cookie("") + "; Max-Age=0"})
             return
         if method == "GET":
             with database() as connection:
@@ -2493,7 +2510,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def start_session(self, status: int, member_id: int) -> None:
         access.SESSIONS.drop(self.session_token())
-        cookie = f"ab_oturum_{PORT}={access.SESSIONS.create(member_id)}; HttpOnly; SameSite=Strict; Path=/"
+        cookie = self.session_cookie(access.SESSIONS.create(member_id))
         self.send_json(status, {"member_id": member_id}, {"Set-Cookie": cookie})
 
     def admin_action(self, method: str) -> None:
@@ -2630,14 +2647,18 @@ class RequestHandler(BaseHTTPRequestHandler):
         """Başka bir siteden gelen form ya da betik isteklerini reddeder (tarayıcı Origin gönderir)."""
         origin = self.headers.get("Origin")
         fetch_site = (self.headers.get("Sec-Fetch-Site") or "").lower()
-        host = (self.headers.get("Host") or "").strip().lower()
-        if fetch_site in ("cross-site", "same-site") or (origin and urlparse(origin).netloc.lower() != host):
+        hosts = {(self.headers.get("Host") or "").strip().lower()}
+        if INGRESS_PROXY:
+            hosts.add((self.headers.get("X-Forwarded-Host") or "").strip().lower())
+        if fetch_site in ("cross-site", "same-site") or (origin and urlparse(origin).netloc.lower() not in hosts):
             self.close_connection = True
             self.send_json(403, {"error": "Bu istek uygulamanın kendi sayfasından gelmedi"})
             return False
         return True
 
     def host_allowed(self) -> bool:
+        if INGRESS_PROXY:  # adresi Home Assistant belirler; bağlantı zaten yalnız ara sunucudan gelir
+            return True
         host = (self.headers.get("Host") or "").strip().lower()
         if host.startswith("["):
             name = host.split("]", 1)[0] + "]"
@@ -3157,13 +3178,29 @@ def keep_daily_backups(stop: threading.Event) -> None:
             print(f"Günlük yedek alınamadı: {type(error).__name__}", file=sys.stderr)
 
 
+def apply_addon_options() -> None:
+    """Eklenti ayarı "yonetici_sifirla" açıldıysa yönetici hesabını bir kez kaldırır; kapatılınca yeniden kurulur."""
+    done = DATA_DIR / "yonetici-sifirlandi"
+    try:
+        options = json.loads((DATA_DIR / "options.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(options, dict) or options.get("yonetici_sifirla") is not True:
+        done.unlink(missing_ok=True)
+    elif not done.exists():
+        reset_admin()
+        done.touch()
+
+
 def run() -> None:
     initialize_database()
+    if INGRESS_PROXY:
+        apply_addon_options()
     daily_backup()
     stop = threading.Event()
     threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
-    print(f"Aile Bütçesi: http://{HOST}:{PORT}")
+    print(f"Aile Bütçesi: http://{HOST}:{PORT}" + (f" (yalnız {INGRESS_PROXY} adresinden)" if INGRESS_PROXY else ""))
     print("Veritabanı:", DATABASE_PATH)
     print("Yedekler:", backup_dir())
     try:

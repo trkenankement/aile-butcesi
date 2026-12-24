@@ -41,12 +41,12 @@ async function sessionRequest(method, path, body) {
 }
 
 async function enter(body) {
-  await sessionRequest("POST", "/api/session", body);
+  await sessionRequest("POST", "api/session", body);
   location.reload();
 }
 
 async function leaveSession() {
-  await sessionRequest("DELETE", "/api/session");
+  await sessionRequest("DELETE", "api/session");
   location.reload();
 }
 
@@ -161,12 +161,12 @@ function showLogin(mode) {
   }));
   submitting("login-join-form", async () => {
     const pin = checked(el("join-pin").value, el("join-again").value, (v) => PIN_RULE.test(v), pinMessage);
-    await sessionRequest("POST", "/api/join", { name: el("join-name").value.trim(), pin });
+    await sessionRequest("POST", "api/join", { name: el("join-name").value.trim(), pin });
     show("login-done", "İstek gönderildi");
   });
   submitting("login-admin-form", async () => {
     const password = checked(el("admin-password").value, el("admin-again").value, (v) => v.length >= 6, "Şifre en az 6 karakter olmalıdır.");
-    await sessionRequest("POST", "/api/admin", { name: el("admin-name").value.trim(), password });
+    await sessionRequest("POST", "api/admin", { name: el("admin-name").value.trim(), password });
     location.reload();
   });
 
@@ -182,7 +182,7 @@ function showLogin(mode) {
 
 // Yönetici hesabı yoksa önce kurulur; varsa uygulama kimin kullandığını bilmeden açılmaz.
 async function startSession() {
-  session = await sessionRequest("GET", "/api/session");
+  session = await sessionRequest("GET", "api/session");
   const signedIn = session.member_id !== null && session.member_id !== undefined;
   if (!session.admin && session.can_create_admin) showLogin("setup");
   else if (!signedIn && (session.admin || session.members.length)) showLogin("choose");
@@ -226,7 +226,7 @@ function renderSharing(member) {
   byId("pin-admin").replaceChildren(...others.map((other) => actionButton(`${other.name} PIN'ini unuttu, kaldır`, `${other.name} için PIN'i kaldır`, async () => {
     if (!window.confirm(`${other.name} adlı üyenin PIN'i kaldırılsın mı?`)) return;
     try {
-      await sessionRequest("DELETE", `/api/members/${other.id}/pin`);
+      await sessionRequest("DELETE", `api/members/${other.id}/pin`);
       await refreshAfterSettingsChange();
       showToast(`${other.name} adlı üyenin PIN'i kaldırıldı.`);
     } catch (error) {
@@ -237,7 +237,7 @@ function renderSharing(member) {
 
 async function saveMe(body, message) {
   try {
-    await sessionRequest("PUT", "/api/me", body);
+    await sessionRequest("PUT", "api/me", body);
     shareDirty = false;
     byId("pin-form").reset();
     await refreshAfterSettingsChange();
@@ -249,7 +249,7 @@ async function saveMe(body, message) {
 
 // PIN kullanılıyorsa verinin tamamını indirmek için yöneticide de PIN olmalı; sunucu da aynı kuralı uygular.
 function blockUnprotectedDownload(event) {
-  if (!event.target.closest('a[href^="/api/"]')) return;
+  if (!event.target.closest('a[href^="api/"]')) return;
   const me = settings.members.find((m) => m.id === viewerId());
   if (me && !me.has_pin && settings.members.some((m) => m.active && m.has_pin)) {
     event.preventDefault();

@@ -172,7 +172,7 @@ function monthlyIncome() {
 }
 
 async function loadSettings() {
-  const response = await fetch("/api/settings");
+  const response = await fetch("api/settings");
   if (response.status === 401) location.reload();
   if (!response.ok) throw new Error("Ayarlar yüklenemedi");
   const data = await response.json();
@@ -184,7 +184,7 @@ async function loadSettings() {
 
 async function loadPersistedTransactions() {
   try {
-    const response = await fetch("/api/transactions");
+    const response = await fetch("api/transactions");
     if (!response.ok) throw new Error("Kayıtlar yüklenemedi");
     const saved = await response.json();
     transactions = saved.map((transaction) => ({
@@ -498,7 +498,7 @@ window.setInterval(() => {
 }, 60 * 60 * 1000);
 
 async function saveHousehold(body) {
-  const response = await fetch("/api/household", {
+  const response = await fetch("api/household", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
@@ -533,7 +533,7 @@ async function loadReport() {
   const year = reportYear || Number((settings.today || currentDateValue()).slice(0, 4));
   const request = ++reportRequest;
   try {
-    const response = await fetch(`/api/reports/${year}`);
+    const response = await fetch(`api/reports/${year}`);
     if (!response.ok) throw new Error("Rapor yüklenemedi");
     const data = await response.json();
     // Yıl hızlıca değiştirilirse yalnız en son isteğin yanıtı gösterilir.
@@ -553,7 +553,7 @@ function renderReport() {
   select.replaceChildren(...report.years.slice().reverse().map((year) => new Option(String(year), String(year))));
   select.value = String(report.year);
   byId("report-title").textContent = `${report.year} yıllık raporu${report.closed ? " (kapalı yıl)" : ""}`;
-  byId("report-csv").href = `/api/reports/${report.year}.csv`;
+  byId("report-csv").href = `api/reports/${report.year}.csv`;
   byId("report-csv").hidden = false;
   const money = (minor) => formatMoney(minor / 100);
   byId("report-income").textContent = money(report.income_minor);
@@ -1216,7 +1216,7 @@ async function checkAssetPrice() {
   result.className = "";
   result.textContent = "Deneniyor…";
   try {
-    const response = await fetch("/api/prices/check", {
+    const response = await fetch("api/prices/check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ price_source: byId("asset-price-source").value, price_code: byId("asset-price-code").value, currency })
@@ -1264,7 +1264,7 @@ function updateAssetNotes() {
 
 async function loadPortfolio() {
   try {
-    const response = await fetch("/api/portfolio");
+    const response = await fetch("api/portfolio");
     if (!response.ok) throw new Error();
     portfolioData = await response.json();
   } catch {
@@ -1313,7 +1313,7 @@ async function fetchMarket(automatic) {
   let changed = false;
   try {
     try {
-      const rates = await postMarket("/api/fx/tcmb", automatic);
+      const rates = await postMarket("api/fx/tcmb", automatic);
       if (rates.rate_date) {
         changed = true;
         const kept = (rates.kept_manual || []).length ? ` Elle girdiğiniz ${rates.kept_manual.join(", ")} kuru korundu.` : "";
@@ -1324,7 +1324,7 @@ async function fetchMarket(automatic) {
       messages.push(error.message);
     }
     try {
-      const prices = await postMarket("/api/prices/fetch", automatic);
+      const prices = await postMarket("api/prices/fetch", automatic);
       if (!prices.skipped) {
         changed = true;
         if (prices.updated.length) messages.push(`${prices.updated.length} varlığın fiyatı güncellendi.`);
@@ -1655,7 +1655,7 @@ async function submitInvest(event) {
         investError("Değeri 1.234,56 biçiminde, sıfırdan büyük girin.");
         return;
       }
-      const response = await fetch(fx ? "/api/fx" : "/api/prices", {
+      const response = await fetch(fx ? "api/fx" : "api/prices", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(fx
@@ -1885,7 +1885,7 @@ function renderRecurring() {
 
 async function postRecurring(rule, skip) {
   try {
-    const response = await fetch(`/api/recurring/${rule.id}/${skip ? "skip" : "post"}`, { method: "POST" });
+    const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, { method: "POST" });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
     await loadSettings();
@@ -2852,7 +2852,7 @@ async function submitDistribute(event) {
   const button = byId("distribute-save");
   button.disabled = true;
   try {
-    const response = await fetch("/api/kasa/distribute", {
+    const response = await fetch("api/kasa/distribute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source_account_id: Number(byId("distribute-source").value), date: byId("distribute-date").value, items })
@@ -3757,7 +3757,7 @@ async function deleteTransaction(transaction) {
     : parts > 1 ? `“${transaction.title}” bölünmüş harcamasının ${parts} parçası birlikte silinsin mi?` : `“${transaction.title}” işlemi silinsin mi?`;
   if (!window.confirm(question)) return;
   try {
-    const response = await fetch(`/api/transactions/${transaction.id}`, { method: "DELETE" });
+    const response = await fetch(`api/transactions/${transaction.id}`, { method: "DELETE" });
     if (response.status === 404) {
       transactions = transactions.filter((item) => item.id !== transaction.id);
       renderSummary();
@@ -3996,7 +3996,7 @@ async function adminStep(action, done) {
 
 function resetPin(member) {
   if (!window.confirm(`${member.name} adlı üyenin PIN'i sıfırlansın mı? Üye ilk girişinde yeni PIN belirler.`)) return;
-  adminStep(() => sessionRequest("DELETE", `/api/members/${member.id}/pin`), `${member.name} adlı üyenin PIN'i sıfırlandı.`);
+  adminStep(() => sessionRequest("DELETE", `api/members/${member.id}/pin`), `${member.name} adlı üyenin PIN'i sıfırlandı.`);
 }
 
 function renderJoinRequests() {
@@ -4009,9 +4009,9 @@ function renderJoinRequests() {
     who.appendChild(makeElement("small", "card-muted", ` ${formatDate(request.created_at.slice(0, 10))} tarihinde istek gönderdi`));
     const actions = makeElement("div", "card-actions");
     actions.appendChild(actionButton("Onayla", `${request.name} isteğini onayla`,
-      () => adminStep(() => sessionRequest("POST", `/api/join/${request.id}`), `${request.name} aileye eklendi. Gelirini ve hesaplarını girin.`), "btn btn-sm btn-primary"));
+      () => adminStep(() => sessionRequest("POST", `api/join/${request.id}`), `${request.name} aileye eklendi. Gelirini ve hesaplarını girin.`), "btn btn-sm btn-primary"));
     actions.appendChild(actionButton("Reddet", `${request.name} isteğini reddet`,
-      () => adminStep(() => sessionRequest("DELETE", `/api/join/${request.id}`), "İstek reddedildi."), "btn btn-sm"));
+      () => adminStep(() => sessionRequest("DELETE", `api/join/${request.id}`), "İstek reddedildi."), "btn btn-sm"));
     item.append(who, actions);
     return item;
   }));
@@ -4031,7 +4031,7 @@ byId("admin-form").addEventListener("submit", (event) => {
     return;
   }
   adminStep(async () => {
-    await sessionRequest("PUT", "/api/admin", { name: byId("admin-edit-name").value.trim(), current_password: byId("admin-edit-current").value, password });
+    await sessionRequest("PUT", "api/admin", { name: byId("admin-edit-name").value.trim(), current_password: byId("admin-edit-current").value, password });
     byId("admin-edit-current").value = "";
     byId("admin-edit-new").value = "";
   }, "Yönetici hesabı kaydedildi.");
@@ -4045,7 +4045,7 @@ async function refreshAfterSettingsChange() {
 }
 
 async function sendSettings(method, kind, id, body) {
-  const response = await fetch(id ? `/api/${kind}/${id}` : `/api/${kind}`, {
+  const response = await fetch(id ? `api/${kind}/${id}` : `api/${kind}`, {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined
@@ -4373,7 +4373,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   saveButton.disabled = true;
   try {
     const editing = editingId;
-    const response = await fetch(editing ? `/api/transactions/${editing}` : "/api/transactions", {
+    const response = await fetch(editing ? `api/transactions/${editing}` : "api/transactions", {
       method: editing ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
@@ -4471,7 +4471,7 @@ async function loadYearClose() {
     return;
   }
   try {
-    const response = await fetch(`/api/years/${year}/close`);
+    const response = await fetch(`api/years/${year}/close`);
     if (!response.ok) throw new Error();
     const summary = await response.json();
     if (request !== yearCloseRequest) return;
@@ -4539,7 +4539,7 @@ async function toggleYearClose(summary) {
       + (summary.due_recurring ? `\n\n${summary.due_recurring} tekrar eden kaydın tarihi bu yıl içinde; kapattıktan sonra bunları kaydedemez, yalnız atlayabilirsiniz.` : "");
   if (!window.confirm(question)) return;
   try {
-    const response = await fetch(`/api/years/${year}/close`, { method: summary.closed ? "DELETE" : "POST" });
+    const response = await fetch(`api/years/${year}/close`, { method: summary.closed ? "DELETE" : "POST" });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
     await refreshAfterSettingsChange();
@@ -4571,7 +4571,7 @@ function formatSize(bytes) {
 async function loadBackups() {
   const body = byId("backup-rows");
   try {
-    const response = await fetch("/api/backups");
+    const response = await fetch("api/backups");
     if (!response.ok) throw new Error();
     const backups = await response.json();
     body.replaceChildren();
@@ -4590,11 +4590,11 @@ async function loadBackups() {
       addCell(row, formatSize(backup.size), "align-right");
       const actions = document.createElement("td");
       const download = makeElement("a", "text-action", "İndir");
-      download.href = `/api/backups/${encodeURIComponent(backup.name)}`;
+      download.href = `api/backups/${encodeURIComponent(backup.name)}`;
       download.setAttribute("download", backup.name);
       download.setAttribute("aria-label", `${when} yedeğini indir`);
       actions.appendChild(download);
-      actions.appendChild(actionButton("Geri yükle", `${when} yedeğini geri yükle`, () => restoreData(`/api/backups/${encodeURIComponent(backup.name)}/restore`, null, null, `${when} yedeği`)));
+      actions.appendChild(actionButton("Geri yükle", `${when} yedeğini geri yükle`, () => restoreData(`api/backups/${encodeURIComponent(backup.name)}/restore`, null, null, `${when} yedeği`)));
       row.appendChild(actions);
       body.appendChild(row);
     });
@@ -4630,7 +4630,7 @@ async function restoreData(url, body, contentType, label) {
 byId("backup-now").addEventListener("click", async (event) => {
   event.currentTarget.disabled = true;
   try {
-    const response = await fetch("/api/backups", { method: "POST" });
+    const response = await fetch("api/backups", { method: "POST" });
     if (!response.ok) throw new Error();
     await loadBackups();
     showToast("Yedek alındı. Listeden indirip başka bir yere kopyalayabilirsiniz.");
@@ -4646,7 +4646,7 @@ byId("restore-file").addEventListener("change", async (event) => {
   event.target.value = "";
   if (!file) return;
   const isJson = file.name.toLowerCase().endsWith(".json");
-  await restoreData("/api/restore", file, isJson ? "application/json" : "application/vnd.sqlite3", `“${file.name}” dosyası`);
+  await restoreData("api/restore", file, isJson ? "application/json" : "application/vnd.sqlite3", `“${file.name}” dosyası`);
 });
 
 byId("scenario-select").addEventListener("change", (event) => {

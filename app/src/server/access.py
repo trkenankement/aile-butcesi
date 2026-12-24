@@ -27,7 +27,8 @@ PIN_PATTERN = re.compile(r"[0-9]{4,8}")
 PASSWORD_MIN, PASSWORD_MAX = 6, 64
 PIN_ITERATIONS = 210_000
 MAX_PIN_FAILURES = 5
-LOCKOUT_SECONDS = 60
+# Her 5 yanlış denemede bekleme uzar: 1 dakika, 5 dakika, 15 dakika, sonra hep 1 saat.
+LOCKOUT_SECONDS = (60, 300, 900, 3600)
 DENIED = "Bu kayıt başka bir üyeye ait; yalnız sahibi değiştirebilir"
 ADMIN_NEEDS_PIN = "Bunun için yönetici olarak önce kendi PIN'inizi belirleyin (Benim Sayfam)"
 NOT_ALLOWED = "Aile ayarlarını değiştirme yetkiniz yok; yöneticiden isteyin"
@@ -104,18 +105,23 @@ class SessionStore:
             self._failures.clear()
 
     def require_pin(self, member_id: int, pin: object, stored: str, wrong: str = "PIN yanlış") -> None:
-        """Yanlış PIN ya da şifre denemeleri sayılır; üst üste 5 yanlıştan sonra bir dakika beklenir."""
+        """Yanlış PIN ya da şifre denemeleri sayılır; her 5 yanlışta bekleme süresi uzar. Doğru giriş sayacı sıfırlar."""
         with self._lock:
             count, until = self._failures.get(member_id, (0, 0.0))
-            if count >= MAX_PIN_FAILURES and time.monotonic() < until:
-                raise ApiError(429, "Çok fazla yanlış deneme. Bir dakika sonra yeniden deneyin.")
+            remaining = until - time.monotonic()
+        if remaining > 0:
+            minutes = int(remaining // 60) + (remaining % 60 > 0)
+            raise ApiError(429, f"Çok fazla yanlış deneme. {minutes} dakika sonra yeniden deneyin.")
         if secret_matches(pin, stored):
             with self._lock:
                 self._failures.pop(member_id, None)
             return
         with self._lock:
-            count = count + 1 if count < MAX_PIN_FAILURES else 1
-            self._failures[member_id] = (count, time.monotonic() + LOCKOUT_SECONDS)
+            count = self._failures.get(member_id, (0, 0.0))[0] + 1
+            wait = 0
+            if count % MAX_PIN_FAILURES == 0:
+                wait = LOCKOUT_SECONDS[min(count // MAX_PIN_FAILURES, len(LOCKOUT_SECONDS)) - 1]
+            self._failures[member_id] = (count, time.monotonic() + wait if wait else 0.0)
         raise ApiError(401, wrong)
 
 

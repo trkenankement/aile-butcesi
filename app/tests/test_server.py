@@ -1859,5 +1859,112 @@ AdminAccountTests.login = PrivacyTests.login
 AdminAccountTests.add = PrivacyTests.add
 
 
+class HomeAssistantTests(unittest.TestCase):
+    """Eklenti kipi: yalnız Home Assistant ara sunucusundan bağlantı, adres ve çerez davranışı."""
+    setUp = TransactionApiTests.setUp
+    tearDown = TransactionApiTests.tearDown
+
+    def call(self, method: str, path: str, payload: object | None = None, **headers: str):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port)
+        sent = {name.replace("_", "-"): value for name, value in headers.items()}
+        body = None
+        if payload is not None:
+            body = json.dumps(payload).encode("utf-8")
+            sent["Content-Type"] = "application/json"
+        connection.request(method, path, body=body, headers=sent)
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response.status, data, response.headers
+
+    def test_only_the_ingress_proxy_is_accepted(self) -> None:
+        with mock.patch.object(server, "INGRESS_PROXY", "172.30.32.2"):
+            for path in ("/", "/api/settings", "/api/session"):
+                self.assertEqual(self.call("GET", path)[0], 403)
+
+    def test_ingress_accepts_home_assistant_address_and_scopes_the_cookie(self) -> None:
+        self.assertEqual(self.call("GET", "/api/settings", Host="ha.ornek:8123")[0], 421)
+        prefix = "/api/hassio_ingress/abc-123_x"
+        with mock.patch.object(server, "INGRESS_PROXY", "127.0.0.1"):
+            self.assertEqual(self.call("GET", "/api/settings", Host="ha.ornek:8123")[0], 200)
+            member = {"member_id": 1}
+            status, _, headers = self.call("POST", "/api/session", member, Host="ha.ornek:8123",
+                                           Origin="http://ha.ornek:8123", X_Ingress_Path=prefix)
+            self.assertEqual(status, 200)
+            self.assertIn(f"Path={prefix}/", headers["Set-Cookie"])
+            # Ters vekil arkasında tarayıcının adresi X-Forwarded-Host ile gelir.
+            self.assertEqual(self.call("POST", "/api/session", member, Host="172.30.33.5:8099",
+                                       Origin="https://ev.ornek", X_Forwarded_Host="ev.ornek")[0], 200)
+            self.assertEqual(self.call("POST", "/api/session", member, Host="ha.ornek",
+                                       Origin="https://baska.ornek")[0], 403)
+            self.assertEqual(self.call("POST", "/api/session", member, Host="ha.ornek", Sec_Fetch_Site="cross-site")[0], 403)
+            odd = self.call("POST", "/api/session", member, X_Ingress_Path="/x; Domain=ornek")[2]["Set-Cookie"]
+            self.assertTrue(odd.endswith("Path=/"))
+
+    def test_addon_option_resets_the_admin_once(self) -> None:
+        def admin_exists() -> bool:
+            with server.database() as connection:
+                return server.access.admin_account(connection) is not None
+
+        def make_admin() -> None:
+            with server.database() as connection:
+                connection.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, 'Y', 'x')")
+
+        options = server.DATA_DIR / "options.json"
+        make_admin()
+        server.apply_addon_options()
+        self.assertTrue(admin_exists())
+        options.write_text('{"yonetici_sifirla": true}', encoding="utf-8")
+        server.apply_addon_options()
+        self.assertFalse(admin_exists())
+        make_admin()
+        server.apply_addon_options()  # ayar açık unutulsa da ikinci kez sıfırlamaz
+        self.assertTrue(admin_exists())
+        options.write_text('{"yonetici_sifirla": false}', encoding="utf-8")
+        server.apply_addon_options()
+        options.write_text('{"yonetici_sifirla": true}', encoding="utf-8")
+        server.apply_addon_options()
+        self.assertFalse(admin_exists())
+
+    def test_addon_package_matches_the_app(self) -> None:
+        addon = Path(__file__).resolve().parents[2] / "deployment" / "home-assistant-addon"
+        config = (addon / "aile_butcesi" / "config.yaml").read_text(encoding="utf-8")
+        self.assertIn(f'version: "{server.APP_VERSION}"', config)
+        sys.path.insert(0, str(addon))
+        try:
+            import paketle
+        finally:
+            sys.path.remove(str(addon))
+        names = {name for _, name in paketle.package_files()}
+        for needed in ("config.yaml", "Dockerfile", "app/src/server/server.py", "app/src/web/index.html",
+                       "app/migrations/001_transactions.sql"):
+            self.assertIn(f"aile_butcesi/{needed}", names)
+        self.assertFalse([name for name in names if name.endswith(("demo.py", "seed_demo_data.py", ".sqlite3", ".pyc"))])
+
+    def test_wrong_pin_waits_grow_longer(self) -> None:
+        store = server.access.SessionStore()
+        stored = server.access.hash_pin("1234")
+        clock = [1000.0]
+        with mock.patch.object(server.access.time, "monotonic", lambda: clock[0]):
+            def attempt(pin: str) -> int:
+                try:
+                    store.require_pin(1, pin, stored)
+                except server.access.ApiError as error:
+                    return error.status
+                return 200
+
+            for wait in (60, 300, 900, 3600, 3600):
+                for _ in range(5):
+                    self.assertEqual(attempt("0000"), 401)
+                clock[0] += wait - 1
+                self.assertEqual(attempt("1234"), 429)
+                clock[0] += 2
+            self.assertEqual(attempt("1234"), 200)
+            for _ in range(5):
+                self.assertEqual(attempt("0000"), 401)
+            clock[0] += 61
+            self.assertEqual(attempt("1234"), 200)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,10 +1,14 @@
-# Aile Bütçesi 1.11
+# Aile Bütçesi 1.12
 
 Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uygulama. Arayüz tarayıcıda `http://127.0.0.1:8765` adresinde açılır; kayıtlar bu bilgisayardaki SQLite dosyasında durur. Tüm işlemler elle girilir.
 
 ## Çalıştırma
 
 Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın (ya da `python app/src/server/server.py`) ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Port varsayılan olarak 8765'tir; `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş veritabanında ilk açılışta önce yönetici hesabı kurulur, ardından 4 adımlı kurulum gelir: aile adı, üyeler ve aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
+
+## Home Assistant'ta çalıştırma
+
+Uygulama Home Assistant OS (Raspberry Pi 5 dahil) üzerinde eklenti olarak da çalışır ve yan menüden açılır. Kurulum: [deployment/home-assistant-addon](deployment/home-assistant-addon/README.md).
 
 ## Kullanıcılar, giriş ve paylaşım
 
@@ -69,7 +73,7 @@ Tutarlar Türkçe biçimde girilir (`1.234,56`). Kredi kartı ekstre ödemesi ve
 
 ## Güvenlik
 
-Sunucu yalnız `127.0.0.1` üzerinde dinler, başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
+Bilgisayarda sunucu yalnız `127.0.0.1` üzerinde dinler (Home Assistant eklentisinde yalnız Home Assistant'ın ara sunucusunu kabul eder), başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
 
 ## Test
 
@@ -95,7 +99,7 @@ Aile Bütçesi/
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi
 └── deployment/
-    └── home-assistant-addon/     # Sonraki aşama; şimdilik kullanılmaz
+    └── home-assistant-addon/     # Home Assistant eklentisi ve paketleme betiği
 ```
 
 ## Belgeler
@@ -110,4 +114,4 @@ Aile Bütçesi/
 
 ## Sonraki aşamalar
 
-1. Kullanıcı onayıyla Home Assistant eklentisi olarak paketleme ve orada deneme.
+1. Home Assistant eklentisini gerçek Raspberry Pi üzerinde denemek.

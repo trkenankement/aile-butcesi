@@ -1,0 +1,35 @@
+# Aile Bütçesi
+
+Ailenin gelir, harcama, birikim ve yatırım kayıtları. Kayıtlar yalnız bu Home Assistant cihazında tutulur.
+
+## İlk açılış
+
+1. Eklentiyi başlatın ve **Web arayüzünü aç** düğmesine (ya da yan menüdeki "Aile Bütçesi"ne) basın.
+2. İlk açan kişi yönetici hesabını kurar. Bunu kendiniz yapın: yönetici bütün kayıtları görür ve kullanıcıları yönetir.
+3. Üyeleri ekleyin ya da herkesten giriş ekranındaki "Katılma isteği"ni göndermesini isteyin.
+
+## Bilgisayardaki kayıtları taşımak
+
+Bilgisayardaki uygulamada yönetici olarak **Aile ve Hesaplar** sayfasından **Dışa aktar (JSON)** deyin. Burada yönetici
+olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra bilgisayardaki yönetici şifrenizle girersiniz.
+
+## Yedek
+
+- Veri `/data` klasöründedir ve Home Assistant yedeklerine girer.
+- Uygulama ayrıca her gün kendi yedeğini alır; **Aile ve Hesaplar** sayfasında listelenir.
+
+## Güvenlik
+
+- Uygulamaya yalnız Home Assistant üzerinden ulaşılır; ağda ayrı bir kapı açılmaz.
+- Home Assistant'a girebilen herkes giriş ekranını görür; kayıtlar için ayrıca uygulamanın PIN'i ya da şifresi gerekir.
+- Yanlış PIN denemeleri sayılır: 5 yanlışta 1 dakika, sonra 5 dakika, 15 dakika ve 1 saat beklenir.
+- Home Assistant'ı yöneten kişi cihazdaki dosyaları okuyabilir; uygulama içi gizlilik ona karşı korumaz.
+
+## Yönetici şifresi unutulursa
+
+1. Eklentinin **Yapılandırma** sekmesinde "Yönetici hesabını sıfırla"yı açın ve eklentiyi yeniden başlatın.
+2. Uygulamaya **ilk eklenen üye** kendi PIN'iyle girsin; yeni yönetici kurulumu kendiliğinden açılır.
+   (Hiçbir üyenin PIN'i yoksa kurulum ilk açılışta gelir.)
+3. Ayarı kapatın. Kayıtlar silinmez.
+
+PIN'ini unutan üyenin PIN'ini yönetici uygulamanın içinden sıfırlar.

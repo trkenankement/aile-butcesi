@@ -1,5 +1,12 @@
 # Değişiklik geçmişi
 
+## 1.12.0 (24 Aralık 2026)
+
+Şema sürümü 22.
+
+- Home Assistant eklentisi: `deployment/home-assistant-addon` klasörü ve paketleme betiği. Uygulama Home Assistant'ın içinde, yan menüden açılır
+- PIN ve şifre denemelerinde bekleme süresi uzuyor: 5 yanlışta 1 dakika, sonra 5 dakika, 15 dakika, 1 saat
+
 ## 1.11.1 (24 Aralık 2026)
 
 Şema sürümü 22. Baştan sona gözden geçirmede bulunanlar.

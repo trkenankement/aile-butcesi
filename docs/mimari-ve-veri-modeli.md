@@ -39,6 +39,15 @@ Aile Bütçesi/
 
 `members.pin_hash` (PBKDF2-SHA512, tuzlu), `members.share_details` (`none`, `categories`, `all`), `members.share_wealth`, `member_shares` (paylaşılan kategoriler) ve `categories`, `transactions`, `recurring` üzerinde `is_family`. Kurallar `app/src/server/access.py` içindedir ve sunucuda uygulanır: veri yanıtları giriş yapana göre süzülür, paylaşılmayan kişisel harcamalar ay, üye ve kategori toplamı olarak döner, yazma istekleri sahipliğe göre denetlenir. Oturumlar bellekte tutulur (`GET`, `POST`, `DELETE /api/session`; `HttpOnly`, `SameSite=Strict` çerez), 5 yanlış PIN 60 saniye bekletir. `PUT /api/me` paylaşımı ve PIN'i, `DELETE /api/members/{id}/pin` yöneticinin sıfırlamasını yapar.
 
+## Yönetici, katılma isteği ve yetki (şema sürümü 22)
+
+- `admin_account` tek satırdır (ad, şifre özeti). Yönetici aile üyesi değildir; oturum kimliği 0'dır, bütün kayıtları görür ve değiştirir. `POST /api/admin` yalnız yönetici yokken kurar (kilitli eski kurulumda yalnız PIN'li ilk üye kurabilir), `PUT /api/admin` adı ve şifreyi değiştirir. Yönetici hesabı varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `new_pin` ile belirler.
+- `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 20 bekleyen istek), yöneticinin onayı `POST /api/join/{id}`, reddi `DELETE /api/join/{id}`. Onaylanan istek üye olur.
+- `members.can_manage`: kapalıysa üye kategorilere, senaryolara, yıl kapanışına ve ortak ya da başkasına ait tanımlara yazamaz; yalnız kendi hesap, varlık, hedef ve işlemlerini değiştirir. Yalnız yönetici değiştirir.
+- `members.kasa_expected_from`: beklenen kasa katkısının geçerli olduğu ilk ay.
+- Yönetici hesabı olmayan eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
+- Komut satırı: `--yonetici-sifirla` yönetici hesabını kaldırır, `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.
+
 ## Birikim kutuları (şema sürümü 19)
 
 `accounts.saving_category_id`, bir aile hesabının (sahipsiz, kredi kartı olmayan) hangi birikim kategorisinin parasını tuttuğunu söyler (`reserve`, `investment_allocation`, `personal_goal`). Ayrılan tutar ayrıca saklanmaz: kutunun hesaplarına dışarıdan gelen transferler eksi dışarıya gidenlerdir (`GET /api/settings` içinde `savings`). Kutunun güncel tutarı hesap bakiyeleri ve aile yatırımlarının değeridir. `POST /api/kasa/distribute` birden çok transferi birlikte kaydeder.

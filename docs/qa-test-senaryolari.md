@@ -1,5 +1,29 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 24 Aralık 2026 turu 16: yönetici, kullanıcılar ve üç yıllık örnek aile
+
+Gerçek Chromium'da, örnek aileyle. Dört kullanıcı (yönetici, iki yetkili üye, bir yetkisiz üye) 11 sayfanın her birini masaüstünde ve 390 piksellik telefonda gezdi (88 sayfa görünümü): betik hatası, bozuk metin ve yana taşma yok. Test ortamından Merkez Bankası'na bağlanılamadığı için kur alma uyarısı beklenen biçimde çıktı. Erişilebilirlik taraması bu turda yapılmadı.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| US-01 | Boş veritabanı: yönetici kurulumu, uyuşmayan şifre, kurulum sihirbazı, PIN'siz üyenin ilk girişte PIN belirlemesi | Geçti |
+| US-02 | Katılma isteği, yanlış yönetici şifresi, onay; yetkisi kapatılan üyede aile ayarı düğmeleri gizli, yalnız kendi hesabını ekleyebiliyor | Geçti |
+| US-03 | Gider ekleme, arama, düzenleme, iade, gelir, transfer, 3 taksit, kategorilere bölme, yaklaşan ödemeyi kaydetme | Geçti |
+| US-04 | Kişisel hedef ve birikim, yatırım ve ilk alım, yıllık plan oranı, senaryoyu devreye alma ve çıkarma, kapalı yıla kayıt reddi | Geçti |
+| US-05 | Paylaşımı değiştirme, PIN değiştirme, kasaya eksik katkıyı tamamlama, kalanı dağıtma, CSV indirme | Geçti |
+| US-06 | Üye başkasının paylaşmadığı kartı görmüyor; yetkisiz üyenin yazma isteğini sunucu da reddediyor (403) | Geçti |
+| US-07 | Yönetici: her şeyi görme, istek onayı, PIN sıfırlama, hesap ekleme ve silme, yedek, dışa aktarma | Geçti |
+
+İşlem akışlarında 38/38 adım geçti. Birim testleri 74/74.
+
+Turda bulunup düzeltilenler:
+
+- Hedefler sayfasında silme düğmesi betik hatası veriyordu.
+- Hesap listesi uzayınca kullanıcı değiştirme düğmesi ekranın dışında kalıyordu.
+- Yönetici başka üyenin sayfasında "benim" başlıklarını görüyordu.
+- Telefonda menü açık sayfayı göstermiyordu; yıllık plan tabloları sağa taşıyordu.
+- Örnek aile 1 Ocak'tan sonra kurulunca bazı hesaplar eksiye düşüyordu (17 farklı tarihle denendi).
+
 ## 23 Aralık 2026 turu 15: TEFAS, Yahoo Finance ve CoinGecko fiyatları
 
 Bu kaynaklara test ortamından bağlanılamadığı için gerçek yanıt biçiminde örnek dosyalar kullanıldı. Gerçek Chrome'da 23 kontrol, 0 hata; erişilebilirlik sayfada ve diyalogda temiz; mobilde taşma yok. Kod incelemesinde çıkan 8 bulgu düzeltildi. Bu turda 1.1.0'da kurulum sihirbazının "İleri" düğmesinin ilk kayıttan sonra kapalı kalması da bulundu ve düzeltildi.

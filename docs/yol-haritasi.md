@@ -34,6 +34,18 @@ Deneme sonrası yorumlardan çıkan işler; bu sırayla yapılır, sonra listede
 
 G1 ve G2 için varsayımlar: temel ihtiyaçlar (kira, mutfak, fatura) aile harcaması sayılır ve herkes görür, işlem bazında değiştirilebilir; gelirler herkese açıktır; yönetici de başkasının kişisel satırlarını görmez. PIN isteğe bağlıdır; biri belirleyince herkesten giriş istenir. Birikim, yatırım, hedef ve kartlar başkasına yalnız sahibi isterse görünür. Gizlilik uygulama içindir: bilgisayardaki veritabanı ve yedekleri açabilen her şeyi okur.
 
+## Geri bildirim turu 2 (23 Aralık 2026)
+
+| # | İş | Durum |
+|---|---|---|
+| T1 | Yönetici hesabı, giriş ekranı, katılma isteği, üye yetkileri | Hazır |
+| T2 | Ekrandaki alanların açıklamaları | Hazır |
+| T3 | Üç yıllık ayrıntılı örnek aile | Hazır |
+| T4 | Bütün sayfaların kullanıcı ve arayüz testi | Hazır |
+| T5 | Akış, yetki, sayfa ve sözlük belgesi; Home Assistant değerlendirmesi | Hazır |
+
+T1 ile "yönetici de başkasının kişisel satırlarını görmez" varsayımı değişti: ayrı yönetici hesabı her şeyi görür. Üyeler arasındaki kurallar aynıdır. Paylaşımı sadeleştirme (satır yerine kategori toplamı) değerlendirmede; uygulanmadı.
+
 ## Başlangıçtaki durum (sürüm 1.2.0)
 
 | İhtiyaç | Bugün var olan | Eksik olan |

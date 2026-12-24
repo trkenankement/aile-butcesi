@@ -3,9 +3,15 @@
 let session = { locked: false, member_id: null, members: [], family: "" };
 
 const viewerId = () => session.member_id;
+// Aileden bağımsız yönetici hesabının oturum kimliği 0'dır.
+const isAdminAccount = () => viewerId() === 0;
 const isAdmin = () => !viewerId() || Boolean(settings.is_admin);
-// Sahibi olmayan kayıt ailenindir; sahibi olanı yalnız sahibi değiştirir.
+// Aile ayarlarını (kategoriler, ortak hesaplar, senaryolar) değiştirme yetkisi.
+const canManage = () => settings.can_manage !== false;
+// Sahibi olmayan kayıt ailenindir; sahibi olanı yalnız sahibi (ve yönetici hesabı) değiştirir.
 const controlsOwner = (owner) => !viewerId() || !owner || owner === viewerId();
+// Tanımı (hesap, hedef, varlık) düzenlemek: aileye ait olan için yetki gerekir.
+const editsOwner = (owner) => (owner ? controlsOwner(owner) : canManage());
 function controlsAccount(id) {
   const account = settings.accounts.find((item) => item.id === id);
   return !account || Boolean(account.is_kasa) || controlsOwner(account.owner_member_id);
@@ -23,8 +29,8 @@ async function sessionRequest(method, path, body) {
   return result;
 }
 
-async function enterAs(memberId, pin) {
-  await sessionRequest("POST", "/api/session", { member_id: memberId, pin });
+async function enter(body) {
+  await sessionRequest("POST", "/api/session", body);
   location.reload();
 }
 
@@ -33,73 +39,143 @@ async function leaveSession() {
   location.reload();
 }
 
-function showLogin() {
-  const screen = document.getElementById("login");
-  const list = document.getElementById("login-members");
-  const form = document.getElementById("login-form");
-  const pin = document.getElementById("login-pin");
-  const error = document.getElementById("login-error");
+const PIN_RULE = /^[0-9]{4,8}$/;
+
+// Giriş ekranı: kimin kullandığı, PIN ya da şifre, ilk kurulum ve katılma isteği.
+function showLogin(mode) {
+  const el = (id) => document.getElementById(id);
+  const screen = el("login");
+  const list = el("login-members");
+  const error = el("login-error");
+  const panels = ["login-members", "login-form", "login-setpin", "login-join-form", "login-admin-form", "login-done"];
   let chosen = null;
   const fail = (problem) => {
     error.textContent = problem.message;
     error.hidden = false;
   };
+  const show = (panel, title, intro = "") => {
+    panels.forEach((id) => { el(id).hidden = id !== panel; });
+    el("login-join").hidden = !(panel === "login-members" && session.admin);
+    el("login-title").textContent = title;
+    el("login-intro").textContent = intro;
+    el("login-intro").hidden = !intro;
+    error.hidden = true;
+    el(panel).querySelector("input, button")?.focus();
+  };
+  const home = () => show("login-members", "Kim kullanıyor?",
+    session.members.length ? "" : "Henüz aile üyesi yok. Yönetici olarak girip üyeleri ekleyin.");
+  const askSecret = (title, admin) => {
+    const field = el("login-pin");
+    field.value = "";
+    field.maxLength = admin ? 64 : 8;
+    field.inputMode = admin ? "text" : "numeric";
+    el("login-secret-label").textContent = admin ? "Şifre" : "PIN";
+    el("login-forgot").textContent = admin ? "Şifreyi unuttuysanız README'deki sıfırlama komutunu kullanın."
+      : "PIN'inizi unuttuysanız yönetici sıfırlayabilir.";
+    show("login-form", title);
+  };
   const choose = (member) => {
     chosen = member;
-    error.hidden = true;
-    if (!member.has_pin) {
-      enterAs(member.id).catch(fail);
-      return;
+    if (member.has_pin) {
+      askSecret(`${member.name}, PIN'inizi girin`, false);
+    } else if (session.admin) {
+      el("login-setpin").reset();
+      show("login-setpin", `${member.name}, PIN belirleyin`, "İlk girişiniz. Bundan sonra bu PIN ile gireceksiniz.");
+    } else {
+      enter({ member_id: member.id }).catch(fail);
     }
-    list.hidden = true;
-    form.hidden = false;
-    document.getElementById("login-title").textContent = `${member.name}, PIN'inizi girin`;
-    pin.value = "";
-    pin.focus();
   };
-  document.getElementById("login-family").textContent = session.family;
-  list.replaceChildren(...session.members.map((member) => {
+  const personButton = (name, note, className, onClick) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "btn login-member";
+    button.className = `btn login-member${className}`;
     const avatar = document.createElement("span");
     avatar.className = "side-avatar";
     avatar.setAttribute("aria-hidden", "true");
-    avatar.textContent = (Array.from(member.name.trim())[0] || "·").toLocaleUpperCase("tr-TR");
-    const name = document.createElement("span");
-    name.textContent = member.name;
-    button.append(avatar, name);
-    button.addEventListener("click", () => choose(member));
+    avatar.textContent = (Array.from(name.trim())[0] || "·").toLocaleUpperCase("tr-TR");
+    const label = document.createElement("span");
+    label.textContent = name;
+    if (note) {
+      const small = document.createElement("small");
+      small.textContent = note;
+      label.append(small);
+    }
+    button.append(avatar, label);
+    button.addEventListener("click", onClick);
     return button;
-  }));
-  form.addEventListener("submit", (event) => {
+  };
+
+  el("login-family").textContent = session.family;
+  el("login-hint").textContent = session.hint || "";
+  el("login-hint").hidden = !session.hint;
+  list.replaceChildren(...session.members.map((member) => personButton(member.name, "", "", () => choose(member))));
+  if (session.admin) {
+    list.append(personButton(session.admin.name, "Yönetici hesabı, her şeyi görür", " login-admin", () => {
+      chosen = null;
+      askSecret("Yönetici girişi", true);
+    }));
+  }
+  screen.querySelectorAll(".login-back").forEach((button) => button.addEventListener("click", home));
+  el("login-join").addEventListener("click", () => {
+    el("login-join-form").reset();
+    show("login-join-form", "Yeni kullanıcı", "Yönetici onaylayınca aileye eklenirsiniz.");
+  });
+  el("login-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    enterAs(chosen.id, pin.value).catch((problem) => {
+    const secret = el("login-pin").value;
+    enter(chosen ? { member_id: chosen.id, pin: secret } : { member_id: 0, password: secret }).catch((problem) => {
       fail(problem);
-      pin.select();
+      el("login-pin").select();
     });
   });
-  document.getElementById("login-back").addEventListener("click", () => {
-    form.hidden = true;
-    list.hidden = false;
+  // İki kez yazılan PIN ya da şifre kontrol edilir.
+  const checked = (value, again, rule, message) => {
+    if (!rule(value)) throw new Error(message);
+    if (value !== again) throw new Error("İki alan aynı değil.");
+    return value;
+  };
+  const submitting = (id, action) => el(id).addEventListener("submit", async (event) => {
+    event.preventDefault();
     error.hidden = true;
-    document.getElementById("login-title").textContent = "Kim kullanıyor?";
+    try {
+      await action();
+    } catch (problem) {
+      fail(problem);
+    }
   });
+  const pinMessage = "PIN 4-8 rakam olmalıdır.";
+  submitting("login-setpin", () => enter({
+    member_id: chosen.id,
+    new_pin: checked(el("setpin-new").value, el("setpin-again").value, (v) => PIN_RULE.test(v), pinMessage)
+  }));
+  submitting("login-join-form", async () => {
+    const pin = checked(el("join-pin").value, el("join-again").value, (v) => PIN_RULE.test(v), pinMessage);
+    await sessionRequest("POST", "/api/join", { name: el("join-name").value.trim(), pin });
+    show("login-done", "İstek gönderildi");
+  });
+  submitting("login-admin-form", async () => {
+    const password = checked(el("admin-password").value, el("admin-again").value, (v) => v.length >= 6, "Şifre en az 6 karakter olmalıdır.");
+    await sessionRequest("POST", "/api/admin", { name: el("admin-name").value.trim(), password });
+    location.reload();
+  });
+
   document.querySelector(".app-shell").inert = true;
   screen.hidden = false;
-  list.querySelector("button")?.focus();
+  if (mode === "setup") {
+    show("login-admin-form", "Yönetici hesabını oluşturun",
+      "Kurulum bir kez yapılır. Yönetici aileyi, hesapları ve kullanıcıları yönetir ve bütün kayıtları görür. Sonra kendiniz için de bir aile üyesi ekleyin.");
+  } else {
+    home();
+  }
 }
 
-// Üye tanımlıysa uygulama kimin kullandığını bilmeden açılmaz.
+// Yönetici hesabı yoksa önce kurulur; varsa uygulama kimin kullandığını bilmeden açılmaz.
 async function startSession() {
   session = await sessionRequest("GET", "/api/session");
-  if (session.member_id || !session.members.length) return;
-  const only = session.members.length === 1 && !session.members[0].has_pin ? session.members[0] : null;
-  if (only) {
-    session.member_id = (await sessionRequest("POST", "/api/session", { member_id: only.id })).member_id;
-    return;
-  }
-  showLogin();
+  const signedIn = session.member_id !== null && session.member_id !== undefined;
+  if (!session.admin && session.can_create_admin) showLogin("setup");
+  else if (!signedIn && (session.admin || session.members.length)) showLogin("choose");
+  else return;
   await new Promise(() => {}); // Girişten sonra sayfa yeniden yüklenir.
 }
 
@@ -130,10 +206,12 @@ function renderSharing(member) {
   }
   byId("pin-status").textContent = member.has_pin ? "PIN'iniz var." : "PIN'iniz yok; adınıza tıklayan herkes sizin sayfanızı açabilir.";
   byId("pin-current-field").hidden = !member.has_pin;
-  byId("pin-remove").hidden = !member.has_pin;
+  byId("pin-remove").hidden = !member.has_pin || Boolean(settings.admin);
+  byId("share-admin-note").hidden = !settings.admin;
   byId("pin-save").textContent = member.has_pin ? "PIN'i değiştir" : "PIN belirle";
 
-  const others = isAdmin() && member.has_pin ? settings.members.filter((m) => m.active && m.id !== viewerId() && m.has_pin) : [];
+  // Yönetici hesabı olan kurulumda PIN, Aile ve Hesaplar sayfasından sıfırlanır.
+  const others = !settings.admin && isAdmin() && member.has_pin ? settings.members.filter((m) => m.active && m.id !== viewerId() && m.has_pin) : [];
   byId("pin-admin").replaceChildren(...others.map((other) => actionButton(`${other.name} PIN'ini unuttu, kaldır`, `${other.name} için PIN'i kaldır`, async () => {
     if (!window.confirm(`${other.name} adlı üyenin PIN'i kaldırılsın mı?`)) return;
     try {

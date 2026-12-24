@@ -182,7 +182,7 @@ async function loadSettings() {
   if (!response.ok) throw new Error("Ayarlar yüklenemedi");
   const data = await response.json();
   // Sunucu yeniden başladıysa oturum düşmüştür; giriş ekranı yeniden açılır.
-  if (viewerId() && data.viewer_id !== viewerId()) location.reload();
+  if (session.member_id !== null && session.member_id !== undefined && data.viewer_id !== session.member_id) location.reload();
   applySettings(data);
   populateFormOptions();
 }
@@ -236,13 +236,22 @@ function renderHousehold() {
   const activeAccounts = (settings.accounts || []).filter((account) => account.active).length;
   byId("household-meta").textContent = activeMembers || activeAccounts ? `${activeMembers} üye, ${activeAccounts} hesap` : "Aile bütçesi";
   const viewer = (settings.members || []).find((member) => member.id === viewerId());
-  const userName = viewer ? viewer.name : household.owner_name;
+  const userName = isAdminAccount() ? settings.admin?.name : viewer ? viewer.name : household.owner_name;
   byId("profile-name").textContent = userName || "Kurulum sahibi";
   byId("profile-avatar").textContent = initialOf(userName);
-  byId("switch-user").hidden = !viewer;
+  byId("profile-note").textContent = isAdminAccount() ? "Yönetici hesabı" : "Kayıtlar bu bilgisayarda";
+  byId("switch-user").hidden = !viewer && !isAdminAccount();
   byId("data-panel").hidden = !isAdmin();
   byId("member-note").hidden = !isAdmin();
-  byId("family-settings").hidden = !isAdmin();
+  byId("admin-panel").hidden = !isAdminAccount();
+  if (isAdminAccount() && document.activeElement?.id !== "admin-edit-name") byId("admin-edit-name").value = settings.admin?.name || "";
+  // Aile tanımlarını değiştiren düğmeler yalnız yetkisi olanda görünür.
+  ["family-settings", "category-note", "open-distribute", "scenario-new", "scenario-save", "scenario-reset", "scenario-activate"]
+    .forEach((id) => { byId(id).hidden = !canManage(); });
+  document.querySelector('.nav-link[data-page="me"] .nav-label').textContent = isAdminAccount() ? "Üye Sayfaları" : "Benim Sayfam";
+  const waiting = (settings.join_requests || []).length;
+  byId("join-alert").hidden = !waiting;
+  byId("join-alert").textContent = `${waiting} katılma isteği`;
   // Üye ve hesap tanımlandıysa kurulum sihirbazı gerekmez; düğme yalnız eksik kurulumda görünür.
   byId("setup-resume").hidden = household.setup_completed || (activeMembers > 0 && activeAccounts > 0);
   document.title = `${household.name} · Aile Bütçesi`;
@@ -1084,6 +1093,8 @@ function renderPlanStats(year) {
   byId("rate-total").textContent = `%${formatRate(rateTotal)}`;
   byId("rate-note").textContent = rateTotal < 100 ? `%${formatRate(100 - rateTotal)} dağıtılmamış` : "Oran toplamı";
   byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + income / 12 * rateFor(category, year) / 100 + carriedInFor(category, year) / 12, 0));
+  const carried = categories.reduce((sum, category) => sum + carriedInFor(category, year), 0);
+  byId("monthly-note").textContent = carried > 0 ? "Ek gelir hariç, geçen yıldan devreden dahil" : "Ek gelir hariç";
 }
 
 function renderPlan() {
@@ -1112,7 +1123,7 @@ function renderPlan() {
     addCell(row, formatMoney(annual), "align-right");
     addCell(row, formatMoney(annual / 12), "align-right");
     const actions = document.createElement("td");
-    actions.appendChild(actionButton("Düzenle", `${category.name} kategorisini düzenle`, () => openSettingsDialog("categories", category)));
+    if (canManage()) actions.appendChild(actionButton("Düzenle", `${category.name} kategorisini düzenle`, () => openSettingsDialog("categories", category)));
     row.appendChild(actions);
     body.appendChild(row);
   });
@@ -1131,7 +1142,7 @@ function renderPlan() {
     addCell(row, "—", "align-right");
     addCell(row, "—", "align-right");
     const actions = document.createElement("td");
-    actions.appendChild(actionButton("Düzenle", `${category.name} gelir türünü düzenle`, () => openSettingsDialog("categories", category)));
+    if (canManage()) actions.appendChild(actionButton("Düzenle", `${category.name} gelir türünü düzenle`, () => openSettingsDialog("categories", category)));
     row.appendChild(actions);
     body.appendChild(row);
   });
@@ -1374,7 +1385,7 @@ function renderHoldings() {
     const difference = asset.unrealized_minor;
     addCell(row, difference === null ? "—" : `${difference >= 0 ? "+" : "−"}${formatMoney(Math.abs(difference) / 100)}`, `align-right ${difference === null ? "" : difference >= 0 ? "amount-in" : "over-text"}`);
     const actions = document.createElement("td");
-    if (controlsOwner(assetOwner(asset))) actions.appendChild(actionButton("Düzenle", `${asset.name} varlığını düzenle`, () => openInvestDialog("asset", asset)));
+    if (editsOwner(assetOwner(asset))) actions.appendChild(actionButton("Düzenle", `${asset.name} varlığını düzenle`, () => openInvestDialog("asset", asset)));
     row.appendChild(actions);
     body.appendChild(row);
   });
@@ -1403,6 +1414,10 @@ function renderInvestWaiting() {
     : "Aile Kasası'nda yatırım birikimine bir hesap bağlayın";
 }
 
+// Liste yıllar içinde uzar; başta yalnız son kayıtlar gösterilir.
+const TRADE_PAGE = 12;
+let showAllTrades = false;
+
 function renderTrades() {
   const body = byId("trade-rows");
   body.replaceChildren();
@@ -1412,7 +1427,9 @@ function renderTrades() {
     addCell(row, "Henüz yatırım işlemi yok.", "muted-cell").colSpan = 6;
     body.appendChild(row);
   }
-  trades.forEach((trade) => {
+  byId("trades-footer").hidden = trades.length <= TRADE_PAGE;
+  byId("trades-more").textContent = showAllTrades ? `Yalnız son ${TRADE_PAGE} kaydı göster` : `Tümünü göster (${trades.length} kayıt)`;
+  (showAllTrades ? trades : trades.slice(0, TRADE_PAGE)).forEach((trade) => {
     const asset = (settings.assets || []).find((item) => item.id === trade.asset_id);
     if (!asset) return;
     const row = document.createElement("tr");
@@ -1422,7 +1439,7 @@ function renderTrades() {
     addCell(row, trade.quantity_micro ? `${formatQuantity(trade.quantity_micro)} × ${formatNative(trade.price_minor, asset.currency)}` : formatNative(trade.amount_minor, asset.currency), "align-right");
     addCell(row, formatMoneySigned(trade.cash_try_minor / 100), `align-right ${trade.cash_try_minor >= 0 ? "amount-in" : "amount-out"}`);
     const actions = document.createElement("td");
-    if (controlsOwner(assetOwner(asset))) actions.appendChild(actionButton("Sil", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını sil`, () => deleteTrade(trade, asset)));
+    if (editsOwner(assetOwner(asset))) actions.appendChild(actionButton("Sil", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını sil`, () => deleteTrade(trade, asset)));
     row.appendChild(actions);
     body.appendChild(row);
   });
@@ -1469,11 +1486,11 @@ function openInvestDialog(mode, row) {
     section.hidden = !show;
     section.querySelectorAll("input, select").forEach((field) => { field.disabled = !show; });
   });
-  const assets = (settings.assets || []).filter((asset) => asset.active && (mode === "price" || controlsOwner(assetOwner(asset))));
+  const assets = (settings.assets || []).filter((asset) => asset.active && (mode === "price" || editsOwner(assetOwner(asset))));
   byId("invest-delete").hidden = true;
   if (mode === "asset") {
     byId("invest-title").textContent = row ? "Varlığı düzenle" : "Varlık ekle";
-    fillSelect(byId("asset-owner"), settings.members.filter((m) => m.active && controlsOwner(m.id)), (m) => m.name, "Aile (ortak)");
+    fillSelect(byId("asset-owner"), settings.members.filter((m) => m.active && controlsOwner(m.id)), (m) => m.name, canManage() ? "Aile (ortak)" : "");
     fillSelect(byId("asset-account"), settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && controlsAccount(a.id)), (a) => a.name, "Hesaba bağlı değil");
     const asset = row ? (settings.assets || []).find((item) => item.id === investEditing.id) : null;
     byId("asset-name").value = asset ? asset.name : "";
@@ -1670,7 +1687,10 @@ function renderMembers() {
     heading.appendChild(makeElement("span", `member-avatar${index % 2 ? " alt" : ""}`, member.name.slice(0, 1).toLocaleUpperCase("tr-TR")));
     const identity = document.createElement("div");
     identity.appendChild(makeElement("strong", "", member.name));
-    identity.appendChild(makeElement("small", "", member.active ? "Aile üyesi" : "Pasif üye"));
+    const notes = [member.active ? "Aile üyesi" : "Pasif üye"];
+    if (member.active && settings.admin && !member.has_pin) notes.push("PIN'ini ilk girişte belirler");
+    if (member.active && !member.can_manage) notes.push("aile ayarlarını değiştiremez");
+    identity.appendChild(makeElement("small", "", notes.join(", ")));
     heading.appendChild(identity);
     const income = makeElement("div", "member-income");
     income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
@@ -1683,10 +1703,13 @@ function renderMembers() {
     if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
     owned.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
     const actions = makeElement("div", "card-actions");
+    if (isAdminAccount() && member.active && member.has_pin) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
     if (isAdmin() || member.id === viewerId()) actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
     card.append(heading, income, accounts, actions);
     list.appendChild(card);
   });
+
+  renderJoinRequests();
 
   const body = byId("account-rows");
   body.replaceChildren();
@@ -1711,7 +1734,7 @@ function renderMembers() {
     const balance = balanceText(account);
     addCell(row, balance.text, `align-right ${balance.className}`);
     const actions = document.createElement("td");
-    if (controlsOwner(account.owner_member_id)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    if (editsOwner(account.owner_member_id)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     row.appendChild(actions);
     body.appendChild(row);
   };
@@ -1988,7 +2011,7 @@ function renderScenario() {
   const select = byId("scenario-select");
   select.replaceChildren(...scenarioRows().map((row) => new Option(row.active_since ? `${row.name} (devrede)` : row.name, String(row.id))));
   select.hidden = !scenario;
-  byId("scenario-settings").hidden = !scenario;
+  byId("scenario-settings").hidden = !scenario || !canManage();
   byId("scenario-panel").hidden = !scenario;
   byId("scenario-empty").hidden = Boolean(scenario);
   if (!scenario) return;
@@ -2017,6 +2040,7 @@ function renderScenario() {
     decision.setAttribute("aria-label", `${category.name} kararı`);
     [["keep", "Korunur"], ["cut", "Kısılır"], ["stop", "Durdurulur"]].forEach(([value, text]) => decision.add(new Option(text, value)));
     decision.value = cutLabel(cut);
+    decision.disabled = !canManage();
     const percent = document.createElement("input");
     percent.type = "number";
     percent.min = "1";
@@ -2504,12 +2528,17 @@ const kasaOut = (entry) => entry.spent_minor + entry.card_paid_minor + entry.mov
 const kasaMonth = (month) => (settings.kasa || []).find((entry) => entry.month === month)
   || { month, contributions: {}, withdrawals: {}, spent_minor: 0, card_paid_minor: 0, moved_minor: 0, categories: {}, balance_minor: null, saved: {}, from_savings_minor: 0 };
 
+// Beklenen katkı, girildiği aydan öncesini yargılamaz.
+const expectedKasa = (member, month) => (member && (!member.kasa_expected_from || month >= member.kasa_expected_from)
+  ? member.kasa_expected_minor || 0 : 0);
+
 function kasaStatus(member, given, month) {
-  if (!member || !member.kasa_expected_minor) return null;
+  const expected = expectedKasa(member, month);
+  if (!expected) return null;
   const current = (settings.today || currentDateValue()).slice(0, 7);
-  if (given >= member.kasa_expected_minor) return makeElement("span", "status-tag ok-tag", "Tam");
+  if (given >= expected) return makeElement("span", "status-tag ok-tag", "Tam");
   if (month > current) return null;
-  const missing = formatMoney((member.kasa_expected_minor - given) / 100);
+  const missing = formatMoney((expected - given) / 100);
   return month < current ? makeElement("span", "status-tag", `${missing} eksik`) : makeElement("span", "status-tag muted-tag", `${missing} bekleniyor`);
 }
 
@@ -2520,7 +2549,7 @@ function addContribution(member, given) {
   const target = accounts.find((a) => a.is_kasa && a.kind === "ortak") || accounts.find((a) => a.is_kasa);
   const own = accounts.filter((a) => !a.is_kasa && a.owner_member_id === member.id && a.kind !== "kredi_karti");
   const source = own.find((a) => a.kind === "banka") || own[0];
-  const missing = (member.kasa_expected_minor || 0) - given;
+  const missing = expectedKasa(member, selectedMonth) - given;
   openDialog({ type: "transfer", memberId: member.id, accountId: source && source.id, targetAccountId: target && target.id,
     amount: missing > 0 ? missing / 100 : 0, title: "Kasaya katkı", date: selectedMonth === today.slice(0, 7) ? today : `${selectedMonth}-01` });
 }
@@ -2538,9 +2567,9 @@ function renderKasaMembers(ids, entry, yearEntries) {
     const tag = kasaStatus(member, given, entry.month);
     if (tag) name.appendChild(tag);
     const notes = [];
-    if (member && member.kasa_expected_minor) notes.push(`Beklenen ${formatMoney(member.kasa_expected_minor / 100)}`);
+    if (expectedKasa(member, entry.month)) notes.push(`Beklenen ${formatMoney(expectedKasa(member, entry.month) / 100)}`);
     notes.push(`${entry.month.slice(0, 4)} toplamı ${formatMoney(yearEntries.reduce((sum, e) => sum + (e.contributions[id] || 0), 0) / 100)}`);
-    if (taken) notes.push(`bu ay ${formatMoney(taken / 100)} geri aldı`);
+    if (taken) notes.push(`bu ay kasadan ${formatMoney(taken / 100)} aldı`);
     const pocket = (entry.family_paid || {})[id] || 0;
     if (pocket) notes.push(`cebinden aile harcaması ${formatMoney(pocket / 100)}`);
     who.append(name, makeElement("small", "card-muted", notes.join(", ")));
@@ -2584,7 +2613,7 @@ function renderKasaOutflows(entry) {
   const box = byId("kasa-outflows");
   const rows = topCategories(Object.entries(entry.categories).sort((a, b) => b[1] - a[1]));
   if (entry.card_paid_minor) rows.push(["Kart ödemeleri", entry.card_paid_minor]);
-  if (sumValues(entry.withdrawals)) rows.push(["Üyelere geri dönen", sumValues(entry.withdrawals)]);
+  if (sumValues(entry.withdrawals)) rows.push(["Üyelere verilen", sumValues(entry.withdrawals)]);
   Object.entries(entry.saved || {}).forEach(([id, minor]) => {
     const category = categories.find((c) => String(c.id) === id);
     rows.push([`${category ? category.name : "Diğer"} birikimine`, minor]);
@@ -2608,7 +2637,7 @@ function renderKasa() {
   byId("kasa-balance").textContent = tracked.length ? formatMoneySigned(tracked.reduce((sum, a) => sum + a.balance_minor, 0) / 100) : "—";
   byId("kasa-balance-note").textContent = !tracked.length ? "Kasa hesaplarında bakiye izlenmiyor"
     : tracked.length === accounts.length ? `${accounts.length} hesapta, bugün itibarıyla` : `Bakiyesi izlenen ${tracked.length} hesapta`;
-  const expected = settings.members.filter((m) => m.active).reduce((sum, m) => sum + (m.kasa_expected_minor || 0), 0);
+  const expected = settings.members.filter((m) => m.active).reduce((sum, m) => sum + expectedKasa(m, month), 0);
   byId("kasa-in-label").textContent = `${monthWord(month)} ayında yatırılan`;
   byId("kasa-in").textContent = formatMoney(sumValues(entry.contributions) / 100);
   byId("kasa-in-note").textContent = (expected ? `Beklenen ${formatMoney(expected / 100)}` : "Katkılar serbest")
@@ -2638,7 +2667,7 @@ function renderKasa() {
     name.append(makeElement("strong", "", account.name), makeElement("small", "card-muted", `${ACCOUNT_KIND_LABELS[account.kind]}${account.active ? "" : ", pasif"}`));
     const balance = balanceText(account);
     item.append(name, makeElement("span", `kasa-amount ${balance.className}`, balance.text));
-    if (controlsOwner(account.owner_member_id)) item.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    if (editsOwner(account.owner_member_id)) item.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     list.appendChild(item);
   });
 }
@@ -2937,11 +2966,10 @@ function goalItem(goal) {
   const foot = makeElement("div", "goal-foot");
   foot.appendChild(makeElement("span", "card-muted", `%${Math.floor(share)}. ${goalNote(goal)}`));
   const actions = makeElement("div", "card-actions");
-  const mine = controlsOwner(goal.member_id);
-  actions.hidden = !mine;
+  actions.hidden = !controlsOwner(goal.member_id);
   if (goal.active && goal.account_id) actions.appendChild(actionButton("Para aktar", `${goal.name} hedefine para aktar`, () => transferToGoal(goal), "btn btn-sm"));
-  else if (goal.active) actions.appendChild(actionButton("Birikim ekle", `${goal.name} hedefine birikim ekle`, () => openGoalEntry(goal), "btn btn-sm"));
-  actions.appendChild(actionButton("Düzenle", `${goal.name} hedefini düzenle`, () => openSettingsDialog("goals", goal)));
+  else if (goal.active && editsOwner(goal.member_id)) actions.appendChild(actionButton("Birikim ekle", `${goal.name} hedefine birikim ekle`, () => openGoalEntry(goal), "btn btn-sm"));
+  if (editsOwner(goal.member_id)) actions.appendChild(actionButton("Düzenle", `${goal.name} hedefini düzenle`, () => openSettingsDialog("goals", goal)));
   foot.appendChild(actions);
   item.append(head, track, foot, makeElement("small", "goal-source card-muted", goalSource(goal)));
 
@@ -2957,7 +2985,7 @@ function goalItem(goal) {
       row.append(makeElement("span", "card-muted", formatDate(entry.entry_date)),
         makeElement("span", "", entry.note || (entry.amount_minor > 0 ? "Ayrıldı" : "Geri alındı")),
         makeElement("strong", entry.amount_minor > 0 ? "amount-in" : "", `${entry.amount_minor > 0 ? "+" : "−"}${formatMoney(Math.abs(entry.amount_minor) / 100)}`));
-      if (mine) row.appendChild(actionButton("Sil", `${formatDate(entry.entry_date)} kaydını sil`, () => deleteGoalEntry(entry, goal), "text-action danger"));
+      if (editsOwner(goal.member_id)) row.appendChild(actionButton("Sil", `${formatDate(entry.entry_date)} kaydını sil`, () => deleteGoalEntry(entry, goal), "text-action danger"));
       list.appendChild(row);
     });
     history.appendChild(list);
@@ -3147,9 +3175,9 @@ function renderMe() {
   renderSharing(member);
   if (!member) return;
 
-  const mine = !viewerId() || member.id === viewerId();
-  // Birikim, yatırım, hedef ve kartlar sahibi paylaşmadıkça gösterilmez.
-  const open = mine || member.share_wealth;
+  const mine = session.member_id === null || member.id === viewerId();
+  // Birikim, yatırım, hedef ve kartlar sahibi paylaşmadıkça gösterilmez; yönetici hesabı hepsini görür.
+  const open = mine || isAdminAccount() || member.share_wealth;
   document.querySelectorAll("#page-me .me-private").forEach((card) => { card.hidden = !open; });
   byId("me-closed").hidden = open;
   byId("me-closed").textContent = open ? "" : `${member.name} birikim, yatırım, hedef ve kartlarını paylaşmıyor.`;
@@ -3157,8 +3185,8 @@ function renderMe() {
   byId("me-goals-title").textContent = mine ? "Hedeflerim" : "Hedefleri";
   byId("me-spending-title").textContent = mine ? "Nereye harcadım" : "Nereye harcadı";
   byId("me-cards-title").textContent = mine ? "Kartlarım" : "Kartları";
-  byId("me-add-goal").hidden = !mine;
-  byId("me-cards-link").hidden = !mine;
+  byId("me-add-goal").hidden = !mine && !isAdminAccount();
+  byId("me-cards-link").hidden = !mine && !isAdminAccount();
 
   const month = selectedMonth;
   const monthly = transactionsForSelectedMonth();
@@ -3190,7 +3218,7 @@ function renderMe() {
   byId("me-kasa").textContent = formatMoney(given + family);
   const parts = [`Kasaya ${formatMoney(given)}`];
   if (family) parts.push(`cebinden aile harcaması ${formatMoney(family)}`);
-  if (member.kasa_expected_minor) parts.push(`kasada beklenen ${formatMoney(member.kasa_expected_minor / 100)}`);
+  if (expectedKasa(member, month)) parts.push(`kasada beklenen ${formatMoney(expectedKasa(member, month) / 100)}`);
   byId("me-kasa-note").textContent = parts.join(", ");
   const left = Math.round((income - sum(expenses) - family - given + taken) * 100) / 100;
   byId("me-left").textContent = formatMoneySigned(left);
@@ -3640,6 +3668,7 @@ const installmentCount = () => (byId("installment-field").hidden ? 1 : Number(by
 let familyTouched = false;
 function syncFamily() {
   const type = byId("transaction-type").value;
+  byId("transaction-type-help").textContent = TRANSACTION_TYPE_HELP[type] || "";
   byId("family-field").hidden = !(type === "expense" || type === "refund") || splitActive;
   const account = settings.accounts.find((a) => a.id === Number(byId("transaction-account").value));
   const box = byId("transaction-family");
@@ -3803,6 +3832,8 @@ function openSettingsDialog(kind, row, defaults = {}) {
   remove.hidden = !row || !row.active || (kind === "members" && !isAdmin());
   remove.textContent = row && row.used ? "Pasifleştir" : "Sil";
   if (kind === "members") {
+    byId("settings-manage-field").hidden = !isAdmin();
+    byId("settings-can-manage").checked = row ? Boolean(row.can_manage) : true;
     byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
     byId("settings-income-from").value = row ? (settings.today || currentDateValue()).slice(0, 7) : "";
     byId("settings-income-from-field").hidden = !row;
@@ -3812,11 +3843,13 @@ function openSettingsDialog(kind, row, defaults = {}) {
   }
   if (kind === "accounts") {
     const owner = byId("settings-owner");
-    owner.replaceChildren(new Option("Ortak (kişiye ait değil)", ""));
-    settings.members.filter((m) => m.active || (row && m.id === row.owner_member_id)).forEach((m) => owner.add(new Option(m.name, String(m.id))));
+    owner.replaceChildren();
+    if (canManage()) owner.add(new Option("Ortak (kişiye ait değil)", ""));
+    settings.members.filter((m) => (m.active && (canManage() || m.id === viewerId())) || (row && m.id === row.owner_member_id))
+      .forEach((m) => owner.add(new Option(m.name, String(m.id))));
     byId("settings-kind").value = row ? row.kind : defaults.kind || "banka";
     byId("settings-is-kasa").checked = row ? Boolean(row.is_kasa) : byId("settings-kind").value === "ortak";
-    owner.value = row && row.owner_member_id ? String(row.owner_member_id) : "";
+    owner.value = row && row.owner_member_id ? String(row.owner_member_id) : canManage() ? "" : String(viewerId());
     const saving = byId("settings-saving");
     saving.replaceChildren(new Option("Yok", ""), ...savingCategories().map((c) => new Option(c.name, String(c.id))));
     saving.value = String((row ? row.saving_category_id : defaults.saving) || "");
@@ -3839,9 +3872,10 @@ function openSettingsDialog(kind, row, defaults = {}) {
   }
   if (kind === "goals") {
     const member = byId("settings-goal-member");
-    member.replaceChildren(new Option("Aile (ortak hedef)", ""));
+    member.replaceChildren();
+    if (canManage() || (row && !row.member_id)) member.add(new Option("Aile (ortak hedef)", ""));
     settings.members.filter((m) => (m.active && controlsOwner(m.id)) || (row && m.id === row.member_id)).forEach((m) => member.add(new Option(m.name, String(m.id))));
-    member.value = row ? String(row.member_id || "") : String(defaults.member || "");
+    member.value = row ? String(row.member_id || "") : String(defaults.member || (canManage() ? "" : viewerId()));
     const account = byId("settings-goal-account");
     account.replaceChildren(new Option("Ben elle gireceğim", ""));
     settings.accounts.filter((a) => (a.active && a.track_balance && a.kind !== "kredi_karti" && controlsAccount(a.id)) || (row && a.id === row.account_id)).forEach((a) => {
@@ -3887,14 +3921,49 @@ function formatSigned(value) {
   return new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }
 
+// Formlardaki seçimin altında ne anlama geldiğini yazan açıklamalar.
+const ACCOUNT_KIND_HELP = {
+  banka: "Maaşın yattığı, faturaların ödendiği banka hesabı.",
+  ortak: "Birden çok kişinin kullandığı hesap. Yeni ortak hesap aile kasası sayılır.",
+  kredi_karti: "Harcamalar kart borcunda birikir. Ekstreyi ödediğinizde bankadan karta \"Hesap transferi\" girin.",
+  nakit: "Cüzdandaki ya da evdeki nakit.",
+  birikim: "Vadeli ya da para biriktirilen hesap. Buraya aktarmak harcama sayılmaz.",
+  yatirim: "Aracı kurum hesabı. Fon, hisse ve altın alışları bu hesaptan düşülür."
+};
+const OWNER_HELP = {
+  shared: " Sahibi \"Ortak\" olan hesap ailenindir.",
+  member: " Sahibi olan hesabı yalnız o kişi (ve yönetici) değiştirir; onun sayfasında görünür."
+};
+const BEHAVIOR_HELP = {
+  expense: "Gelirin bir oranı bu kaleme aylık bütçe olur; girdiğiniz harcamalar bu bütçeden düşer.",
+  donation: "Harcama gibi bütçeden düşer; bağış ve zekât ayrı görünür.",
+  reserve: "Acil durum ve sağlık için kenara ayrılan pay. Harcama sayılmaz.",
+  investment_allocation: "Yatırıma ayrılan pay. Harcama sayılmaz.",
+  personal_goal: "Hedefler için ayrılan pay. Harcama sayılmaz.",
+  income: "Gelir girerken seçilen tür (maaş, kira geliri). Oranı yoktur."
+};
+const TRANSACTION_TYPE_HELP = {
+  expense: "Seçtiğiniz hesaptan ya da karttan çıkan para.",
+  income: "Hesaba giren para: maaş, kira, ek iş.",
+  transfer: "Paranın hesaplar arasında yer değiştirmesi: kart borcu ödemek, birikime ya da kasaya aktarmak. Harcama sayılmaz.",
+  refund: "Daha önceki bir harcamadan geri gelen para; o kategorinin harcamasını azaltır."
+};
+
+function describeAccountKind() {
+  byId("settings-kind-help").textContent = ACCOUNT_KIND_HELP[byId("settings-kind").value]
+    + OWNER_HELP[byId("settings-owner").value ? "member" : "shared"];
+}
+
 function toggleBalanceFields() {
   byId("settings-balance-fields").hidden = !byId("settings-track").checked;
+  byId("settings-opening-help").hidden = !byId("settings-track").checked;
 }
 
 function togglePaymentDay() {
   byId("settings-card-fields").hidden = byId("settings-kind").value !== "kredi_karti";
-  byId("settings-kasa-field").hidden = ["kredi_karti", "yatirim"].includes(byId("settings-kind").value);
-  byId("settings-saving-field").hidden = byId("settings-kind").value === "kredi_karti" || Boolean(byId("settings-owner").value);
+  byId("settings-kasa-field").hidden = !canManage() || ["kredi_karti", "yatirim"].includes(byId("settings-kind").value);
+  byId("settings-saving-field").hidden = !canManage() || byId("settings-kind").value === "kredi_karti" || Boolean(byId("settings-owner").value);
+  describeAccountKind();
 }
 
 function toggleRate() {
@@ -3903,7 +3972,62 @@ function toggleRate() {
   byId("settings-rate-note").hidden = income;
   if (income) byId("settings-rate").value = "0";
   byId("settings-family-field").hidden = !["expense", "donation"].includes(byId("settings-behavior").value);
+  byId("settings-behavior-help").textContent = BEHAVIOR_HELP[byId("settings-behavior").value] || "";
 }
+
+// ---- Yönetici: katılma istekleri, PIN sıfırlama, yönetici şifresi ----
+async function adminStep(action, done) {
+  try {
+    await action();
+    await refreshAfterSettingsChange();
+    showToast(done);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+function resetPin(member) {
+  if (!window.confirm(`${member.name} adlı üyenin PIN'i sıfırlansın mı? Üye ilk girişinde yeni PIN belirler.`)) return;
+  adminStep(() => sessionRequest("DELETE", `/api/members/${member.id}/pin`), `${member.name} adlı üyenin PIN'i sıfırlandı.`);
+}
+
+function renderJoinRequests() {
+  const requests = settings.join_requests || [];
+  byId("join-card").hidden = !requests.length;
+  byId("join-rows").replaceChildren(...requests.map((request) => {
+    const item = document.createElement("li");
+    const who = document.createElement("div");
+    who.appendChild(makeElement("strong", "", request.name));
+    who.appendChild(makeElement("small", "card-muted", ` ${formatDate(request.created_at.slice(0, 10))} tarihinde istek gönderdi`));
+    const actions = makeElement("div", "card-actions");
+    actions.appendChild(actionButton("Onayla", `${request.name} isteğini onayla`,
+      () => adminStep(() => sessionRequest("POST", `/api/join/${request.id}`), `${request.name} aileye eklendi. Gelirini ve hesaplarını girin.`), "btn btn-sm btn-primary"));
+    actions.appendChild(actionButton("Reddet", `${request.name} isteğini reddet`,
+      () => adminStep(() => sessionRequest("DELETE", `/api/join/${request.id}`), "İstek reddedildi."), "btn btn-sm"));
+    item.append(who, actions);
+    return item;
+  }));
+}
+
+byId("trades-more").addEventListener("click", () => {
+  showAllTrades = !showAllTrades;
+  renderTrades();
+});
+byId("join-alert").addEventListener("click", () => showPage("members"));
+byId("admin-logout").addEventListener("click", () => leaveSession());
+byId("admin-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const password = byId("admin-edit-new").value;
+  if (password && password.length < 6) {
+    showToast("Yeni şifre en az 6 karakter olmalıdır.");
+    return;
+  }
+  adminStep(async () => {
+    await sessionRequest("PUT", "/api/admin", { name: byId("admin-edit-name").value.trim(), current_password: byId("admin-edit-current").value, password });
+    byId("admin-edit-current").value = "";
+    byId("admin-edit-new").value = "";
+  }, "Yönetici hesabı kaydedildi.");
+});
 
 async function refreshAfterSettingsChange() {
   await loadSettings();
@@ -3951,6 +4075,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
       return;
     }
     body.kasa_expected_minor = expected ? Math.round(expected * 100) : null;
+    if (!byId("settings-manage-field").hidden) body.can_manage = byId("settings-can-manage").checked;
   }
   if (kind === "accounts") {
     body.kind = byId("settings-kind").value;
@@ -4114,6 +4239,8 @@ function showPage(name) {
     }
   });
   document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${name}`));
+  // Telefonda menüde görünmeyen bir sayfadayken "Diğer" seçili durur.
+  byId("nav-more").classList.toggle("active", !document.querySelector(`.nav-link[data-page="${name}"]`)?.hasAttribute("data-primary"));
   byId("month-nav").hidden = !byId(`page-${name}`).hasAttribute("data-months");
   closeMoreMenu();
   if (name === "reports") loadReport();
@@ -4309,7 +4436,7 @@ function renderIncomeCheck() {
     if (extra) parts.push(`ek gelir ${formatMoney(extra)}`);
     info.appendChild(makeElement("small", "", parts.join(", ")));
     let tag;
-    if (!expected && !regular) tag = ["Tanımsız", "status-tag muted-tag"];
+    if (!expected && !regular) tag = ["Gelir yok", "status-tag muted-tag"];
     else if (!regular) tag = selectedMonth > today ? ["Bekleniyor", "status-tag muted-tag"] : ["Girilmedi", "status-tag"];
     else if (Math.abs(regular - expected) < 0.005) tag = ["Tam", "status-tag ok-tag"];
     else tag = [regular > expected ? `${formatMoney(regular - expected)} fazla` : `${formatMoney(expected - regular)} eksik`, regular > expected ? "status-tag ok-tag" : "status-tag"];
@@ -4389,7 +4516,7 @@ function renderYearClose(summary) {
     body.appendChild(tr);
   }
   const button = byId("year-close-button");
-  button.hidden = (!summary.closed && today < summary.closable_from) || (summary.closed && summary.next_year_closed);
+  button.hidden = !canManage() || (!summary.closed && today < summary.closable_from) || (summary.closed && summary.next_year_closed);
   button.textContent = summary.closed ? `${year} yılını yeniden aç` : `${year} yılını kapat`;
   button.className = summary.closed ? "btn" : "btn btn-primary";
   button.onclick = () => toggleYearClose(summary);

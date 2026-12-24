@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 
@@ -703,7 +704,7 @@ class TransactionApiTests(unittest.TestCase):
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
-                      "goals", "goal_entries", "member_shares", "year_rates"):
+                      "goals", "goal_entries", "member_shares", "year_rates", "admin_account"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
@@ -714,7 +715,7 @@ class TransactionApiTests(unittest.TestCase):
         for row in data["tables"]["accounts"]:
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
-            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("share_details"), row.pop("share_wealth")
+            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("share_details"), row.pop("share_wealth"), row.pop("can_manage"), row.pop("kasa_expected_from")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
@@ -1462,16 +1463,26 @@ class TransactionApiTests(unittest.TestCase):
             seed_demo_data.seed_family_demo()
         server.DATABASE_PATH = server.DATA_DIR / "aile.sqlite3"
         count = seed_demo_data.seed_family_demo()
-        self.assertGreater(count, 150)
+        self.assertGreater(count, 1500)
 
-        settings = self.json_request("GET", "/api/settings")[1]
+        # Örnek ailede yönetici hesabı vardır; giriş yapmadan kayıt okunmaz.
+        self.assertEqual(self.request("GET", "/api/settings")[0], 401)
+        status, _, cookie = AdminAccountTests.call(self, "POST", "/api/session",
+                                                   {"member_id": 0, "password": seed_demo_data.DEMO_ADMIN_PASSWORD})
+        self.assertEqual(status, 200)
+        read = lambda path: AdminAccountTests.call(self, "GET", path, cookie=cookie)[1]
+        settings = read("/api/settings")
         self.assertTrue(settings["household"]["setup_completed"])
-        self.assertEqual([member["name"] for member in settings["members"]], ["Elif", "Mert"])
+        self.assertEqual([member["name"] for member in settings["members"]], ["Elif", "Mert", "Deniz"])
+        self.assertEqual([request["name"] for request in settings["join_requests"]], ["Nermin"])
+        # Geçmiş yıllar kapalı, içinde bulunulan yıl açıktır.
+        year = date.today().year
+        self.assertEqual([read(f"/api/years/{y}/close")["closed"] for y in (year - 2, year - 1, year)], [True, True, False])
         balances = {account["name"]: account["balance_minor"] for account in settings["accounts"]}
         for account in settings["accounts"]:
             if account["kind"] != "kredi_karti":
                 self.assertGreater(balances[account["name"]], 0, account["name"])
-        rows = json.loads(self.request("GET", "/api/transactions")[1])
+        rows = read("/api/transactions")
         today = date.today().isoformat()
         self.assertEqual(len(rows), count)
         # İleri tarihli kayıtlar yalnız henüz günü gelmemiş taksitlerdir.
@@ -1480,6 +1491,24 @@ class TransactionApiTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             seed_demo_data.seed_family_demo()
+
+    def test_family_demo_stays_positive_when_built_after_new_year(self) -> None:
+        for index, day in enumerate((date(2027, 1, 5), date(2027, 6, 15))):
+            class Frozen(date):
+                @classmethod
+                def today(cls, frozen=day):
+                    return frozen
+
+            server.DATABASE_PATH = server.DATA_DIR / f"ileri-{index}.sqlite3"
+            with mock.patch.object(server, "date", Frozen), mock.patch.object(seed_demo_data, "date", Frozen):
+                seed_demo_data.seed_family_demo()
+                with server.database() as connection:
+                    accounts = [dict(row) for row in connection.execute("SELECT * FROM accounts WHERE kind != 'kredi_karti'")]
+                    for offset in range(-34, 1):
+                        month_end = min(seed_demo_data.month_start(day, offset + 1) - timedelta(days=1), day)
+                        for account in accounts:
+                            balance = server.account_balance(connection, account, month_end.isoformat())
+                            self.assertGreaterEqual(balance, 0, f"{day} kurulumu: {account['name']} {month_end}")
 
 
 class SavingsBoxTests(unittest.TestCase):
@@ -1559,6 +1588,74 @@ class SavingsBoxTests(unittest.TestCase):
         # Kategori artık birikim değilse bağ kalkar.
         self.assertEqual(self.json_request("PUT", f"/api/categories/{health}", {"behavior": "expense"})[0], 200)
         self.assertIsNone(link())
+
+
+class AdminAccountTests(unittest.TestCase):
+    """Aileden bağımsız yönetici hesabı, katılma isteği, ilk girişte PIN ve üye yetkisi."""
+    tearDown = TransactionApiTests.tearDown
+
+    def setUp(self) -> None:
+        PrivacyTests.setUp(self)
+        status, body, self.admin = self.call("POST", "/api/admin", {"name": "Yönetici", "password": "gizli123"})
+        self.assertEqual(status, 201, body)
+
+    def test_admin_sees_everything_and_is_not_a_member(self) -> None:
+        member = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
+        self.assertEqual(self.add(member, title="Kuaför", amount_minor=50_000, category_id=self.personal, member_id=1, account_id=2)[0], 201)
+        settings = self.call("GET", "/api/settings", cookie=self.admin)[1]
+        self.assertEqual((settings["viewer_id"], settings["is_admin"], settings["admin"]), (0, True, {"name": "Yönetici"}))
+        self.assertNotIn("Yönetici", [m["name"] for m in settings["members"]])
+        self.assertEqual([t["title"] for t in self.call("GET", "/api/transactions", cookie=self.admin)[1]], ["Kuaför"])
+        other = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
+        self.assertNotIn("Kuaför", [t["title"] for t in self.call("GET", "/api/transactions", cookie=other)[1]])
+        # Yönetici hesabı varken en küçük kimlikli üye yönetici sayılmaz.
+        self.assertEqual(self.call("GET", "/api/export", cookie=member)[0], 403)
+        self.assertEqual(self.call("GET", "/api/export", cookie=self.admin)[0], 200)
+
+    def test_login_is_required_and_admin_is_created_once(self) -> None:
+        self.assertEqual(self.call("GET", "/api/settings")[0], 401)
+        self.assertEqual(self.call("POST", "/api/admin", {"password": "baska123"})[0], 403)
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": 0, "password": "yanlis1"})[0], 401)
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": 0, "password": "gizli123"})[0], 200)
+        # PIN'i olmayan üye ilk girişte PIN belirler; sonra PIN'i sorulur.
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": 2})[0], 409)
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": 2, "new_pin": "12"})[0], 400)
+        mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": 2, "new_pin": "9999"})[0], 401)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": None, "current_pin": "2222"}, mert)[0], 400)
+
+    def test_join_request_needs_admin_approval(self) -> None:
+        self.assertEqual(self.call("POST", "/api/join", {"name": "Kenan", "pin": "3333"})[0], 201)
+        self.assertEqual(self.call("POST", "/api/join", {"name": "KENAN", "pin": "3333"})[0], 409)
+        self.assertEqual(self.call("POST", "/api/join", {"name": "Elif", "pin": "3333"})[0], 409)
+        self.assertNotIn("Kenan", [m["name"] for m in self.call("GET", "/api/session")[1]["members"]])
+        request = self.call("GET", "/api/settings", cookie=self.admin)[1]["join_requests"][0]
+        member = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
+        self.assertEqual(self.call("GET", "/api/settings", cookie=member)[1]["join_requests"], [])
+        self.assertEqual(self.call("POST", f"/api/join/{request['id']}", cookie=member)[0], 403)
+        status, body = self.call("POST", f"/api/join/{request['id']}", cookie=self.admin)[:2]
+        self.assertEqual(status, 201, body)
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": body["id"], "pin": "3333"})[0], 200)
+
+    def test_member_without_manage_permission_keeps_family_settings_closed(self) -> None:
+        self.assertEqual(self.call("PUT", "/api/members/2", {"can_manage": False}, self.admin)[0], 200)
+        mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
+        category = {"name": "Deneme", "group_name": "İstekler", "behavior": "expense", "rate_bp": 0}
+        self.assertEqual(self.call("POST", "/api/categories", category, mert)[0], 403)
+        self.assertEqual(self.call("POST", "/api/accounts", {"name": "Ortak 2", "kind": "ortak"}, mert)[0], 403)
+        self.assertEqual(self.call("POST", "/api/accounts", {"name": "Mert cüzdan", "kind": "nakit", "owner_member_id": 2}, mert)[0], 201)
+        self.assertEqual(self.call("POST", "/api/goals", {"name": "Aile tatili", "target_minor": 100_000}, mert)[0], 403)
+        self.assertEqual(self.call("POST", "/api/goals", {"name": "Bisiklet", "member_id": 2, "target_minor": 100_000}, mert)[0], 201)
+        self.assertEqual(self.call("PUT", "/api/household", {"name": "Başka"}, mert)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"can_manage": True}, mert)[0], 403)
+        # Günlük kayıt her üyeye açıktır: aile kasasından harcama.
+        self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=2, account_id=3)[0], 201)
+
+    def test_admin_survives_restore_of_backup_without_it(self) -> None:
+        data = self.call("GET", "/api/export", cookie=self.admin)[1]
+        data["tables"]["admin_account"] = []
+        self.assertEqual(self.call("POST", "/api/restore", data, self.admin)[0], 200)
+        self.assertEqual(self.call("POST", "/api/session", {"member_id": 0, "password": "gizli123"})[0], 200)
 
 
 class PrivacyTests(unittest.TestCase):
@@ -1711,6 +1808,11 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(family, {"Pazar": 1, "Hediye": 1, "Kasadan": 1})
         month = self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]["kasa"][-1]
         self.assertEqual(month["family_paid"], {"1": 40_000})
+
+
+AdminAccountTests.call = PrivacyTests.call
+AdminAccountTests.login = PrivacyTests.login
+AdminAccountTests.add = PrivacyTests.add
 
 
 if __name__ == "__main__":

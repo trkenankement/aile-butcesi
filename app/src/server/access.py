@@ -1,11 +1,15 @@
-"""Giriş (isteğe bağlı PIN) ve görünürlük kuralları. HTTP'den bağımsızdır; server.py kullanır.
+"""Giriş, yetki ve görünürlük kuralları. HTTP'den bağımsızdır; server.py kullanır.
 
-Kimin ne gördüğü:
+Hesaplar:
+- Yönetici hesabı aileden bağımsızdır (üye listesinde yoktur), şifreyle girer ve bütün kayıtları görür.
+- Her üye kendi adı ve PIN'iyle girer. `can_manage` olan üye aile ayarlarını da değiştirebilir.
+- Yönetici hesabı kurulmamış eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
+
+Üyelerin ne gördüğü:
 - Aile harcaması, gelirler, aile kasasından geçen her şey ve birikim kutularına transferler herkese açıktır.
 - Kişisel harcamanın satırını yalnız sahibi görür; kategori toplamı herkese açıktır.
   Sahibi isterse bütün satırlarını ya da seçtiği kategorileri açar.
 - Kişisel hesap, kart, yatırım ve hedefler, sahibi paylaşmadıkça görünmez.
-Yöneticinin (en küçük kimlikli etkin üye) başkasının kayıtlarında ek bir görme hakkı yoktur.
 Veritabanı dosyasına erişebilen biri her şeyi okuyabilir; bu kurallar uygulama ekranı içindir."""
 from __future__ import annotations
 
@@ -17,12 +21,16 @@ import sqlite3
 import threading
 import time
 
+# Yönetici hesabının oturum kimliği; üye kimlikleri 1'den başlar.
+ADMIN_ID = 0
 PIN_PATTERN = re.compile(r"[0-9]{4,8}")
+PASSWORD_MIN, PASSWORD_MAX = 6, 64
 PIN_ITERATIONS = 210_000
 MAX_PIN_FAILURES = 5
 LOCKOUT_SECONDS = 60
 DENIED = "Bu kayıt başka bir üyeye ait; yalnız sahibi değiştirebilir"
 ADMIN_NEEDS_PIN = "Bunun için yönetici olarak önce kendi PIN'inizi belirleyin (Benim Sayfam)"
+NOT_ALLOWED = "Aile ayarlarını değiştirme yetkiniz yok; yöneticiden isteyin"
 
 
 class ApiError(Exception):
@@ -31,20 +39,30 @@ class ApiError(Exception):
         self.status = status
 
 
-def hash_pin(pin: object) -> str:
-    if not isinstance(pin, str) or not PIN_PATTERN.fullmatch(pin):
-        raise ApiError(400, "PIN 4-8 rakam olmalıdır")
+def _hash(secret: str) -> str:
     salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha512", pin.encode("ascii"), salt, PIN_ITERATIONS)
+    digest = hashlib.pbkdf2_hmac("sha512", secret.encode("utf-8"), salt, PIN_ITERATIONS)
     return f"pbkdf2-sha512${PIN_ITERATIONS}${salt.hex()}${digest.hex()}"
 
 
-def pin_matches(pin: object, stored: str) -> bool:
+def hash_pin(pin: object) -> str:
     if not isinstance(pin, str) or not PIN_PATTERN.fullmatch(pin):
+        raise ApiError(400, "PIN 4-8 rakam olmalıdır")
+    return _hash(pin)
+
+
+def hash_password(password: object) -> str:
+    if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        raise ApiError(400, f"Şifre {PASSWORD_MIN}-{PASSWORD_MAX} karakter olmalıdır")
+    return _hash(password)
+
+
+def secret_matches(secret: object, stored: str) -> bool:
+    if not isinstance(secret, str) or not 1 <= len(secret) <= PASSWORD_MAX:
         return False
     try:
         _, iterations, salt, digest = stored.split("$")
-        actual = hashlib.pbkdf2_hmac("sha512", pin.encode("ascii"), bytes.fromhex(salt), int(iterations))
+        actual = hashlib.pbkdf2_hmac("sha512", secret.encode("utf-8"), bytes.fromhex(salt), int(iterations))
         return hmac.compare_digest(actual.hex(), digest)
     except ValueError:
         return False
@@ -82,32 +100,38 @@ class SessionStore:
             self._tokens.clear()
             self._failures.clear()
 
-    def require_pin(self, member_id: int, pin: object, stored: str) -> None:
-        """Yanlış PIN denemeleri sayılır; üst üste 5 yanlıştan sonra bir dakika beklenir."""
+    def require_pin(self, member_id: int, pin: object, stored: str, wrong: str = "PIN yanlış") -> None:
+        """Yanlış PIN ya da şifre denemeleri sayılır; üst üste 5 yanlıştan sonra bir dakika beklenir."""
         with self._lock:
             count, until = self._failures.get(member_id, (0, 0.0))
             if count >= MAX_PIN_FAILURES and time.monotonic() < until:
                 raise ApiError(429, "Çok fazla yanlış deneme. Bir dakika sonra yeniden deneyin.")
-        if pin_matches(pin, stored):
+        if secret_matches(pin, stored):
             with self._lock:
                 self._failures.pop(member_id, None)
             return
         with self._lock:
             count = count + 1 if count < MAX_PIN_FAILURES else 1
             self._failures[member_id] = (count, time.monotonic() + LOCKOUT_SECONDS)
-        raise ApiError(401, "PIN yanlış")
+        raise ApiError(401, wrong)
 
 
 SESSIONS = SessionStore()
 
 
-def admin_id(connection: sqlite3.Connection) -> int | None:
+def admin_account(connection: sqlite3.Connection) -> sqlite3.Row | None:
+    return connection.execute("SELECT name, password_hash FROM admin_account WHERE id = 1").fetchone()
+
+
+def first_member_id(connection: sqlite3.Connection) -> int | None:
+    """Yönetici hesabı olmayan kurulumda yönetici sayılan üye; dağıtım kayıtlarının varsayılan üyesi."""
     return connection.execute("SELECT MIN(id) FROM members WHERE active = 1").fetchone()[0]
 
 
 def is_locked(connection: sqlite3.Connection) -> bool:
-    """Bir üye PIN belirlediyse oturum açmadan veriye erişilemez."""
-    return connection.execute("SELECT 1 FROM members WHERE active = 1 AND pin_hash IS NOT NULL LIMIT 1").fetchone() is not None
+    """Yönetici hesabı varsa ya da bir üye PIN belirlediyse oturum açmadan veriye erişilemez."""
+    return admin_account(connection) is not None or connection.execute(
+        "SELECT 1 FROM members WHERE active = 1 AND pin_hash IS NOT NULL LIMIT 1").fetchone() is not None
 
 
 def has_pin(connection: sqlite3.Connection, member_id: int) -> bool:
@@ -119,7 +143,11 @@ class Viewer:
 
     def __init__(self, connection: sqlite3.Connection, member_id: int) -> None:
         self.id = member_id
-        self.is_admin = member_id == admin_id(connection)
+        # Yönetici hesabı bütün kayıtları görür ve değiştirir.
+        self.sees_all = member_id == ADMIN_ID
+        self.is_admin = self.sees_all or (admin_account(connection) is None and member_id == first_member_id(connection))
+        allowed = connection.execute("SELECT can_manage FROM members WHERE id = ?", (member_id,)).fetchone()
+        self.can_manage = self.is_admin or bool(allowed and allowed["can_manage"])
         shared: dict[int, set[int]] = {}
         for row in connection.execute("SELECT member_id, category_id FROM member_shares"):
             shared.setdefault(row["member_id"], set()).add(row["category_id"])
@@ -132,7 +160,7 @@ class Viewer:
                        for row in connection.execute("SELECT id, owner_member_id, account_id FROM assets")}
 
     def owns(self, owner: object) -> bool:
-        return owner is None or owner == self.id
+        return self.sees_all or owner is None or owner == self.id
 
     def shares_wealth(self, owner: int | None) -> bool:
         return self.owns(owner) or self.shares.get(owner, ("none", False, set()))[1]
@@ -151,6 +179,8 @@ class Viewer:
 
     def sees_movement(self, row) -> bool:
         """İşlem ya da tekrar kuralının satır ayrıntısı görülebilir mi."""
+        if self.sees_all:
+            return True
         source_owner, source_kasa = self.accounts.get(row["account_id"], (None, False))
         target_owner, target_kasa = self.accounts.get(row["target_account_id"], (None, False))
         if self.id in (row["member_id"], source_owner, target_owner):
@@ -169,9 +199,11 @@ class Viewer:
 def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: str, resource: str,
                 current: sqlite3.Row | None, payload: object) -> None:
     """Başkasına ait kayıt ya da hesap üzerinde değişiklik engellenir."""
-    if viewer is None:
+    if viewer is None or viewer.sees_all:
         return
     data = payload if isinstance(payload, dict) else {}
+    if not viewer.can_manage:
+        check_family_settings(connection, viewer, method, resource, current, data)
 
     def deny() -> None:
         raise ApiError(403, DENIED)
@@ -233,6 +265,45 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
     elif resource == "members":
         if not viewer.is_admin and not (method == "PUT" and current is not None and current["id"] == viewer.id):
             raise ApiError(403, "Üye eklemek ve başka bir üyeyi değiştirmek yalnız yöneticiye açıktır")
+        if not viewer.is_admin and "can_manage" in data:
+            raise ApiError(403, "Yetkileri yalnız yönetici değiştirebilir")
+
+
+def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method: str, resource: str,
+                          current: sqlite3.Row | None, data: dict) -> None:
+    """Yetkisi olmayan üye yalnız kendi kayıtlarını değiştirir; aileye ait tanımlara dokunamaz."""
+    def require_own(*owners: object) -> None:
+        if any(owner != viewer.id for owner in owners):
+            raise ApiError(403, NOT_ALLOWED)
+
+    if resource in ("categories", "scenarios"):
+        raise ApiError(403, NOT_ALLOWED)
+    if resource == "accounts":
+        if current is not None:
+            require_own(current["owner_member_id"])
+        if method != "DELETE":
+            require_own(data.get("owner_member_id", current["owner_member_id"] if current is not None else None))
+            if data.get("is_kasa") is True or data.get("saving_category_id") is not None:
+                raise ApiError(403, NOT_ALLOWED)
+    if resource == "assets":
+        if current is not None:
+            require_own(viewer.assets.get(current["id"]))
+        if method == "POST":
+            require_own(data.get("owner_member_id") or viewer.accounts.get(data.get("account_id"), (None, False))[0])
+    if resource == "trades":
+        for asset_id in (current["asset_id"] if current is not None else None, data.get("asset_id")):
+            if asset_id is not None:
+                require_own(viewer.assets.get(asset_id))
+    if resource == "goals":
+        if current is not None:
+            require_own(current["member_id"])
+        if method != "DELETE":
+            require_own(data.get("member_id", current["member_id"] if current is not None else None))
+    if resource == "goal_entries":
+        for goal_id in (current["goal_id"] if current is not None else None, data.get("goal_id")):
+            row = connection.execute("SELECT member_id FROM goals WHERE id = ?", (goal_id,)).fetchone()
+            if row is not None:
+                require_own(row["member_id"])
 
 
 def filter_settings(viewer: Viewer, result: dict) -> None:

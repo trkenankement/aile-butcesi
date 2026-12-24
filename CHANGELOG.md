@@ -1,5 +1,21 @@
 # Değişiklik geçmişi
 
+## 1.11.0 (24 Aralık 2026)
+
+Şema sürümü 22.
+
+- Aileden bağımsız yönetici hesabı: ilk açılışta kurulur, şifreyle girer, paylaşım seçiminden bağımsız bütün kayıtları görür
+- Giriş ekranı: herkes adı ve PIN'iyle girer; PIN'i olmayan üye ilk girişte belirler
+- Katılma isteği: giriş ekranından gönderilir, yönetici onaylar ya da reddeder
+- Üye yetkisi: "Aile ayarlarını değiştirebilir" kapatılırsa üye yalnız kendi kayıtlarını değiştirir
+- Yönetici üyelerin PIN'ini sıfırlar; şifresi unutulursa `server.py --yonetici-sifirla`
+- Ekrandaki alanlara açıklama: bakiyeyi izle, kasa, birikim kutusu, işlem türü, kategori davranışı ve diğerleri
+- Beklenen kasa katkısı, girildiği aydan itibaren geçerli; önceki aylar "eksik" sayılmaz
+- Örnek aile baştan yazıldı: üç yıllık kayıt, gelir ve fiyat artışları, kapatılmış iki yıl, yatırımlar, hedefler, senaryolar, hazır kullanıcılar
+- Telefonda menüdeki "Diğer" açık sayfayı gösterir; yıllık plan tabloları ekrana sığar
+- Yatırım işlemleri listesi son 12 kaydı gösterir, gerisi "Tümünü göster" ile açılır
+- Düzeltme: hedefi silme düğmesi olan sayfalarda oluşan betik hatası, uzun hesap listesinde kullanıcı değiştirme düğmesinin ekran dışına taşması, başka üyenin sayfasındaki "benim" başlıkları
+
 ## 1.10.0 (23 Aralık 2026)
 
 Şema sürümü 21.

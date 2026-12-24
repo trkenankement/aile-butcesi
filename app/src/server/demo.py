@@ -1,4 +1,5 @@
 """Uydurma bir aileyle deneme. Ayrı bir veri klasörü kullanır, gerçek kayıtlara dokunmaz.
+Giriş şifreleri ilk kurulumda yazılır ve giriş ekranında görünür.
 
     python app/src/server/demo.py            örnek aileyi ilk seferde kurar, sunucuyu açar
     python app/src/server/demo.py --yenile   deneme verisini silip bugüne göre yeniden kurar
@@ -17,8 +18,16 @@ DEMO_DIR = Path(__file__).resolve().parents[3] / "local-data" / "deneme"
 os.environ["AILE_BUTCESI_DATA_DIR"] = str(DEMO_DIR)
 os.environ.setdefault("AILE_BUTCESI_PORT", "8766")
 
+import access  # noqa: E402
 import seed_demo_data  # noqa: E402  (server ayarlarını yukarıdaki ortamdan okur)
 import server  # noqa: E402
+
+
+def has_demo_login() -> bool:
+    """Klasördeki veri, şifreleri bilinen örnek aile mi?"""
+    with server.database() as connection:
+        account = access.admin_account(connection)
+    return account is not None and access.secret_matches(seed_demo_data.DEMO_ADMIN_PASSWORD, account["password_hash"])
 
 
 def main() -> None:
@@ -33,6 +42,11 @@ def main() -> None:
         print("Deneme klasöründe kayıt var; olduğu gibi açılıyor. Baştan kurmak için --yenile ekleyin.")
     else:
         print(f"Örnek aile kuruldu: {count} uydurma işlem.")
+    if has_demo_login():
+        os.environ["AILE_BUTCESI_DEMO_HINT"] = seed_demo_data.DEMO_HINT
+        print(seed_demo_data.DEMO_HINT)
+    else:
+        print("Bu klasördeki veri eski bir deneme. Üç yıllık yeni örnek aile için --yenile ekleyin.")
     if "--ac" in sys.argv[1:]:
         # Sunucu dinlemeye başlayana kadar kısa bir pay bırakılır.
         threading.Timer(1.5, webbrowser.open, [f"http://{server.HOST}:{server.PORT}"]).start()

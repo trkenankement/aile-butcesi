@@ -1,20 +1,27 @@
-# Aile Bütçesi 1.10
+# Aile Bütçesi 1.11
 
 Aile bütçesini bilgisayarda, internete ve bankaya bağlanmadan tutan yerel uygulama. Arayüz tarayıcıda `http://127.0.0.1:8765` adresinde açılır; kayıtlar bu bilgisayardaki SQLite dosyasında durur. Tüm işlemler elle girilir.
 
 ## Çalıştırma
 
-Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın (ya da `python app/src/server/server.py`) ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Port varsayılan olarak 8765'tir; `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş veritabanında ilk açılışta 4 adımlı kurulum gelir: aile adı, üyeler ve aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
+Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın (ya da `python app/src/server/server.py`) ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Port varsayılan olarak 8765'tir; `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş veritabanında ilk açılışta önce yönetici hesabı kurulur, ardından 4 adımlı kurulum gelir: aile adı, üyeler ve aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
 
-## Giriş, PIN ve paylaşım
+## Kullanıcılar, giriş ve paylaşım
 
-Birden çok üye varsa uygulama açılışta kimin kullandığını sorar. PIN isteğe bağlıdır ve "Benim Sayfam > Paylaşım ve güvenlik" bölümünden belirlenir; biri PIN belirlediğinde uygulama herkesten giriş ister. PIN'siz bir adı seçen herkes o sayfayı açabilir. Banka ya da kart PIN'inizi kullanmayın.
+İki tür hesap vardır:
+
+- **Yönetici:** kurulumu yapan kişinin ayrı hesabıdır, aile üyesi değildir ve 6-64 karakterli şifreyle girer. Paylaşım seçiminden bağımsız bütün kayıtları görür ve değiştirir; katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yetkileri ayarlar, yedek alır, dışa aktarır ve geri yükler.
+- **Aile üyesi:** kendi adı ve 4-8 rakamlı PIN'iyle girer. PIN'i olmayan üye ilk girişte belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
+
+Üyenin "Aile ayarlarını değiştirebilir" yetkisi kapatılırsa (örneğin çocuk) yalnız kendi kayıtlarını değiştirir: kategorilere, bütçe oranlarına, ortak hesaplara, yıl kapanışına ve senaryolara dokunamaz.
+
+Üyeler arasında:
 
 - Aile harcamaları, gelirler ve aile kasası herkese açıktır.
 - Kişisel harcamaların kategori toplamı herkese görünür; satırları yalnız sahibi paylaşırsa görünür.
 - Birikim, yatırım, hedef ve kartlar yalnız sahibi paylaşırsa başkalarına görünür.
-- İlk üye yöneticidir: üye PIN'lerini sıfırlar, dışa aktarır ve geri yükler. Yönetici başkasının paylaşmadığı satırları uygulamada göremez. PIN kullanılıyorsa bu yetkiler için yöneticinin de PIN'i olmalıdır.
-- Yönetici PIN'ini unutursa sunucunun çalıştığı bilgisayarda: `python app/src/server/server.py --pin-sifirla "Ad"`.
+
+Yönetici şifresi unutulursa sunucunun çalıştığı bilgisayarda `python app/src/server/server.py --yonetici-sifirla` (kayıtlar silinmez, açılışta yönetici yeniden kurulur), üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
 
 Bu gizlilik uygulama içindir: bilgisayardaki veritabanı, yedek ve dışa aktarılan dosyaları açabilen kişi her şeyi okuyabilir.
 
@@ -30,7 +37,16 @@ Gerçek kayıtlarınıza dokunmadan denemek için proje kökünde:
 python app/src/server/demo.py
 ```
 
-`http://127.0.0.1:8766` adresinde ortak ev hesabı, iki kredi kartı, taksitli alışverişler, birikim hesapları ve hedefleri, tekrar eden ödemeler ve yatırımları olan örnek bir aile açılır. Tarihler bugüne göre üretilir; adlar, tutarlar ve fiyatlar uydurmadır. Kayıtlar `local-data/deneme/` klasöründe durur. Baştan kurmak için sunucuyu durdurup `--yenile` ekleyin.
+`http://127.0.0.1:8766` adresinde üç yıllık kaydı olan örnek bir aile açılır: iki çalışan ve bir çocuk, maaş ve ortak hesaplar, iki kredi kartı, taksitli alışverişler, tatil ve sigorta gibi mevsimlik harcamalar, kapatılmış iki yıl, birikim hedefleri, tekrar eden ödemeler, yatırımlar, senaryolar ve bekleyen bir katılma isteği. Tarihler bugüne göre üretilir; adlar, tutarlar ve fiyatlar uydurmadır.
+
+| Kullanıcı | Giriş | Yetki |
+|---|---|---|
+| Yönetici | şifre `aile1234` | her şeyi görür ve yönetir |
+| Elif | PIN `1111` | aile ayarlarını değiştirebilir |
+| Mert | PIN `2222` | aile ayarlarını değiştirebilir |
+| Deniz | PIN `3333` | yalnız kendi kayıtları |
+
+Kayıtlar `local-data/deneme/` klasöründe durur. Baştan kurmak, ya da eski bir deneme klasörünü yeni örnek aileyle değiştirmek için sunucuyu durdurup `--yenile` ekleyin (denemede girdikleriniz silinir).
 
 Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyasına çift tıklayın; tarayıcı kendiliğinden açılır.
 
@@ -45,7 +61,7 @@ Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyası
 - **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
 - **Yıllık Plan:** yıl seçip gelirin kategorilere yüzdelerle dağıtılması (oranlar yıla özel, önceki yıllar değişmez); beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
-- **Aile ve Hesaplar:** üyeler ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
+- **Aile ve Hesaplar:** katılma istekleri, üyeler, yetkileri ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yönetici hesabı, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
 - **Senaryolar:** ailenin ya da tek bir üyenin geliri düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği. Devreye alınan senaryoda bu ayın harcaması sınırla karşılaştırılır.
 
@@ -74,7 +90,7 @@ Aile Bütçesi/
 ├── app/
 │   ├── src/server/               # server.py (HTTP + SQLite), access.py (giriş ve görünürlük), demo.py
 │   ├── src/web/                  # index.html, app.js, session.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-021 şema dosyaları
+│   ├── migrations/               # 001-022 şema dosyaları
 │   └── tests/                    # birim ve API testleri
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi

@@ -17,13 +17,38 @@
     <div class="login-box">
       <p class="card-muted" id="login-family"></p>
       <h1 id="login-title">Kim kullanıyor?</h1>
+      <p class="card-muted login-intro" id="login-intro" hidden></p>
       <div class="login-members" id="login-members"></div>
+      <button type="button" class="btn btn-link login-join" id="login-join" hidden>Yeni kullanıcı oluştur</button>
       <form id="login-form" hidden>
-        <label>PIN<input class="form-control" id="login-pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" required></label>
-        <div class="login-actions"><button type="button" class="btn" id="login-back">Geri</button><button type="submit" class="btn btn-primary">Giriş yap</button></div>
-        <p class="card-muted">PIN'inizi unuttuysanız ailenin yöneticisi Benim Sayfam'dan kaldırabilir.</p>
+        <label><span id="login-secret-label">PIN</span><input class="form-control" id="login-pin" type="password" autocomplete="current-password" required></label>
+        <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">Giriş yap</button></div>
+        <p class="card-muted" id="login-forgot"></p>
       </form>
+      <form id="login-setpin" hidden>
+        <label>Yeni PIN (4-8 rakam)<input class="form-control" id="setpin-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
+        <label>PIN tekrar<input class="form-control" id="setpin-again" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
+        <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">PIN'i kaydet ve gir</button></div>
+      </form>
+      <form id="login-join-form" hidden>
+        <label>Adınız<input class="form-control" id="join-name" maxlength="40" autocomplete="off" required></label>
+        <label>PIN (4-8 rakam)<input class="form-control" id="join-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
+        <label>PIN tekrar<input class="form-control" id="join-again" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
+        <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">İstek gönder</button></div>
+      </form>
+      <form id="login-admin-form" hidden>
+        <label>Yönetici adı<input class="form-control" id="admin-name" maxlength="40" value="Yönetici" required></label>
+        <label>Şifre (en az 6 karakter)<input class="form-control" id="admin-password" type="password" autocomplete="new-password" maxlength="64" required></label>
+        <label>Şifre tekrar<input class="form-control" id="admin-again" type="password" autocomplete="new-password" maxlength="64" required></label>
+        <div class="login-actions"><span></span><button type="submit" class="btn btn-primary">Yönetici hesabını oluştur</button></div>
+        <p class="card-muted">Bu şifreyi bir yere not edin. Banka şifrenizi kullanmayın.</p>
+      </form>
+      <div id="login-done" hidden>
+        <p>İsteğiniz yöneticiye gönderildi. Onaylanınca giriş ekranında adınız görünür; PIN'inizle girersiniz.</p>
+        <button type="button" class="btn login-back">Giriş ekranına dön</button>
+      </div>
       <p class="notice danger" id="login-error" hidden role="alert"></p>
+      <p class="notice" id="login-hint" hidden></p>
     </div>
   </div>
 
@@ -50,7 +75,7 @@
       <div class="side-accounts" id="side-accounts"></div>
       <div class="side-foot">
         <span class="side-avatar round" id="profile-avatar" aria-hidden="true">·</span>
-        <span class="side-family"><strong id="profile-name">Kurulum sahibi</strong><small>Kayıtlar bu bilgisayarda</small></span>
+        <span class="side-family"><strong id="profile-name">Kurulum sahibi</strong><small id="profile-note">Kayıtlar bu bilgisayarda</small></span>
         <button type="button" class="side-switch" id="switch-user" hidden>Değiştir</button>
       </div>
     </aside>
@@ -59,6 +84,7 @@
       <header class="topbar">
         <h1 id="page-title">Genel Bakış</h1>
         <div class="top-actions">
+          <button type="button" class="btn btn-warning btn-sm" id="join-alert" hidden></button>
           <button type="button" class="btn btn-warning btn-sm" id="setup-resume" hidden>Kurulumu tamamla</button>
           <div class="month-nav" id="month-nav">
             <button type="button" class="btn btn-icon" id="month-prev" aria-label="Önceki ay"><span data-icon="chevron-left"></span></button>
@@ -275,6 +301,7 @@
                 </fieldset>
                 <label class="checkbox-label"><input type="checkbox" id="share-wealth"> Birikim, yatırım, hedef ve kartlarımı da görsün</label>
                 <p class="card-muted">Aile harcamaları, gelirler ve aile kasası herkese açıktır.</p>
+                <p class="card-muted" id="share-admin-note" hidden>Yönetici hesabı, paylaşım seçiminizden bağımsız olarak bütün kayıtları görür.</p>
                 <button type="submit" class="btn btn-primary btn-sm">Paylaşımı kaydet</button>
               </form>
               <form id="pin-form">
@@ -312,7 +339,7 @@
         <div class="card stat-strip three">
           <div class="stat"><div class="stat-label">Beklenen yıllık gelir</div><div class="stat-value" id="annual-income">—</div><div class="stat-note">Kaynak: <span id="plan-source"></span></div></div>
           <div class="stat"><div class="stat-label">Dağıtılan oran</div><div class="stat-value" id="rate-total">—</div><div class="stat-note" id="rate-note">Oran toplamı</div></div>
-          <div class="stat"><div class="stat-label">Aylık ayrılan</div><div class="stat-value" id="monthly-allocation">—</div><div class="stat-note">Ek gelir hariç</div></div>
+          <div class="stat"><div class="stat-label">Aylık ayrılan</div><div class="stat-value" id="monthly-allocation">—</div><div class="stat-note" id="monthly-note">Ek gelir hariç</div></div>
         </div>
         <section class="card">
           <div class="card-header"><h2 class="card-title">Kategori hedefleri</h2><span class="card-meta">Yıllık hedef 12 aya eşit bölünür. Bir yılda değiştirilen oran o yıldan itibaren geçerlidir.</span></div>
@@ -353,6 +380,7 @@
         <section class="card">
           <div class="card-header"><h2 class="card-title">Yatırım işlemleri</h2><span class="card-meta">Hesaba bağlı varlığın işlemi o hesabın bakiyesine yansır</span></div>
           <div class="table-wrap"><table class="table table-vcenter trades-table"><thead><tr><th scope="col">Tarih</th><th scope="col">Varlık</th><th scope="col">İşlem</th><th scope="col" class="align-right">Adet × fiyat</th><th scope="col" class="align-right">TL etkisi</th><th scope="col"><span class="visually-hidden">Sil</span></th></tr></thead><tbody id="trade-rows"></tbody></table></div>
+          <div class="card-footer" id="trades-footer" hidden><button type="button" class="btn btn-link btn-sm" id="trades-more"></button></div>
         </section>
       </section>
 
@@ -361,10 +389,27 @@
           <p class="toolbar-note">Kullanılmış üye ve hesap silinmez, pasifleştirilir.</p>
           <div class="toolbar-actions"><button type="button" class="btn" id="family-settings">Aile ayarları</button><button type="button" class="btn" id="account-note"><span data-icon="plus" class="icon-start"></span>Hesap ekle</button><button type="button" class="btn" id="member-note"><span data-icon="plus" class="icon-start"></span>Üye ekle</button></div>
         </div>
+        <section class="card" id="join-card" hidden>
+          <div class="card-header"><h2 class="card-title">Katılma istekleri</h2></div>
+          <ul class="value-list" id="join-rows"></ul>
+        </section>
         <div class="member-grid" id="member-list"></div>
         <section class="card">
           <div class="card-header"><h2 class="card-title">Hesaplar ve kartlar</h2></div>
           <div class="table-wrap"><table class="table table-vcenter account-table"><thead><tr><th scope="col">Hesap</th><th scope="col">Tür</th><th scope="col">Sahibi</th><th scope="col">Kart ödeme günü</th><th scope="col" class="align-right">Bakiye</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="account-rows"></tbody></table></div>
+          <p class="card-footer card-muted">"Kasa": ailenin ortak parası, hareketleri Aile Kasası sayfasında görünür. "İzlenmiyor": hesapta "Bakiyeyi izle" kapalı, yalnız ödeme yolu olarak kullanılıyor.</p>
+        </section>
+        <section class="card" id="admin-panel" hidden>
+          <div class="card-header"><h2 class="card-title">Yönetici hesabı</h2><button type="button" class="btn btn-link btn-sm" id="admin-logout">Çıkış yap</button></div>
+          <div class="card-body">
+            <p class="card-muted">Yönetici bir aile üyesi değildir. Kullanıcıları yönetir ve paylaşım seçiminden bağımsız olarak bütün kayıtları görür.</p>
+            <form id="admin-form" class="form-row admin-form">
+              <label>Yönetici adı<input class="form-control" id="admin-edit-name" maxlength="40" required></label>
+              <label>Şimdiki şifre<input class="form-control" id="admin-edit-current" type="password" autocomplete="current-password" maxlength="64" required></label>
+              <label>Yeni şifre (boşsa değişmez)<input class="form-control" id="admin-edit-new" type="password" autocomplete="new-password" maxlength="64"></label>
+              <button type="submit" class="btn btn-sm">Kaydet</button>
+            </form>
+          </div>
         </section>
         <section class="card" id="data-panel">
           <div class="card-header"><h2 class="card-title">Veri ve yedek</h2></div>
@@ -435,6 +480,7 @@
       <div class="dialog-heading"><h2 id="dialog-title">İşlem ekle</h2><button type="button" class="btn-close" id="close-dialog" aria-label="Kapat"></button></div>
       <div class="dialog-body">
         <label>İşlem türü<select name="type" id="transaction-type"><option value="expense">Gider</option><option value="income">Gelir / ek gelir</option><option value="transfer">Hesap transferi</option><option value="refund">İade (harcamadan geri gelen)</option></select></label>
+        <p class="field-help" id="transaction-type-help" aria-live="polite"></p>
         <div class="form-row"><label>Tutar (TL)<input id="transaction-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 1.234,56" pattern="[0-9.,\s]+" required></label><label>Tarih<input id="transaction-date" name="date" type="date" required></label></div>
         <label id="refund-of-field" hidden>İadesi yapılan harcama (isteğe bağlı)<select id="transaction-refund-of"></select></label>
         <label id="category-field"><span id="category-label-text">Kategori</span><select name="category" id="transaction-category"></select></label>
@@ -493,15 +539,19 @@
         <label>Ad<input id="settings-name" name="name" maxlength="40" required></label>
         <div data-kind="members">
           <label>Düzenli aylık gelir (TL)<input id="settings-income" name="income" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 47.500,00"></label>
+          <p class="field-help">Maaş gibi her ay beklenen tutar. Geliri henüz girilmemiş aylarda bütçe bununla hesaplanır. Para hesaba gelince ayrıca "İşlem ekle" ile gelir olarak girin.</p>
           <label id="settings-income-from-field">Bu gelir hangi aydan geçerli<input id="settings-income-from" name="income_from" type="month" min="2000-01" max="2100-12"></label>
           <div class="income-history" id="settings-income-history" hidden></div>
           <label>Aile kasasına aylık beklenen katkı (TL)<input id="settings-kasa-expected" name="kasa_expected" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılırsa serbest"></label>
+          <p class="field-help">Aile Kasası sayfasında katkı bu tutarla karşılaştırılır ("Tam" ya da "eksik"). Para kendiliğinden aktarılmaz.</p>
+          <label class="checkbox-label" id="settings-manage-field"><input type="checkbox" id="settings-can-manage"> Aile ayarlarını değiştirebilir (kategoriler, bütçe oranları, ortak hesaplar, senaryolar)</label>
         </div>
         <div data-kind="accounts">
           <div class="form-row">
             <label>Tür<select id="settings-kind" name="kind"><option value="banka">Banka hesabı</option><option value="ortak">Ortak hesap</option><option value="kredi_karti">Kredi kartı</option><option value="nakit">Nakit</option><option value="birikim">Birikim / vadeli</option><option value="yatirim">Yatırım hesabı</option></select></label>
             <label>Sahibi<select id="settings-owner" name="owner"></select></label>
           </div>
+          <p class="field-help" id="settings-kind-help" aria-live="polite"></p>
           <div id="settings-card-fields">
             <div class="form-row">
               <label>Hesap kesim günü<input id="settings-statement-day" name="statement_day" type="number" min="1" max="31" placeholder="Örn. 5"></label>
@@ -509,13 +559,21 @@
             </div>
             <label>Kart limiti (TL)<input id="settings-limit" name="limit" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılabilir"></label>
           </div>
-          <label class="checkbox-label" id="settings-kasa-field"><input id="settings-is-kasa" name="is_kasa" type="checkbox"> Aile kasası sayılır</label>
-          <label id="settings-saving-field">Birikim kutusu<select id="settings-saving" name="saving_category"></select></label>
+          <div id="settings-kasa-field">
+            <label class="checkbox-label"><input id="settings-is-kasa" name="is_kasa" type="checkbox"> Aile kasası sayılır</label>
+            <p class="field-help">Ortak para burada durur: bu hesaba aktarılan para kasaya katkı, buradan yapılan harcama kasadan harcama sayılır.</p>
+          </div>
+          <div id="settings-saving-field">
+            <label>Birikim kutusu<select id="settings-saving" name="saving_category"></select></label>
+            <p class="field-help">Seçerseniz bu hesapta biriken para o yıllık plan kaleminin birikimi sayılır ve Aile Kasası'ndaki "Kalanı dağıt" buraya aktarabilir.</p>
+          </div>
           <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
+          <p class="field-help">İşaretliyse hesapta kaç lira olduğu gösterilir: açılış bakiyesine, o tarihten sonra girdiğiniz gelir, harcama ve transferler eklenip çıkarılır. İşaretli değilse hesap yalnız neyle ödediğinizi belirtir.</p>
           <div id="settings-balance-fields" class="form-row">
             <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>
             <label>Açılış tarihi<input id="settings-opening-date" name="opening_date" type="date"></label>
           </div>
+          <p class="field-help" id="settings-opening-help">O tarihte hesapta gerçekten olan para. Daha eski kayıtlar bakiyeyi değiştirmez.</p>
         </div>
         <div data-kind="recurring">
           <p class="dialog-note" id="settings-recurring-what"></p>
@@ -533,6 +591,7 @@
             <label>Grup<input id="settings-group" name="group" list="settings-groups" maxlength="40" required></label>
             <label>Davranış<select id="settings-behavior" name="behavior"><option value="expense">Harcama</option><option value="donation">Bağış / gider</option><option value="reserve">Tasarruf rezervi</option><option value="investment_allocation">Yatırım tahsisi</option><option value="personal_goal">Kişisel hedef</option><option value="income">Gelir türü</option></select></label>
           </div>
+          <p class="field-help" id="settings-behavior-help" aria-live="polite"></p>
           <datalist id="settings-groups"></datalist>
           <label id="settings-rate-field"><span id="settings-rate-label">Yıllık oran (%)</span><input id="settings-rate" name="rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 12 ya da 2,5" aria-describedby="settings-rate-note"></label>
           <p class="dialog-note" id="settings-rate-note"></p>

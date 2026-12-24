@@ -32,7 +32,7 @@ Aile Bütçesi/
 ├── local-data/           # Yerel SQLite ve geliştirme yedekleri
 ├── sample-data/          # Sentetik test girdileri
 └── deployment/
-    └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
+    └── home-assistant-addon/  # Home Assistant kurulum belgesi ve paketleme (eklenti dosyaları depo kökünde)
 ```
 
 ## Giriş ve görünürlük

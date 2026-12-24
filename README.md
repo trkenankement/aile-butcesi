@@ -8,7 +8,7 @@ Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.p
 
 ## Home Assistant'ta çalıştırma
 
-Uygulama Home Assistant OS (Raspberry Pi 5 dahil) üzerinde eklenti olarak da çalışır ve yan menüden açılır. Kurulum: [deployment/home-assistant-addon](deployment/home-assistant-addon/README.md).
+Uygulama Home Assistant OS (Raspberry Pi 5 dahil) üzerinde eklenti olarak da çalışır ve yan menüden açılır. Depo adresini Home Assistant'a ekleyerek ya da dosya kopyalayarak kurulur: [deployment/home-assistant-addon](deployment/home-assistant-addon/README.md).
 
 ## Docker ile servis olarak çalıştırma
 
@@ -121,6 +121,8 @@ Arayüz [Tabler](https://github.com/tabler/tabler) (MIT) üzerine kuruludur; sim
 Aile Bütçesi/
 ├── README.md
 ├── CHANGELOG.md
+├── repository.yaml, config.yaml, Dockerfile, DOCS.md, translations/, icon.png
+│                                 # Home Assistant eklentisi (depo kökünde olmak zorunda)
 ├── run-local.ps1                 # Windows'ta başlatma betiği
 ├── docs/                         # gereksinimler, mimari, iş akışları, kararlar, QA sonuçları
 ├── app/
@@ -132,7 +134,7 @@ Aile Bütçesi/
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi
 └── deployment/
-    ├── home-assistant-addon/     # Home Assistant eklentisi ve paketleme betiği
+    ├── home-assistant-addon/     # Home Assistant kurulum belgesi ve paketleme betiği
     └── docker/                   # Dockerfile, compose.yaml ve kurulum belgesi
 ```
 

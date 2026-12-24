@@ -7,6 +7,7 @@
 - **Eklenen üye "Üye" rolüyle başlar** (önceden "Tam yetkili").
 - **Docker:** `deployment/docker` klasörüyle ev sunucusunda servis olarak çalışır. Ağa açık serviste veriye girişsiz ulaşılamaz.
 - Deneme ailesinde Elif ve Mert yöneticidir (şifre `aile1234`), Deniz PIN'le girer.
+- Home Assistant'a depo adresi eklenerek kurulabilir (eklenti dosyaları depo kökünde).
 - Şema sürümü 25.
 
 ## 1.13.0 (24 Aralık 2026)

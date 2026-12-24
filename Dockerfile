@@ -1,10 +1,12 @@
-# Home Assistant eklentisi. Bu klasör paketle.py ile oluşturulan paketin içinde "app" alt klasörüyle birlikte gelir.
+# Home Assistant eklentisi. Depo adresiyle kurulumda da paketle.py zip'inde de bu dosya kullanılır.
+# Home Assistant olmadan servis olarak çalıştırmak için: deployment/docker
 FROM ghcr.io/home-assistant/base-python:3.13-alpine3.23
 
 ARG BUILD_ARCH
 ARG BUILD_VERSION
 
-COPY app /opt/aile/app
+COPY app/src /opt/aile/app/src
+COPY app/migrations /opt/aile/app/migrations
 
 # Veri /data içinde kalıcıdır ve Home Assistant yedeklerine girer.
 ENV AILE_BUTCESI_DATA_DIR=/data \

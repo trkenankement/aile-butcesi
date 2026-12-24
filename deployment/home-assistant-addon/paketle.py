@@ -11,19 +11,18 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ADDON = Path(__file__).resolve().parent / "aile_butcesi"
-# Uygulamanın çalışması için gerekenler; deneme verisi ve testler pakete girmez.
-APP_FOLDERS = ("app/src", "app/migrations")
+# Eklenti dosyaları depo kökündedir (depo adresiyle kurulum için); uygulamadan yalnız çalışması gerekenler alınır.
+ADDON_FILES = ("config.yaml", "Dockerfile", "DOCS.md", "CHANGELOG.md", "icon.png")
+FOLDERS = ("translations", "app/src", "app/migrations")
 LEFT_OUT = {"demo.py", "seed_demo_data.py"}
 TEXT_SUFFIXES = {".py", ".js", ".css", ".html", ".sql", ".yaml", ".yml", ".md", ".json", ""}
 
 
 def package_files():
     """(kaynak dosya, zip içindeki yol) çiftleri."""
-    for path in sorted(ADDON.rglob("*")):
-        if path.is_file():
-            yield path, f"aile_butcesi/{path.relative_to(ADDON).as_posix()}"
-    for folder in APP_FOLDERS:
+    for name in ADDON_FILES:
+        yield ROOT / name, f"aile_butcesi/{name}"
+    for folder in FOLDERS:
         for path in sorted((ROOT / folder).rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts and path.name not in LEFT_OUT:
                 yield path, f"aile_butcesi/{path.relative_to(ROOT).as_posix()}"

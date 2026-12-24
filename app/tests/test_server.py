@@ -2343,9 +2343,15 @@ class HomeAssistantTests(unittest.TestCase):
         self.assertFalse(admin_exists())
 
     def test_addon_package_matches_the_app(self) -> None:
-        addon = Path(__file__).resolve().parents[2] / "deployment" / "home-assistant-addon"
-        addon_config = (addon / "aile_butcesi" / "config.yaml").read_text(encoding="utf-8")
-        self.assertIn(f'version: "{config.APP_VERSION}"', addon_config)
+        root = Path(__file__).resolve().parents[2]
+        addon = root / "deployment" / "home-assistant-addon"
+        self.assertIn(f'version: "{config.APP_VERSION}"', (root / "config.yaml").read_text(encoding="utf-8"))
+        # Home Assistant depoyu klonlayıp her "config.*" dosyasını ayrı bir eklenti sayar; yalnız kökteki olmalı.
+        found = [path.relative_to(root).as_posix() for path in root.glob("**/config.*")
+                 if path.suffix in (".yaml", ".yml", ".json")
+                 and not any(part.startswith(".") or part in ("rootfs", "local-data") for part in path.relative_to(root).parts)]
+        self.assertEqual(found, ["config.yaml"])
+        self.assertIn('name: "Aile Bütçesi"', (root / "repository.yaml").read_text(encoding="utf-8"))
         sys.path.insert(0, str(addon))
         try:
             import paketle

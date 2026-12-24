@@ -13,9 +13,10 @@ from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_rec
     save_split, validate_recurring, validate_transaction)
 from plan import check_rate_totals
 from records import (save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
-    validate_goal_entry, validate_member, validate_scenario)
+    validate_goal_entry, validate_member, validate_role, validate_scenario)
 
 RESOURCES = {
+    "roles": ("roles", validate_role, "SELECT COUNT(*) FROM members WHERE role_id = :id"),
     "members": ("members", validate_member,
                 "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"
                 " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id) + (SELECT COUNT(*) FROM assets WHERE owner_member_id = :id)"
@@ -81,8 +82,13 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         ensure_year_open(connection, current["trade_date"])
         check_positions([dict(row) for row in connection.execute(
             "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))])
+    if method == "DELETE" and resource == "roles":
+        if item_id in (access.DEFAULT_ROLE_ID, access.JOIN_ROLE_ID):
+            raise ApiError(409, "Yeni üyelere verilen rol silinmez; adını ve izinlerini değiştirebilirsiniz")
+        if connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]:
+            raise ApiError(409, "Bu rol kullanılıyor; önce o üyelere başka bir rol verin")
     if method == "DELETE":
-        if resource != "transactions":
+        if resource not in ("transactions", "roles"):
             usage_sql = RESOURCES[resource][2]
             if connection.execute(usage_sql, {"id": item_id}).fetchone()[0]:
                 # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.

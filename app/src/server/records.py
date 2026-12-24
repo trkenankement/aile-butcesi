@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
+import access
 import clock
 from access import ApiError
 from balances import account_balance
@@ -29,16 +30,30 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
     previous = current["kasa_expected_minor"] if current else None
     values["kasa_expected_from"] = (current["kasa_expected_from"] if current else None) if values["kasa_expected_minor"] == previous \
         else clock.today().strftime("%Y-%m")
-    allowed = payload.get("can_manage", bool(current["can_manage"]) if current else True)
-    if not isinstance(allowed, bool):
-        raise ApiError(400, "can_manage alanı true/false olmalıdır")
-    values["can_manage"] = int(allowed)
+    role_id = payload.get("role_id", current["role_id"] if current else access.DEFAULT_ROLE_ID)
+    if isinstance(role_id, bool) or not isinstance(role_id, int) or \
+            connection.execute("SELECT 1 FROM roles WHERE id = ?", (role_id,)).fetchone() is None:
+        raise ApiError(400, "Rol bulunamadı")
+    values["role_id"] = role_id
     # Gelirin hangi aydan itibaren geçerli olduğu; yeni üyede varsayılan tüm geçmiş, düzenlemede bu ay.
     default_month = FIRST_MONTH if current is None else clock.today().strftime("%Y-%m")
     values["_income_from"] = clean_month(payload.get("income_from") or default_month, "Gelirin geçerli olduğu ay")
     remove = payload.get("remove_income_from")
     values["_remove_income_from"] = clean_month(remove, "Silinecek gelir ayı") if remove is not None else None
     values["_was_active"] = bool(current["active"]) if current is not None else True
+    return values
+
+
+def validate_role(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    values: dict[str, object] = {"name": clean_name(payload.get("name", current["name"] if current else None), "Rol adı")}
+    for key in access.ROLE_PERMISSIONS:
+        value = payload.get(key, bool(current[key]) if current else False)
+        if not isinstance(value, bool):
+            raise ApiError(400, f"{key} alanı true/false olmalıdır")
+        values[key] = int(value)
+    if values["manage_settings"] and not all(values[key] for key in access.ROLE_PERMISSIONS):
+        raise ApiError(400, "Aile ayarlarını değiştiren rol aile bilgilerinin hepsini görmelidir")
     return values
 
 

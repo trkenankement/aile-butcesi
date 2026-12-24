@@ -7,6 +7,8 @@ Ailenin gelir, harcama, birikim ve yatırım kayıtları. Kayıtlar yalnız bu H
 1. Eklentiyi başlatın ve **Web arayüzünü aç** düğmesine (ya da yan menüdeki "Aile Bütçesi"ne) basın.
 2. İlk açan kişi yönetici hesabını kurar. Bunu kendiniz yapın: yönetici bütün kayıtları görür ve kullanıcıları yönetir.
 3. Üyeleri ekleyin ya da herkesten giriş ekranındaki "Katılma isteği"ni göndermesini isteyin.
+4. Kimin neyi göreceğini **Aile ve Hesaplar** sayfasındaki **Roller** bölümünden ayarlayın. Eklediğiniz üye
+   "Tam yetkili" başlar; yalnız kendi kayıtlarını görmesi gereken kişiye "Sınırlı üye" rolünü verin.
 
 ## Bilgisayardaki kayıtları taşımak
 

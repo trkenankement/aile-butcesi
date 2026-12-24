@@ -122,7 +122,7 @@ function goalItem(goal) {
 // Bütçedeki "Özel Hedefler" payı ile hedeflerin bu ay istediği tutarı yan yana gösterir.
 function renderGoalShare() {
   const category = savingCategories().find((c) => c.behavior === "personal_goal");
-  byId("goal-share").hidden = !category;
+  byId("goal-share").hidden = !category || !sees("budget");
   if (!category) return;
   const month = (settings.today || currentDateValue()).slice(0, 7);
   const rate = rateFor(category, Number(month.slice(0, 4)));

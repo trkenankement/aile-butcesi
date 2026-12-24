@@ -116,6 +116,9 @@ def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connecti
             apply_migrations(work)
         # Aile satırı olmayan (elle düzenlenmiş) dosyada varsayılan satır kurulur; kurulum tamamlanmış sayılır.
         work.execute("INSERT OR IGNORE INTO household (id, name, setup_completed) VALUES (1, 'Bizim Aile', 1)")
+        # Varsayılan rolü olmayan ya da üyesi tanımsız role bağlı (elle düzenlenmiş) dosya da açılabilmeli.
+        work.execute("INSERT OR IGNORE INTO roles (id, name) VALUES (?, 'Üye')", (access.JOIN_ROLE_ID,))
+        work.execute("UPDATE members SET role_id = ? WHERE role_id NOT IN (SELECT id FROM roles)", (access.JOIN_ROLE_ID,))
         # Senaryo kuralı yalnız harcama kategorilerine ait olabilir; elle düzenlenmiş dosyadaki gelir kuralları atılır.
         work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")
         check_restored(work)

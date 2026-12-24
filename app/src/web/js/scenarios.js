@@ -335,6 +335,8 @@ function renderSummary() {
   byId("expense-value").textContent = formatMoney(spent);
   byId("spent-percent").textContent = `%${allocated ? Math.round(spent / allocated * 100) : 0}`;
   byId("remaining-value").textContent = formatMoney(remaining);
+  // Ailenin yatırımları gizliyse ve kendi varlığı da yoksa "₺0, varlık yok" demek yanlış olur.
+  byId("investment-value").closest(".stat").hidden = !sees("investments") && !portfolioData.assets.length;
   byId("investment-value").textContent = formatMoney(totalInvestments());
   byId("pool-allocated").textContent = formatMoney(allocated);
   byId("pool-reserved").textContent = formatMoney(reservedAllocated());

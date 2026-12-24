@@ -12,6 +12,14 @@
 6. Nakit/banka/yatırım hesapları ve kartlar eklenir.
 7. Gelecek yıl için gelir tahminleri girilir ve yıllık plan taslağı hazırlanır.
 
+## Kullanıcılar ve roller
+
+1. Yönetici hesabı bir kez kurulur.
+2. Yönetici üyeleri ekler ya da kişi giriş ekranından katılma isteği yollar.
+3. Yönetici her üyeye bir rol verir: rol, aile bütçesinin, kasanın ve yatırımların görülüp görülmeyeceğini ve ayarların değiştirilip değiştirilemeyeceğini belirler.
+4. Üye PIN'iyle girer; menüde yalnız rolünün açtığı sayfalar görünür.
+5. Üye kendi kayıtlarını ailesiyle paylaşıp paylaşmayacağını tek anahtarla seçer.
+
 ## Maaş ve ek gelir
 
 1. Üyeye düzenli gelir ve geçerlilik aralığı tanımlanır.
@@ -56,7 +64,7 @@
 
 ## Daha sonraki dağıtım akışı
 
-Yerel kullanım ve hesaplama testleri onaylandıktan sonra uygulama HA OS'a uygun hale getirilir. O aşamada container, HA Ingress, kalıcı veri dizini, ARM64 imajı ve HA yedekleri sınanır. Bu dağıtım adımı yerel geliştirme/deneme tamamlanmadan yapılmaz.
+Home Assistant eklentisi hazırdır (`deployment/home-assistant-addon`). Gerçek Raspberry Pi üzerinde ARM64 imajı, Ingress, kalıcı veri dizini ve Home Assistant yedekleri ayrıca denenmelidir.
 
 ## İş akış matrisi
 

@@ -79,6 +79,8 @@ Gerçek ortak banka hesabı ayrıca tanımlanabilir. Hesaplar arası transfer ge
 
 ## Görünürlük ve veri güvenliği
 
-Tam aile paylaşımı, yalnız toplam kategori tutarlarını paylaşma veya üye detaylarını özel tutma seçenekleri değerlendirilecek. Gizli gelir ortak bütçeye dahil edilecekse, havuza giren tutar yine uygulamada bulunmalıdır.
+- Her üye tek bir seçim yapar: kayıtlarını ailesiyle paylaşır ya da paylaşmaz. Paylaşmayanın yalnız aylık kategori toplamları görünür.
+- Kimin aile bütçesini, kasayı ve yatırımları göreceğini ve ayarları değiştireceğini yönetici rollerle belirler. Ayrı bir çocuk görünümü yoktur; herkes bir üyedir.
+- Yönetici hesabı bütün kayıtları görür.
 
 Masaüstü denemesinde SQLite verisi `local-data/` dizininde tutulur ve kaynak kontrolünden hariç tutulur. Gerçek kayıtlar kod deposuna veya sentetik test verisine eklenmez. İleride HA'ya geçilirse veri dizini HA add-on'ın kalıcı `/data` alanına yönlendirilir; taşınma ve yedekleme ayrıca test edilir.

@@ -717,7 +717,8 @@ class TransactionApiTests(unittest.TestCase):
                 old.execute("INSERT INTO members (name, share_details, share_wealth) VALUES (?, ?, ?)", (name, details, wealth))
             category = old.execute("SELECT id FROM categories LIMIT 1").fetchone()[0]
             old.execute("INSERT INTO member_shares (member_id, category_id) VALUES (4, ?)", (category,))
-            tables = {name: None for name in config.IMPORT_TABLES}
+            present = {row[0] for row in old.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            tables = {name: None for name in config.IMPORT_TABLES if name in present}
             old.row_factory = sqlite3.Row
             for name in tables:
                 tables[name] = [dict(row) for row in old.execute(f"SELECT * FROM {name}")]
@@ -752,7 +753,7 @@ class TransactionApiTests(unittest.TestCase):
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
-                      "goals", "goal_entries", "year_rates", "admin_account"):
+                      "goals", "goal_entries", "year_rates", "admin_account", "roles"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
@@ -763,7 +764,7 @@ class TransactionApiTests(unittest.TestCase):
         for row in data["tables"]["accounts"]:
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
-            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("sharing"), row.pop("can_manage"), row.pop("kasa_expected_from")
+            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
@@ -1685,8 +1686,148 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(status, 201, body)
         self.assertEqual(self.call("POST", "/api/session", {"member_id": body["id"], "pin": "3333"})[0], 200)
 
+    def role(self, **permissions: bool) -> int:
+        body = {"name": "Deneme rolü " + "-".join(permissions), "see_budget": False, "see_kasa": False,
+                "see_investments": False, "manage_settings": False, **permissions}
+        status, created = self.call("POST", "/api/roles", body, self.admin)[:2]
+        self.assertEqual(status, 201, created)
+        return created["id"]
+
+    def family_records(self) -> str:
+        """Elif paylaşıyor; aile harcaması, kasaya katkı, kasadan harcama, aile hedefi ve aile yatırımı."""
+        self.assertEqual(self.call("PUT", "/api/members/1", {"monthly_income_minor": 5_000_000}, self.admin)[0], 200)
+        elif_cookie = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
+        self.assertEqual(self.call("PUT", "/api/me", {"sharing": True}, elif_cookie)[0], 200)
+        own = {"member_id": 1, "account_id": 2}
+        self.assertEqual(self.add(elif_cookie, title="Pazar", category_id=self.kitchen, **own)[0], 201)
+        self.assertEqual(self.add(elif_cookie, title="Kuaför", category_id=self.personal, **own)[0], 201)
+        self.assertEqual(self.add(elif_cookie, title="Katkı", transaction_type="transfer", category_id=None,
+                                  target_account_id=3, **own)[0], 201)
+        self.assertEqual(self.add(self.admin, title="Kasadan pazar", category_id=self.kitchen, member_id=1, account_id=3)[0], 201)
+        self.assertEqual(self.call("POST", "/api/goals", {"name": "Aile tatili", "target_minor": 100_000}, self.admin)[0], 201)
+        self.assertEqual(self.call("POST", "/api/assets", {"name": "Aile altını", "asset_type": "altin", "currency": "TRY"},
+                                   self.admin)[0], 201)
+        return elif_cookie
+
+    def view(self, role_id: int) -> tuple[str, dict, list[str]]:
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": role_id}, self.admin)[0], 200)
+        mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2] \
+            or self.call("POST", "/api/session", {"member_id": 2, "pin": "2222"})[2]
+        settings = self.call("GET", "/api/settings", cookie=mert)[1]
+        titles = sorted(t["title"] for t in self.call("GET", "/api/transactions", cookie=mert)[1])
+        return mert, settings, titles
+
+    def test_limited_role_sees_only_own_records(self) -> None:
+        self.family_records()
+        mert, settings, titles = self.view(3)
+        self.assertEqual(titles, [])  # paylaşan üyenin satırları da, gizli toplamlar da verilmez
+        self.assertEqual(settings["permissions"], {"budget": False, "kasa": False, "investments": False})
+        self.assertFalse(settings["can_manage"])
+        other = settings["members"][0]
+        self.assertEqual((other["monthly_income_minor"], other["income_hidden"]), (0, True))
+        self.assertEqual({row["member_id"] for row in settings["member_incomes"]} - {2}, set())
+        self.assertEqual({c["rate_bp"] for c in settings["categories"]}, {0})
+        for key in ("kasa", "savings", "scenarios", "goals", "assets", "hidden_daily", "plan_rates", "year_rates"):
+            self.assertFalse(settings[key], key)
+        self.assertEqual({a.get("private") for a in settings["accounts"] if a["id"] in (2, 3)}, {True})
+        year = date.today().year
+        for path in (f"/api/reports/{year}", f"/api/reports/{year}.csv", f"/api/years/{year}/close"):
+            self.assertEqual(self.call("GET", path, cookie=mert)[0], 403, path)
+        self.assertEqual(self.call("GET", "/api/portfolio", cookie=mert)[1]["assets"], [])
+        # Kendi harcamasını (ortak paradan da) yazar ve görür.
+        self.assertEqual(self.add(mert, title="Simit", category_id=self.kitchen, member_id=2, account_id=3)[0], 201)
+        self.assertEqual([t["title"] for t in self.call("GET", "/api/transactions", cookie=mert)[1]], ["Simit"])
+
+    def test_each_permission_opens_its_own_area(self) -> None:
+        self.family_records()
+        _, settings, titles = self.view(self.role(see_kasa=True))
+        self.assertEqual(titles, ["Kasadan pazar", "Katkı"])
+        self.assertTrue(settings["kasa"])
+        self.assertEqual([g["name"] for g in settings["goals"]], ["Aile tatili"])
+        self.assertNotIn("private", settings["accounts"][2])
+        self.assertEqual((settings["assets"], settings["scenarios"], settings["members"][0]["income_hidden"]), ([], [], True))
+
+        mert, settings, titles = self.view(self.role(see_budget=True))
+        self.assertEqual(titles, ["Kasadan pazar", "Kuaför", "Pazar"])  # kasaya aktarma kasayı görene açık
+        self.assertEqual((settings["kasa"], settings["goals"], settings["assets"]), ([], [], []))
+        self.assertTrue(settings["accounts"][2]["private"])
+        self.assertEqual(settings["members"][0]["monthly_income_minor"], 5_000_000)
+        self.assertEqual(self.call("GET", f"/api/reports/{date.today().year}", cookie=mert)[0], 200)
+
+        _, settings, titles = self.view(self.role(see_investments=True))
+        self.assertEqual((titles, [a["name"] for a in settings["assets"]], settings["kasa"]), ([], ["Aile altını"], []))
+
+        _, settings, titles = self.view(2)
+        self.assertEqual(titles, ["Kasadan pazar", "Katkı", "Kuaför", "Pazar"])
+        self.assertTrue(settings["kasa"] and settings["goals"] and settings["assets"])
+
+    def test_price_fetch_names_only_visible_assets(self) -> None:
+        for name, owner in (("Aile fonu", None), ("Elif fonu", 1), ("Mert fonu", 2)):
+            body = {"name": name, "asset_type": "fon", "currency": "TRY", "owner_member_id": owner,
+                    "price_source": "tefas", "price_code": "ZZZ"}
+            self.assertEqual(self.call("POST", "/api/assets", body, self.admin)[0], 201)
+        market.PRICE_STATE.update(last_attempt=0.0, last_error=None, last_success=None, failed=[], all_failed=False)
+        self.addCleanup(market.PRICE_STATE.update, last_attempt=0.0, last_error=None, failed=[], all_failed=False)
+        self.addCleanup(setattr, market, "http_read", market.http_read)
+
+        def unreachable(*_args: object, **_kwargs: object) -> bytes:
+            raise OSError("ağ yok")
+
+        market.http_read = unreachable
+
+        def names(body: dict) -> list[str]:
+            return sorted(item["name"] for item in body["failed"])
+
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 3}, self.admin)[0], 200)
+        mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
+        status, fetched = self.call("POST", "/api/prices/fetch", cookie=mert)[:2]
+        self.assertEqual((status, names(fetched), fetched["kept_manual"]), (200, ["Mert fonu"], []))
+        self.assertNotIn("Elif", fetched["last_error"])
+        status_info = self.call("GET", "/api/portfolio", cookie=mert)[1]["prices_auto"]
+        self.assertEqual(names(status_info), ["Mert fonu"])
+        self.assertNotIn("Aile", status_info["last_error"])
+        everything = self.call("GET", "/api/portfolio", cookie=self.admin)[1]["prices_auto"]
+        self.assertEqual(names(everything), ["Aile fonu", "Elif fonu", "Mert fonu"])
+
+    def test_roles_are_managed_by_admin_only(self) -> None:
+        elif_cookie = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
+        body = {"name": "Misafir", "see_budget": True, "see_kasa": False, "see_investments": False, "manage_settings": False}
+        self.assertEqual(self.call("POST", "/api/roles", body, elif_cookie)[0], 403)  # tam yetkili üye de rol açamaz
+        self.assertEqual(self.call("PUT", "/api/roles/1", {"name": "Başka"}, elif_cookie)[0], 403)
+        self.assertEqual(self.call("POST", "/api/roles", {**body, "manage_settings": True}, self.admin)[0], 400)
+        self.assertEqual(self.call("POST", "/api/roles", {**body, "see_kasa": "evet"}, self.admin)[0], 400)
+        created = self.call("POST", "/api/roles", body, self.admin)[1]["id"]
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 99}, self.admin)[0], 400)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": created}, self.admin)[0], 200)
+        self.assertEqual(self.call("DELETE", f"/api/roles/{created}", cookie=self.admin)[0], 409)  # kullanılıyor
+        self.assertEqual(self.call("DELETE", "/api/roles/1", cookie=self.admin)[0], 409)
+        self.assertEqual(self.call("DELETE", "/api/roles/2", cookie=self.admin)[0], 409)
+        self.assertEqual(self.call("DELETE", "/api/roles/3", cookie=self.admin)[0], 200)
+        roles = self.call("GET", "/api/settings", cookie=self.admin)[1]["roles"]
+        self.assertEqual([(r["name"], r["see_budget"], r["manage_settings"], r["used"]) for r in roles],
+                         [("Tam yetkili", True, True, True), ("Üye", True, False, False), ("Misafir", True, False, True)])
+
+    def test_approval_gives_the_chosen_role(self) -> None:
+        for name in ("Kenan", "Ada"):
+            self.assertEqual(self.call("POST", "/api/join", {"name": name, "pin": "3333"})[0], 201)
+        first, second = self.call("GET", "/api/settings", cookie=self.admin)[1]["join_requests"]
+        self.assertEqual(self.call("POST", f"/api/join/{first['id']}", cookie=self.admin)[0], 201)
+        self.assertEqual(self.call("POST", f"/api/join/{second['id']}", {"role_id": 99}, self.admin)[0], 400)
+        self.assertEqual(self.call("POST", f"/api/join/{second['id']}", {"role_id": 3}, self.admin)[0], 201)
+        members = self.call("GET", "/api/settings", cookie=self.admin)[1]["members"]
+        self.assertEqual({m["name"]: m["role_id"] for m in members if m["name"] in ("Kenan", "Ada")}, {"Kenan": 2, "Ada": 3})
+
+    def test_migration_to_roles_keeps_who_could_change_settings(self) -> None:
+        path = config.DATA_DIR / "eski-yetki.sqlite3"
+        with sqlite3.connect(path, isolation_level=None) as old:
+            db.apply_migrations(old, upto=23)
+            old.execute("INSERT INTO members (name, can_manage) VALUES ('Yetkili', 1), ('Yetkisiz', 0)")
+            db.apply_migrations(old)
+            self.assertEqual(old.execute("SELECT name, role_id FROM members ORDER BY id").fetchall(),
+                             [("Yetkili", 1), ("Yetkisiz", 2)])
+
     def test_member_without_manage_permission_keeps_family_settings_closed(self) -> None:
-        self.assertEqual(self.call("PUT", "/api/members/2", {"can_manage": False}, self.admin)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 2}, self.admin)[0], 200)
         mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
         category = {"name": "Deneme", "group_name": "İstekler", "behavior": "expense", "rate_bp": 0}
         self.assertEqual(self.call("POST", "/api/categories", category, mert)[0], 403)
@@ -1695,12 +1836,12 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/goals", {"name": "Aile tatili", "target_minor": 100_000}, mert)[0], 403)
         self.assertEqual(self.call("POST", "/api/goals", {"name": "Bisiklet", "member_id": 2, "target_minor": 100_000}, mert)[0], 201)
         self.assertEqual(self.call("PUT", "/api/household", {"name": "Başka"}, mert)[0], 403)
-        self.assertEqual(self.call("PUT", "/api/members/2", {"can_manage": True}, mert)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 1}, mert)[0], 403)
         # Günlük kayıt her üyeye açıktır: aile kasasından harcama.
         self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=2, account_id=3)[0], 201)
 
     def test_member_without_manage_permission_changes_only_own_records(self) -> None:
-        self.assertEqual(self.call("PUT", "/api/members/2", {"can_manage": False}, self.admin)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 2}, self.admin)[0], 200)
         wallet = self.call("POST", "/api/accounts", {"name": "Mert cüzdan", "kind": "nakit", "owner_member_id": 2}, self.admin)[1]["id"]
         rent = self.add(self.admin, title="Ev kirası", category_id=self.kitchen, member_id=1, account_id=3)[1]["id"]
         mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]

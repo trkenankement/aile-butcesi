@@ -20,6 +20,14 @@ function showPage(name) {
   window.scrollTo({ top: 0 });
 }
 
+// Rolün açmadığı sayfalar menüde ve bağlantılarda görünmez.
+function applyPermissions() {
+  document.querySelectorAll("[data-needs]").forEach((item) => { item.hidden = !sees(item.dataset.needs); });
+  // Genel Bakış yoksa telefonun alt çubuğunda yerini Benim Sayfam alır.
+  document.querySelector('.nav-link[data-page="me"]').toggleAttribute("data-primary", !sees("budget"));
+  if (document.querySelector(".nav-link.active")?.hidden) showPage("me");
+}
+
 function closeMoreMenu() {
   byId("sidebar").classList.remove("more-open");
   byId("nav-more").setAttribute("aria-expanded", "false");

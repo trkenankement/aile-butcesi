@@ -32,8 +32,9 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
             created = row.pop("created_at", None)
             if table == "members":
                 row["has_pin"] = row.pop("pin_hash") is not None
-                row["can_manage"] = bool(row["can_manage"])
                 row["sharing"] = bool(row["sharing"])
+            if table == "roles":
+                row.update({key: bool(row[key]) for key in access.ROLE_PERMISSIONS})
             if table == "categories":
                 row["is_family"] = bool(row["is_family"])
             if table == "accounts":
@@ -82,6 +83,9 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result["viewer_id"] = viewer.id if viewer else None
     result["is_admin"] = viewer.is_admin if viewer else True
     result["can_manage"] = viewer.can_manage if viewer else True
+    # Arayüz, görülemeyen sayfaları gizler; veriyi asıl sunucu süzer (filter_settings).
+    result["permissions"] = {"budget": viewer.sees_budget if viewer else True, "kasa": viewer.sees_kasa if viewer else True,
+                             "investments": viewer.sees_investments if viewer else True}
     account = access.admin_account(connection)
     result["admin"] = {"name": account["name"]} if account else None
     result["join_requests"] = [dict(row) for row in connection.execute(
@@ -121,11 +125,13 @@ def create_join_request(connection: sqlite3.Connection, payload: object) -> dict
     return {"id": cursor.lastrowid}
 
 
-def approve_join_request(connection: sqlite3.Connection, request_id: int, viewer: access.Viewer) -> dict[str, object]:
+def approve_join_request(connection: sqlite3.Connection, request_id: int, viewer: access.Viewer,
+                         payload: object = None) -> dict[str, object]:
     row = connection.execute("SELECT * FROM join_requests WHERE id = ?", (request_id,)).fetchone()
     if row is None:
         raise ApiError(404, "İstek bulunamadı")
-    _, body = apply_write(connection, "POST", "members", None, {"name": row["name"]}, viewer)
+    role_id = access.JOIN_ROLE_ID if payload is None else require_object(payload).get("role_id", access.JOIN_ROLE_ID)
+    _, body = apply_write(connection, "POST", "members", None, {"name": row["name"], "role_id": role_id}, viewer)
     connection.execute("UPDATE members SET pin_hash = ? WHERE id = ?", (row["pin_hash"], body["id"]))
     connection.execute("DELETE FROM join_requests WHERE id = ?", (request_id,))
     return {"id": body["id"]}

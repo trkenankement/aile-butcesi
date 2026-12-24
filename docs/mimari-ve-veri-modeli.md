@@ -35,17 +35,23 @@ Aile Bütçesi/
     └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
 ```
 
-## Giriş ve görünürlük (şema sürümü 18)
+## Giriş ve görünürlük
 
-`members.pin_hash` (PBKDF2-SHA512, tuzlu), `members.share_details` (`none`, `categories`, `all`), `members.share_wealth`, `member_shares` (paylaşılan kategoriler) ve `categories`, `transactions`, `recurring` üzerinde `is_family`. Kurallar `app/src/server/access.py` içindedir ve sunucuda uygulanır: veri yanıtları giriş yapana göre süzülür, paylaşılmayan kişisel harcamalar ay, üye ve kategori toplamı olarak döner, yazma istekleri sahipliğe göre denetlenir. Oturumlar bellekte tutulur (`GET`, `POST`, `DELETE /api/session`; `HttpOnly`, `SameSite=Strict` çerez), 5 yanlış PIN 60 saniye bekletir. `PUT /api/me` paylaşımı ve PIN'i, `DELETE /api/members/{id}/pin` yöneticinin sıfırlamasını yapar.
+`members.pin_hash` (PBKDF2-SHA512, tuzlu), `members.sharing` (0/1; şema 23) ve `categories`, `transactions`, `recurring` üzerinde `is_family`. Kurallar `app/src/server/access.py` içindedir ve sunucuda uygulanır: her yanıt giriş yapana göre süzülür (`Viewer`), yazma istekleri sahipliğe ve role göre denetlenir. Arayüzün sayfa gizlemesi yalnız kolaylıktır.
 
-## Yönetici, katılma isteği ve yetki (şema sürümü 22)
+- Paylaşmayan üyenin satır, hesap, kart, yatırım ve hedefleri başka üyeye gitmez. Bütçeyi gören üyeye harcamaları ay, üye ve kategori toplamı olarak döner (`private` satırları). Grafik için gizli tutarlar günlere eşit dağıtılır (`spread_evenly`); gün bilgisi verilmez.
+- Oturumlar bellekte tutulur (`GET`, `POST`, `DELETE /api/session`; `HttpOnly`, `SameSite=Strict` çerez). Her 5 yanlış denemede bekleme uzar: 1, 5, 15 dakika, sonra 1 saat.
+- `PUT /api/me` paylaşımı ve PIN'i, `DELETE /api/members/{id}/pin` yöneticinin sıfırlamasını yapar.
+
+## Yönetici, katılma isteği ve roller (şema sürümü 22 ve 24)
 
 - `admin_account` tek satırdır (ad, şifre özeti). Yönetici aile üyesi değildir; oturum kimliği 0'dır, bütün kayıtları görür ve değiştirir. `POST /api/admin` yalnız yönetici yokken kurar (kilitli eski kurulumda yalnız PIN'li ilk üye kurabilir), `PUT /api/admin` adı ve şifreyi değiştirir. Yönetici hesabı varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `new_pin` ile belirler.
-- `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 20 bekleyen istek), yöneticinin onayı `POST /api/join/{id}`, reddi `DELETE /api/join/{id}`. Onaylanan istek üye olur.
-- `members.can_manage`: kapalıysa üye kategorilere, senaryolara, yıl kapanışına, döviz kuruna, kendi gelirine ve ortak ya da başkasına ait tanımlara yazamaz; yalnız kendi hesap, varlık ve hedeflerini değiştirir. Yalnız yönetici değiştirir.
-- Aynı üyenin işlem ve tekrar kuralı sınırı (`check_restricted_movement`): yalnız kendi adına yazar; var olan kaydı yalnız kaynak hesap kendisininse değiştirir; sahipsiz hesap ya da kasadan yalnız yeni bir harcama (ya da kendi harcamasının iadesini) yazar; birikim kutularından yazamaz.
-- Elle fiyat (`check_price_write`): kişiye ait varlıkta yalnız sahibi; aile varlığında ve döviz kurunda `can_manage`.
+- `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 20 bekleyen istek), yöneticinin onayı `POST /api/join/{id}` (isteğe bağlı `role_id`, yoksa "Üye"), reddi `DELETE /api/join/{id}`.
+- `roles` (`name`, `see_budget`, `see_kasa`, `see_investments`, `manage_settings`) ve `members.role_id`. Hazır roller: 1 Tam yetkili, 2 Üye, 3 Sınırlı üye. `manage_settings` diğer üç izni gerektirir (tablo kısıtı). `POST/PUT/DELETE /api/roles` yalnız yöneticiye açıktır; 1 ve 2 ile kullanılan rol silinmez. Göç 024: `can_manage` açık olan üye 1, kapalı olan 2 numaralı role taşınır.
+- Görme izinleri sunucuda uygulanır: bütçe yoksa başkalarının geliri, oranlar, senaryolar ve kapanış tutarları yanıttan çıkar, rapor ve yıl özeti 403 döner; kasa yoksa kasa dökümünden yalnız kendi katkısı kalır ve ortak hesapların bakiyesi gizlenir; yatırım yoksa aileye ait ve başkasının varlıkları (fiyat alma yanıtındaki adları dahil) dönmez.
+- `manage_settings` yoksa üye kategorilere, senaryolara, yıl kapanışına, döviz kuruna, kendi gelirine ve ortak ya da başkasına ait tanımlara yazamaz (`check_family_settings`).
+- Aynı üyenin işlem ve tekrar kuralı sınırı (`check_restricted_movement`): yalnız kendi adına yazılmış kaydı değiştirir; kendi hesabında her kaydı, ortak hesapta ve kasada (birikim kutusu hariç) yalnız harcama ve iadesini ekler, düzeltir, siler.
+- Elle fiyat (`check_price_write`): kişiye ait varlıkta yalnız sahibi; aile varlığında ve döviz kurunda `manage_settings`.
 - `members.kasa_expected_from`: beklenen kasa katkısının geçerli olduğu ilk ay.
 - Yönetici hesabı olmayan eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
 - Komut satırı: `--yonetici-sifirla` yönetici hesabını kaldırır, `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.

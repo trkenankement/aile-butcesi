@@ -8,6 +8,8 @@ const isAdminAccount = () => viewerId() === 0;
 const isAdmin = () => !viewerId() || Boolean(settings.is_admin);
 // Aile ayarlarını (kategoriler, ortak hesaplar, senaryolar) değiştirme yetkisi.
 const canManage = () => settings.can_manage !== false;
+// Rolün açtığı alan: "budget", "kasa" ya da "investments". Veriyi asıl sunucu süzer; bu yalnız arayüz içindir.
+const sees = (area) => settings.permissions?.[area] !== false;
 // Sahibi olmayan kayıt ailenindir; sahibi olanı yalnız sahibi (ve yönetici hesabı) değiştirir.
 const controlsOwner = (owner) => !viewerId() || !owner || owner === viewerId();
 // Tanımı (hesap, hedef, varlık) düzenlemek: aileye ait olan için yetki gerekir.

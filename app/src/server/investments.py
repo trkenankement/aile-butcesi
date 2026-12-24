@@ -251,7 +251,7 @@ def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
                           "SELECT f.currency, f.rate_micro, f.rate_date, f.source FROM fx_rates f WHERE f.rate_date ="
                           " (SELECT MAX(rate_date) FROM fx_rates g WHERE g.currency = f.currency)")},
         "fx_auto": tcmb_status(),
-        "prices_auto": prices_status(),
+        "prices_auto": access.filter_prices(connection, viewer, prices_status()),
     }
 
 

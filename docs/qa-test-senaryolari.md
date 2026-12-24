@@ -1,5 +1,20 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 24 Aralık 2026 turu 18: roller ve tek anahtarlı paylaşım (sürüm 1.13.0)
+
+Örnek aileyle, sunucuya doğrudan isteklerle ve gerçek Chromium'da.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| ROL-01 | Sınırlı üyenin bütün okuma adreslerinde başkasının kayıt, varlık, hedef ve senaryo adlarının ve tutarlarının aranması | İlk denemede fiyat alma yanıtı bütün varlık adlarını veriyordu (rollerden önce de vardı); düzeltildi. Kalan tek eşleşme kendi harçlık kayıtlarındaki kategori adı |
+| ROL-02 | Sınırlı üyenin 22 yasak yazma denemesi: ortak parayı aktarma, başkası adına yazma, kendine rol verme, rol açma, aileye ait varlık ve hedefe yazma, yıl kapatma | Hepsi 403 |
+| ROL-03 | Her izin tek başına yalnız kendi alanını açıyor; yalnız bütçe ve yalnız kasa rollerinde menü ve sayfalar | Geçti |
+| ROL-04 | Yönetici rol açıyor, veriyor, siliyor; katılma onayında rol seçimi; üye rol değiştiremiyor | Geçti |
+| ROL-05 | Şema 22 veritabanının 24'e taşınması (2.025 işlem): tutarlar aynı, bütünlük ve yabancı anahtar sorunu yok, göç öncesi yedek alınıyor | Geçti |
+| ROL-06 | İşlem akışları (53 adım), satır düğmeleri (109 tıklama), 11 sayfa × 4 kullanıcı masaüstü ve telefon, boş veritabanından ilk kurulum (18 adım) | Geçti; tek uyarı test ortamından Merkez Bankası'na erişilemediği için |
+
+Birim testleri 89/89. Home Assistant eklentisi gerçek Raspberry Pi'de, arayüz gerçek telefonda denenmedi; erişilebilirlik taraması yapılmadı.
+
 ## 24 Aralık 2026 turu 17: baştan sona gözden geçirme
 
 Örnek aileyle, sunucuya doğrudan isteklerle ve gerçek Chromium'da. Önceki turun yetki denemeleri dar kalmıştı (yalnız kategori ve hesap tanımları denenmişti); bu turda her rolle yazma istekleri tek tek denendi.

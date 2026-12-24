@@ -86,6 +86,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             raise ApiError(403, access.NOT_ALLOWED)
         return viewer
 
+    def budget_hidden(self, connection: sqlite3.Connection) -> bool:
+        """Yıl özeti ve raporlar bütün ailenin gelir ve giderini içerir; bütçeyi görmeyen üyeye 403 döner."""
+        viewer = self.current_viewer(connection)
+        if viewer is None or viewer.sees_budget:
+            return False
+        self.send_json(403, {"error": access.BUDGET_HIDDEN})
+        return True
+
     def authorized(self, path: str) -> bool:
         """PIN kullanılıyorsa veri yolları oturum ister; yedek ve dışa aktarma yalnız yöneticiye açıktır."""
         if not path.startswith("/api/") or path == "/api/session":
@@ -203,12 +211,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not self.host_allowed() or not self.same_origin():
             return
         payload = None
-        if request_id is None:
+        # Onayda gövde isteğe bağlıdır (verilecek rol); reddetmede kullanılmaz.
+        if request_id is None or (method == "POST" and int(self.headers.get("Content-Length") or 0) > 0):
             payload = self.read_json_body()
             if payload is None:
                 return
         else:
-            self.close_connection = True  # gövde kullanılmaz
+            self.close_connection = True
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
@@ -219,7 +228,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if viewer is None or not viewer.is_admin:
                         raise ApiError(403, "Katılma isteklerini yalnız yönetici onaylar")
                     if method == "POST":
-                        status, body = 201, approve_join_request(connection, request_id, viewer)
+                        status, body = 201, approve_join_request(connection, request_id, viewer, payload)
                     else:
                         connection.execute("DELETE FROM join_requests WHERE id = ?", (request_id,))
                         status, body = 200, {"deleted_id": request_id}
@@ -416,6 +425,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         year = self.year_route(path)
         if year is not None:
             with database() as connection:
+                if self.budget_hidden(connection):
+                    return
                 self.send_json(200, year_summary(connection, year))
             return
         match = re.fullmatch(r"/api/reports/(\d{4})(\.csv)?", path)
@@ -425,6 +436,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "Yıl 2000-2100 aralığında olmalıdır"})
                 return
             with database() as connection:
+                if self.budget_hidden(connection):
+                    return
                 report = year_report(connection, report_year, self.current_viewer(connection))
             if match.group(2):
                 self.send_download(report_csv(report), "text/csv; charset=utf-8", f"aile-butcesi-rapor-{report_year}.csv")
@@ -636,6 +649,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
+        if path == "/api/prices/fetch":
+            with database() as connection:
+                body = access.filter_prices(connection, self.current_viewer(connection), body)
         self.send_json(200, body)
 
     def household_action(self) -> None:

@@ -89,6 +89,8 @@ button:disabled { cursor: default; }
 .admin-form label input { margin-top: 4px; }
 .admin-form .btn { padding: 9px 18px; }
 #join-rows .card-actions { margin-left: auto; }
+.join-role { width: auto; max-width: 12rem; }
+#role-rows .kasa-who { min-width: 0; }
 .login-box .notice { margin: 12px 0 0; }
 
 .main-content { min-width: 0; padding: 0 24px 24px; }
@@ -254,6 +256,8 @@ button:disabled { cursor: default; }
 /* ---- Özet şeridi ---- */
 .stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stat-strip.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Rol bir kutuyu gizleyince geniş ekranda boş sütun kalmasın. */
+@media (min-width: 1151px) { .stat-strip:has(> .stat[hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .stat { padding: 12px 16px; border-left: 1px solid var(--line); min-width: 0; }
 .stat:first-child { border-left: 0; }
 .stat-label { color: var(--muted); font-size: 13.5px; }

@@ -2,11 +2,14 @@
 
 ## 1.13.0 (24 Aralık 2026)
 
+- **Roller:** yönetici "Aile ve Hesaplar" sayfasında her üyeye bir rol verir. Rol; aile bütçesi ve gelirleri, aile kasası ve ortak hesapları, aile yatırımlarını görmeyi ve aile ayarlarını değiştirmeyi ayrı ayrı açar. Hazır roller: Tam yetkili, Üye, Sınırlı üye; yenisi açılabilir. "Aile ayarlarını değiştirebilir" kutusu kalktı: eskiden açık olan üye "Tam yetkili", kapalı olan "Üye" olur. Katılma isteği onaylanırken rol seçilir.
+- Sınırlı üyenin menüsünde aileye ait sayfalar yoktur; açılış sayfası Benim Sayfam'dır ve vadesi gelen tekrar eden kaydını İşlemler sayfasından onaylar.
+- **Düzeltme:** fiyat alma yanıtı ve portföydeki fiyat durumu, giriş yapan her üyeye bütün varlıkların adını (paylaşmayan üyeninkiler dahil) veriyordu.
 - **Paylaşım tek anahtar:** her üye “Kayıtlarımı ailemle paylaşıyorum” anahtarını açar ya da kapatır. Kategori seçimi ve ayrı varlık seçimi kalktı. Eski kurulumda yalnız her şeyi açmış olan üye “paylaşıyor” sayılır.
-- Yetkisi olmayan üye, ortak hesaptan ya da kasadan kendi adına yazılmış harcamayı düzeltebilir, iade alabilir ve silebilir.
+- Ayarları yönetemeyen üye, ortak hesaptan ya da kasadan kendi adına yazılmış harcamayı düzeltebilir, iade alabilir ve silebilir.
 - Grafik, paylaşılmayan harcamaların hangi gün yapıldığını artık göstermez; tutarlar günlere eşit dağıtılır.
 - Kod konu dosyalarına bölündü (sunucu modülleri, `app/src/web/js/`).
-- Şema sürümü 23.
+- Şema sürümü 24.
 
 ## 1.12.0 (24 Aralık 2026)
 

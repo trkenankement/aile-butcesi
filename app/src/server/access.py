@@ -2,14 +2,17 @@
 
 Hesaplar:
 - Yönetici hesabı aileden bağımsızdır (üye listesinde yoktur), şifreyle girer ve bütün kayıtları görür.
-- Her üye kendi adı ve PIN'iyle girer. `can_manage` olan üye aile ayarlarını da değiştirebilir.
+- Her üye kendi adı ve PIN'iyle girer. Neyi göreceğini ve değiştireceğini yöneticinin verdiği rolü belirler.
 - Yönetici hesabı kurulmamış eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
 
-Üyelerin ne gördüğü:
-- Aile harcaması, gelirler, aile kasasından geçen her şey ve birikim kutularına transferler herkese açıktır.
-- Her üye tek bir seçim yapar: paylaşıyorum ya da paylaşmıyorum.
+Üyelerin ne gördüğü (herkes kendi kayıtlarını her zaman görür):
+- Rol, aileye ait üç alanı ayrı ayrı açar:
+  bütçe: aile harcamaları, gelirler, yıllık plan, raporlar, senaryolar ve diğer üyelerin paylaştığı kayıtlar;
+  kasa: aile kasası, ortak hesaplar, birikim kutuları ve aile hedefleri;
+  yatırım: ailenin yatırımları ve üyelerin paylaştığı yatırımlar.
+- Her üye ayrıca tek bir seçim yapar: paylaşıyorum ya da paylaşmıyorum.
   Paylaşmayanın kişisel harcama satırları, hesapları, kartları, yatırımları ve hedefleri görünmez;
-  yalnız ay içinde kategori başına ne kadar harcadığı görünür.
+  bütçeyi görenler yalnız ay içinde kategori başına ne kadar harcadığını görür.
 Veritabanı dosyasına erişebilen biri her şeyi okuyabilir; bu kurallar uygulama ekranı içindir."""
 from __future__ import annotations
 
@@ -24,6 +27,9 @@ import time
 
 # Yönetici hesabının oturum kimliği; üye kimlikleri 1'den başlar.
 ADMIN_ID = 0
+ROLE_PERMISSIONS = ("see_budget", "see_kasa", "see_investments", "manage_settings")
+# Yöneticinin eklediği üyeye "Tam yetkili", giriş ekranından katılıp onaylanana "Üye" verilir; ikisi de silinmez.
+DEFAULT_ROLE_ID, JOIN_ROLE_ID = 1, 2
 PIN_PATTERN = re.compile(r"[0-9]{4,8}")
 PASSWORD_MIN, PASSWORD_MAX = 6, 64
 PIN_ITERATIONS = 210_000
@@ -36,6 +42,8 @@ NOT_ALLOWED = "Aile ayarlarını değiştirme yetkiniz yok; yöneticiden isteyin
 NOT_OWN_RECORD = "Yalnız kendi adınıza yazılmış kayıtları değiştirebilirsiniz; ortak hesapta yalnız harcamalarınızı"
 OWN_MONEY_ONLY = "Yalnız kendi adınıza kayıt girebilirsiniz; ortak hesaba yalnız harcama yazılır, oradan para aktarılamaz"
 SELF_ACTIVE = "Kendinizi pasifleştiremezsiniz; yöneticiden isteyin"
+ROLES_ADMIN_ONLY = "Rolleri yalnız yönetici değiştirebilir"
+BUDGET_HIDDEN = "Aile bütçesini görme yetkiniz yok; yöneticiden isteyin"
 
 
 class ApiError(Exception):
@@ -156,25 +164,41 @@ class Viewer:
         # Yönetici hesabı bütün kayıtları görür ve değiştirir.
         self.sees_all = member_id == ADMIN_ID
         self.is_admin = self.sees_all or (admin_account(connection) is None and member_id == first_member_id(connection))
-        allowed = connection.execute("SELECT can_manage FROM members WHERE id = ?", (member_id,)).fetchone()
-        self.can_manage = self.is_admin or bool(allowed and allowed["can_manage"])
+        role = connection.execute("SELECT r.* FROM members m JOIN roles r ON r.id = m.role_id WHERE m.id = ?",
+                                  (member_id,)).fetchone()
+        # Rolü bulunamayan üye hiçbir aile bilgisini görmez.
+        allows = {key: self.is_admin or bool(role and role[key]) for key in ROLE_PERMISSIONS}
+        self.can_manage = allows["manage_settings"]
+        self.sees_budget = allows["see_budget"]
+        self.sees_kasa = allows["see_kasa"]
+        self.sees_investments = allows["see_investments"]
         self.sharing = {row["id"] for row in connection.execute("SELECT id FROM members WHERE sharing = 1")}
         self.accounts = {row["id"]: (row["owner_member_id"], bool(row["is_kasa"]))
                          for row in connection.execute("SELECT id, owner_member_id, is_kasa FROM accounts")}
         self.boxes = {row["id"] for row in connection.execute("SELECT id FROM accounts WHERE saving_category_id IS NOT NULL")}
+        self.investment_accounts = {row["id"] for row in connection.execute("SELECT id FROM accounts WHERE kind = 'yatirim'")}
         self.assets = {row["id"]: row["owner_member_id"] or self.accounts.get(row["account_id"], (None, False))[0]
                        for row in connection.execute("SELECT id, owner_member_id, account_id FROM assets")}
 
     def owns(self, owner: object) -> bool:
         return self.sees_all or owner is None or owner == self.id
 
-    def is_open(self, owner: int | None) -> bool:
-        """Sahibinin kayıtları bu kişiye açık mı: kendisininki, ailenin olanlar ya da paylaşan üyenin kayıtları."""
-        return self.owns(owner) or owner in self.sharing
+    def open_to(self, owner: int | None, allowed: bool) -> bool:
+        """Kendisininki her zaman açıktır. Aileye ait olan rol izniyle; başka üyeninki izin ve paylaşımla açılır."""
+        if self.sees_all or owner == self.id:
+            return True
+        return allowed and (owner is None or owner in self.sharing)
 
     def sees_account(self, account_id: int | None) -> bool:
         owner, kasa = self.accounts.get(account_id, (None, False))
-        return kasa or self.is_open(owner)
+        if kasa:
+            return self.sees_kasa or owner == self.id
+        if account_id in self.investment_accounts:
+            return self.open_to(owner, self.sees_investments)
+        return self.open_to(owner, self.sees_kasa if owner is None else self.sees_budget)
+
+    def sees_goal(self, member_id: int | None) -> bool:
+        return self.open_to(member_id, self.sees_kasa if member_id is None else self.sees_budget)
 
     def controls_account(self, account_id: object) -> bool:
         """Bu hesaptan kayıt girebilir mi: kendi hesabı, sahipsiz hesap ya da aile kasası."""
@@ -182,7 +206,7 @@ class Viewer:
         return kasa or self.owns(owner)
 
     def sees_asset(self, asset_id: int) -> bool:
-        return self.is_open(self.assets.get(asset_id))
+        return self.open_to(self.assets.get(asset_id), self.sees_investments)
 
     def sees_movement(self, row) -> bool:
         """İşlem ya da tekrar kuralının satır ayrıntısı görülebilir mi."""
@@ -192,11 +216,17 @@ class Viewer:
         target_owner, target_kasa = self.accounts.get(row["target_account_id"], (None, False))
         if self.id in (row["member_id"], source_owner, target_owner):
             return True
-        if row["is_family"] or row["transaction_type"] == "income" or source_kasa or target_kasa:
+        transfer = row["transaction_type"] == "transfer"
+        shared_money = source_kasa or target_kasa or (
+            transfer and (row["account_id"] in self.boxes or row["target_account_id"] in self.boxes))
+        if shared_money and self.sees_kasa:
             return True
-        if row["transaction_type"] == "transfer" and (row["account_id"] in self.boxes or row["target_account_id"] in self.boxes):
+        # Kasaya ve kutulara aktarma yalnız kasayı görene açıktır; kasadan yapılan aile harcaması bütçeye de girer.
+        if not self.sees_budget or (shared_money and transfer):
+            return False
+        if row["is_family"] or row["transaction_type"] == "income":
             return True
-        return self.is_open(source_owner or row["member_id"])
+        return self.open_to(source_owner or row["member_id"], True)
 
 
 def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: str, resource: str,
@@ -205,6 +235,8 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
     if viewer is None or viewer.sees_all:
         return
     data = payload if isinstance(payload, dict) else {}
+    if resource == "roles" and not viewer.is_admin:
+        raise ApiError(403, ROLES_ADMIN_ONLY)
     if not viewer.can_manage:
         check_family_settings(connection, viewer, method, resource, current, data)
 
@@ -268,8 +300,8 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
     elif resource == "members":
         if not viewer.is_admin and not (method == "PUT" and current is not None and current["id"] == viewer.id):
             raise ApiError(403, "Üye eklemek ve başka bir üyeyi değiştirmek yalnız yöneticiye açıktır")
-        if not viewer.is_admin and "can_manage" in data:
-            raise ApiError(403, "Yetkileri yalnız yönetici değiştirebilir")
+        if not viewer.is_admin and "role_id" in data:
+            raise ApiError(403, ROLES_ADMIN_ONLY)
         if not viewer.is_admin and data.get("active", True) is not True:
             raise ApiError(403, SELF_ACTIVE)
 
@@ -389,6 +421,18 @@ def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method
                 require_own(row["member_id"])
 
 
+def own_kasa(viewer: Viewer, months: list[dict]) -> list[dict]:
+    """Kasayı görmeyen üyeye kasa dökümünden yalnız kendi verdiği, geri aldığı ve cebinden ödediği döner
+    ("Benim Sayfam" hesabı doğru kalsın diye)."""
+    own, shown = str(viewer.id), []
+    for entry in months:
+        mine = {key: {own: entry[key][own]} if own in entry[key] else {} for key in ("contributions", "withdrawals", "family_paid")}
+        if any(mine.values()):
+            shown.append({**entry, **mine, "spent_minor": 0, "card_paid_minor": 0, "moved_minor": 0, "categories": {},
+                          "saved": {}, "from_savings_minor": 0, "balance_minor": None})
+    return shown
+
+
 def filter_settings(viewer: Viewer, result: dict) -> None:
     """Ayar yanıtından başkasına ait, paylaşılmayan bilgileri çıkarır."""
     for account in result["accounts"]:
@@ -398,17 +442,52 @@ def filter_settings(viewer: Viewer, result: dict) -> None:
             account.pop("card", None)
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]
     result["trades"] = [row for row in result["trades"] if viewer.sees_asset(row["asset_id"])]
-    result["goals"] = [row for row in result["goals"] if viewer.is_open(row["member_id"])]
+    result["goals"] = [row for row in result["goals"] if viewer.sees_goal(row["member_id"])]
     goals = {row["id"] for row in result["goals"]}
     result["goal_entries"] = [row for row in result["goal_entries"] if row["goal_id"] in goals]
     result["recurring"] = [row for row in result["recurring"] if viewer.sees_movement(row)]
+    if not viewer.sees_budget:
+        for entry in result["kasa"]:
+            entry["family_paid"] = {key: value for key, value in entry["family_paid"].items() if key == str(viewer.id)}
+    if not viewer.sees_kasa:
+        result["kasa"], result["savings"] = own_kasa(viewer, result["kasa"]), {}
+        for member in result["members"]:
+            if member["id"] != viewer.id:
+                member["kasa_expected_minor"] = member["kasa_expected_from"] = None
+    if not viewer.sees_budget:
+        for member in result["members"]:
+            if member["id"] != viewer.id:
+                member.update(monthly_income_minor=0, income_hidden=True)
+        result["member_incomes"] = [row for row in result["member_incomes"] if row["member_id"] == viewer.id]
+        for category in result["categories"]:
+            category["rate_bp"] = 0
+        result["scenarios"], result["plan_rates"], result["year_rates"] = [], {}, {}
+        # Kapanan yıl bilinmeli (kayıt eklenemez), tutarları değil.
+        result["closings"] = [{**row, "income_minor": 0, "allocated_minor": 0, "spent_minor": 0, "leftover_minor": 0,
+                               "transfer_minor": 0, "target_category_id": None} for row in result["closings"]]
+
+
+def filter_prices(connection: sqlite3.Connection, viewer: Viewer | None, result: dict) -> dict:
+    """Fiyat alımı bütün varlıkları kapsar; üyeye yalnız görebildiği varlıkların adı döner."""
+    if viewer is None or viewer.sees_all:
+        return result
+    names = {row["name"] for row in connection.execute("SELECT id, name FROM assets") if viewer.sees_asset(row["id"])}
+    shown = dict(result)
+    for key in ("updated", "failed"):
+        if key in shown:
+            shown[key] = [item for item in shown[key] if item["name"] in names]
+    if "kept_manual" in shown:
+        shown["kept_manual"] = [name for name in shown["kept_manual"] if name in names]
+    failed = shown.get("failed") or []
+    shown["last_error"] = (f"{len(failed)} varlığın fiyatı alınamadı: " + ", ".join(item["name"] for item in failed)) if failed else None
+    return shown
 
 
 def hidden_totals(viewer: Viewer, rows: list[dict]) -> tuple[list[dict], list[dict], dict[str, int]]:
     """(görünen satırlar, gizli harcamaların ay-üye-kategori toplamları, gizli harcamaların günlük toplamı).
 
-    Toplam satırları `private` işaretlidir; bütçe ve kategori hesapları doğru kalsın diye istemciye
-    verilir ama tek tek işlem, açıklama ve hesap içermez."""
+    Toplam satırları `private` işaretlidir; bütçe ve kategori hesapları doğru kalsın diye bütçeyi gören
+    üyeye verilir ama tek tek işlem, açıklama ve hesap içermez. Bütçeyi görmeyene toplam da verilmez."""
     shown: list[dict] = []
     groups: dict[tuple, dict] = {}
     daily: dict[str, int] = {}
@@ -416,7 +495,7 @@ def hidden_totals(viewer: Viewer, rows: list[dict]) -> tuple[list[dict], list[di
         if viewer.sees_movement(row):
             shown.append(row)
             continue
-        if row["transaction_type"] != "expense":
+        if row["transaction_type"] != "expense" or not viewer.sees_budget:
             continue
         day = row["transaction_date"]
         daily[day] = daily.get(day, 0) + row["amount_minor"]

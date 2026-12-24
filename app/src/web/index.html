@@ -76,16 +76,16 @@
         <span class="side-family"><strong id="household-name">Bizim Aile</strong><small id="household-meta">Aile bütçesi</small></span>
       </div>
       <nav class="main-nav" id="main-nav" aria-label="Ana menü">
-        <button type="button" class="nav-link active" data-page="overview" data-primary aria-current="page"><span data-icon="home"></span><span class="nav-label">Genel Bakış</span></button>
+        <button type="button" class="nav-link active" data-page="overview" data-primary data-needs="budget" aria-current="page"><span data-icon="home"></span><span class="nav-label">Genel Bakış</span></button>
         <button type="button" class="nav-link" data-page="me"><span data-icon="user-circle"></span><span class="nav-label">Benim Sayfam</span></button>
         <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
         <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
-        <button type="button" class="nav-link" data-page="kasa" data-primary><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
+        <button type="button" class="nav-link" data-page="kasa" data-primary data-needs="kasa"><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
         <button type="button" class="nav-link" data-page="goals"><span data-icon="target-arrow"></span><span class="nav-label">Hedefler</span></button>
         <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
-        <button type="button" class="nav-link" data-page="plan"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
-        <button type="button" class="nav-link" data-page="reports"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
-        <button type="button" class="nav-link" data-page="scenarios"><span data-icon="arrows-split"></span><span class="nav-label">Senaryolar</span></button>
+        <button type="button" class="nav-link" data-page="plan" data-needs="budget"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
+        <button type="button" class="nav-link" data-page="reports" data-needs="budget"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
+        <button type="button" class="nav-link" data-page="scenarios" data-needs="budget"><span data-icon="arrows-split"></span><span class="nav-label">Senaryolar</span></button>
         <button type="button" class="nav-link" data-page="members"><span data-icon="users"></span><span class="nav-label">Aile ve Hesaplar</span></button>
         <button type="button" class="nav-more" id="nav-more" aria-expanded="false" aria-controls="main-nav"><span data-icon="dots"></span><span class="nav-label">Diğer</span></button>
       </nav>
@@ -218,7 +218,7 @@
           <div class="card-more" id="tx-more-row" hidden><button type="button" class="text-action" id="tx-more">Daha fazla göster</button></div>
         </section>
         <section class="card">
-          <div class="card-header"><h2 class="card-title">Tekrar eden işlemler</h2><span class="card-meta">Vadesi gelince Genel Bakış'tan onaylarsınız</span></div>
+          <div class="card-header"><h2 class="card-title">Tekrar eden işlemler</h2><span class="card-meta" id="recurring-meta">Vadesi gelince Genel Bakış'tan onaylarsınız</span></div>
           <div class="table-wrap"><table class="table table-vcenter"><thead><tr><th scope="col">Ad</th><th scope="col">Tür</th><th scope="col">Sıklık</th><th scope="col">Sonraki tarih</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="recurring-rows"></tbody></table></div>
         </section>
       </section>
@@ -312,8 +312,8 @@
                   <input class="form-check-input" type="checkbox" role="switch" id="sharing">
                   <span class="form-check-label">Kayıtlarımı ailemle paylaşıyorum</span>
                 </label>
-                <p class="card-muted">Açıkken aile üyeleri harcama satırlarınızı, hesap ve kartlarınızı, birikim, yatırım ve hedeflerinizi görür. Kapalıyken yalnız ay içinde hangi kategoride ne kadar harcadığınızı görürler.</p>
-                <p class="card-muted">Aile harcamaları, gelirler ve aile kasası her zaman herkese açıktır.</p>
+                <p class="card-muted">Açıkken harcama satırlarınızı, hesap ve kartlarınızı, birikim, yatırım ve hedeflerinizi, rolü aile bilgilerini görmeye izin veren üyeler görür. Kapalıyken yalnız ay içinde hangi kategoride ne kadar harcadığınız görünür.</p>
+                <p class="card-muted">Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; kimin göreceğini yönetici rollerle belirler.</p>
                 <p class="card-muted" id="share-admin-note" hidden>Yönetici hesabı, paylaşım seçiminizden bağımsız olarak bütün kayıtları görür.</p>
               </form>
               <form id="pin-form">
@@ -411,6 +411,11 @@
           <div class="table-wrap"><table class="table table-vcenter account-table"><thead><tr><th scope="col">Hesap</th><th scope="col">Tür</th><th scope="col">Sahibi</th><th scope="col">Kart ödeme günü</th><th scope="col" class="align-right">Bakiye</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="account-rows"></tbody></table></div>
           <p class="card-footer card-muted">"Kasa": ailenin ortak parası, hareketleri Aile Kasası sayfasında görünür. "İzlenmiyor": hesapta "Bakiyeyi izle" kapalı, yalnız ödeme yolu olarak kullanılıyor.</p>
         </section>
+        <section class="card" id="roles-card" hidden>
+          <div class="card-header"><h2 class="card-title">Roller</h2><button type="button" class="btn btn-sm" id="role-note"><span data-icon="plus" class="icon-start"></span>Rol ekle</button></div>
+          <ul class="value-list" id="role-rows"></ul>
+          <p class="card-footer card-muted">Rol, üyenin aileye ait neleri göreceğini ve değiştireceğini belirler. Herkes kendi kayıtlarını her zaman görür; başka bir üyenin kişisel kayıtları ayrıca yalnız o üye paylaşıyorsa görünür.</p>
+        </section>
         <section class="card" id="admin-panel" hidden>
           <div class="card-header"><h2 class="card-title">Yönetici hesabı</h2><button type="button" class="btn btn-link btn-sm" id="admin-logout">Çıkış yap</button></div>
           <div class="card-body">
@@ -503,7 +508,7 @@
         </div>
         <button type="button" class="btn btn-link btn-sm split-toggle" id="split-toggle">Kategorilere böl</button>
         <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
-        <label class="checkbox-label" id="family-field"><input type="checkbox" id="transaction-family"> Aile harcaması (satırını herkes görür)</label>
+        <label class="checkbox-label" id="family-field"><input type="checkbox" id="transaction-family"> Aile harcaması (bütçeyi görenler satırı görür)</label>
         <div id="installment-field" hidden>
           <label>Taksit<select id="transaction-installments"><option value="1">Tek çekim</option><option value="2">2 taksit</option><option value="3">3 taksit</option><option value="4">4 taksit</option><option value="5">5 taksit</option><option value="6">6 taksit</option><option value="8">8 taksit</option><option value="9">9 taksit</option><option value="10">10 taksit</option><option value="12">12 taksit</option><option value="18">18 taksit</option><option value="24">24 taksit</option><option value="36">36 taksit</option></select></label>
           <p class="dialog-note" id="installment-hint" aria-live="polite"></p>
@@ -556,7 +561,20 @@
           <div class="income-history" id="settings-income-history" hidden></div>
           <label>Aile kasasına aylık beklenen katkı (TL)<input id="settings-kasa-expected" name="kasa_expected" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılırsa serbest"></label>
           <p class="field-help">Aile Kasası sayfasında katkı bu tutarla karşılaştırılır ("Tam" ya da "eksik"). Para kendiliğinden aktarılmaz.</p>
-          <label class="checkbox-label" id="settings-manage-field"><input type="checkbox" id="settings-can-manage"> Aile ayarlarını değiştirebilir (kategoriler, bütçe oranları, ortak hesaplar, senaryolar)</label>
+          <div id="settings-role-field">
+            <label>Rol<select id="settings-role" name="role" aria-describedby="settings-role-help"></select></label>
+            <p class="field-help" id="settings-role-help" aria-live="polite"></p>
+          </div>
+        </div>
+        <div data-kind="roles">
+          <p class="field-help">Bu roldeki üye kendi kayıtlarına ek olarak neleri görsün?</p>
+          <label class="checkbox-label"><input type="checkbox" id="settings-see-budget"> Aile bütçesi ve gelirler</label>
+          <p class="field-help">Genel Bakış, Yıllık Plan, Raporlar, Senaryolar, aile harcamaları ve paylaşan üyelerin kayıtları.</p>
+          <label class="checkbox-label"><input type="checkbox" id="settings-see-kasa"> Aile kasası ve ortak hesaplar</label>
+          <p class="field-help">Aile Kasası sayfası, ortak hesap bakiyeleri, birikim kutuları ve aile hedefleri. İşaretli olmasa da üye ortak nakitten kendi harcamasını yazabilir.</p>
+          <label class="checkbox-label"><input type="checkbox" id="settings-see-investments"> Aile yatırımları</label>
+          <label class="checkbox-label"><input type="checkbox" id="settings-manage"> Aile ayarlarını ve ortak parayı yönetebilir</label>
+          <p class="field-help">Kategoriler, bütçe oranları, ortak hesaplar, senaryolar, ortak paradan aktarma ve başkası adına kayıt. Bunu seçen yukarıdakilerin hepsini görür.</p>
         </div>
         <div data-kind="accounts">
           <div class="form-row">

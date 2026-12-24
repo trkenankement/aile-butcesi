@@ -240,7 +240,7 @@ def seed_members(seeder: Seeder) -> None:
             seeder.change("members", member, {"monthly_income_minor": tl(round(salary * level[year], -2)), "income_from": f"{year}-01"})
         seeder.change("members", member, {"kasa_expected_minor": tl(CONTRIBUTIONS[name])})
     # Çocuk: geliri yok, aile ayarlarını değiştiremez.
-    seeder.members["Deniz"] = seeder.add("members", {"name": "Deniz", "monthly_income_minor": 0, "can_manage": False})
+    seeder.members["Deniz"] = seeder.add("members", {"name": "Deniz", "monthly_income_minor": 0, "role_id": 3})
     # Beklenen katkı bu yılın başından beri geçerli; eski yıllar "eksik" görünmez.
     seeder.connection.execute("UPDATE members SET kasa_expected_from = ? WHERE kasa_expected_minor IS NOT NULL",
                               (f"{seeder.today.year}-01",))

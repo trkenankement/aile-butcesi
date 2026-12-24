@@ -7,8 +7,23 @@ const SETTINGS_TITLES = {
   accounts: ["Hesap ekle", "Hesabı düzenle"],
   categories: ["Kategori ekle", "Kategoriyi düzenle"],
   recurring: ["Tekrar eden işlem", "Tekrar eden işlemi düzenle"],
-  goals: ["Hedef ekle", "Hedefi düzenle"]
+  goals: ["Hedef ekle", "Hedefi düzenle"],
+  roles: ["Rol ekle", "Rolü düzenle"]
 };
+const ROLE_FIELDS = { see_budget: "settings-see-budget", see_kasa: "settings-see-kasa", see_investments: "settings-see-investments", manage_settings: "settings-manage" };
+
+// Ayarları yöneten rol her şeyi görür: diğer kutular işaretlenir ve kilitlenir.
+function syncRoleFields() {
+  const manage = byId("settings-manage").checked;
+  ["settings-see-budget", "settings-see-kasa", "settings-see-investments"].forEach((id) => {
+    if (manage) byId(id).checked = true;
+    byId(id).disabled = manage;
+  });
+}
+
+const describeRoleChoice = () => { byId("settings-role-help").textContent = roleSummary(roleOf(Number(byId("settings-role").value))); };
+byId("settings-manage").addEventListener("change", syncRoleFields);
+byId("settings-role").addEventListener("change", describeRoleChoice);
 
 function parseRate(raw) {
   const text = String(raw).trim().replace("%", "").replace(",", ".");
@@ -32,13 +47,21 @@ function openSettingsDialog(kind, row, defaults = {}) {
   byId("settings-active").checked = row ? Boolean(row.active) : true;
   byId("settings-active-field").hidden = !row;
   const remove = byId("settings-delete");
-  remove.hidden = !row || !row.active || (kind === "members" && !isAdmin());
-  remove.textContent = row && row.used ? "Pasifleştir" : "Sil";
+  // Rol pasifleştirilmez: kullanılmıyorsa ve varsayılan değilse silinir.
+  remove.hidden = kind === "roles" ? !row || row.used || row.id === DEFAULT_ROLE_ID || row.id === JOIN_ROLE_ID
+    : !row || !row.active || (kind === "members" && !isAdmin());
+  remove.textContent = kind !== "roles" && row && row.used ? "Pasifleştir" : "Sil";
+  if (kind === "roles") {
+    byId("settings-active-field").hidden = true;
+    Object.entries(ROLE_FIELDS).forEach(([key, id]) => { byId(id).checked = row ? Boolean(row[key]) : false; });
+    syncRoleFields();
+  }
   if (kind === "members") {
     byId("settings-active-field").hidden = !row || !isAdmin();
     ["settings-income", "settings-income-from", "settings-kasa-expected"].forEach((id) => { byId(id).disabled = !canManage(); });
-    byId("settings-manage-field").hidden = !isAdmin();
-    byId("settings-can-manage").checked = row ? Boolean(row.can_manage) : true;
+    byId("settings-role-field").hidden = !isAdmin();
+    fillRoleSelect(byId("settings-role"), row ? row.role_id : DEFAULT_ROLE_ID);
+    describeRoleChoice();
     byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
     byId("settings-income-from").value = row ? (settings.today || currentDateValue()).slice(0, 7) : "";
     byId("settings-income-from-field").hidden = !row;
@@ -205,8 +228,12 @@ function renderJoinRequests() {
     who.appendChild(makeElement("strong", "", request.name));
     who.appendChild(makeElement("small", "card-muted", ` ${formatDate(request.created_at.slice(0, 10))} tarihinde istek gönderdi`));
     const actions = makeElement("div", "card-actions");
-    actions.appendChild(actionButton("Onayla", `${request.name} isteğini onayla`,
-      () => adminStep(() => sessionRequest("POST", `api/join/${request.id}`), `${request.name} aileye eklendi. Gelirini ve hesaplarını girin.`), "btn btn-sm btn-primary"));
+    const role = document.createElement("select");
+    role.className = "form-select form-select-sm join-role";
+    role.setAttribute("aria-label", `${request.name} için rol`);
+    fillRoleSelect(role, JOIN_ROLE_ID);
+    actions.append(role, actionButton("Onayla", `${request.name} isteğini onayla`,
+      () => adminStep(() => sessionRequest("POST", `api/join/${request.id}`, { role_id: Number(role.value) }), `${request.name} aileye eklendi. Gelirini ve hesaplarını girin.`), "btn btn-sm btn-primary"));
     actions.appendChild(actionButton("Reddet", `${request.name} isteğini reddet`,
       () => adminStep(() => sessionRequest("DELETE", `api/join/${request.id}`), "İstek reddedildi."), "btn btn-sm"));
     item.append(who, actions);
@@ -280,7 +307,10 @@ byId("settings-form").addEventListener("submit", async (event) => {
       return;
     }
     body.kasa_expected_minor = expected ? Math.round(expected * 100) : null;
-    if (!byId("settings-manage-field").hidden) body.can_manage = byId("settings-can-manage").checked;
+    if (!byId("settings-role-field").hidden) body.role_id = Number(byId("settings-role").value);
+  }
+  if (kind === "roles") {
+    Object.entries(ROLE_FIELDS).forEach(([key, id]) => { body[key] = byId(id).checked; });
   }
   if (kind === "accounts") {
     body.kind = byId("settings-kind").value;
@@ -367,7 +397,8 @@ byId("settings-delete").addEventListener("click", async () => {
   if (!settingsEditing || !settingsEditing.id) return;
   const { kind, id } = settingsEditing;
   const name = byId("settings-name").value.trim();
-  if (!window.confirm(`“${name}” silinsin mi? Kullanılmışsa pasifleştirilir, geçmiş kayıtlar korunur.`)) return;
+  const question = kind === "roles" ? `“${name}” rolü silinsin mi?` : `“${name}” silinsin mi? Kullanılmışsa pasifleştirilir, geçmiş kayıtlar korunur.`;
+  if (!window.confirm(question)) return;
   try {
     const result = await sendSettings("DELETE", kind, id);
     closeSettingsDialog();

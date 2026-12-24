@@ -202,7 +202,7 @@ function savingBox(category) {
   }
 
   const progress = makeElement("div", "saving-month");
-  progress.append(makeElement("span", "", `${monthWord(month)}: ${formatMoney(saved)} ayrıldı`), makeElement("span", "card-muted", `plan ${formatMoney(plan)}`));
+  progress.append(makeElement("span", "", `${monthWord(month)}: ${formatMoney(saved)} ayrıldı`), makeElement("span", "card-muted", sees("budget") ? `plan ${formatMoney(plan)}` : ""));
   const share = plan > 0 ? Math.max(0, Math.min(100, saved / plan * 100)) : saved > 0 ? 100 : 0;
   const track = makeElement("div", "bar-track");
   track.setAttribute("role", "progressbar");
@@ -214,7 +214,7 @@ function savingBox(category) {
 
   const yearSaved = yearMonths(year).reduce((sum, m) => sum + savedIn(category, m), 0);
   const yearPlan = expectedAnnualIncome(Number(year)) * rateFor(category) / 100 + carriedInFor(category);
-  box.append(progress, track, makeElement("small", "card-muted", `${year}: ${formatMoney(yearSaved)} ayrıldı, yıllık plan ${formatMoney(yearPlan)}`));
+  box.append(progress, track, makeElement("small", "card-muted", `${year}: ${formatMoney(yearSaved)} ayrıldı${sees("budget") ? `, yıllık plan ${formatMoney(yearPlan)}` : ""}`));
   return box;
 }
 

@@ -5,7 +5,7 @@
 let pageMemberId = null;
 
 function visibleMembers() {
-  return settings.members.filter((m) => m.active && (!viewerId() || m.id === viewerId() || m.sharing))
+  return settings.members.filter((m) => m.active && (!viewerId() || m.id === viewerId() || (m.sharing && sees("budget"))))
     .sort((a, b) => (b.id === viewerId()) - (a.id === viewerId()));
 }
 

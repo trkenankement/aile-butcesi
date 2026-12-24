@@ -51,6 +51,7 @@ function renderReport() {
   byId("report-net-foot").textContent = !report.income_minor ? "Bu yıl gelir kaydı yok"
     : report.net_minor >= 0 ? `Gelirin %${share} kadarı harcanmadı` : `Gelirden %${share} fazla harcandı`;
   const inv = report.investments;
+  byId("report-invested").closest(".stat").hidden = !sees("investments") && !(inv.buy_minor || inv.sell_minor || inv.income_minor);
   byId("report-invested").textContent = formatMoneySigned((inv.buy_minor - inv.sell_minor) / 100);
   byId("report-invested-foot").textContent = `Alım ${money(inv.buy_minor)}, satış ${money(inv.sell_minor)}, temettü ${money(inv.income_minor)}`;
   renderReportChart(report);

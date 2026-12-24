@@ -1,5 +1,34 @@
 // Aile ve Hesaplar listesi.
 
+const roleOf = (id) => (settings.roles || []).find((role) => role.id === id);
+// Yöneticinin eklediği üyeye ve onaylanan katılma isteğine verilen roller (sunucudakiyle aynı).
+const DEFAULT_ROLE_ID = 1;
+const JOIN_ROLE_ID = 2;
+
+function roleSummary(role) {
+  if (!role) return "";
+  if (role.manage_settings) return "Aile bilgilerinin hepsini görür; ayarları ve ortak parayı yönetir.";
+  const areas = [[role.see_budget, "bütçe ve gelirler"], [role.see_kasa, "aile kasası"], [role.see_investments, "aile yatırımları"]]
+    .filter(([allowed]) => allowed).map(([, label]) => label);
+  return areas.length ? `Kendi kayıtlarına ek olarak ${areas.join(", ")} açık; aile ayarlarını değiştiremez.` : "Yalnız kendi kayıtlarını görür.";
+}
+
+function fillRoleSelect(select, value) {
+  select.replaceChildren(...(settings.roles || []).map((role) => new Option(role.name, String(role.id))));
+  select.value = String(value);
+}
+
+function renderRoles() {
+  byId("role-rows").replaceChildren(...(settings.roles || []).map((role) => {
+    const item = document.createElement("li");
+    const who = makeElement("div", "kasa-who");
+    const holders = settings.members.filter((m) => m.active && m.role_id === role.id).map((m) => m.name);
+    who.append(makeElement("span", "", role.name), makeElement("small", "card-muted", `${roleSummary(role)} ${holders.length ? `Üyeler: ${holders.join(", ")}.` : "Bu rolde üye yok."}`));
+    item.append(who, actionButton("Düzenle", `${role.name} rolünü düzenle`, () => openSettingsDialog("roles", role)));
+    return item;
+  }));
+}
+
 function renderMembers() {
   const list = byId("member-list");
   list.replaceChildren();
@@ -12,14 +41,13 @@ function renderMembers() {
     heading.appendChild(makeElement("span", `member-avatar${index % 2 ? " alt" : ""}`, member.name.slice(0, 1).toLocaleUpperCase("tr-TR")));
     const identity = document.createElement("div");
     identity.appendChild(makeElement("strong", "", member.name));
-    const notes = [member.active ? "Aile üyesi" : "Pasif üye"];
+    const notes = [member.active ? roleOf(member.role_id)?.name || "Aile üyesi" : "Pasif üye"];
     if (member.active && settings.admin && !member.has_pin) notes.push("PIN'ini ilk girişte belirler");
-    if (member.active && !member.can_manage) notes.push("aile ayarlarını değiştiremez");
     identity.appendChild(makeElement("small", "", notes.join(", ")));
     heading.appendChild(identity);
     const income = makeElement("div", "member-income");
     income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
-    income.appendChild(makeElement("strong", "", formatMoney(member.income)));
+    income.appendChild(makeElement("strong", "", member.income_hidden ? "Gizli" : formatMoney(member.income)));
     const thisMonth = (settings.today || currentDateValue()).slice(0, 7);
     const upcoming = (settings.member_incomes || []).find((row) => row.member_id === member.id && row.effective_month > thisMonth);
     if (upcoming) income.appendChild(makeElement("small", "", `${formatMonth(upcoming.effective_month)} itibarıyla ${formatMoney(upcoming.monthly_income_minor / 100)}`));
@@ -35,6 +63,7 @@ function renderMembers() {
   });
 
   renderJoinRequests();
+  renderRoles();
 
   const body = byId("account-rows");
   body.replaceChildren();

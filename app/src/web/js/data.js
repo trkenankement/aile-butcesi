@@ -4,7 +4,7 @@
 let yearCloseRequest = 0;
 const formatMoneySigned = (value) => `${value < 0 ? "−" : ""}${formatMoney(Math.abs(value))}`;
 async function loadYearClose() {
-  if (!settings.household) return; // Ayarlar yüklenmeden (giriş öncesi) istek atılmaz.
+  if (!settings.household || !sees("budget")) return; // Ayarlar yüklenmeden ya da izin yokken istek atılmaz.
   const year = planYear();
   const request = ++yearCloseRequest;
   const panel = byId("year-close-panel");
@@ -310,6 +310,7 @@ byId("setup-dialog").addEventListener("cancel", () => { if (setupMode === "wizar
 byId("setup-resume").addEventListener("click", () => openSetup("wizard"));
 byId("family-settings").addEventListener("click", () => openSetup("family"));
 byId("member-note").addEventListener("click", () => openSettingsDialog("members"));
+byId("role-note").addEventListener("click", () => openSettingsDialog("roles"));
 byId("account-note").addEventListener("click", () => openSettingsDialog("accounts"));
 byId("category-note").addEventListener("click", () => openSettingsDialog("categories"));
 byId("month-select").addEventListener("change", (event) => {

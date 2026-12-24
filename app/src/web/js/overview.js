@@ -76,6 +76,10 @@ function renderDue() {
 function renderRecurring() {
   const body = byId("recurring-rows");
   body.replaceChildren();
+  // Genel Bakış'ı görmeyen üye vadesi gelen kendi tekrarını bu tablodan onaylar.
+  const confirmHere = !sees("budget");
+  const limit = addDays(settings.today || currentDateValue(), 7);
+  byId("recurring-meta").textContent = confirmHere ? "Vadesi gelince buradan onaylarsınız" : "Vadesi gelince Genel Bakış'tan onaylarsınız";
   const rules = settings.recurring || [];
   if (!rules.length) {
     const row = document.createElement("tr");
@@ -93,6 +97,10 @@ function renderRecurring() {
     addCell(row, rule.active ? formatDate(rule.next_date) : "—");
     addCell(row, formatMoney(rule.amount_minor / 100), "align-right");
     const actions = document.createElement("td");
+    if (confirmHere && rule.active && rule.next_date <= limit && canChangeRecord(rule.member_id, rule.account_id)) {
+      actions.append(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false), "btn btn-primary btn-sm"),
+        actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm"));
+    }
     if (canChangeRecord(rule.member_id, rule.account_id)) actions.appendChild(actionButton("Düzenle", `${rule.title} tekrarını düzenle`, () => openSettingsDialog("recurring", rule)));
     row.appendChild(actions);
     body.appendChild(row);

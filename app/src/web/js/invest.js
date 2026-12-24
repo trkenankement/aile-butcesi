@@ -256,6 +256,7 @@ function renderHoldings() {
 function renderInvestWaiting() {
   const investment = savingCategories().find((c) => c.behavior === "investment_allocation");
   const tracked = investment ? boxAccounts(investment).filter((a) => a.active && a.track_balance && typeof a.balance_minor === "number") : [];
+  byId("invest-waiting").closest(".stat").hidden = !sees("kasa"); // yatırım birikimi aile kasasının parçasıdır
   byId("invest-waiting").textContent = tracked.length ? formatMoneySigned(tracked.reduce((sum, a) => sum + a.balance_minor, 0) / 100) : "—";
   byId("invest-waiting-note").textContent = tracked.length
     ? `${tracked.map((a) => a.name).join(", ")} bakiyesi; alım girince buradan düşer`

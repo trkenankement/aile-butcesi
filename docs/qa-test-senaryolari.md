@@ -1,5 +1,78 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 24 Aralık 2026 turu 19: yönetici üye ve Docker (sürüm 1.14.0)
+
+Örnek aileyle, gerçek Chromium ve gerçek Docker ile (amd64).
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| YON-01 | İlk kurulumda adını yazan kişi yönetici üye oluyor; eklenen üye "Üye" başlıyor (18 adım) | Geçti |
+| YON-02 | İkinci yönetici yapma (şifre zorunlu), ikinci yöneticinin her şeyi görmesi, son yöneticinin rolünü bırakamaması, rolü alınanın şifresiyle girmesi; öteki işlem akışlarıyla birlikte 64 adım | Geçti |
+| YON-03 | Sınırlı üyenin bütün okuma adreslerinde başkasının adları ve tutarları; 26 yasak yazma denemesi (yönetici rolü ve şifresi dahil) | Hepsi 403; tek eşleşme kendi harçlık kayıtlarındaki kategori adı |
+| YON-04 | Satır düğmeleri (70 tıklama), 11 sayfa × 3 kullanıcı masaüstü ve telefon, yalnız kasa ve yalnız bütçe rolleri | Geçti; tek uyarı Merkez Bankası'na erişilememesi |
+| YON-05 | Şema 22 veritabanının 25'e taşınması (2.025 işlem): tutarlar aynı, bütünlük sorunu yok, göç öncesi yedek, eski yönetici hesabı duruyor | Geçti |
+| DOC-01 | `docker compose up -d --build`, IP adresiyle ilk kurulum, girişsiz veri isteği 401, tanınmayan ad 421, yeniden başlatınca kayıtlar duruyor, yönetici sıfırlama, yedek kopyalama | Geçti |
+| HA-01 | 1.14.0 paketinden derlenen eklenti, Home Assistant'ı taklit eden ara sunucunun arkasında: ilk kurulum, geri yükleme, dışa aktarma, CSV, üye girişi, işlem ekleme | Geçti |
+
+Birim testleri 99/99. Docker kurulumu Raspberry Pi'de (arm64), eklenti gerçek Home Assistant'ta, arayüz gerçek telefonda denenmedi; erişilebilirlik taraması yapılmadı.
+
+## 24 Aralık 2026 turu 18: roller ve tek anahtarlı paylaşım (sürüm 1.13.0)
+
+Örnek aileyle, sunucuya doğrudan isteklerle ve gerçek Chromium'da.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| ROL-01 | Sınırlı üyenin bütün okuma adreslerinde başkasının kayıt, varlık, hedef ve senaryo adlarının ve tutarlarının aranması | İlk denemede fiyat alma yanıtı bütün varlık adlarını veriyordu (rollerden önce de vardı); düzeltildi. Kalan tek eşleşme kendi harçlık kayıtlarındaki kategori adı |
+| ROL-02 | Sınırlı üyenin 22 yasak yazma denemesi: ortak parayı aktarma, başkası adına yazma, kendine rol verme, rol açma, aileye ait varlık ve hedefe yazma, yıl kapatma | Hepsi 403 |
+| ROL-03 | Her izin tek başına yalnız kendi alanını açıyor; yalnız bütçe ve yalnız kasa rollerinde menü ve sayfalar | Geçti |
+| ROL-04 | Yönetici rol açıyor, veriyor, siliyor; katılma onayında rol seçimi; üye rol değiştiremiyor | Geçti |
+| ROL-05 | Şema 22 veritabanının 24'e taşınması (2.025 işlem): tutarlar aynı, bütünlük ve yabancı anahtar sorunu yok, göç öncesi yedek alınıyor | Geçti |
+| ROL-06 | İşlem akışları (53 adım), satır düğmeleri (109 tıklama), 11 sayfa × 4 kullanıcı masaüstü ve telefon, boş veritabanından ilk kurulum (18 adım) | Geçti; tek uyarı test ortamından Merkez Bankası'na erişilemediği için |
+| ROL-07 | 1.13.0 paketinden çıkan uygulama, Home Assistant'ın yan menüden açışını taklit eden ara sunucunun arkasında: ilk kurulum, geri yükleme, dışa aktarma, CSV, üye girişi, 11 sayfa, işlem ekleme | Geçti |
+
+Birim testleri 89/89. Home Assistant eklentisi gerçek Raspberry Pi'de, arayüz gerçek telefonda denenmedi; erişilebilirlik taraması yapılmadı.
+
+## 24 Aralık 2026 turu 17: baştan sona gözden geçirme
+
+Örnek aileyle, sunucuya doğrudan isteklerle ve gerçek Chromium'da. Önceki turun yetki denemeleri dar kalmıştı (yalnız kategori ve hesap tanımları denenmişti); bu turda her rolle yazma istekleri tek tek denendi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| REV-01 | Yetkisiz üyenin ailenin kaydını silmesi ve değiştirmesi, kasadan para aktarması, başkasının adına yazması, gelir, fiyat ve kur değiştirmesi | İlk denemede sunucu kabul etti; düzeltildi, hepsi 403 |
+| REV-02 | Aynı kuralı adla yazma, tekrar, bölme, iade, hedef ve varlık yoluyla dolanma; izinli işlerin çalışması | Geçti |
+| REV-03 | Paylaşmayan üyenin satır, bakiye, yatırım ve hedeflerinin başka üyeye gitmemesi; oturumsuz ve başka siteden istek; yol aşma | Geçti |
+| REV-04 | Bakiyeler, raporlar, yıllık plan ve her üyenin kategori toplamları bağımsız hesapla; dışa aktar ve geri yükle | Geçti, fark yok |
+| REV-05 | Her adrese bozuk gövdeler | 36 istek yanıtsız kalıyordu; düzeltildi |
+| REV-06 | Her rolde görünen satır düğmelerine tek tek tıklama (110 tıklama) | Geçti |
+| REV-07 | Yedek geri yükleme sonrasında ekranın söylediği | "Geri yüklenmedi" yazıyordu; düzeltildi |
+| REV-08 | İşlem akışları (38 adım), boş veritabanından ilk kurulum, 11 sayfa × 4 kullanıcı masaüstü ve telefon | Geçti |
+
+Birim testleri 76/76. Erişilebilirlik taraması ve gerçek telefon, Raspberry Pi, Home Assistant denemesi yapılmadı.
+
+## 24 Aralık 2026 turu 16: yönetici, kullanıcılar ve üç yıllık örnek aile
+
+Gerçek Chromium'da, örnek aileyle. Dört kullanıcı (yönetici, iki yetkili üye, bir yetkisiz üye) 11 sayfanın her birini masaüstünde ve 390 piksellik telefonda gezdi (88 sayfa görünümü): betik hatası, bozuk metin ve yana taşma yok. Test ortamından Merkez Bankası'na bağlanılamadığı için kur alma uyarısı beklenen biçimde çıktı. Erişilebilirlik taraması bu turda yapılmadı.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| US-01 | Boş veritabanı: yönetici kurulumu, uyuşmayan şifre, kurulum sihirbazı, PIN'siz üyenin ilk girişte PIN belirlemesi | Geçti |
+| US-02 | Katılma isteği, yanlış yönetici şifresi, onay; yetkisi kapatılan üyede aile ayarı düğmeleri gizli, yalnız kendi hesabını ekleyebiliyor | Geçti |
+| US-03 | Gider ekleme, arama, düzenleme, iade, gelir, transfer, 3 taksit, kategorilere bölme, yaklaşan ödemeyi kaydetme | Geçti |
+| US-04 | Kişisel hedef ve birikim, yatırım ve ilk alım, yıllık plan oranı, senaryoyu devreye alma ve çıkarma, kapalı yıla kayıt reddi | Geçti |
+| US-05 | Paylaşımı değiştirme, PIN değiştirme, kasaya eksik katkıyı tamamlama, kalanı dağıtma, CSV indirme | Geçti |
+| US-06 | Üye başkasının paylaşmadığı kartı görmüyor; yetkisiz üyenin yazma isteğini sunucu da reddediyor (403) | Geçti |
+| US-07 | Yönetici: her şeyi görme, istek onayı, PIN sıfırlama, hesap ekleme ve silme, yedek, dışa aktarma | Geçti |
+
+İşlem akışlarında 38/38 adım geçti. Birim testleri 74/74.
+
+Turda bulunup düzeltilenler:
+
+- Hedefler sayfasında silme düğmesi betik hatası veriyordu.
+- Hesap listesi uzayınca kullanıcı değiştirme düğmesi ekranın dışında kalıyordu.
+- Yönetici başka üyenin sayfasında "benim" başlıklarını görüyordu.
+- Telefonda menü açık sayfayı göstermiyordu; yıllık plan tabloları sağa taşıyordu.
+- Örnek aile 1 Ocak'tan sonra kurulunca bazı hesaplar eksiye düşüyordu (17 farklı tarihle denendi).
+
 ## 23 Aralık 2026 turu 15: TEFAS, Yahoo Finance ve CoinGecko fiyatları
 
 Bu kaynaklara test ortamından bağlanılamadığı için gerçek yanıt biçiminde örnek dosyalar kullanıldı. Gerçek Chrome'da 23 kontrol, 0 hata; erişilebilirlik sayfada ve diyalogda temiz; mobilde taşma yok. Kod incelemesinde çıkan 8 bulgu düzeltildi. Bu turda 1.1.0'da kurulum sihirbazının "İleri" düğmesinin ilk kayıttan sonra kapalı kalması da bulundu ve düzeltildi.

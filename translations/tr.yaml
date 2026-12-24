@@ -1,0 +1,6 @@
+configuration:
+  yonetici_sifirla:
+    name: Yönetici hesabını sıfırla
+    description: >-
+      Yönetici şifresini unuttuysanız açın ve eklentiyi yeniden başlatın. İlk eklenen üye PIN'iyle
+      girince yeni yönetici kurulumu açılır. Sonra bu ayarı kapatın. Kayıtlar silinmez.

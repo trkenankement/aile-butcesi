@@ -1,0 +1,347 @@
+"""Üye, hesap, kategori, hedef ve senaryo kayıtları."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+
+import access
+import clock
+from access import ApiError
+from balances import account_balance
+from fields import (ACCOUNT_KINDS, CATEGORY_BEHAVIORS, EXPENSE_BEHAVIORS, FIRST_MONTH, KASA_KINDS, MAX_AMOUNT_MINOR,
+    MAX_DATE, MIN_DATE, SAVING_BEHAVIORS, clean_active, clean_date, clean_int, clean_month, clean_name, next_month,
+    optional_ref, require_object, turkish_fold)
+from plan import effective_rates
+
+def validate_member(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    values: dict[str, object] = {
+        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "monthly_income_minor": clean_int(payload.get("monthly_income_minor", current["monthly_income_minor"] if current else 0),
+                                          "Aylık gelir", 0, MAX_AMOUNT_MINOR),
+        "active": clean_active(payload, current["active"] if current else 1),
+    }
+    # Aile kasasına aylık beklenen katkı isteğe bağlıdır; boş ya da 0 "serbest" demektir.
+    expected = payload.get("kasa_expected_minor", current["kasa_expected_minor"] if current else None)
+    if expected is not None:
+        clean_int(expected, "Beklenen kasa katkısı", 0, MAX_AMOUNT_MINOR)
+    values["kasa_expected_minor"] = expected or None
+    previous = current["kasa_expected_minor"] if current else None
+    values["kasa_expected_from"] = (current["kasa_expected_from"] if current else None) if values["kasa_expected_minor"] == previous \
+        else clock.today().strftime("%Y-%m")
+    role_id = payload.get("role_id", current["role_id"] if current else access.DEFAULT_ROLE_ID)
+    if isinstance(role_id, bool) or not isinstance(role_id, int) or \
+            connection.execute("SELECT 1 FROM roles WHERE id = ?", (role_id,)).fetchone() is None:
+        raise ApiError(400, "Rol bulunamadı")
+    values["role_id"] = role_id
+    # Gelirin hangi aydan itibaren geçerli olduğu; yeni üyede varsayılan tüm geçmiş, düzenlemede bu ay.
+    default_month = FIRST_MONTH if current is None else clock.today().strftime("%Y-%m")
+    values["_income_from"] = clean_month(payload.get("income_from") or default_month, "Gelirin geçerli olduğu ay")
+    remove = payload.get("remove_income_from")
+    values["_remove_income_from"] = clean_month(remove, "Silinecek gelir ayı") if remove is not None else None
+    values["_was_active"] = bool(current["active"]) if current is not None else True
+    return values
+
+
+def validate_role(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    values: dict[str, object] = {"name": clean_name(payload.get("name", current["name"] if current else None), "Rol adı")}
+    for key in access.ROLE_PERMISSIONS:
+        value = payload.get(key, bool(current[key]) if current else False)
+        if not isinstance(value, bool):
+            raise ApiError(400, f"{key} alanı true/false olmalıdır")
+        values[key] = int(value)
+    if values["manage_settings"] and not all(values[key] for key in access.ROLE_PERMISSIONS):
+        raise ApiError(400, "Aile ayarlarını değiştiren rol aile bilgilerinin hepsini görmelidir")
+    return values
+
+
+def validate_goal(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    member = payload.get("member_id", current["member_id"] if current else None)
+    if member is not None:
+        clean_int(member, "Üye", 1, 2**62)
+        if connection.execute("SELECT 1 FROM members WHERE id = ?", (member,)).fetchone() is None:
+            raise ApiError(400, "Hedefin üyesi bulunamadı")
+    account = payload.get("account_id", current["account_id"] if current else None)
+    active = clean_active(payload, current["active"] if current else 1)
+    if account is not None:
+        clean_int(account, "Hesap", 1, 2**62)
+        row = connection.execute("SELECT kind, track_balance FROM accounts WHERE id = ?", (account,)).fetchone()
+        if row is None or row["kind"] == "kredi_karti" or not row["track_balance"]:
+            raise ApiError(400, "Hedefe yalnız bakiyesi izlenen, kredi kartı olmayan bir hesap bağlanabilir")
+        # Bir hesabın parası iki hedefte birden sayılmaz.
+        other = connection.execute("SELECT name FROM goals WHERE account_id = ? AND active = 1 AND id IS NOT ?",
+                                   (account, current["id"] if current else None)).fetchone()
+        if active and other is not None:
+            raise ApiError(400, f"Bu hesap \"{other['name']}\" hedefine bağlı")
+    target_date = payload.get("target_date", current["target_date"] if current else None)
+    return {
+        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "member_id": member,
+        "target_minor": clean_int(payload.get("target_minor", current["target_minor"] if current else None),
+                                  "Hedef tutar", 1, MAX_AMOUNT_MINOR),
+        "target_date": None if target_date in (None, "") else clean_date(target_date, "Hedef tarihi"),
+        "account_id": account,
+        "active": active,
+    }
+
+
+def validate_goal_entry(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    goal_id = clean_int(payload.get("goal_id", current["goal_id"] if current else None), "Hedef", 1, 2**62)
+    goal = connection.execute("SELECT account_id FROM goals WHERE id = ?", (goal_id,)).fetchone()
+    if goal is None:
+        raise ApiError(400, "Hedef bulunamadı")
+    if goal["account_id"] is not None:
+        raise ApiError(400, "Hesaba bağlı hedefte birikim hesabın bakiyesinden okunur")
+    amount = clean_int(payload.get("amount_minor", current["amount_minor"] if current else None), "Tutar",
+                       -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
+    if not amount:
+        raise ApiError(400, "Tutar sıfır olamaz")
+    others = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id IS NOT ?",
+                                (goal_id, current["id"] if current else None)).fetchone()[0]
+    if others + amount < 0:
+        raise ApiError(400, "Hedefte bu kadar birikim yok")
+    note = payload.get("note", current["note"] if current else "")
+    if not isinstance(note, str) or len(note.strip()) > 80:
+        raise ApiError(400, "Not en çok 80 karakter olabilir")
+    return {
+        "goal_id": goal_id,
+        "entry_date": clean_date(payload.get("entry_date", current["entry_date"] if current else None), "Tarih", future_ok=False),
+        "amount_minor": amount,
+        "note": note.strip(),
+    }
+
+
+def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dict[str, object]:
+    """Hedefte biriken, kalan ve hedef tarihine yetişmek için ayda ayrılması gereken tutar."""
+    if goal["account_id"] is None:
+        saved = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ?",
+                                   (goal["id"],)).fetchone()[0]
+    else:
+        account = dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (goal["account_id"],)).fetchone())
+        saved = None if account["kind"] == "kredi_karti" else account_balance(connection, account, today.isoformat())
+    remaining = None if saved is None else max(0, goal["target_minor"] - saved)
+    months_left = monthly = None
+    overdue = False
+    if goal["target_date"] and remaining:
+        target = date.fromisoformat(goal["target_date"])
+        overdue = target < today
+        if not overdue:
+            # Bu ay içindeki hedef için kalanın tamamı gerekir.
+            months_left = max(1, (target.year - today.year) * 12 + target.month - today.month)
+            monthly = -(-remaining // months_left)
+    return {"saved_minor": saved, "remaining_minor": remaining, "months_left": months_left,
+            "monthly_needed_minor": monthly, "overdue": overdue}
+
+
+def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: int, month: str, changed: bool,
+                       remove_month: str | None = None, was_active: bool = True, active: bool = True) -> None:
+    """Gelir geçmişini günceller ve üyenin bugünkü gelirini geçmişten yeniden hesaplar.
+    Pasifleştirilen üyenin geliri sonraki aydan 0 olur; böylece geçmiş ayların beklenen geliri korunur."""
+    this_month = clock.today().strftime("%Y-%m")
+    if not connection.execute("SELECT 1 FROM member_incomes WHERE member_id = ?", (member_id,)).fetchone():
+        # Geçmişi olmayan üye (eski kayıt ya da eksik geri yükleme): mevcut gelir başlangıç kabul edilir.
+        current = connection.execute("SELECT monthly_income_minor FROM members WHERE id = ?", (member_id,)).fetchone()[0]
+        connection.execute("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)",
+                           (member_id, FIRST_MONTH, amount if changed else current))
+    upsert = ("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)"
+              " ON CONFLICT (member_id, effective_month) DO UPDATE SET monthly_income_minor = excluded.monthly_income_minor")
+    if remove_month is not None:
+        if remove_month == FIRST_MONTH:
+            raise ApiError(400, "Başlangıç geliri silinemez; tutarını değiştirebilirsiniz")
+        if connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month = ?", (member_id, remove_month)).rowcount == 0:
+            raise ApiError(404, "Bu ay için gelir kaydı yok")
+    if changed:
+        connection.execute(upsert, (member_id, month, amount))
+    if was_active and not active:
+        connection.execute(upsert, (member_id, next_month(this_month), 0))
+    elif active and not was_active:
+        last = connection.execute(
+            "SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND monthly_income_minor > 0"
+            " ORDER BY effective_month DESC LIMIT 1", (member_id,)).fetchone()
+        if not changed and last:
+            connection.execute(upsert, (member_id, this_month, last[0]))
+        connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month > ? AND monthly_income_minor = 0",
+                           (member_id, this_month))
+    now = connection.execute(
+        "SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND effective_month <= ? ORDER BY effective_month DESC LIMIT 1",
+        (member_id, this_month),
+    ).fetchone()
+    connection.execute("UPDATE members SET monthly_income_minor = ? WHERE id = ?", (now[0] if now else 0, member_id))
+
+
+def validate_account(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    kind = payload.get("kind", current["kind"] if current else "banka")
+    if kind not in ACCOUNT_KINDS:
+        raise ApiError(400, "Hesap türü geçersiz")
+    owner = payload.get("owner_member_id", current["owner_member_id"] if current else None)
+    if owner is not None:
+        clean_int(owner, "Sahip", 1, 2**62)
+        if connection.execute("SELECT 1 FROM members WHERE id = ?", (owner,)).fetchone() is None:
+            raise ApiError(400, "Sahip üye bulunamadı")
+    day = payload.get("payment_day", current["payment_day"] if current else None)
+    if day is not None:
+        clean_int(day, "Ödeme günü", 1, 31)
+    statement_day = payload.get("statement_day", current["statement_day"] if current else None)
+    if statement_day is not None:
+        clean_int(statement_day, "Hesap kesim günü", 1, 31)
+    limit = payload.get("credit_limit_minor", current["credit_limit_minor"] if current else None)
+    if limit is not None:
+        clean_int(limit, "Kart limiti", 0, MAX_AMOUNT_MINOR)
+    if kind != "kredi_karti":
+        day = statement_day = limit = None
+    # Birikim kutusu yalnız aile hesaplarında tutulur: sahibi olmayan ve kredi kartı olmayan hesap.
+    saving = payload.get("saving_category_id", current["saving_category_id"] if current else None)
+    if owner is not None or kind == "kredi_karti":
+        saving = None
+    elif saving is not None:
+        clean_int(saving, "Birikim kutusu", 1, 2**62)
+        box = connection.execute("SELECT behavior FROM categories WHERE id = ?", (saving,)).fetchone()
+        if box is None or box["behavior"] not in SAVING_BEHAVIORS:
+            raise ApiError(400, "Birikim kutusu yalnız sağlık, yatırım ya da hedef kategorisi olabilir")
+    # Yeni ortak hesap kendiliğinden aile kasası sayılır.
+    kasa = payload.get("is_kasa", bool(current["is_kasa"]) if current else kind == "ortak")
+    if not isinstance(kasa, bool):
+        raise ApiError(400, "is_kasa alanı true/false olmalıdır")
+    track = payload.get("track_balance", bool(current["track_balance"]) if current else False)
+    if not isinstance(track, bool):
+        raise ApiError(400, "track_balance alanı true/false olmalıdır")
+    opening = payload.get("opening_balance_minor", current["opening_balance_minor"] if current else 0)
+    clean_int(opening, "Açılış bakiyesi", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
+    opening_date = payload.get("opening_date", current["opening_date"] if current else None)
+    if opening_date in (None, ""):
+        opening_date = clock.today().isoformat() if track else None
+    else:
+        try:
+            parsed = date.fromisoformat(opening_date) if isinstance(opening_date, str) else None
+        except ValueError:
+            parsed = None
+        if parsed is None or parsed.isoformat() != opening_date or not MIN_DATE <= parsed <= MAX_DATE:
+            raise ApiError(400, "Açılış tarihi YYYY-MM-DD biçiminde, 2000-2100 aralığında olmalıdır")
+    return {
+        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "kind": kind,
+        "owner_member_id": owner,
+        "saving_category_id": saving,
+        "payment_day": day,
+        "statement_day": statement_day,
+        "credit_limit_minor": limit,
+        "is_kasa": int(kasa and kind in KASA_KINDS),
+        "track_balance": int(track),
+        "opening_balance_minor": opening,
+        "opening_date": opening_date,
+        "active": clean_active(payload, current["active"] if current else 1),
+    }
+
+
+def validate_category(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    payload = require_object(payload)
+    name = clean_name(payload.get("name", current["name"] if current else None), "Ad")
+    if turkish_fold(name) == "transfer":
+        raise ApiError(400, "\"Transfer\" adı ayrılmıştır")
+    behavior = payload.get("behavior", current["behavior"] if current else "expense")
+    if behavior not in CATEGORY_BEHAVIORS:
+        raise ApiError(400, "Kategori davranışı geçersiz")
+    rate = clean_int(payload.get("rate_bp", current["rate_bp"] if current else 0), "Oran", 0, 10000)
+    active = clean_active(payload, current["active"] if current else 1)
+    # "year" gelirse oran o yıldan itibaren geçerlidir ve genel oran (önceki yıllar) değişmez.
+    year = payload.get("year")
+    year_rate = None
+    if year is not None:
+        clean_int(year, "Yıl", MIN_DATE.year, MAX_DATE.year)
+    if behavior == "income":
+        rate = 0
+        if current is not None:
+            connection.execute("DELETE FROM year_rates WHERE category_id = ?", (current["id"],))
+    elif year is not None:
+        previous = effective_rates(connection, year)[current["id"]] if current else 0
+        if "rate_bp" in payload and rate != previous:
+            if connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year,)).fetchone():
+                raise ApiError(409, f"{year} yılı kapatıldı; oranını değiştirmek için önce yılı yeniden açın")
+            year_rate = (year, rate)
+        rate = current["rate_bp"] if current else 0
+    if behavior not in SAVING_BEHAVIORS and current is not None:
+        connection.execute("UPDATE accounts SET saving_category_id = NULL WHERE saving_category_id = ?", (current["id"],))
+    if behavior == "income" and current is not None:
+        # Gelire çevrilen kategori senaryolarda yer almaz.
+        connection.execute("DELETE FROM scenario_rules WHERE category_id = ?", (current["id"],))
+    sort_order = payload.get("sort_order", current["sort_order"] if current else None)
+    if sort_order is None:
+        sort_order = connection.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM categories WHERE behavior <> 'income'").fetchone()[0]
+    clean_int(sort_order, "Sıra", 0, 1_000_000)
+    family = payload.get("is_family", bool(current["is_family"]) if current else False)
+    if family not in (True, False):
+        raise ApiError(400, "is_family alanı true/false olmalıdır")
+    return {
+        "_year_rate": year_rate,
+        # Yeniden etkinleştirmede oran bütün yıllara döner; hepsi denetlenir.
+        "_rate_year": None if current is not None and active and not current["active"] else year,
+        "is_family": int(bool(family) and behavior in EXPENSE_BEHAVIORS),
+        "name": name,
+        "group_name": clean_name(payload.get("group_name", current["group_name"] if current else None), "Grup"),
+        "behavior": behavior,
+        "rate_bp": rate,
+        "sort_order": sort_order,
+        "active": active,
+    }
+
+
+def validate_scenario(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
+    """Senaryo ve kategori kesintileri. rules verilirse senaryonun tüm kuralları onunla değiştirilir."""
+    payload = require_object(payload)
+    get = lambda field, default=None: payload.get(field, current[field] if current is not None else default)
+    name = clean_name(get("name"), "Senaryo adı")
+    for other in connection.execute("SELECT id, name FROM scenarios WHERE id IS NOT ?", (current["id"] if current is not None else None,)):
+        if turkish_fold(other["name"]) == turkish_fold(name):
+            raise ApiError(409, "Bu adla bir senaryo zaten var")
+    note = get("note", "")
+    note = "" if note is None else note
+    if not isinstance(note, str):
+        raise ApiError(400, "Not metin olmalıdır")
+    if len(note.strip()) > 200:
+        raise ApiError(400, "Not en fazla 200 karakter olmalıdır")
+    values: dict[str, object] = {
+        "name": name,
+        "income_drop_bp": clean_int(get("income_drop_bp", 5000), "Gelir düşüşü", 0, 10000),
+        "extra_income_minor": clean_int(get("extra_income_minor", 0), "Ek gelir", 0, MAX_AMOUNT_MINOR),
+        "note": note.strip(),
+        # Boşsa düşüş bütün aile gelirine, doluysa yalnız o üyenin gelirine uygulanır.
+        "member_id": optional_ref(connection, "members", get("member_id"), "Üye", current["member_id"] if current is not None else None),
+        "active_since": current["active_since"] if current is not None else None,
+    }
+    if "is_active" in payload:
+        if payload["is_active"] not in (True, False):
+            raise ApiError(400, "is_active alanı true/false olmalıdır")
+        values["active_since"] = (values["active_since"] or clock.today().isoformat()) if payload["is_active"] else None
+        if payload["is_active"]:  # aynı anda tek senaryo devrede olur
+            connection.execute("UPDATE scenarios SET active_since = NULL WHERE id IS NOT ?", (current["id"] if current is not None else None,))
+    rules = payload.get("rules")
+    if rules is None and current is None:
+        rules = []
+    if rules is not None:
+        if not isinstance(rules, list) or len(rules) > 500:
+            raise ApiError(400, "rules liste olmalıdır")
+        clean: dict[int, int] = {}
+        for rule in rules:
+            if not isinstance(rule, dict):
+                raise ApiError(400, "Her kural nesne olmalıdır")
+            category_id = rule.get("category_id")
+            category = connection.execute("SELECT behavior FROM categories WHERE id = ?", (category_id,)).fetchone() \
+                if isinstance(category_id, int) and not isinstance(category_id, bool) else None
+            if category is None or category["behavior"] == "income":
+                raise ApiError(400, "Kuraldaki kategori bulunamadı")
+            if category_id in clean:
+                raise ApiError(400, "Bir kategori için tek kural girilebilir")
+            clean[category_id] = clean_int(rule.get("cut_bp"), "Kesinti", 0, 10000)
+        values["_rules"] = {key: value for key, value in clean.items() if value}
+    return values
+
+
+def save_scenario_rules(connection: sqlite3.Connection, scenario_id: int, rules: dict[int, int]) -> None:
+    connection.execute("DELETE FROM scenario_rules WHERE scenario_id = ?", (scenario_id,))
+    connection.executemany("INSERT INTO scenario_rules (scenario_id, category_id, cut_bp) VALUES (?, ?, ?)",
+                           [(scenario_id, category_id, cut) for category_id, cut in rules.items()])

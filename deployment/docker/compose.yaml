@@ -1,0 +1,22 @@
+# Kullanım (bu klasörde):  docker compose up -d --build
+# Sonra tarayıcıda  http://SUNUCUNUN-IP-ADRESI:8765
+name: aile-butcesi
+
+services:
+  aile-butcesi:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+    image: aile-butcesi
+    restart: unless-stopped
+    ports:
+      - "8765:8765"   # soldaki sayı sunucudaki porttur
+    environment:
+      TZ: Europe/Istanbul
+      # Sunucuya adla ulaşacaksanız (örn. raspberrypi.local) buraya virgülle yazın; IP adresi için gerekmez.
+      AILE_BUTCESI_ALLOWED_HOSTS: ""
+    volumes:
+      - aile-veri:/data
+
+volumes:
+  aile-veri:

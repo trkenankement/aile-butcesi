@@ -1,0 +1,146 @@
+// Aile ve Hesaplar listesi.
+
+const roleOf = (id) => (settings.roles || []).find((role) => role.id === id);
+// Eklenen üyenin ve onaylanan katılma isteğinin rolü: "Üye" (sunucudakiyle aynı).
+const DEFAULT_ROLE_ID = 2;
+
+function roleSummary(role) {
+  if (!role) return "";
+  if (role.is_admin) return "Bütün kayıtları görür; kullanıcıları, rolleri ve yedekleri yönetir.";
+  if (role.manage_settings) return "Aile bilgilerinin hepsini görür; ayarları ve ortak parayı yönetir.";
+  const areas = [[role.see_budget, "bütçe ve gelirler"], [role.see_kasa, "aile kasası"], [role.see_investments, "aile yatırımları"]]
+    .filter(([allowed]) => allowed).map(([, label]) => label);
+  return areas.length ? `Kendi kayıtlarına ek olarak ${areas.join(", ")} açık; aile ayarlarını değiştiremez.` : "Yalnız kendi kayıtlarını görür.";
+}
+
+// Yönetici rolü yalnız bir yönetici tarafından verilebildiği yerde listelenir.
+function fillRoleSelect(select, value, withAdmin = false) {
+  select.replaceChildren(...(settings.roles || []).filter((role) => withAdmin || !role.is_admin)
+    .map((role) => new Option(role.name, String(role.id))));
+  select.value = String(value);
+}
+
+function renderRoles() {
+  byId("role-rows").replaceChildren(...(settings.roles || []).map((role) => {
+    const item = document.createElement("li");
+    const who = makeElement("div", "kasa-who");
+    const holders = settings.members.filter((m) => m.active && m.role_id === role.id).map((m) => m.name);
+    who.append(makeElement("span", "", role.name), makeElement("small", "card-muted", `${roleSummary(role)} ${holders.length ? `Üyeler: ${holders.join(", ")}.` : "Bu rolde üye yok."}`));
+    item.append(who);
+    if (!role.is_admin) item.append(actionButton("Düzenle", `${role.name} rolünü düzenle`, () => openSettingsDialog("roles", role)));
+    return item;
+  }));
+}
+
+function renderMembers() {
+  const list = byId("member-list");
+  list.replaceChildren();
+  if (!members.length) {
+    list.appendChild(makeElement("p", "body-copy", "Henüz üye yok. \"Üye ekle\" ile aile üyelerini ve düzenli aylık gelirlerini tanımlayın."));
+  }
+  members.forEach((member, index) => {
+    const card = makeElement("article", `member-card${member.active ? "" : " inactive-row"}`);
+    const heading = makeElement("div", "member-heading");
+    heading.appendChild(makeElement("span", `member-avatar${index % 2 ? " alt" : ""}`, member.name.slice(0, 1).toLocaleUpperCase("tr-TR")));
+    const identity = document.createElement("div");
+    identity.appendChild(makeElement("strong", "", member.name));
+    const notes = [member.active ? roleOf(member.role_id)?.name || "Aile üyesi" : "Pasif üye"];
+    if (member.active && settings.has_admin && !member.has_pin) {
+      notes.push(isAdminMember(member) ? "şifresini ilk girişte belirler" : "PIN'ini ilk girişte belirler");
+    }
+    identity.appendChild(makeElement("small", "", notes.join(", ")));
+    heading.appendChild(identity);
+    const income = makeElement("div", "member-income");
+    income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
+    income.appendChild(makeElement("strong", "", member.income_hidden ? "Gizli" : formatMoney(member.income)));
+    const thisMonth = (settings.today || currentDateValue()).slice(0, 7);
+    const upcoming = (settings.member_incomes || []).find((row) => row.member_id === member.id && row.effective_month > thisMonth);
+    if (upcoming) income.appendChild(makeElement("small", "", `${formatMonth(upcoming.effective_month)} itibarıyla ${formatMoney(upcoming.monthly_income_minor / 100)}`));
+    const owned = settings.accounts.filter((account) => account.owner_member_id === member.id && account.active);
+    const accounts = makeElement("div", "account-tags");
+    if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
+    owned.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
+    const actions = makeElement("div", "card-actions");
+    if (settings.has_admin && seesAll() && member.active && member.has_pin && !isAdminMember(member)) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
+    if (isAdmin() || member.id === viewerId()) actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
+    card.append(heading, income, accounts, actions);
+    list.appendChild(card);
+  });
+
+  renderJoinRequests();
+  renderRoles();
+
+  const body = byId("account-rows");
+  body.replaceChildren();
+  if (!settings.accounts.length) {
+    const row = document.createElement("tr");
+    addCell(row, "Henüz hesap yok. \"Hesap ekle\" ile nakit, banka ve kart hesaplarını tanımlayın.", "empty-transactions").colSpan = 6;
+    body.appendChild(row);
+  }
+  const addAccountRow = (account) => {
+    const row = document.createElement("tr");
+    if (!account.active) row.classList.add("inactive-row");
+    const nameCell = addCell(row, account.name, "plan-category");
+    if (account.is_kasa) nameCell.appendChild(makeElement("span", "kind-tag", "Kasa"));
+    if (!account.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
+    addCell(row, ACCOUNT_KIND_LABELS[account.kind] || account.kind, "type-label");
+    const owner = members.find((member) => member.id === account.owner_member_id);
+    addCell(row, owner ? owner.name : "Ortak");
+    const days = [];
+    if (account.statement_day) days.push(`kesim ${account.statement_day}`);
+    if (account.payment_day) days.push(`son ödeme ${account.payment_day}`);
+    addCell(row, account.kind === "kredi_karti" && days.length ? days.join(", ") : "—");
+    const balance = balanceText(account);
+    addCell(row, balance.text, `align-right ${balance.className}`);
+    const actions = document.createElement("td");
+    if (editsOwner(account.owner_member_id)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    row.appendChild(actions);
+    body.appendChild(row);
+  };
+  // Hesaplar yan paneldeki gibi türe göre gruplanır; pasifler grubun sonunda, toplama girmez.
+  SIDE_GROUPS.forEach(([title, kinds]) => {
+    const rows = settings.accounts.filter((account) => kinds.includes(account.kind))
+      .sort((a, b) => Boolean(b.active) - Boolean(a.active));
+    if (!rows.length) return;
+    const head = makeElement("tr", "group-row");
+    const name = makeElement("th", "", title);
+    name.scope = "rowgroup";
+    head.appendChild(name);
+    for (let i = 0; i < 3; i += 1) head.appendChild(document.createElement("td"));  // dar ekranda sütunlarla birlikte gizlenir
+    const tracked = rows.filter((a) => a.active && !a.private && a.track_balance && typeof a.balance_minor === "number");
+    const total = tracked.reduce((sum, a) => sum + a.balance_minor, 0);
+    addCell(head, tracked.length ? formatMoneySigned(total / 100) : "", `align-right ${total < 0 ? "over-text" : ""}`);
+    head.appendChild(document.createElement("td"));
+    body.appendChild(head);
+    rows.forEach(addAccountRow);
+  });
+}
+
+// Bakiye metni: izlenmeyen hesapta rakam gösterilmez; kartta eksi bakiye borçtur.
+function balanceText(account) {
+  if (account.private) return { text: "Gizli", className: "type-label" };
+  if (!account.track_balance || account.balance_minor === null || account.balance_minor === undefined) {
+    return { text: "İzlenmiyor", className: "type-label" };
+  }
+  const value = account.balance_minor / 100;
+  if (account.kind === "kredi_karti" && value < 0) return { text: `Borç ${formatMoney(-value)}`, className: "amount-out over-text" };
+  return { text: formatMoneySigned(value), className: value < 0 ? "amount-out over-text" : value > 0 ? "amount-in" : "" };
+}
+
+const FREQUENCY_LABELS = { weekly: "Her hafta", monthly: "Her ay", yearly: "Her yıl" };
+const TYPE_LABELS = { income: "Gelir", expense: "Gider", transfer: "Transfer" };
+
+function recurringDescription(rule) {
+  const category = settings.categories.find((c) => c.id === rule.category_id);
+  const account = settings.accounts.find((a) => a.id === rule.account_id);
+  const target = settings.accounts.find((a) => a.id === rule.target_account_id);
+  const what = rule.transaction_type === "transfer" ? `${account ? account.name : "?"} → ${target ? target.name : "?"}` : `${category ? category.name : "?"}, ${account ? account.name : "?"}`;
+  const when = rule.frequency === "monthly" ? `Her ay ${rule.anchor_day}'inde` : FREQUENCY_LABELS[rule.frequency];
+  return { what, when };
+}
+
+function addDays(isoDate, days) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const value = new Date(Date.UTC(y, m - 1, d + days));
+  return value.toISOString().slice(0, 10);
+}

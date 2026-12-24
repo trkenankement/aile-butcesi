@@ -1,0 +1,360 @@
+// İşlem ekleme ve düzeltme penceresi.
+
+function resetForm() {
+  const formElement = byId("transaction-form");
+  formElement.reset();
+  editingId = null;
+  populateFormOptions();
+  byId("transaction-date").value = currentDateValue();
+  byId("dialog-title").textContent = "İşlem ekle";
+  byId("transaction-amount").setCustomValidity("");
+  byId("repeat-field").hidden = false;
+  byId("refund-from").hidden = true;
+  editingTransaction = null;
+  [...byId("transaction-type").options].forEach((option) => { option.disabled = false; });
+  familyTouched = false;
+  setSplitMode(false);
+  byId("refund-of-field").hidden = true;
+  byId("split-toggle").hidden = false;
+}
+
+function openDialog(transaction) {
+  resetForm();
+  if (transaction && transaction.id) {
+    editingId = transaction.id;
+    byId("dialog-title").textContent = "İşlemi düzenle";
+    byId("repeat-field").hidden = true;
+    const formType = isRefund(transaction) ? "refund" : transaction.type;
+    byId("transaction-type").value = formType;
+    populateFormOptions(transaction);
+    applyTypeToForm(formType, transaction.categoryId, transaction);
+    const parts = transaction.splitGroup ? transactions.filter((t) => t.splitGroup === transaction.splitGroup).sort((a, b) => a.id - b.id) : [];
+    const total = parts.length ? parts.reduce((sum, t) => sum + t.amount, 0) : Math.abs(transaction.amount);
+    byId("transaction-amount").value = String(total.toFixed(2)).replace(".", ",");
+    if (parts.length) setSplitMode(true, parts.map((t) => ({ categoryId: t.categoryId, amount: t.amount })));
+    // Bölünmüş gider yalnız gider olarak düzenlenir; türü değiştirmek için önce tek kategoriye indirilir.
+    [...byId("transaction-type").options].forEach((option) => { option.disabled = Boolean(parts.length) && option.value !== "expense"; });
+    byId("refund-from").hidden = formType !== "expense";
+    byId("transaction-date").value = normalizeDate(transaction.date);
+    byId("transaction-member").value = String(transaction.memberId ?? "");
+    byId("transaction-account").value = String(transaction.accountId ?? "");
+    byId("transaction-target").value = String(transaction.targetAccountId ?? "");
+    byId("transaction-description").value = transaction.title;
+    editingTransaction = transaction;
+    if (transaction.type === "expense") {
+      familyTouched = true;
+      byId("transaction-family").checked = transaction.family;
+    }
+    toggleInstallments();
+    if (transaction.installmentGroup) {
+      // Taksitli alışveriş bütün olarak düzenlenir: toplam tutar ve ilk taksit tarihi.
+      const group = installmentsOf(transaction);
+      byId("dialog-title").textContent = "Taksitli alışverişi düzenle";
+      byId("transaction-amount").value = formatSigned(purchaseTotal(transaction));
+      byId("transaction-date").value = group[0].date;
+      [...byId("transaction-type").options].forEach((option) => { option.disabled = option.value !== "expense"; });
+      setInstallments(group[0].installmentCount);
+    }
+  } else if (transaction) {
+    // Yeni kayıt, önceden doldurulmuş (ör. kart ekstre ödemesi).
+    byId("transaction-type").value = transaction.type;
+    applyTypeToForm(transaction.type, transaction.categoryId, transaction.refundOf ? { refundOf: transaction.refundOf } : undefined);
+    if (transaction.categoryId) byId("transaction-category").value = String(transaction.categoryId);
+    if (transaction.amount) byId("transaction-amount").value = formatSigned(transaction.amount);
+    byId("transaction-date").value = transaction.date || currentDateValue();
+    if (transaction.memberId) byId("transaction-member").value = String(transaction.memberId);
+    if (transaction.accountId) byId("transaction-account").value = String(transaction.accountId);
+    if (transaction.targetAccountId) byId("transaction-target").value = String(transaction.targetAccountId);
+    byId("transaction-description").value = transaction.title || "";
+  }
+  if (!editingId) toggleInstallments();
+  const dialog = byId("transaction-dialog");
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+function closeDialog() {
+  const dialog = byId("transaction-dialog");
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
+  resetForm();
+}
+
+// Türkçe tutar girişi: "1.234,56", "1234,56", "1234.56" ve "12,5" kabul edilir.
+function parseAmount(raw) {
+  let text = String(raw).trim().replace(/\s|₺|TL/gi, "");
+  if (!text) return NaN;
+  if (text.includes(",")) text = text.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return NaN;
+  return Number(text);
+}
+
+// Seçenek listesi: etkin kayıtlar, düzenlenen işlemin bağlı olduğu pasif kayıt da eklenir.
+function optionsFor(rows, keepId, label) {
+  return rows.filter((row) => row.active || row.id === keepId).map((row) => new Option(label(row), String(row.id)));
+}
+
+// Hesaplar türlerine göre gruplanır.
+function addAccountOptions(select, keepId, allowed = () => true) {
+  Object.entries(ACCOUNT_KIND_LABELS).forEach(([kind, label]) => {
+    const rows = settings.accounts.filter((account) => account.kind === kind && (allowed(account.id) || account.id === keepId));
+    const options = optionsFor(rows, keepId, (account) => account.name);
+    if (!options.length) return;
+    const group = document.createElement("optgroup");
+    group.label = label;
+    group.append(...options);
+    select.appendChild(group);
+  });
+}
+
+function applyTypeToForm(type, selectedCategoryId, transaction) {
+  const categorySelect = byId("transaction-category");
+  categorySelect.replaceChildren();
+  const keep = transaction ? transaction.categoryId : null;
+  if (type !== "expense") setSplitMode(false);
+  byId("split-toggle").hidden = type !== "expense" || splitActive;
+  byId("refund-of-field").hidden = type !== "refund";
+  if (type === "refund") fillRefundOptions(transaction ? transaction.refundOf : null, transaction ? transaction.id : null);
+  byId("repeat-field").hidden = Boolean(editingId) || type === "refund" || splitActive;
+  if (type === "expense" || type === "refund") {
+    addExpenseCategories(categorySelect, keep);
+  } else if (type === "income") {
+    optionsFor(settings.categories.filter((c) => c.behavior === "income"), keep, (c) => c.name)
+      .forEach((option) => categorySelect.add(option));
+  } else {
+    categorySelect.add(new Option("Transfer (bütçeyi etkilemez)", ""));
+  }
+  if (selectedCategoryId && [...categorySelect.options].some((option) => option.value === String(selectedCategoryId))) {
+    categorySelect.value = String(selectedCategoryId);
+  }
+  categorySelect.disabled = type === "transfer";
+  byId("category-label-text").textContent = type === "income" ? "Gelir türü" : "Kategori";
+  const target = byId("transaction-target");
+  byId("target-field").hidden = type !== "transfer";
+  target.required = type === "transfer";
+  if (type !== "transfer") target.value = "";
+  byId("account-label-text").textContent = type === "income" ? "Gelirin girdiği hesap" : type === "transfer" ? "Kaynak hesap"
+    : type === "refund" ? "Paranın döndüğü hesap" : "Ödeme hesabı";
+}
+
+// --- Bölünmüş işlem ve iade ---
+let splitActive = false;
+
+// Harcama kategorileri grup başlıklarıyla listelenir.
+function addExpenseCategories(select, keepId) {
+  const groups = new Map();
+  settings.categories.filter((c) => SPENDING_BEHAVIORS.has(c.behavior) && (c.active || c.id === keepId)).forEach((category) => {
+    if (!groups.has(category.group_name)) groups.set(category.group_name, []);
+    groups.get(category.group_name).push(category);
+  });
+  groups.forEach((items, name) => {
+    const group = document.createElement("optgroup");
+    group.label = name;
+    items.forEach((category) => group.appendChild(new Option(category.name, String(category.id))));
+    select.appendChild(group);
+  });
+}
+
+function addSplitRow(categoryId, amount) {
+  const index = byId("split-rows").children.length + 1;
+  const row = makeElement("div", "split-row");
+  const select = document.createElement("select");
+  select.className = "split-category";
+  select.setAttribute("aria-label", `${index}. parça kategorisi`);
+  addExpenseCategories(select, categoryId);
+  if (categoryId) select.value = String(categoryId);
+  else select.selectedIndex = -1;
+  const input = document.createElement("input");
+  input.className = "split-amount";
+  input.inputMode = "decimal";
+  input.autocomplete = "off";
+  input.placeholder = "Tutar";
+  input.setAttribute("aria-label", `${index}. parça tutarı`);
+  if (amount) input.value = formatSigned(amount);
+  input.addEventListener("input", updateSplitRemaining);
+  const remove = makeElement("button", "row-action danger split-remove");
+  remove.appendChild(icon("x"));
+  remove.type = "button";
+  remove.setAttribute("aria-label", `${index}. parçayı kaldır`);
+  remove.addEventListener("click", () => {
+    row.remove();
+    const rest = byId("split-rows").children;
+    if (rest.length < 2) {
+      // Tek parça kalınca bölme kapanır; kalan parçanın kategorisi işlemin kategorisi olur.
+      const last = rest[0] && rest[0].querySelector("select").value;
+      setSplitMode(false);
+      if (last) byId("transaction-category").value = last;
+      return;
+    }
+    updateSplitRemaining();
+  });
+  row.append(select, input, remove);
+  byId("split-rows").appendChild(row);
+}
+
+function splitParts() {
+  return [...byId("split-rows").children].map((row) => ({
+    categoryId: row.querySelector("select").value ? Number(row.querySelector("select").value) : null,
+    amount: parseAmount(row.querySelector("input").value)
+  }));
+}
+
+function updateSplitRemaining() {
+  [...byId("split-rows").children].forEach((row, index) => {
+    row.querySelector("select").setAttribute("aria-label", `${index + 1}. parça kategorisi`);
+    row.querySelector("input").setAttribute("aria-label", `${index + 1}. parça tutarı`);
+    row.querySelector("button").setAttribute("aria-label", `${index + 1}. parçayı kaldır`);
+  });
+  const total = parseAmount(byId("transaction-amount").value);
+  const used = splitParts().reduce((sum, part) => sum + (Number.isNaN(part.amount) ? 0 : part.amount), 0);
+  const left = Math.round(((Number.isNaN(total) ? 0 : total) - used) * 100) / 100;
+  const label = byId("split-remaining");
+  label.textContent = left === 0 ? "Tamamı dağıtıldı" : left > 0 ? `Dağıtılmayan: ${formatMoney(left)}` : `Fazla: ${formatMoney(-left)}`;
+  label.className = left === 0 ? "amount-in" : "over-text";
+}
+
+const installmentCount = () => (byId("installment-field").hidden ? 1 : Number(byId("transaction-installments").value) || 1);
+
+// Taksit yalnız kredi kartından yapılan gider için seçilir.
+// Kutu, kullanıcı elle değiştirmedikçe kategoriye ve hesaba göre kendiliğinden işaretlenir.
+let familyTouched = false;
+function syncFamily() {
+  const type = byId("transaction-type").value;
+  byId("transaction-type-help").textContent = TRANSACTION_TYPE_HELP[type] || "";
+  byId("family-field").hidden = !(type === "expense" || type === "refund") || splitActive;
+  const account = settings.accounts.find((a) => a.id === Number(byId("transaction-account").value));
+  const box = byId("transaction-family");
+  box.disabled = Boolean(account && account.is_kasa);
+  if (box.disabled) box.checked = true;
+  else if (!familyTouched) {
+    const category = settings.categories.find((c) => c.id === Number(byId("transaction-category").value));
+    box.checked = Boolean(category && category.is_family);
+  }
+}
+
+function toggleInstallments() {
+  syncFamily();
+  const account = settings.accounts.find((a) => a.id === Number(byId("transaction-account").value));
+  const show = byId("transaction-type").value === "expense" && !splitActive && Boolean(account && account.kind === "kredi_karti");
+  byId("installment-field").hidden = !show;
+  if (!show) byId("transaction-installments").value = "1";
+  updateInstallmentHint();
+}
+
+function updateInstallmentHint() {
+  const count = installmentCount();
+  const type = byId("transaction-type").value;
+  const amount = parseAmount(byId("transaction-amount").value);
+  byId("installment-hint").textContent = count < 2 ? ""
+    : amount > 0 ? `Tutar alışverişin toplamıdır. Ayda ${formatMoney(amount / count)}; ilk taksit seçilen tarihte, sonrakiler birer ay arayla.`
+      : "Tutar alanına alışverişin toplamını girin.";
+  byId("split-toggle").hidden = type !== "expense" || splitActive || count > 1;
+  byId("repeat-field").hidden = Boolean(editingId) || type === "refund" || splitActive || count > 1;
+}
+
+function setInstallments(count) {
+  const select = byId("transaction-installments");
+  if (![...select.options].some((o) => o.value === String(count))) select.add(new Option(`${count} taksit`, String(count)));
+  select.value = String(count);
+  updateInstallmentHint();
+}
+
+function setSplitMode(on, parts) {
+  splitActive = on;
+  byId("split-section").hidden = !on;
+  byId("category-field").hidden = on;
+  byId("transaction-category").disabled = on || byId("transaction-type").value === "transfer";
+  byId("split-toggle").hidden = on || byId("transaction-type").value !== "expense";
+  byId("repeat-field").hidden = on || Boolean(editingId) || byId("transaction-type").value === "refund";
+  byId("split-rows").replaceChildren();
+  if (on) {
+    (parts || []).forEach((part) => addSplitRow(part.categoryId, part.amount));
+    updateSplitRemaining();
+  }
+  toggleInstallments();
+}
+
+function fillRefundOptions(selectedId, selfId) {
+  const select = byId("transaction-refund-of");
+  select.replaceChildren(new Option("Bağımsız iade", ""));
+  const refunded = (id) => -transactions.filter((t) => t.refundOf === id && t.id !== selfId).reduce((sum, t) => sum + t.amount, 0);
+  transactions
+    .filter((t) => t.type === "expense" && t.amount > 0 && t.id && !t.private && controlsAccount(t.accountId) && (canManage() || t.memberId === viewerId()) && t.id !== selfId && (!t.installmentGroup || t.id === t.installmentGroup)
+      && (t.id === selectedId || refunded(t.id) < purchaseTotal(t)))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+    .slice(0, 60)
+    .forEach((t) => select.add(new Option(`${formatDate(t.date)}, ${t.title}, ${formatMoney(purchaseTotal(t))}`, String(t.id))));
+  select.value = selectedId && [...select.options].some((o) => o.value === String(selectedId)) ? String(selectedId) : "";
+}
+
+function applyRefundOriginal() {
+  const original = transactions.find((t) => t.id === Number(byId("transaction-refund-of").value));
+  if (!original) return;
+  if ([...byId("transaction-category").options].some((o) => o.value === String(original.categoryId))) byId("transaction-category").value = String(original.categoryId);
+  if (original.memberId) byId("transaction-member").value = String(original.memberId);
+  if (original.accountId && controlsAccount(original.accountId)) byId("transaction-account").value = String(original.accountId);
+  familyTouched = true;
+  byId("transaction-family").checked = original.family;
+  syncFamily();
+  if (!byId("transaction-description").value.trim()) byId("transaction-description").value = `${original.title} iadesi`.slice(0, 80);
+  const left = purchaseTotal(original) + transactions.filter((t) => t.refundOf === original.id && t.id !== editingId).reduce((sum, t) => sum + t.amount, 0);
+  if (!byId("transaction-amount").value.trim() && left > 0) byId("transaction-amount").value = formatSigned(left);
+}
+
+function currentDateValue() {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+}
+
+async function deleteTransaction(transaction) {
+  const parts = transaction.splitGroup ? transactions.filter((t) => t.splitGroup === transaction.splitGroup).length : 1;
+  const question = transaction.installmentGroup ? `“${transaction.title}” alışverişinin ${transaction.installmentCount} taksiti birlikte silinsin mi?`
+    : parts > 1 ? `“${transaction.title}” bölünmüş harcamasının ${parts} parçası birlikte silinsin mi?` : `“${transaction.title}” işlemi silinsin mi?`;
+  if (!window.confirm(question)) return;
+  try {
+    const response = await fetch(`api/transactions/${transaction.id}`, { method: "DELETE" });
+    if (response.status === 404) {
+      transactions = transactions.filter((item) => item.id !== transaction.id);
+      renderSummary();
+      showToast("Kayıt zaten silinmiş; liste güncellendi.");
+      return;
+    }
+    if (!response.ok) throw new Error("İşlem silinemedi.");
+    transactions = transactions.filter((item) => item.id !== transaction.id && !(transaction.splitGroup && item.splitGroup === transaction.splitGroup)
+      && !(transaction.installmentGroup && item.installmentGroup === transaction.installmentGroup));
+    transactionsLoaded = true;
+    await loadSettings();
+    renderSummary();
+    showToast("İşlem silindi.");
+  } catch (error) {
+    console.error(error);
+    showToast("İşlem silinemedi; kayıt listede korundu.");
+  }
+}
+
+function populateFormOptions(transaction) {
+  const memberSelect = byId("transaction-member");
+  memberSelect.replaceChildren();
+  const members = canManage() ? settings.members : settings.members.filter((m) => m.id === viewerId());
+  optionsFor(members, transaction ? transaction.memberId : null, (m) => m.name).forEach((option) => memberSelect.add(option));
+  fillSourceAccounts(transaction ? transaction.accountId : null);
+  if (!transaction && viewerId()) memberSelect.value = String(viewerId());
+  const targetSelect = byId("transaction-target");
+  targetSelect.replaceChildren(new Option("Hedef hesap seçin", ""));
+  addAccountOptions(targetSelect, transaction ? transaction.targetAccountId : null);
+  const ready = settings.members.some((m) => m.active) && settings.accounts.some((a) => a.active);
+  byId("setup-hint").hidden = ready;
+  byId("transaction-form").querySelector('button[type="submit"]').disabled = !ready;
+  if (!transaction) applyTypeToForm(byId("transaction-type").value || "expense");
+}
+
+// Kaynak hesaplar işlem türüne göre değişir; seçili hesap listede kaldıkça korunur.
+function fillSourceAccounts(keepId) {
+  const select = byId("transaction-account");
+  const chosen = select.value;
+  const type = byId("transaction-type").value || "expense";
+  select.replaceChildren();
+  addAccountOptions(select, keepId, (id) => mayRecordFrom(id, type));
+  if ([...select.options].some((option) => option.value === chosen)) select.value = chosen;
+}

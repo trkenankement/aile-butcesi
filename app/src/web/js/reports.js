@@ -1,0 +1,196 @@
+// Yıllık rapor sayfası ve grafiği.
+
+// --- Yıllık rapor ---
+let reportYear = null;
+let reportData = null;
+const MONTH_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+const reportPageActive = () => byId("page-reports").classList.contains("active");
+
+function changeText(current, previous, hasPrevious) {
+  if (!hasPrevious) return "Önceki yıl kaydı yok";
+  if (!previous) return `Önceki yıl net ${formatMoney(0)}`;
+  const change = (current - previous) / Math.abs(previous) * 100;
+  return `Önceki yıla göre ${change >= 0 ? "+" : "−"}%${Math.abs(change).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`;
+}
+
+let reportRequest = 0;
+async function loadReport() {
+  const year = reportYear || Number((settings.today || currentDateValue()).slice(0, 4));
+  const request = ++reportRequest;
+  try {
+    const response = await fetch(`api/reports/${year}`);
+    if (!response.ok) throw new Error("Rapor yüklenemedi");
+    const data = await response.json();
+    // Yıl hızlıca değiştirilirse yalnız en son isteğin yanıtı gösterilir.
+    if (request !== reportRequest) return;
+    reportData = data;
+    renderReport();
+  } catch (error) {
+    console.error(error);
+    if (request === reportRequest) showToast("Rapor yüklenemedi; sunucunun çalıştığını kontrol edin.");
+  }
+}
+
+function renderReport() {
+  const report = reportData;
+  if (!report) return;
+  const select = byId("report-year");
+  select.replaceChildren(...report.years.slice().reverse().map((year) => new Option(String(year), String(year))));
+  select.value = String(report.year);
+  byId("report-title").textContent = `${report.year} yıllık raporu${report.closed ? " (kapalı yıl)" : ""}`;
+  byId("report-csv").href = `api/reports/${report.year}.csv`;
+  byId("report-csv").hidden = false;
+  const money = (minor) => formatMoney(minor / 100);
+  byId("report-income").textContent = money(report.income_minor);
+  byId("report-income-foot").textContent = changeText(report.income_minor, report.previous_income_minor, report.previous_has_records);
+  byId("report-expense").textContent = money(report.expense_minor);
+  byId("report-expense-foot").textContent = changeText(report.expense_minor, report.previous_expense_minor, report.previous_has_records);
+  byId("report-net").textContent = formatMoneySigned(report.net_minor / 100);
+  byId("report-net").className = `stat-value ${report.net_minor < 0 ? "negative" : ""}`;
+  const share = report.income_minor > 0 ? Math.abs(report.net_minor / report.income_minor * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) : "";
+  byId("report-net-foot").textContent = !report.income_minor ? "Bu yıl gelir kaydı yok"
+    : report.net_minor >= 0 ? `Gelirin %${share} kadarı harcanmadı` : `Gelirden %${share} fazla harcandı`;
+  const inv = report.investments;
+  byId("report-invested").closest(".stat").hidden = !sees("investments") && !(inv.buy_minor || inv.sell_minor || inv.income_minor);
+  byId("report-invested").textContent = formatMoneySigned((inv.buy_minor - inv.sell_minor) / 100);
+  byId("report-invested-foot").textContent = `Alım ${money(inv.buy_minor)}, satış ${money(inv.sell_minor)}, temettü ${money(inv.income_minor)}`;
+  renderReportChart(report);
+  const monthsBody = byId("report-months");
+  monthsBody.replaceChildren(...report.months.map((month, index) => {
+    const row = document.createElement("tr");
+    addCell(row, `${MONTH_SHORT[index]} ${report.year}`);
+    addCell(row, money(month.income_minor), "align-right");
+    addCell(row, money(month.expense_minor), "align-right");
+    const net = month.income_minor - month.expense_minor;
+    addCell(row, formatMoneySigned(net / 100), `align-right ${net < 0 ? "over-text" : ""}`);
+    return row;
+  }));
+  const categoryBody = byId("report-categories");
+  categoryBody.replaceChildren();
+  if (!report.categories.length) {
+    const row = document.createElement("tr");
+    addCell(row, "Bu yıl gider kaydı yok.", "muted-cell").colSpan = 6;
+    categoryBody.appendChild(row);
+  }
+  report.categories.forEach((category) => {
+    const row = document.createElement("tr");
+    const name = document.createElement("td");
+    name.appendChild(makeElement("strong", "plan-category", category.name));
+    name.appendChild(makeElement("span", "budget-group", category.group));
+    row.appendChild(name);
+    addCell(row, category.planned_minor ? money(category.planned_minor) : "—", "align-right");
+    addCell(row, money(category.spent_minor), "align-right");
+    const diff = category.planned_minor - category.spent_minor;
+    addCell(row, category.planned_minor ? formatMoneySigned(diff / 100) : "—", `align-right ${category.planned_minor && diff < 0 ? "over-text" : ""}`);
+    addCell(row, category.has_previous ? money(category.previous_minor) : "—", "align-right");
+    const change = category.has_previous && category.previous_minor ? (category.spent_minor - category.previous_minor) / Math.abs(category.previous_minor) * 100 : null;
+    addCell(row, change === null ? "—" : `${change >= 0 ? "+" : "−"}%${Math.abs(change).toLocaleString("tr-TR", { maximumFractionDigits: 0 })}`, "align-right");
+    categoryBody.appendChild(row);
+  });
+  const memberBody = byId("report-members");
+  memberBody.replaceChildren();
+  if (!report.members.length) {
+    const row = document.createElement("tr");
+    addCell(row, "Bu yıl kayıt yok.", "muted-cell").colSpan = 3;
+    memberBody.appendChild(row);
+  }
+  report.members.forEach((member) => {
+    const row = document.createElement("tr");
+    addCell(row, member.name);
+    addCell(row, money(member.income_minor), "align-right");
+    addCell(row, money(member.expense_minor), "align-right");
+    memberBody.appendChild(row);
+  });
+  const top = byId("report-top");
+  top.replaceChildren(...report.top_expenses.map((item) => {
+    const li = document.createElement("li");
+    const label = makeElement("span", "", item.title);
+    label.appendChild(makeElement("small", "", `${formatDate(item.transaction_date)}, ${item.category}`));
+    if (item.net_minor !== item.amount_minor) label.querySelector("small").textContent += `, iade sonrası (ilk tutar ${money(item.amount_minor)})`;
+    li.append(label, makeElement("strong", "", money(item.net_minor)));
+    return li;
+  }));
+  if (!report.top_expenses.length) top.appendChild(makeElement("li", "muted-cell", "Bu yıl gider kaydı yok."));
+}
+
+// Gruplanmış aylık çubuklar: gelir ve gider yan yana, tek eksen, ızgara silik.
+function renderReportChart(report) {
+  const box = byId("report-chart");
+  const ns = "http://www.w3.org/2000/svg";
+  // Genişlik kutuya göre seçilir ki dar ekranda yazılar küçülmesin.
+  const width = Math.max(300, Math.min(1200, Math.round(box.clientWidth || 720)));
+  const height = width < 500 ? 200 : 230, left = width < 500 ? 52 : 64, right = 6, top = 12, bottom = 28;
+  const plotW = width - left - right, plotH = height - top - bottom;
+  const max = Math.max(1, ...report.months.flatMap((m) => [m.income_minor, Math.max(0, m.expense_minor)]));
+  const step = niceStep(max / 4);
+  const ceiling = Math.ceil(max / step) * step;
+  const y = (value) => top + plotH - Math.max(0, value) / ceiling * plotH;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `${report.year} aylık gelir ve gider grafiği; rakamlar Aylık tablo bölümünde`);
+  const el = (tag, attrs, text) => {
+    const node = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
+    if (text !== undefined) node.textContent = text;
+    svg.appendChild(node);
+    return node;
+  };
+  for (let value = 0; value <= ceiling + 1; value += step) {
+    el("line", { x1: left, x2: width - right, y1: y(value), y2: y(value), class: value === 0 ? "chart-axis" : "chart-grid" });
+    el("text", { x: left - 8, y: y(value) + 4, "text-anchor": "end", class: "chart-label" }, compactMoney(value));
+  }
+  const slot = plotW / 12, barW = Math.min(18, (slot - 10) / 2);
+  const bar = (x, value, cls) => {
+    const h = Math.max(0, y(0) - y(value));
+    if (!h) return;
+    const r = Math.min(4, h, barW / 2);
+    const top = y(value);
+    el("path", { class: cls, d: `M${x},${y(0)} V${top + r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top + r} V${y(0)} Z` });
+  };
+  report.months.forEach((month, index) => {
+    const center = left + slot * index + slot / 2;
+    bar(center - barW - 1, month.income_minor, "bar-income");
+    bar(center + 1, month.expense_minor, "bar-expense");
+    el("text", { x: center, y: height - 8, "text-anchor": "middle", class: "chart-label" }, slot < 30 ? MONTH_SHORT[index].charAt(0) : MONTH_SHORT[index]);
+    const hit = el("rect", { x: left + slot * index, y: top, width: slot, height: plotH, class: "chart-hit bar-hit" });
+    hit.addEventListener("mouseenter", (event) => showReportTooltip(event, month, index));
+    hit.addEventListener("mousemove", (event) => showReportTooltip(event, month, index));
+    hit.addEventListener("mouseleave", () => { byId("report-tooltip").hidden = true; });
+  });
+  box.replaceChildren(svg);
+}
+
+// Pencere boyu değişince grafik yeni genişliğe göre yeniden çizilir.
+let reportChartWidth = 0;
+new ResizeObserver((entries) => {
+  const width = Math.round(entries[0].contentRect.width);
+  if (!reportData || !width || Math.abs(width - reportChartWidth) < 24) return;
+  reportChartWidth = width;
+  renderReportChart(reportData);
+}).observe(document.getElementById("report-chart"));
+
+function niceStep(raw) {
+  const power = 10 ** Math.floor(Math.log10(raw || 1));
+  return [1, 2, 2.5, 5, 10].map((f) => f * power).find((candidate) => candidate >= raw) || power * 10;
+}
+
+function compactMoney(minor) {
+  const value = minor / 100;
+  if (value >= 1_000_000) return `₺${(value / 1_000_000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} mn`;
+  if (value >= 1000) return `₺${(value / 1000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} bin`;
+  return `₺${value.toLocaleString("tr-TR", { maximumFractionDigits: 0 })}`;
+}
+
+function showReportTooltip(event, month, index) {
+  const tip = byId("report-tooltip");
+  tip.replaceChildren(makeElement("strong", "", `${MONTH_SHORT[index]} ${reportData.year}`),
+    makeElement("span", "", `Gelir ${formatMoney(month.income_minor / 100)}`),
+    makeElement("span", "", `Gider ${formatMoney(month.expense_minor / 100)}`),
+    makeElement("span", "", `Fark ${formatMoneySigned((month.income_minor - month.expense_minor) / 100)}`));
+  tip.hidden = false;
+  const panel = byId("report-chart").parentElement.getBoundingClientRect();
+  const x = Math.min(event.clientX - panel.left + 12, panel.width - 170);
+  tip.style.left = `${Math.max(0, x)}px`;
+  tip.style.top = `${event.clientY - panel.top + 12}px`;
+}

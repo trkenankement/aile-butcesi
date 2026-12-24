@@ -32,8 +32,43 @@ Aile Bütçesi/
 ├── local-data/           # Yerel SQLite ve geliştirme yedekleri
 ├── sample-data/          # Sentetik test girdileri
 └── deployment/
-    └── home-assistant-addon/  # Yalnız sonraki dağıtım aşaması
+    └── home-assistant-addon/  # Home Assistant kurulum belgesi ve paketleme (eklenti dosyaları depo kökünde)
 ```
+
+## Giriş ve görünürlük
+
+`members.pin_hash` (PBKDF2-SHA512, tuzlu), `members.sharing` (0/1; şema 23) ve `categories`, `transactions`, `recurring` üzerinde `is_family`. Kurallar `app/src/server/access.py` içindedir ve sunucuda uygulanır: her yanıt giriş yapana göre süzülür (`Viewer`), yazma istekleri sahipliğe ve role göre denetlenir. Arayüzün sayfa gizlemesi yalnız kolaylıktır.
+
+- Paylaşmayan üyenin satır, hesap, kart, yatırım ve hedefleri başka üyeye gitmez. Bütçeyi gören üyeye harcamaları ay, üye ve kategori toplamı olarak döner (`private` satırları). Grafik için gizli tutarlar günlere eşit dağıtılır (`spread_evenly`); gün bilgisi verilmez.
+- Oturumlar bellekte tutulur (`GET`, `POST`, `DELETE /api/session`; `HttpOnly`, `SameSite=Strict` çerez). Her 5 yanlış denemede bekleme uzar: 1, 5, 15 dakika, sonra 1 saat.
+- `PUT /api/me` paylaşımı ve PIN'i, `DELETE /api/members/{id}/pin` yöneticinin sıfırlamasını yapar.
+
+## Yönetici, katılma isteği ve roller (şema sürümü 22, 24 ve 25)
+
+- Yönetici bir roldür: `roles.is_admin = 1` olan "Yönetici" rolü (göç 025 ekler). Bu roldeki üye bütün kayıtları görür ve değiştirir (`Viewer.sees_all`). Rol silinmez ve değiştirilmez; en az bir yönetici kalır. Rolü yalnız bütün kayıtları gören biri verir; verirken `new_password` zorunludur. Kimse kendi şifresini bu yolla değiştirmez (`PUT /api/me`).
+- Yönetici şifresi 6-64 karakterdir ve `members.pin_hash` içinde durur. `members.has_password` giriş kutusunun şifre mi PIN mi isteyeceğini söyler; rolü alınan eski yönetici şifresiyle girmeyi sürdürür.
+- `POST /api/admin` yalnız yönetici yokken çalışır: yazılan ad etkin bir üyeyle eşleşirse o üye, yoksa yeni bir üye yönetici olur. Kilitli eski kurulumda yalnız PIN'li ilk üye kurabilir.
+- `admin_account` eski sürümlerden kalan, aile üyesi olmayan hesaptır (oturum kimliği 0); yeni kurulumda oluşturulmaz. `PUT /api/admin` adını ve şifresini değiştirir, `DELETE /api/admin` şifreli bir yönetici üye varsa kaldırır.
+- Yönetici varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `new_pin` ile belirler.
+- `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 20 bekleyen istek), yöneticinin onayı `POST /api/join/{id}` (isteğe bağlı `role_id`, yoksa "Üye"; yönetici rolü bu yolla verilmez), reddi `DELETE /api/join/{id}`.
+- `roles` (`name`, `see_budget`, `see_kasa`, `see_investments`, `manage_settings`, `is_admin`) ve `members.role_id`. Hazır roller: 1 Tam yetkili, 2 Üye (yeni üyenin rolü), 3 Sınırlı üye ve Yönetici. `manage_settings` diğer üç izni gerektirir (tablo kısıtı). `POST/PUT/DELETE /api/roles` yalnız yöneticiye açıktır; "Üye", "Yönetici" ve kullanılan rol silinmez. Göç 024: `can_manage` açık olan üye 1, kapalı olan 2 numaralı role taşınır.
+- Görme izinleri sunucuda uygulanır: bütçe yoksa başkalarının geliri, oranlar, senaryolar ve kapanış tutarları yanıttan çıkar, rapor ve yıl özeti 403 döner; kasa yoksa kasa dökümünden yalnız kendi katkısı kalır ve ortak hesapların bakiyesi gizlenir; yatırım yoksa aileye ait ve başkasının varlıkları (fiyat alma yanıtındaki adları dahil) dönmez.
+- `manage_settings` yoksa üye kategorilere, senaryolara, yıl kapanışına, döviz kuruna, kendi gelirine ve ortak ya da başkasına ait tanımlara yazamaz (`check_family_settings`).
+- Aynı üyenin işlem ve tekrar kuralı sınırı (`check_restricted_movement`): yalnız kendi adına yazılmış kaydı değiştirir; kendi hesabında her kaydı, ortak hesapta ve kasada (birikim kutusu hariç) yalnız harcama ve iadesini ekler, düzeltir, siler.
+- Elle fiyat (`check_price_write`): kişiye ait varlıkta yalnız sahibi; aile varlığında ve döviz kurunda `manage_settings`.
+- `members.kasa_expected_from`: beklenen kasa katkısının geçerli olduğu ilk ay.
+- Yöneticisi olmayan eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
+- Geri yüklenen dosyada yönetici yoksa şu anki yöneticiler korunur: adı eşleşen üye rolü ve şifreyi alır, eşleşme yoksa ayrı yönetici hesabı oluşturulur.
+- Ağa açık servis (Docker): `AILE_BUTCESI_HOST` döngü adresi değilse veri istekleri PIN olmasa da oturum ister; `Host` başlığında IP adresi ya da `AILE_BUTCESI_ALLOWED_HOSTS` içindeki ad kabul edilir.
+- Komut satırı: `--yonetici-sifirla` eski hesabı kaldırır ve yönetici üyelerin şifresini siler, `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.
+
+## Birikim kutuları (şema sürümü 19)
+
+`accounts.saving_category_id`, bir aile hesabının (sahipsiz, kredi kartı olmayan) hangi birikim kategorisinin parasını tuttuğunu söyler (`reserve`, `investment_allocation`, `personal_goal`). Ayrılan tutar ayrıca saklanmaz: kutunun hesaplarına dışarıdan gelen transferler eksi dışarıya gidenlerdir (`GET /api/settings` içinde `savings`). Kutunun güncel tutarı hesap bakiyeleri ve aile yatırımlarının değeridir. `POST /api/kasa/distribute` birden çok transferi birlikte kaydeder.
+
+## Yıla özel oranlar (şema sürümü 20)
+
+`year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
 ## Uygulanan veri modeli (şema sürümü 13)
 
@@ -42,7 +77,7 @@ Aile Bütçesi/
 | `household` | tek satır: aile adı, kurulumu yapan kişinin adı, ilk kurulum bitti mi | Kaydı olan veritabanında göç kurulumu tamamlanmış sayar. Boş veritabanında ilk açılışta 4 adımlı kurulum (aile, üyeler, hesaplar, oranlar) açılır; "Sonra" o oturum için kapatır. `PUT /api/household` |
 | `members` | ad, düzenli aylık gelir (kuruş), etkin | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
 | `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
-| `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart ödeme günü, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |
+| `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart hesap kesim günü, son ödeme günü ve limiti, aile kasası işareti, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |
 | `categories` | ad, grup, davranış (expense, donation, reserve, investment_allocation, personal_goal, income), oran (baz puan), sıra, etkin | Gider/bağış dışındaki tahsisler kalan bütçeye girmez; etkin oranların toplamı %100'ü aşamaz |
 | `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id`, `recurring_id`, `split_group`, `refund_of` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir. Bölünmüş giderin parçaları aynı `split_group` (ilk parçanın kimliği) değerini taşır. İade eksi tutarlı giderdir; `refund_of` iadesi yapılan harcamayı gösterir |
 | `recurring` | başlık, tür, tutar, üye, hesap, hedef hesap, kategori, sıklık (weekly, monthly, yearly), sabit gün, sonraki tarih, bitiş tarihi, etkin | Hiçbir zaman kendiliğinden kaydedilmez. Sonraki tarihi 7 gün içinde ya da geçmişte olan etkin kurallar Genel Bakış'ta "Kaydet" ve "Atla" ile çıkar. Aylık ve yıllıkta sabit gün ay sonuna sıkıştırılır (31 → 30 Kasım → 31 Aralık). Bitiş tarihi geçilince kural pasifleşir |
@@ -51,18 +86,26 @@ Aile Bütçesi/
 | `assets` | ad, sembol, tür (hisse, fon, etf, altin, doviz, kripto, tahvil, diger), para birimi (TRY, USD, EUR, GBP), sahibi, bağlı hesap, etkin | İşlemi ya da fiyatı olan varlığın para birimi, işlemi olan varlığın hesabı değiştirilemez. Kredi kartına bağlanamaz |
 | `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |
 | `asset_prices`, `fx_rates` | varlık ya da para birimi, tarih, fiyat ya da kur, kaynak | Elle girilir, ileri tarih olamaz; aynı güne ikinci giriş öncekini günceller |
-| `scenarios` | ad, gelir düşüşü (baz puan), ek aylık gelir, not | Ad Türkçe büyük/küçük harf farkı gözetmeden tekildir. Göç, eski örnek senaryoyu "İşsizlik" adıyla kurar |
+| `scenarios` | ad, gelir düşüşü (baz puan), ek aylık gelir, not, `member_id`, `active_since` | Ad Türkçe büyük/küçük harf farkı gözetmeden tekildir. Göç, eski örnek senaryoyu "İşsizlik" adıyla kurar. `member_id` doluysa düşüş yalnız o üyenin gelirine uygulanır. `active_since` doluysa senaryo devrededir; aynı anda en çok bir senaryo devrede olur (`PUT` gövdesinde `is_active`) |
 | `scenario_rules` | senaryo, kategori, kesinti (baz puan, 1-10000) | Kural yoksa kategori korunur; 10000 durdurulur. Senaryo ya da kategori silinince, kategori gelire çevrilince kural gider |
 
 Kayıtlarda kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir; pasif kayıt yeni işlemde seçilemez ama geçmiş işlemlerde kalır. API: `GET /api/settings`, `POST /api/{members|accounts|categories|recurring}`, `PUT` ve `DELETE /api/{...}/{id}`, `POST /api/recurring/{id}/post` ve `/skip`. `POST /api/transactions` gövdesinde `repeat` verilirse işlemle birlikte kural da oluşur. Üye gelirinde `income_from` (geçerli olduğu ay) ve `remove_income_from` (yanlış ayı kaldırma) kullanılır. Yıl sonu: `GET /api/years/{yıl}/close` özet, `POST` kapatır (en erken o yılın 31 Aralık'ında), `DELETE` yeniden açar.
 
-Kart ödeme günü: kartın ilk hareketinden sonraki her ödeme günü bir dönemdir; karta yapılan transferler sırayla en eski ödenmemiş döneme sayılır. Ödenmemiş geçmiş dönem "Gecikti", yoksa 7 gün içindeki ödeme günü "Vadesi gelen" listesinde gösterilir. Bakiyesi izlenip borcu olmayan ya da karta aylık tekrar eden ödeme kuralı olan kart hatırlatılmaz.
+Kart ekstresi: dönem, bir önceki hesap kesiminin ertesi gününden kesim gününe kadardır (kesim günü boşsa takvim ayı). Son ekstre, bakiye izleniyorsa kesim günündeki borçtur, izlenmiyorsa o dönemin harcamasıdır; kesimden sonraki karta transferler ve karta girilen gelirler ödeme sayılır. Ödenmemiş kısım, son ödeme günü 7 gün içindeyse ya da geçtiyse "Yaklaşan ödemeler"de gösterilir; karta aylık tekrar eden ödeme kuralı varsa hatırlatma o kurala bırakılır. Kullanılan limit = güncel borç + ileri tarihli kart harcamaları.
+
+Taksitli alışveriş: toplam tutar taksit sayısına bölünür, kuruş artığı ilk taksite yazılır ve her ay için bir gider kaydı oluşur (`installment_group` ilk taksitin kimliği, `installment_no`, `installment_count`). Grup bütün olarak düzenlenir ve silinir; yalnız kredi kartı gideri taksitlendirilir, bölme ve tekrar ile birlikte kullanılmaz. İade ilk taksite bağlanır, sınırı alışverişin toplamıdır.
+
+Aile kasası: `is_kasa` işaretli hesaplardır (yeni ortak hesap kendiliğinden işaretlenir; kredi kartı ve yatırım hesabı işaretlenemez). Katkı, kasa dışı hesaptan kasaya transfer (kaynak hesabın sahibine, sahibi yoksa işlemdeki üyeye yazılır) ve kasaya girilen gelirdir. Kasadan üyenin kendi hesabına dönen para geri alımdır; karta ödeme ve sahipsiz hesaplara aktarma ayrı satırlardır; kasa hesapları arasındaki transfer sayılmaz. Üyede aylık beklenen katkı (`kasa_expected_minor`) isteğe bağlıdır.
+
+Birikim hedefi (`goals`): sahibi (boşsa aile), hedef tutar, isteğe bağlı tarih. Bir hesaba bağlıysa biriken, hesabın bakiyesidir (bakiyesi izlenmeli, kredi kartı olamaz, bir hesap tek etkin hedefe bağlanır). Bağlı değilse `goal_entries` toplamıdır; bu kayıtlar hesaplarda para hareketi oluşturmaz, eksiye düşemez ve ileri tarihli olamaz. Aylık gereken = kalan / hedef tarihine kalan ay (en az 1).
+
+Benim Sayfam (arayüzde hesaplanır): kişisel harcama, kişinin kendi hesap ve kartlarından yapılanlar ile sahipsiz, kasa olmayan hesaplardan onun adına girilenlerdir; kasadan ödenenler katılmaz. Gelirden kalan = gelir − kişisel harcama − kasaya katkı + kasadan geri alınan. Varlıklar: kişinin kasa olmayan hesapları (kart borcu eksi olarak) ve sahibi olduğu yatırımlar.
 
 Aylık kategori hedefleri: içinde bulunulan ve gelecek aylarda her üyenin maaşı girildiyse girilen, girilmediyse beklenen tutar; geçmiş aylarda gelir girildiyse yalnız girilenler, hiç girilmediyse beklenen gelir. Ek gelirler her durumda eklenir. Yıllık plan, 12 ayın beklenen gelirinin toplamıdır.
 
 Yatırımlar: maliyet TL'ye işlem günü kuruyla çevrilen ortalama maliyettir, alım masrafı maliyete eklenir; satışta satılan payın maliyeti düşer, fark gerçekleşen kâr/zarardır. Güncel değer son girilen fiyat × son kurdur; son işlemden eski fiyat yerine son işlem fiyatı, 7 günden eski fiyat ya da kur "fiyat eski" olarak işaretlenir. Hesaba bağlı varlıkta alım, satış, temettü ve masraf o hesabın bakiyesine yansır; bütçedeki yatırım tahsisi ayrıdır. Tutarlar tam sayıyla hesaplanır, yarımlar sıfırdan uzağa yuvarlanır. API: `GET /api/portfolio`, `POST /api/{assets|trades}`, `PUT` ve `DELETE /api/{assets|trades}/{id}`, `POST /api/prices`, `POST /api/fx`.
 
-Senaryolar: normal aylık harcama = bu ayın beklenen düzenli geliri × kategorinin güncel oranı (seçili aydan bağımsız). Senaryo geliri = gelir × (1 − düşüş) + ek gelir; senaryo harcaması = Σ normal × (1 − kesinti). Açık varsa, bakiyesi izlenen hesapların toplamı (kart borcu düşülür, yatırım hesapları hariç) açığa bölünerek kaç ay yeteceği gösterilir. Senaryo normal planı ve bütçeyi değiştirmez. API: `POST /api/scenarios` (`rules`: `[{category_id, cut_bp}]`), `PUT` (rules verilirse tüm kurallar değişir), `DELETE /api/scenarios/{id}`.
+Senaryolar: normal aylık harcama = bu ayın beklenen düzenli geliri × kategorinin güncel oranı (seçili aydan bağımsız). Senaryo geliri = gelir − düşen gelir × düşüş + ek gelir (düşen gelir: tek üyenin senaryosunda o üyenin geliri, yoksa aile geliri); senaryo harcaması = Σ normal × (1 − kesinti). Açık varsa, bakiyesi izlenen hesapların toplamı (kart borcu düşülür, yatırım hesapları hariç) açığa bölünerek kaç ay yeteceği gösterilir. Senaryo normal planı ve bütçeyi değiştirmez. API: `POST /api/scenarios` (`rules`: `[{category_id, cut_bp}]`), `PUT` (rules verilirse tüm kurallar değişir), `DELETE /api/scenarios/{id}`.
 
 Bölünmüş işlem ve iade: `POST /api/transactions` gövdesinde `splits: [{category_id, amount_minor}]` (2-20 parça, toplam tutara eşit, yalnız gider, tekrar yok) her kategori için bir kayıt oluşturur; ortak alanlar (başlık, tarih, üye, hesap) aynıdır. Grubun bir parçası `splits` ile düzenlenir (yerinde güncellenir, tek parça kalınca sıradan işlem olur) ve silinince bütün grup silinir. İade `transaction_type: "refund"` ve artı tutarla gönderilir, eksi tutarlı gider olarak saklanır: kategori harcamasını düşürür, parayı hesaba geri koyar (kartta borcu azaltır). `refund_of` verilirse iadeler toplamı harcamayı aşamaz ve iade harcamadan önceye girilemez; iadesi olan harcamanın tutarı iadelerin altına düşürülemez, türü değişemez, ilk iadeden sonraya taşınamaz. Harcama silinirse iadeleri bağımsız iade olarak kalır. İade, girildiği ayın ve yılın harcamasından düşer.
 

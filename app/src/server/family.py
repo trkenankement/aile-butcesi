@@ -1,0 +1,225 @@
+"""Ayar yanıtı, oturum bilgisi, katılma isteği ve kişinin kendi ayarları."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from datetime import date
+
+import access
+import clock
+from access import ApiError
+from balances import account_balance, card_summary, kasa_summary, savings_summary
+from config import APP_VERSION, MAX_JOIN_REQUESTS
+from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
+from investments import to_try, trade_cash_minor
+from records import goal_summary
+from writes import RESOURCES, apply_write
+
+def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None = None) -> dict[str, object]:
+    result = {}
+    today = clock.today().isoformat()
+    for key, (table, _, usage_sql) in RESOURCES.items():
+        order = {"roles": "is_admin DESC, id", "categories": "sort_order, id", "recurring": "active DESC, next_date, id",
+                 "investment_trades": "trade_date DESC, id DESC", "assets": "active DESC, name",
+                 "scenarios": "id", "goals": "active DESC, target_date IS NULL, target_date, id",
+                 "goal_entries": "entry_date DESC, id DESC"}.get(table, "id")
+        rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
+        for row in rows:
+            if "active" in row:
+                row["active"] = bool(row["active"])
+            row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
+            created = row.pop("created_at", None)
+            if table == "members":
+                row["has_pin"] = row.pop("pin_hash") is not None
+                row["sharing"] = bool(row["sharing"])
+                row["has_password"] = bool(row["has_password"])
+            if table == "roles":
+                row.update({key: bool(row[key]) for key in (*access.ROLE_PERMISSIONS, "is_admin")})
+            if table == "categories":
+                row["is_family"] = bool(row["is_family"])
+            if table == "accounts":
+                row["created_on"] = (created or "")[:10] or None
+            if table == "recurring":
+                row["due"] = bool(row["active"]) and row["next_date"] <= today
+            if table == "scenarios":
+                row["rules"] = {str(rule["category_id"]): rule["cut_bp"] for rule in connection.execute(
+                    "SELECT category_id, cut_bp FROM scenario_rules WHERE scenario_id = ?", (row["id"],))}
+            if table == "goals":
+                row.update(goal_summary(connection, row, date.fromisoformat(today)))
+            if table == "investment_trades":
+                row["cash_try_minor"] = to_try(trade_cash_minor(row), row["fx_rate_micro"])
+            if table == "accounts":
+                row["balance_minor"] = account_balance(connection, row, today)
+                row["track_balance"] = bool(row["track_balance"])
+                row["is_kasa"] = bool(row["is_kasa"])
+                if row["kind"] == "kredi_karti":
+                    row["card"] = card_summary(connection, row, date.fromisoformat(today))
+        result[key] = rows
+    result["member_incomes"] = [dict(row) for row in connection.execute(
+        "SELECT member_id, effective_month, monthly_income_minor FROM member_incomes ORDER BY member_id, effective_month")]
+    # Bugün geçerli gelir her istekte geçmişten hesaplanır (zam ayı geldiğinde kendiliğinden güncellenir).
+    this_month = today[:7]
+    for member in result["members"]:
+        valid = [row for row in result["member_incomes"] if row["member_id"] == member["id"] and row["effective_month"] <= this_month]
+        if valid:
+            member["monthly_income_minor"] = valid[-1]["monthly_income_minor"]
+    result["kasa"] = kasa_summary(connection, today)
+    result["savings"] = savings_summary(connection, today)
+    result["closings"] = [dict(row) for row in connection.execute("SELECT * FROM year_closings ORDER BY year")]
+    plan_rates: dict[str, dict[str, int]] = {}
+    for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
+        plan_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
+    result["plan_rates"] = plan_rates
+    year_rates: dict[str, dict[str, int]] = {}
+    for row in connection.execute("SELECT year, category_id, rate_bp FROM year_rates"):
+        year_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
+    result["year_rates"] = year_rates
+    household = connection.execute("SELECT name, owner_name, setup_completed, auto_fx FROM household WHERE id = 1").fetchone()
+    result["household"] = {"name": household["name"], "owner_name": household["owner_name"],
+                           "setup_completed": bool(household["setup_completed"]), "auto_fx": bool(household["auto_fx"])} if household else \
+        {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True}
+    result["today"] = today
+    result["app_version"] = APP_VERSION
+    result["viewer_id"] = viewer.id if viewer else None
+    result["is_admin"] = viewer.is_admin if viewer else True
+    result["sees_all"] = viewer.sees_all if viewer else True
+    result["has_admin"] = access.has_admin(connection)
+    result["can_manage"] = viewer.can_manage if viewer else True
+    # Arayüz, görülemeyen sayfaları gizler; veriyi asıl sunucu süzer (filter_settings).
+    result["permissions"] = {"budget": viewer.sees_budget if viewer else True, "kasa": viewer.sees_kasa if viewer else True,
+                             "investments": viewer.sees_investments if viewer else True}
+    account = access.admin_account(connection)
+    result["admin"] = {"name": account["name"]} if account else None
+    result["join_requests"] = [dict(row) for row in connection.execute(
+        "SELECT id, name, created_at FROM join_requests ORDER BY id")] if viewer is not None and viewer.is_admin else []
+    result["hidden_daily"] = []
+    if viewer is not None:
+        access.filter_settings(viewer, result)
+        rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " WHERE t.transaction_type = 'expense'")]
+        daily = access.spread_evenly(access.hidden_totals(viewer, rows)[2], today)
+        result["hidden_daily"] = [{"date": day, "amount_minor": daily[day]} for day in sorted(daily)]
+    return result
+
+
+def may_create_admin(connection: sqlite3.Connection, viewer: access.Viewer | None) -> bool:
+    """İlk yönetici bir kez kurulur. PIN kullanan eski kurulumda yalnız PIN'li ilk üye kurabilir;
+    yoksa giriş ekranına gelen herkes yönetici olup başkasının kayıtlarını açabilirdi."""
+    if access.has_admin(connection):
+        return False
+    if not access.is_locked(connection):
+        return True
+    return viewer is not None and viewer.is_admin and access.has_pin(connection, viewer.id)
+
+
+def create_first_admin(connection: sqlite3.Connection, viewer: access.Viewer | None, payload: dict) -> int:
+    """Kurulumdaki ilk yönetici bir aile üyesidir: giriş yapmış olan, adı yazılan mevcut üye ya da yeni üye."""
+    if not may_create_admin(connection, viewer):
+        raise ApiError(403, "Yönetici zaten var" if access.has_admin(connection) else "İlk yöneticiyi PIN'i olan ilk üye kurabilir")
+    password_hash = access.hash_password(payload.get("password"))
+    if viewer is not None:
+        member_id = viewer.id
+    else:
+        name = clean_name(payload.get("name"), "Ad")
+        members = {turkish_fold(row["name"]): row for row in connection.execute("SELECT id, name, active FROM members")}
+        row = members.get(turkish_fold(name))
+        if row is None:
+            member_id = apply_write(connection, "POST", "members", None, {"name": name}, None)[1]["id"]
+        elif row["active"]:
+            member_id = row["id"]
+        else:
+            raise ApiError(409, "Bu adda pasif bir üye var; başka bir ad yazın")
+    connection.execute("UPDATE members SET role_id = ? WHERE id = ?", (access.admin_role_id(connection), member_id))
+    access.store_secret(connection, member_id, password_hash, password=True)
+    return member_id
+
+
+def create_join_request(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
+    """Giriş ekranından "yeni kullanıcı": yönetici onaylayana kadar üye sayılmaz."""
+    payload = require_object(payload)
+    if not access.has_admin(connection):
+        raise ApiError(409, "Önce yönetici hesabı kurulmalı")
+    name = clean_name(payload.get("name"), "Ad")
+    pin_hash = access.hash_pin(payload.get("pin"))
+    taken = [row[0] for row in connection.execute("SELECT name FROM members UNION ALL SELECT name FROM join_requests")]
+    if turkish_fold(name) in {turkish_fold(other) for other in taken}:
+        raise ApiError(409, "Bu adda bir üye ya da bekleyen istek var; giriş ekranında adınıza tıklayın")
+    if connection.execute("SELECT COUNT(*) FROM join_requests").fetchone()[0] >= MAX_JOIN_REQUESTS:
+        raise ApiError(429, "Bekleyen istek sayısı dolu; yöneticinin onaylamasını bekleyin")
+    cursor = connection.execute("INSERT INTO join_requests (name, pin_hash) VALUES (?, ?)", (name, pin_hash))
+    return {"id": cursor.lastrowid}
+
+
+def approve_join_request(connection: sqlite3.Connection, request_id: int, viewer: access.Viewer,
+                         payload: object = None) -> dict[str, object]:
+    row = connection.execute("SELECT * FROM join_requests WHERE id = ?", (request_id,)).fetchone()
+    if row is None:
+        raise ApiError(404, "İstek bulunamadı")
+    role_id = access.DEFAULT_ROLE_ID if payload is None else require_object(payload).get("role_id", access.DEFAULT_ROLE_ID)
+    if role_id == access.admin_role_id(connection):
+        raise ApiError(400, "Yönetici rolü üye eklendikten sonra verilir")
+    _, body = apply_write(connection, "POST", "members", None, {"name": row["name"], "role_id": role_id}, viewer)
+    access.store_secret(connection, body["id"], row["pin_hash"])
+    connection.execute("DELETE FROM join_requests WHERE id = ?", (request_id,))
+    return {"id": body["id"]}
+
+
+def session_info(connection: sqlite3.Connection, viewer: access.Viewer | None) -> dict[str, object]:
+    account = access.admin_account(connection)
+    admins = {row["id"] for row in access.admin_members(connection)}
+    return {
+        "locked": access.is_locked(connection),
+        "member_id": viewer.id if viewer else None,
+        "admin": {"name": account["name"]} if account else None,
+        "has_admin": access.has_admin(connection),
+        "can_create_admin": may_create_admin(connection, viewer),
+        "hint": os.environ.get("AILE_BUTCESI_DEMO_HINT", ""),
+        "family": (connection.execute("SELECT name FROM household WHERE id = 1").fetchone() or ["Bizim Aile"])[0],
+        "members": [{"id": row["id"], "name": row["name"], "has_pin": row["pin_hash"] is not None,
+                     "password": bool(row["has_password"]), "admin": row["id"] in admins}
+                    for row in connection.execute("SELECT id, name, pin_hash, has_password FROM members WHERE active = 1 ORDER BY id")],
+    }
+
+
+def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: object) -> dict[str, object]:
+    """Üyenin yalnız kendisinin değiştirebildiği ayarlar: paylaşım tercihi ve PIN."""
+    if viewer.account:
+        raise ApiError(400, "Yönetici hesabının paylaşım tercihi ve PIN'i yoktur")
+    payload = require_object(payload)
+    current = connection.execute("SELECT * FROM members WHERE id = ?", (viewer.id,)).fetchone()
+    sharing = payload.get("sharing", bool(current["sharing"]))
+    if not isinstance(sharing, bool):
+        raise ApiError(400, "sharing alanı true/false olmalıdır")
+    connection.execute("UPDATE members SET sharing = ? WHERE id = ?", (int(sharing), viewer.id))
+    if "pin" in payload:
+        admin = access.is_admin_member(connection, viewer.id)
+        if current["pin_hash"] is not None:
+            access.SESSIONS.require_pin(viewer.id, payload.get("current_pin"), current["pin_hash"],
+                                        "Şifre yanlış" if admin else "PIN yanlış")
+        if payload["pin"] is None and access.has_admin(connection):
+            raise ApiError(400, "Yönetici şifresi kaldırılamaz" if admin else "PIN kaldırılamaz; unuttuysanız yönetici sıfırlayabilir")
+        stored = None if payload["pin"] is None else access.hash_secret(payload["pin"], admin)
+        access.store_secret(connection, viewer.id, stored, password=admin)
+    return {"id": viewer.id}
+
+
+def save_household(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
+    payload = require_object(payload)
+    current = connection.execute("SELECT * FROM household WHERE id = 1").fetchone()
+    name = clean_name(payload.get("name", current["name"] if current else "Bizim Aile"), "Aile adı")
+    owner = payload.get("owner_name", current["owner_name"] if current else "")
+    owner = "" if owner is None else owner
+    if not isinstance(owner, str) or len(owner.strip()) > NAME_LIMIT:
+        raise ApiError(400, f"Ad en fazla {NAME_LIMIT} karakter olmalıdır")
+    completed = payload.get("setup_completed", bool(current["setup_completed"]) if current else False)
+    if not isinstance(completed, bool):
+        raise ApiError(400, "setup_completed true ya da false olmalıdır")
+    auto_fx = payload.get("auto_fx", bool(current["auto_fx"]) if current else True)
+    if not isinstance(auto_fx, bool):
+        raise ApiError(400, "auto_fx true ya da false olmalıdır")
+    connection.execute(
+        "INSERT INTO household (id, name, owner_name, setup_completed, auto_fx, updated_at) VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        " ON CONFLICT (id) DO UPDATE SET name = excluded.name, owner_name = excluded.owner_name,"
+        " setup_completed = excluded.setup_completed, auto_fx = excluded.auto_fx, updated_at = excluded.updated_at",
+        (name, owner.strip(), int(completed), int(auto_fx)))
+    return {"name": name, "owner_name": owner.strip(), "setup_completed": completed, "auto_fx": auto_fx}

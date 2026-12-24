@@ -1,5 +1,132 @@
 # Değişiklik geçmişi
 
+## 1.14.0 (24 Aralık 2026)
+
+- **Yönetici bir aile üyesidir:** ilk kurulumda adınızı ve şifrenizi yazarsınız; o üye "Yönetici" rolünü alır. İki kişi (örneğin eşler) yönetici olabilir; en az bir yönetici kalır. Yönetici paylaşım seçiminden bağımsız bütün kayıtları görür. Yönetici rolünü yalnız bir yönetici verir ve verirken o kişiye şifre belirler.
+- Eski sürümden kalan, aileden bağımsız yönetici hesabı çalışmaya devam eder; bir üye yönetici yapıldıktan sonra "Aile ve Hesaplar" sayfasından kaldırılabilir.
+- **Eklenen üye "Üye" rolüyle başlar** (önceden "Tam yetkili").
+- **Docker:** `deployment/docker` klasörüyle ev sunucusunda servis olarak çalışır. Ağa açık serviste veriye girişsiz ulaşılamaz.
+- Deneme ailesinde Elif ve Mert yöneticidir (şifre `aile1234`), Deniz PIN'le girer.
+- Home Assistant'a depo adresi eklenerek kurulabilir (eklenti dosyaları depo kökünde).
+- Şema sürümü 25.
+
+## 1.13.0 (24 Aralık 2026)
+
+- **Roller:** yönetici "Aile ve Hesaplar" sayfasında her üyeye bir rol verir. Rol; aile bütçesi ve gelirleri, aile kasası ve ortak hesapları, aile yatırımlarını görmeyi ve aile ayarlarını değiştirmeyi ayrı ayrı açar. Hazır roller: Tam yetkili, Üye, Sınırlı üye; yenisi açılabilir. "Aile ayarlarını değiştirebilir" kutusu kalktı: eskiden açık olan üye "Tam yetkili", kapalı olan "Üye" olur. Katılma isteği onaylanırken rol seçilir.
+- Sınırlı üyenin menüsünde aileye ait sayfalar yoktur; açılış sayfası Benim Sayfam'dır ve vadesi gelen tekrar eden kaydını İşlemler sayfasından onaylar.
+- **Düzeltme:** fiyat alma yanıtı ve portföydeki fiyat durumu, giriş yapan her üyeye bütün varlıkların adını (paylaşmayan üyeninkiler dahil) veriyordu.
+- **Paylaşım tek anahtar:** her üye “Kayıtlarımı ailemle paylaşıyorum” anahtarını açar ya da kapatır. Kategori seçimi ve ayrı varlık seçimi kalktı. Eski kurulumda yalnız her şeyi açmış olan üye “paylaşıyor” sayılır.
+- Ayarları yönetemeyen üye, ortak hesaptan ya da kasadan kendi adına yazılmış harcamayı düzeltebilir, iade alabilir ve silebilir.
+- Grafik, paylaşılmayan harcamaların hangi gün yapıldığını artık göstermez; tutarlar günlere eşit dağıtılır.
+- Kod konu dosyalarına bölündü (sunucu modülleri, `app/src/web/js/`).
+- Şema sürümü 24.
+
+## 1.12.0 (24 Aralık 2026)
+
+Şema sürümü 22.
+
+- Home Assistant eklentisi: `deployment/home-assistant-addon` klasörü ve paketleme betiği. Uygulama Home Assistant'ın içinde, yan menüden açılır
+- PIN ve şifre denemelerinde bekleme süresi uzuyor: 5 yanlışta 1 dakika, sonra 5 dakika, 15 dakika, 1 saat
+
+## 1.11.1 (24 Aralık 2026)
+
+Şema sürümü 22. Baştan sona gözden geçirmede bulunanlar.
+
+- Güvenlik: "aile ayarlarını değiştiremez" üye ailenin kayıtlarını silebiliyor ve değiştirebiliyor, kasadan kendi hesabına para aktarabiliyor, başkasının adına yazabiliyor ve kendi gelirini değiştirebiliyordu; bunların bir kısmı ekrandan da yapılabiliyordu. Artık yalnız kendi adına kayıt giriyor, yalnız kendi hesabındaki kayıtları değiştiriyor; ortak hesaptan ve kasadan yalnız harcama yazabiliyor, birikim hesaplarından yazamıyor
+- Güvenlik: bir üyeye ait varlığın fiyatını yalnız sahibi (ve yönetici) girebiliyor; döviz kuru ve aile varlığının fiyatı aile ayarı yetkisi istiyor
+- Üye kendini pasifleştiremiyor
+- Düzeltme: yedek geri yüklendiği halde "Geri yüklenmedi, mevcut veriler değişmedi" yazıyordu
+- Düzeltme: beklenmeyen biçimde gelen istekler yanıtsız kalıp bağlantıyı koparıyordu
+- Uygulama günlerce açık kalsa da her günün yedeği alınıyor
+- Yetkisiz üye ailenin yaklaşan ödemelerini görüyor ama kaydedemiyor; kullanamayacağı düğme ve bağlantılar gizli
+- "Gelirden kalan" kutusu, kasadan alınan para hesaba katıldıysa bunu yazıyor
+
+## 1.11.0 (24 Aralık 2026)
+
+Şema sürümü 22.
+
+- Aileden bağımsız yönetici hesabı: ilk açılışta kurulur, şifreyle girer, paylaşım seçiminden bağımsız bütün kayıtları görür
+- Giriş ekranı: herkes adı ve PIN'iyle girer; PIN'i olmayan üye ilk girişte belirler
+- Katılma isteği: giriş ekranından gönderilir, yönetici onaylar ya da reddeder
+- Üye yetkisi: "Aile ayarlarını değiştirebilir" kapatılırsa üye yalnız kendi kayıtlarını değiştirir
+- Yönetici üyelerin PIN'ini sıfırlar; şifresi unutulursa `server.py --yonetici-sifirla`
+- Ekrandaki alanlara açıklama: bakiyeyi izle, kasa, birikim kutusu, işlem türü, kategori davranışı ve diğerleri
+- Beklenen kasa katkısı, girildiği aydan itibaren geçerli; önceki aylar "eksik" sayılmaz
+- Örnek aile baştan yazıldı: üç yıllık kayıt, gelir ve fiyat artışları, kapatılmış iki yıl, yatırımlar, hedefler, senaryolar, hazır kullanıcılar
+- Telefonda menüdeki "Diğer" açık sayfayı gösterir; yıllık plan tabloları ekrana sığar
+- Yatırım işlemleri listesi son 12 kaydı gösterir, gerisi "Tümünü göster" ile açılır
+- Düzeltme: hedefi silme düğmesi olan sayfalarda oluşan betik hatası, uzun hesap listesinde kullanıcı değiştirme düğmesinin ekran dışına taşması, başka üyenin sayfasındaki "benim" başlıkları
+
+## 1.10.0 (23 Aralık 2026)
+
+Şema sürümü 21.
+
+- Senaryoda "kimin geliri düşer" seçimi: bütün aile ya da tek üye (örn. yalnız o üyenin maaşı gider)
+- Senaryoyu devreye alma ve çıkarma; devredeyken Genel Bakış bu ay harcananı senaryo sınırıyla, Senaryolar sayfası kategori kategori gösterir
+- Örnek ailede tek üyelik ikinci bir senaryo
+
+## 1.9.0 (23 Aralık 2026)
+
+- Aile ve Hesaplar'da hesaplar ve kartlar türe göre gruplu, her grubun toplamıyla
+- Artı bakiye yeşil, eksi bakiye ve kart borcu kırmızı
+
+## 1.8.0 (23 Aralık 2026)
+
+Şema sürümü 20.
+
+- Yıllık Plan'da yıl seçme
+- Kategori oranları yıla özel: bir yılda değiştirilen oran o yıldan itibaren geçerlidir, önceki yıllar değişmez
+- Oranı önceki yıldan farklı olan kategoride geçen yılın oranı da görünür
+- Oranların toplamı her yıl için ayrı ayrı %100'ü aşamaz; kapatılan yılın oranı değiştirilemez
+- Telefonda plan tablosunda oran ve aylık hedef görünür
+
+## 1.7.0 (23 Aralık 2026)
+
+- Düzeltme: TEFAS, Yahoo Finance ve CoinGecko'dan fiyat hiç alınamıyordu (istek başlığında Türkçe harf vardı, istek gönderilmeden düşüyordu)
+- "Varlık ekle" penceresinde ilk alım: adet, birim fiyat, tarih, komisyon; alım geçersizse varlık da eklenmez
+- Bağlı hesabın ne yaptığı ve alımın hesap bakiyesine etkisi pencerede yazar; yeni varlık yatırım birikiminin hesabına bağlı gelir
+- "Fiyatı dene": kaydetmeden kaynaktaki kodu kontrol eder; "ALTIN.S1" yazılınca ALTINS1.IS önerilir
+- Yatırımlar sayfasında "Yatırılmayı bekleyen" tutar
+- Telefonda Yatırımlar sayfasının yana taşması giderildi
+
+## 1.6.0 (23 Aralık 2026)
+
+- Hedefler sayfasında aile hedefleri, kendi hedefleriniz ve paylaşan üyelerin hedefleri ayrı, her grubun toplamıyla
+- Her hedefte biriken tutarın nereden okunduğu yazar
+- Bütçedeki "Özel Hedefler" payı ile hedeflerin bu ay istediği tutarın karşılaştırması
+
+## 1.5.0 (23 Aralık 2026)
+
+Şema sürümü 19.
+
+- Aile Kasası'nda sağlık, yatırım ve hedef birikimleri: güncel tutar, aile yatırımları, bu ay ve bu yıl ayrılan, plana göre durum
+- "Kalanı dağıt": kasadaki parayı tek seferde birikim hesaplarına aktarma; bu ay eksik kalan paylar önerilir
+- Aile hesabı bir birikim kutusuna bağlanabilir (Aile ve Hesaplar)
+
+## 1.4.0 (23 Aralık 2026)
+
+Şema sürümü 18; eski veritabanları açılışta yedeklenip kendiliğinden taşınır.
+
+- Açılışta "kim kullanıyor" ekranı; isteğe bağlı 4-8 rakamlı PIN, yöneticinin PIN sıfırlaması ve `server.py --pin-sifirla "Ad"`
+- Aile harcaması ve kişisel harcama ayrımı; kira, mutfak, fatura gibi kategoriler baştan aile harcaması sayılır
+- Kişisel harcama satırlarını paylaşmak kişinin seçimi: hiç, seçilen kategoriler ya da hepsi; paylaşılmayanlar aylık kategori toplamı olarak görünür
+- Genel Bakış'ta "kim nereye harcadı" tablosu
+- Benim Sayfam ve Kartlar giriş yapanın; başkasının birikim, yatırım, hedef ve kartları yalnız o isterse görünür; birden çok kart ayrı ayrı seçilir
+- Başka üyenin kayıtlarını yalnız kendisi değiştirir; dışa aktarma ve geri yükleme yalnız yöneticiye açık
+
+## 1.3.0 (23 Aralık 2026)
+
+Şema sürümü 17; eski veritabanları açılışta yedeklenip kendiliğinden taşınır.
+
+- Yeni arayüz: Tabler üzerine yan menülü tasarım, güne göre gruplanan işlem listesi, telefonda alt menü
+- İşlemlerde arama ve hesap, üye, kategori, tür, tarih, tutar filtreleri
+- Kartlar sayfası: hesap kesim dönemi, son ekstre, limit, dönem grafiği ve kategori kırılımı
+- Taksitli alışveriş
+- Aile Kasası: katkılar, beklenen tutar, kasadan çıkanlar, altı aylık döküm
+- Birikim hedefleri
+- Benim Sayfam: kişi bazında gelir, harcama, kasaya katkı, varlıklar, kartlar, hedefler
+- Dolu deneme verisi: `python app/src/server/demo.py`; Windows'ta `DENE.bat` dosyasına çift tıklamak yeterli
+
 ## 1.2.0 (23 Aralık 2026)
 
 - Fon fiyatları TEFAS'tan, hisse ve ETF fiyatları Yahoo Finance'ten, kripto fiyatları CoinGecko'dan alınır; kaynak ve kod varlık başına seçilir (#16)

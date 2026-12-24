@@ -9,11 +9,11 @@ Numaralar sabittir. **Kol A:** `claude/admiring-babbage-f1v7u9` dalı; göç ist
 |---|---|---|
 | 1 | ✔ Başkası adına kart ve kişisel hesap açılamasın | Girişi olan üyenin hesabını yalnız kendisi, girişi olmayanınkini yönetici açar |
 | 2 | ✔ Windows'ta yönetici sıfırlama Türkçe yazıda (cp1252) çökmesin | `server.py` |
-| 3 | Genel Bakış senaryo kutusu yalnız devredeyken görünsün; "devrede" ne demek, yazsın | |
-| 4 | Gelir kontrolü seçilen ayın gelirini göstersin | |
-| 5 | Sol özette yalnız giriş yapanın hesapları | |
-| 6 | Menü sırası | Genel Bakış, Benim Sayfam, İşlemler, Kartlar, Aile Kasası, Yatırımlar, Hedefler, Yıllık Plan, Senaryolar, Raporlar, Aile ve Hesaplar, Ayarlar |
-| 7 | Tarihler gün/ay/yıl | |
+| 3 | ✔ Genel Bakış senaryo kutusu yalnız devredeyken görünsün; "devrede" ne demek, yazsın | |
+| 4 | ✔ Gelir kontrolü seçilen ayın gelirini göstersin | |
+| 5 | ✔ Sol özette yalnız giriş yapanın hesapları | |
+| 6 | ✔ Menü sırası | Genel Bakış, Benim Sayfam, İşlemler, Kartlar, Aile Kasası, Yatırımlar, Hedefler, Yıllık Plan, Senaryolar, Raporlar, Aile ve Hesaplar, Ayarlar |
+| 7 | ✔ Tarihler gün/ay/yıl | |
 | 8 | Yıllar yalnız "Yıl ekle" ile, oranlarıyla birlikte | Göç |
 | 9 | Kategori ve grupları kullanıcı tanımlar; hazır olanlar yalnız öneri | Göç |
 | 10 | "Kedi" → "Evcil Hayvan" | Göç |

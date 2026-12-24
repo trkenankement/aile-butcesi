@@ -165,13 +165,12 @@ function renderTransactions(targetId, limit, allowDelete = false) {
   });
   if (limit !== undefined) rows.splice(limit);
   if (full) rows.splice(txShown);
-  const withYear = full && txFilter.scope !== "month";
   let day = null;
   rows.forEach((transaction) => {
     const date = normalizeDate(transaction.date);
     if (date !== day) {
       day = date;
-      body.appendChild(dayRow(date, dayNet.get(date), allowDelete, withYear));
+      body.appendChild(dayRow(date, dayNet.get(date), allowDelete));
     }
     body.appendChild(transactionRow(transaction, allowDelete));
   });
@@ -185,13 +184,12 @@ function renderTransactions(targetId, limit, allowDelete = false) {
   }
 }
 
-const dayLabel = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", weekday: "long" });
-const dayLabelWithYear = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric", weekday: "long" });
+const weekday = new Intl.DateTimeFormat("tr-TR", { weekday: "long" });
 
-function dayRow(date, net, allowDelete, withYear) {
+function dayRow(date, net, allowDelete) {
   const [year, month, day] = date.split("-").map(Number);
   const row = makeElement("tr", "day-row");
-  const label = makeElement("th", "", (withYear ? dayLabelWithYear : dayLabel).format(new Date(year, month - 1, day)));
+  const label = makeElement("th", "", `${formatDate(date)} ${weekday.format(new Date(year, month - 1, day))}`);
   label.colSpan = 3;
   label.scope = "rowgroup";
   const total = makeElement("th", "day-total", Math.abs(net) < 0.005 ? "" : `${net > 0 ? "+" : "−"}${formatMoney(Math.abs(net))}`);

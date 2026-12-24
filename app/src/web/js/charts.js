@@ -17,15 +17,18 @@ function sideAccount(name, value, title, onClick) {
   return button;
 }
 
-// Bakiyesi izlenen hesaplar ve portföyün güncel değeri; alttaki toplam kart borcunu düşer.
+// Giriş yapan kişinin kendi hesapları ve yatırımları (girişsiz kullanımda hepsi); alttaki toplam kart borcunu düşer.
 function renderSideAccounts() {
   const box = byId("side-accounts");
   box.replaceChildren();
+  const mine = (owner) => !viewerId() || owner === viewerId();
+  const portfolioValue = (portfolioData.assets || []).filter((asset) => mine(assetOwner(asset)))
+    .reduce((sum, asset) => sum + (asset.value_minor || 0), 0) / 100;
   let net = 0;
   let counted = false;
   SIDE_GROUPS.forEach(([title, kinds]) => {
-    const rows = settings.accounts.filter((account) => account.active && !account.private && kinds.includes(account.kind));
-    const portfolio = kinds.includes("yatirim") ? totalInvestments() : 0;
+    const rows = settings.accounts.filter((account) => account.active && !account.private && mine(account.owner_member_id) && kinds.includes(account.kind));
+    const portfolio = kinds.includes("yatirim") ? portfolioValue : 0;
     if (!rows.length && !portfolio) return;
     const tracked = rows.filter((account) => account.track_balance);
     const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100 + portfolio;
@@ -46,8 +49,8 @@ function renderSideAccounts() {
     box.appendChild(group);
   });
   if (!counted) return;
-  const total = makeElement("div", "side-total", "Net varlık");
-  if (settings.accounts.some((account) => account.private)) total.title = "Başkalarının paylaşmadığı hesaplar hariç";
+  const total = makeElement("div", "side-total", viewerId() ? "Net varlığınız" : "Net varlık");
+  if (viewerId()) total.title = "Yalnız kendi hesaplarınız; ortak hesaplar Aile Kasası sayfasındadır";
   total.appendChild(makeElement("span", net < 0 ? "negative" : "", wholeMoney.format(net)));
   box.appendChild(total);
 }

@@ -200,6 +200,7 @@ function renderIncomeHistory(member) {
 function renderIncomeCheck() {
   const body = byId("income-rows");
   body.replaceChildren();
+  byId("income-month").textContent = formatMonth(selectedMonth);
   const monthTransactions = transactionsForSelectedMonth().filter((transaction) => transaction.type === "income");
   const today = (settings.today || currentDateValue()).slice(0, 7);
   let shown = 0;
@@ -215,14 +216,14 @@ function renderIncomeCheck() {
     const name = makeElement("strong", "", member.name);
     info.appendChild(name);
     const parts = [`Beklenen ${formatMoney(expected)}`];
-    if (extra) parts.push(`ek gelir ${formatMoney(extra)}`);
+    if (extra) parts.push(`düzenli ${formatMoney(regular)}`, `ek gelir ${formatMoney(extra)}`);
     info.appendChild(makeElement("small", "", parts.join(", ")));
     let tag;
     if (!expected && !regular) tag = ["Gelir yok", "status-tag muted-tag"];
     else if (!regular) tag = selectedMonth > today ? ["Bekleniyor", "status-tag muted-tag"] : ["Girilmedi", "status-tag"];
     else if (Math.abs(regular - expected) < 0.005) tag = ["Tam", "status-tag ok-tag"];
     else tag = [regular > expected ? `${formatMoney(regular - expected)} fazla` : `${formatMoney(expected - regular)} eksik`, regular > expected ? "status-tag ok-tag" : "status-tag"];
-    const amount = makeElement("strong", "amount-in", formatMoney(regular));
+    const amount = makeElement("strong", "amount-in", formatMoney(regular + extra));
     name.appendChild(makeElement("span", tag[1], tag[0]));
     row.append(info, amount);
     body.appendChild(row);

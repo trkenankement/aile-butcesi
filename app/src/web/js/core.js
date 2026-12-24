@@ -106,8 +106,8 @@ function normalizeDate(value) {
 function formatDate(value) {
   const normalized = normalizeDate(value);
   if (!normalized) return String(value);
-  const [year, month, day] = normalized.split("-").map(Number);
-  return new Intl.DateTimeFormat("tr-TR", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(year, month - 1, day));
+  const [year, month, day] = normalized.split("-");
+  return `${day}/${month}/${year}`;
 }
 
 function formatMonth(value) {

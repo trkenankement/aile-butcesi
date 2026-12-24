@@ -3,10 +3,9 @@
 // ---- Kartlar ----
 // Her kartta grafikten seçilen dönem (kesim tarihi); seçilmemişse açık dönem.
 const selectedCardPeriod = new Map();
-const shortDay = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" });
 const shortMonth = new Intl.DateTimeFormat("tr-TR", { month: "short" });
 const asDate = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
-const periodLabel = (period) => `${shortDay.format(asDate(period.start))} – ${shortDay.format(asDate(period.end))}`;
+const periodLabel = (period) => `${formatDate(period.start)} – ${formatDate(period.end)}`;
 
 function cardFigure(label, value, note, extra) {
   const box = makeElement("div", "card-figure");

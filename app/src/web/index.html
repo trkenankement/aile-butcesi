@@ -28,6 +28,7 @@
   <script src="js/settings.js" defer></script>
   <script src="js/navigation.js" defer></script>
   <script src="js/data.js" defer></script>
+  <script src="js/dates.js" defer></script>
 </head>
 <body>
   <div class="login-screen" id="login" hidden>
@@ -82,11 +83,11 @@
         <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
         <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
         <button type="button" class="nav-link" data-page="kasa" data-primary data-needs="kasa"><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
-        <button type="button" class="nav-link" data-page="goals"><span data-icon="target-arrow"></span><span class="nav-label">Hedefler</span></button>
         <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
+        <button type="button" class="nav-link" data-page="goals"><span data-icon="target-arrow"></span><span class="nav-label">Hedefler</span></button>
         <button type="button" class="nav-link" data-page="plan" data-needs="budget"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
-        <button type="button" class="nav-link" data-page="reports" data-needs="budget"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
         <button type="button" class="nav-link" data-page="scenarios" data-needs="budget"><span data-icon="arrows-split"></span><span class="nav-label">Senaryolar</span></button>
+        <button type="button" class="nav-link" data-page="reports" data-needs="budget"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
         <button type="button" class="nav-link" data-page="members"><span data-icon="users"></span><span class="nav-label">Aile ve Hesaplar</span></button>
         <button type="button" class="nav-more" id="nav-more" aria-expanded="false" aria-controls="main-nav"><span data-icon="dots"></span><span class="nav-label">Diğer</span></button>
       </nav>
@@ -162,7 +163,7 @@
               <p id="due-empty" class="card-empty">Önümüzdeki 7 günde ödeme görünmüyor.</p>
             </section>
             <section class="card">
-              <div class="card-header"><h2 class="card-title">Gelir kontrolü</h2></div>
+              <div class="card-header"><h2 class="card-title">Gelir kontrolü</h2><span class="card-meta" id="income-month"></span></div>
               <div id="income-rows" class="card-list"></div>
               <p id="income-empty" class="card-empty" hidden>Henüz üye yok.</p>
             </section>
@@ -172,12 +173,13 @@
               <p id="balance-empty" class="card-empty">Bakiyesi izlenen hesap yok. Aile ve Hesaplar sayfasında bir hesapta "Bakiyeyi izle"yi açın.</p>
               <div class="card-total" id="balance-total-row"><span>Toplam</span><strong id="balance-total">—</strong></div>
             </section>
-            <section class="card">
-              <div class="card-header"><h2 class="card-title" id="overview-scenario-title">Gelir düşerse</h2><button type="button" class="btn btn-link btn-sm" data-go="scenarios">Senaryolar</button></div>
+            <section class="card" id="overview-scenario" hidden>
+              <div class="card-header"><h2 class="card-title">Devredeki senaryo</h2><button type="button" class="btn btn-link btn-sm" data-go="scenarios">Senaryolar</button></div>
               <div class="card-body">
-                <p class="scenario-name" id="overview-scenario-name">Senaryo yok</p>
-                <p class="scenario-answer" id="overview-scenario-result">Henüz senaryo yok</p>
-                <p class="card-muted" id="overview-scenario-detail">Gelir düşerse hangi kategorilerin kısılacağını planlayın</p>
+                <p class="scenario-name" id="overview-scenario-name"></p>
+                <p class="scenario-answer" id="overview-scenario-result"></p>
+                <p class="card-muted" id="overview-scenario-detail"></p>
+                <p class="card-muted">Sınır, senaryodaki kesinti kararlarından sonra bu ay harcanabilecek tutardır. Bütçe oranlarınız ve kayıtlarınız değişmez; gelir normale dönünce senaryoyu devreden çıkarın.</p>
               </div>
             </section>
           </div>
@@ -449,6 +451,7 @@
           <div class="card-header"><div><h2 class="card-title" id="scenario-title">—</h2><p class="card-muted" id="scenario-meta"></p></div><div class="card-actions"><span class="status-tag" id="scenario-dirty" hidden>Kaydedilmedi</span><span class="status-tag ok-tag" id="scenario-active-tag" hidden></span><button type="button" class="btn btn-sm" id="scenario-activate">Devreye al</button></div></div>
           <div class="scenario-result"><div><span>Normal aylık gelir</span><strong id="scenario-base">—</strong></div><div><span>Senaryo geliri</span><strong id="scenario-income">—</strong></div><div><span>Senaryo harcaması</span><strong id="scenario-allocation">—</strong></div><div><span>Gelir-gider farkı</span><strong id="scenario-saved">—</strong></div></div>
           <p class="scenario-runway" id="scenario-runway"></p>
+          <p class="scenario-runway card-muted" id="scenario-meaning"></p>
           <div class="scenario-head" aria-hidden="true"><span>Kategori</span><span>Karar</span><span>Kesinti %</span><span>Senaryoda</span></div>
           <div id="scenario-list" class="scenario-list"></div>
           <div class="card-footer form-actions"><button type="button" class="btn" id="scenario-reset" disabled>Geri al</button><button type="button" class="btn btn-primary" id="scenario-save" disabled>Kararları kaydet</button></div>

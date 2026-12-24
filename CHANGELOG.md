@@ -5,6 +5,10 @@
 - **Windows paketi:** bilgisayara Python kurmadan çalışır. Kurulum programı (.exe) ya da kurulumsuz klasör (.zip); telefondan erişim, bilgisayar açılınca başlama ve yönetici şifresi sıfırlama seçenekleri. Kayıtlar `%LOCALAPPDATA%\AileButcesi` klasöründedir; güncelleme ve kaldırma onlara dokunmaz.
 - Home Assistant, Docker ve Windows aynı sürüm numarasını kullanır.
 - Windows'ta iki kopyanın aynı porta birden bağlanması engellendi.
+- **Tarihler gün/ay/yıl:** tarayıcının dili ne olursa olsun tarihler 24/12/2026 biçiminde görünür ve öyle yazılır; takvim simgesinden de seçilebilir.
+- **Menü sırası** yenilendi: günlük kullanılan sayfalar üstte, planlama ve tanımlar altta.
+- Yan menüdeki hesap özeti yalnız giriş yapan kişinin kendi hesaplarını ve yatırımlarını gösterir.
+- Genel Bakış: senaryo kutusu yalnız bir senaryo devredeyken görünür ve ne anlama geldiğini yazar; gelir kontrolü hangi ayı gösterdiğini yazar ve ek geliri de toplar.
 - **Düzeltme:** kendi girişini yapan üyenin adına başkası (yönetici dahil) kart ya da kişisel hesap ekleyemez, değiştiremez, silemez. Henüz girişi olmayan üyeninkini yetkili tanımlar.
 - **Düzeltme:** Türkçe harf yazamayan Windows konsolunda şifre sıfırlama artık durmaz.
 - Her değişiklik Linux, Windows ve Home Assistant imajında (64 bit ARM ve x86-64) kendiliğinden denenir.

@@ -103,6 +103,9 @@ function renderScenario() {
   tag.hidden = !scenario.active_since;
   tag.textContent = scenario.active_since ? `Devrede, ${formatDate(scenario.active_since)} tarihinden beri` : "";
   byId("scenario-activate").textContent = scenario.active_since ? "Devreden çıkar" : "Devreye al";
+  byId("scenario-meaning").textContent = scenario.active_since
+    ? "Bu senaryo devrede: Genel Bakış'ta bu ayın harcaması senaryo sınırıyla karşılaştırılır, sınırı aşan kategori aşağıda işaretlenir. Bütçe oranlarınız ve kayıtlarınız değişmez."
+    : "Bu senaryo yalnız bir hesaplamadır. Gelir gerçekten düşerse devreye alın: Genel Bakış'ta bu ayın harcaması senaryo sınırıyla karşılaştırılır. Bütçe oranlarınız ve kayıtlarınız değişmez.";
   const list = byId("scenario-list");
   list.replaceChildren();
   const outcome = scenarioOutcome(scenario, scenarioDraft.rules);
@@ -190,21 +193,14 @@ function refreshScenarioNumbers() {
 }
 
 function renderScenarioOverview() {
-  const active = activeScenario();
-  const scenario = active || currentScenario();
-  byId("overview-scenario-title").textContent = active ? "Devredeki senaryo" : "Gelir düşerse";
-  if (!scenario) {
-    byId("overview-scenario-name").textContent = "Senaryo yok";
-    byId("overview-scenario-result").textContent = "Henüz senaryo yok";
-    byId("overview-scenario-detail").textContent = "Gelir düşerse hangi kategorilerin kısılacağını planlayın";
-    return;
-  }
+  // Kutu yalnız bir senaryo devredeyken görünür.
+  const scenario = activeScenario();
+  byId("overview-scenario").hidden = !scenario;
+  if (!scenario) return;
   const outcome = scenarioOutcome(scenario, scenario.rules);
   byId("overview-scenario-name").textContent = `${scenario.name}: ${scenarioDropText(scenario)}`;
   const limit = outcome.rows.filter((row) => isSpending(row.category)).reduce((sum, row) => sum + row.kept, 0);
-  byId("overview-scenario-result").textContent = active
-    ? `Bu ay ${formatMoney(spentThisMonth())} harcandı, sınır ${formatMoney(limit)}`
-    : outcome.gap < 0 ? `Aylık ${formatMoney(-outcome.gap)} açık` : "Senaryo geliri harcamayı karşılıyor";
+  byId("overview-scenario-result").textContent = `Bu ay ${formatMoney(spentThisMonth())} harcandı, sınır ${formatMoney(limit)}`;
   const stopped = outcome.rows.filter((row) => row.cut === 10000).length;
   const cut = outcome.rows.filter((row) => row.cut > 0 && row.cut < 10000).length;
   const decisions = [stopped ? `${stopped} kategori durdurulur` : "", cut ? `${cut} kategori kısılır` : ""].filter(Boolean).join(", ");

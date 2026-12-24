@@ -92,7 +92,7 @@ def check_positions(trades: list[dict]) -> None:
         elif trade["trade_type"] == "sell":
             held -= trade["quantity_micro"]
             if held < 0:
-                raise ApiError(400, f"{trade['trade_date']} tarihindeki satış, o tarihte eldeki adetten fazla")
+                raise ApiError(400, f"{date.fromisoformat(trade['trade_date']):%d/%m/%Y} tarihindeki satış, o tarihte eldeki adetten fazla")
 
 
 def validate_trade(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:

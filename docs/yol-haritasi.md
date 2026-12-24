@@ -152,7 +152,6 @@ Gerçek kayıtlarınıza dokunmayan örnek aileyle çalıştırın (Python 3.11+
 ```bash
 git clone https://github.com/trkenankement/aile-butcesi.git
 cd aile-butcesi
-git checkout claude/admiring-babbage-f1v7u9
 ```
 
 ```bash

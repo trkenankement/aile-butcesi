@@ -24,9 +24,13 @@ atlayın ve adrese anahtar yazmayın.
 Anahtar Home Assistant'ın depo listesinde ve Supervisor günlüğünde okunabilir; bu yüzden başka yetki vermeyin. Süresi
 dolarsa güncellemeler durur, kurulu uygulama çalışmaya devam eder.
 
+Home Assistant eklentiyi depo adresinden tanır: adres değişirse (yeni anahtar ya da anahtarlıdan anahtarsıza geçiş)
+yeni adres ayrı, boş bir eklenti sayılır. Geçerken eskisinde **Dışa aktar (JSON)** deyin, yenisinde **Dosyadan geri
+yükle** ile alın, sonra eskisini kaldırın. Bunun için anahtarın süresini baştan uzun tutun.
+
 ## Dosya kopyalayarak
 
-1. Zip'i GitHub'daki **Releases** sayfasından alın ya da hazırlayın:
+1. Depoyu indirdiğiniz bilgisayarda zip'i hazırlayın:
 
    ```
    python deployment/home-assistant-addon/paketle.py

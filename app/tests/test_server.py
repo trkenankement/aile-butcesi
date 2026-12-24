@@ -1651,6 +1651,50 @@ class AdminAccountTests(unittest.TestCase):
         # Günlük kayıt her üyeye açıktır: aile kasasından harcama.
         self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=2, account_id=3)[0], 201)
 
+    def test_member_without_manage_permission_changes_only_own_records(self) -> None:
+        self.assertEqual(self.call("PUT", "/api/members/2", {"can_manage": False}, self.admin)[0], 200)
+        wallet = self.call("POST", "/api/accounts", {"name": "Mert cüzdan", "kind": "nakit", "owner_member_id": 2}, self.admin)[1]["id"]
+        rent = self.add(self.admin, title="Ev kirası", category_id=self.kitchen, member_id=1, account_id=3)[1]["id"]
+        mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
+        change = TransactionApiTests.valid_transaction(category_id=self.kitchen, member_id=2, account_id=3)
+        for key in ("category", "account_name", "member_name"):
+            change.pop(key, None)
+        # Ailenin kaydını silemez, değiştiremez, kendi üstüne alamaz.
+        self.assertEqual(self.call("DELETE", f"/api/transactions/{rent}", cookie=mert)[0], 403)
+        self.assertEqual(self.call("PUT", f"/api/transactions/{rent}", change, mert)[0], 403)
+        # Başkasının adına yazamaz; kasadan para aktaramaz, kasaya tekrar kuralı ya da gelir yazamaz.
+        self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=1, account_id=wallet)[0], 403)
+        self.assertEqual(self.add(mert, transaction_type="transfer", category_id=None, member_id=2,
+                                  account_id=3, target_account_id=wallet)[0], 403)
+        self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=2, account_id=3, repeat="monthly")[0], 403)
+        self.assertEqual(self.add(mert, transaction_type="refund", category_id=self.kitchen, member_id=2, account_id=3)[0], 403)
+        with server.database() as connection:
+            reserve = connection.execute("SELECT id FROM categories WHERE behavior = 'reserve'").fetchone()[0]
+        box = self.call("POST", "/api/accounts", {"name": "Acil kutusu", "kind": "birikim", "saving_category_id": reserve}, self.admin)[1]["id"]
+        self.assertEqual(self.add(mert, category_id=self.kitchen, member_id=2, account_id=box)[0], 403)
+        # Kendi cüzdanındaki kaydı ekler, kasaya katkı yapar, kaydını siler.
+        own = self.add(mert, category_id=self.kitchen, member_id=2, account_id=wallet)[1]["id"]
+        self.assertEqual(self.call("PUT", f"/api/transactions/{own}", change, mert)[0], 403)  # kasaya taşıyamaz
+        self.assertEqual(self.add(mert, transaction_type="transfer", category_id=None, member_id=2,
+                                  account_id=wallet, target_account_id=3)[0], 201)
+        self.assertEqual(self.call("DELETE", f"/api/transactions/{own}", cookie=mert)[0], 200)
+        # Kur, gelir ve üyelik durumu da kapalıdır.
+        rate = {"currency": "USD", "rate_date": "2026-01-02", "rate_micro": 40_000_000}
+        self.assertEqual(self.call("POST", "/api/fx", rate, mert)[0], 403)
+        self.assertEqual(self.call("POST", "/api/fx", rate, self.admin)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"monthly_income_minor": 100}, mert)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"name": "Mert", "active": False}, mert)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"name": "Mert", "active": True}, mert)[0], 200)
+
+    def test_manual_price_follows_asset_ownership(self) -> None:
+        asset = {"name": "Örnek fon", "asset_type": "fon", "currency": "TRY", "owner_member_id": 1, "price_source": "elle"}
+        asset_id = self.call("POST", "/api/assets", asset, self.admin)[1]["id"]
+        price = {"asset_id": asset_id, "price_date": "2026-01-02", "price_minor": 1000}
+        mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
+        owner = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
+        self.assertEqual(self.call("POST", "/api/prices", price, mert)[0], 403)
+        self.assertEqual(self.call("POST", "/api/prices", price, owner)[0], 200)
+
     def test_admin_survives_restore_of_backup_without_it(self) -> None:
         data = self.call("GET", "/api/export", cookie=self.admin)[1]
         data["tables"]["admin_account"] = []

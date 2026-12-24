@@ -46,6 +46,20 @@ G1 ve G2 için varsayımlar: temel ihtiyaçlar (kira, mutfak, fatura) aile harca
 
 T1 ile "yönetici de başkasının kişisel satırlarını görmez" varsayımı değişti: ayrı yönetici hesabı her şeyi görür. Üyeler arasındaki kurallar aynıdır. Paylaşımı sadeleştirme (satır yerine kategori toplamı) değerlendirmede; uygulanmadı.
 
+## Gözden geçirme (24 Aralık 2026, sürüm 1.11.1)
+
+Bulunan açık hatalar düzeltildi (ayrıntı [değişiklik geçmişinde](../CHANGELOG.md)). Aşağıdakiler karar gerektirdiği için yapılmadı.
+
+| Konu | Şimdiki durum | Öneri |
+|---|---|---|
+| Home Assistant paketi | Yok; uygulama yalnız aynı bilgisayardan açılıyor | Sıradaki iş; pakete PIN deneme sınırını sıkılaştırma da girer |
+| Paylaşımı sadeleştirme | Üç seçenek: kategori toplamı, seçilen kategoriler, bütün satırlar | İki seçeneğe indirmek |
+| Günlük harcama grafiği | Gizli harcamaların gün toplamını içerir; dikkatli biri tutarı ve günü çıkarabilir | Paylaşım kararıyla birlikte ele almak |
+| Çocuğun gördükleri | Aile gelirleri, kasa ve aile yatırımları açık | Çocuk için sade görünüm isteniyorsa ayrıca tasarlanır |
+| Çocuk ve ortak para | Kendi adına harcama yazabiliyor; aktaramıyor, yazdığını da sonradan düzeltemiyor | Yazdığı gün düzeltebilsin |
+| Kodun bölünmesi | `server.py` yaklaşık 3.200, `app.js` yaklaşık 4.800 satırlık tek dosya | Yeni büyük özellikten önce sayfa sayfa ayırmak |
+| Erişilebilirlik | Son sürümlerde otomatik tarama yapılmadı | Bir sonraki arayüz turunda |
+
 ## Başlangıçtaki durum (sürüm 1.2.0)
 
 | İhtiyaç | Bugün var olan | Eksik olan |

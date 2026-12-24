@@ -1,5 +1,7 @@
 # Karar listesi
 
+> Bu belge projenin başındaki plandır ve güncellenmiyor. Aşağıdaki açık sorular ve yapılacaklar o güne aittir; güncel durum [yol haritasında](yol-haritasi.md) ve [değişiklik geçmişindedir](../CHANGELOG.md).
+
 ## Netleşenler
 
 - [x] İlk geliştirme ve deneme masaüstündeki klasörde, yerel bilgisayarda yapılacak.

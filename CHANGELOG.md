@@ -1,5 +1,18 @@
 # Değişiklik geçmişi
 
+## 1.11.1 (24 Aralık 2026)
+
+Şema sürümü 22. Baştan sona gözden geçirmede bulunanlar.
+
+- Güvenlik: "aile ayarlarını değiştiremez" üye ailenin kayıtlarını silebiliyor ve değiştirebiliyor, kasadan kendi hesabına para aktarabiliyor, başkasının adına yazabiliyor ve kendi gelirini değiştirebiliyordu; bunların bir kısmı ekrandan da yapılabiliyordu. Artık yalnız kendi adına kayıt giriyor, yalnız kendi hesabındaki kayıtları değiştiriyor; ortak hesaptan ve kasadan yalnız harcama yazabiliyor, birikim hesaplarından yazamıyor
+- Güvenlik: bir üyeye ait varlığın fiyatını yalnız sahibi (ve yönetici) girebiliyor; döviz kuru ve aile varlığının fiyatı aile ayarı yetkisi istiyor
+- Üye kendini pasifleştiremiyor
+- Düzeltme: yedek geri yüklendiği halde "Geri yüklenmedi, mevcut veriler değişmedi" yazıyordu
+- Düzeltme: beklenmeyen biçimde gelen istekler yanıtsız kalıp bağlantıyı koparıyordu
+- Uygulama günlerce açık kalsa da her günün yedeği alınıyor
+- Yetkisiz üye ailenin yaklaşan ödemelerini görüyor ama kaydedemiyor; kullanamayacağı düğme ve bağlantılar gizli
+- "Gelirden kalan" kutusu, kasadan alınan para hesaba katıldıysa bunu yazıyor
+
 ## 1.11.0 (24 Aralık 2026)
 
 Şema sürümü 22.

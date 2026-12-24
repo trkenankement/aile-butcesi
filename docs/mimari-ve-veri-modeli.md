@@ -43,7 +43,9 @@ Aile Bütçesi/
 
 - `admin_account` tek satırdır (ad, şifre özeti). Yönetici aile üyesi değildir; oturum kimliği 0'dır, bütün kayıtları görür ve değiştirir. `POST /api/admin` yalnız yönetici yokken kurar (kilitli eski kurulumda yalnız PIN'li ilk üye kurabilir), `PUT /api/admin` adı ve şifreyi değiştirir. Yönetici hesabı varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `new_pin` ile belirler.
 - `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 20 bekleyen istek), yöneticinin onayı `POST /api/join/{id}`, reddi `DELETE /api/join/{id}`. Onaylanan istek üye olur.
-- `members.can_manage`: kapalıysa üye kategorilere, senaryolara, yıl kapanışına ve ortak ya da başkasına ait tanımlara yazamaz; yalnız kendi hesap, varlık, hedef ve işlemlerini değiştirir. Yalnız yönetici değiştirir.
+- `members.can_manage`: kapalıysa üye kategorilere, senaryolara, yıl kapanışına, döviz kuruna, kendi gelirine ve ortak ya da başkasına ait tanımlara yazamaz; yalnız kendi hesap, varlık ve hedeflerini değiştirir. Yalnız yönetici değiştirir.
+- Aynı üyenin işlem ve tekrar kuralı sınırı (`check_restricted_movement`): yalnız kendi adına yazar; var olan kaydı yalnız kaynak hesap kendisininse değiştirir; sahipsiz hesap ya da kasadan yalnız yeni bir harcama (ya da kendi harcamasının iadesini) yazar; birikim kutularından yazamaz.
+- Elle fiyat (`check_price_write`): kişiye ait varlıkta yalnız sahibi; aile varlığında ve döviz kurunda `can_manage`.
 - `members.kasa_expected_from`: beklenen kasa katkısının geçerli olduğu ilk ay.
 - Yönetici hesabı olmayan eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
 - Komut satırı: `--yonetici-sifirla` yönetici hesabını kaldırır, `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.

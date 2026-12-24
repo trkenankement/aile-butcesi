@@ -31,6 +31,9 @@ LOCKOUT_SECONDS = 60
 DENIED = "Bu kayıt başka bir üyeye ait; yalnız sahibi değiştirebilir"
 ADMIN_NEEDS_PIN = "Bunun için yönetici olarak önce kendi PIN'inizi belirleyin (Benim Sayfam)"
 NOT_ALLOWED = "Aile ayarlarını değiştirme yetkiniz yok; yöneticiden isteyin"
+NOT_OWN_RECORD = "Yalnız kendi adınıza ve kendi hesabınızdan yapılmış kayıtları değiştirebilirsiniz"
+OWN_MONEY_ONLY = "Yalnız kendi adınıza kayıt girebilirsiniz; ortak hesaba yalnız harcama yazılır, oradan para aktarılamaz"
+SELF_ACTIVE = "Kendinizi pasifleştiremezsiniz; yöneticiden isteyin"
 
 
 class ApiError(Exception):
@@ -267,6 +270,59 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
             raise ApiError(403, "Üye eklemek ve başka bir üyeyi değiştirmek yalnız yöneticiye açıktır")
         if not viewer.is_admin and "can_manage" in data:
             raise ApiError(403, "Yetkileri yalnız yönetici değiştirebilir")
+        if not viewer.is_admin and data.get("active", True) is not True:
+            raise ApiError(403, SELF_ACTIVE)
+
+
+def check_price_write(viewer: Viewer | None, asset_id: object) -> None:
+    """Elle fiyat: kişiye ait varlıkta yalnız sahibi, aile varlığında aile ayarlarını değiştirebilen üye."""
+    if viewer is None or viewer.sees_all or isinstance(asset_id, bool) or not isinstance(asset_id, int):
+        return
+    owner = viewer.assets.get(asset_id)
+    if owner is not None and owner != viewer.id:
+        raise ApiError(403, DENIED)
+    if owner is None and not viewer.can_manage:
+        raise ApiError(403, NOT_ALLOWED)
+
+
+def check_restricted_movement(connection: sqlite3.Connection, viewer: Viewer, resource: str, method: str,
+                              current: sqlite3.Row | None, data: dict) -> None:
+    """Yetkisi olmayan üyenin işlem ve tekrar kuralı sınırı: var olan kaydı yalnız kendi adına ve kendi hesabından
+    yapılmışsa değiştirir; ortak hesaba (kasa dahil) yalnız yeni bir harcama yazar."""
+    def own_account(account_id: object) -> bool:
+        return viewer.accounts.get(account_id, (None, False))[0] == viewer.id
+
+    def found(key: str, name_key: str, table: str) -> int | None:
+        value = data.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+        if value is None and isinstance(data.get(name_key), str):
+            row = connection.execute(f"SELECT id FROM {table} WHERE name = ?", (data[name_key].strip(),)).fetchone()
+            return row["id"] if row else None
+        return None
+
+    if current is not None and not (current["member_id"] == viewer.id and own_account(current["account_id"])):
+        raise ApiError(403, NOT_OWN_RECORD)
+    if method == "DELETE" or resource.startswith("recurring/"):
+        return
+    member_id = found("member_id", "member_name", "members")
+    if member_id is not None and member_id != viewer.id:
+        raise ApiError(403, OWN_MONEY_ONLY)
+    original = None
+    if isinstance(data.get("refund_of"), int):
+        original = connection.execute("SELECT member_id FROM transactions WHERE id = ?", (data["refund_of"],)).fetchone()
+        if original is not None and original["member_id"] != viewer.id:
+            raise ApiError(403, OWN_MONEY_ONLY)
+    account_id = found("account_id", "account_name", "accounts")
+    if account_id is None or own_account(account_id):
+        return
+    owner, kasa = viewer.accounts.get(account_id, (None, False))
+    kind = data.get("transaction_type")
+    spending = kind == "expense" or (kind == "refund" and original is not None)
+    if current is None and resource == "transactions" and (kasa or owner is None) and account_id not in viewer.boxes and spending \
+            and data.get("repeat") in (None, "", "none"):
+        return
+    raise ApiError(403, OWN_MONEY_ONLY)
 
 
 def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method: str, resource: str,
@@ -278,6 +334,17 @@ def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method
 
     if resource in ("categories", "scenarios"):
         raise ApiError(403, NOT_ALLOWED)
+    if resource == "transactions" or resource == "recurring" or resource.startswith("recurring/"):
+        check_restricted_movement(connection, viewer, resource, method, current, data)
+    if resource == "members" and current is not None:
+        changed = any(key in data and data[key] != current[key] for key in ("monthly_income_minor", "kasa_expected_minor"))
+        if changed or data.get("income_from") is not None or data.get("remove_income_from") is not None:
+            raise ApiError(403, NOT_ALLOWED)
+
+    def require_own_account(account_id: object) -> None:
+        if isinstance(account_id, int) and not isinstance(account_id, bool):
+            require_own(viewer.accounts.get(account_id, (None, False))[0])
+
     if resource == "accounts":
         if current is not None:
             require_own(current["owner_member_id"])
@@ -288,8 +355,15 @@ def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method
     if resource == "assets":
         if current is not None:
             require_own(viewer.assets.get(current["id"]))
-        if method == "POST":
-            require_own(data.get("owner_member_id") or viewer.accounts.get(data.get("account_id"), (None, False))[0])
+        if method != "DELETE":
+            def chosen(key: str):
+                return data.get(key, current[key] if current is not None else None)
+            account_id = chosen("account_id")
+            require_own_account(account_id)
+            owner = chosen("owner_member_id")
+            if not owner and isinstance(account_id, int):
+                owner = viewer.accounts.get(account_id, (None, False))[0]
+            require_own(owner)
     if resource == "trades":
         for asset_id in (current["asset_id"] if current is not None else None, data.get("asset_id")):
             if asset_id is not None:
@@ -299,6 +373,7 @@ def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method
             require_own(current["member_id"])
         if method != "DELETE":
             require_own(data.get("member_id", current["member_id"] if current is not None else None))
+            require_own_account(data.get("account_id", current["account_id"] if current is not None else None))
     if resource == "goal_entries":
         for goal_id in (current["goal_id"] if current is not None else None, data.get("goal_id")):
             row = connection.execute("SELECT member_id FROM goals WHERE id = ?", (goal_id,)).fetchone()

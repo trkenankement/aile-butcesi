@@ -13,7 +13,7 @@ Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.p
 - **Yönetici:** kurulumu yapan kişinin ayrı hesabıdır, aile üyesi değildir ve 6-64 karakterli şifreyle girer. Paylaşım seçiminden bağımsız bütün kayıtları görür ve değiştirir; katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yetkileri ayarlar, yedek alır, dışa aktarır ve geri yükler.
 - **Aile üyesi:** kendi adı ve 4-8 rakamlı PIN'iyle girer. PIN'i olmayan üye ilk girişte belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
 
-Üyenin "Aile ayarlarını değiştirebilir" yetkisi kapatılırsa (örneğin çocuk) yalnız kendi kayıtlarını değiştirir: kategorilere, bütçe oranlarına, ortak hesaplara, yıl kapanışına ve senaryolara dokunamaz.
+Üyenin "Aile ayarlarını değiştirebilir" yetkisi kapatılırsa (örneğin çocuk) yalnız kendi adına kayıt girer ve kendi hesabındaki kayıtlarını değiştirir. Ortak hesaptan ve kasadan kendi adına harcama yazabilir, ama oradan para aktaramaz ve birikim hesaplarından harcama yazamaz. Kategorilere, bütçe oranlarına, ortak hesaplara, döviz kuruna, kendi gelirine, yıl kapanışına ve senaryolara dokunamaz.
 
 Üyeler arasında:
 
@@ -27,7 +27,7 @@ Bu gizlilik uygulama içindir: bilgisayardaki veritabanı, yedek ve dışa aktar
 
 ## Kayıtlar
 
-Kayıtlar `local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama her gün ilk açılışta ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
+Kayıtlar `local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama açılışta, açık kaldığı sürece her gün ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
 
 ## Deneme: uydurma bir aileyle
 

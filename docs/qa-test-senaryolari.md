@@ -1,5 +1,22 @@
 # QA Test Senaryolari ve Sonuclari
 
+## 24 Aralık 2026 turu 17: baştan sona gözden geçirme
+
+Örnek aileyle, sunucuya doğrudan isteklerle ve gerçek Chromium'da. Önceki turun yetki denemeleri dar kalmıştı (yalnız kategori ve hesap tanımları denenmişti); bu turda her rolle yazma istekleri tek tek denendi.
+
+| ID | Senaryo | Sonuç |
+|---|---|---|
+| REV-01 | Yetkisiz üyenin ailenin kaydını silmesi ve değiştirmesi, kasadan para aktarması, başkasının adına yazması, gelir, fiyat ve kur değiştirmesi | İlk denemede sunucu kabul etti; düzeltildi, hepsi 403 |
+| REV-02 | Aynı kuralı adla yazma, tekrar, bölme, iade, hedef ve varlık yoluyla dolanma; izinli işlerin çalışması | Geçti |
+| REV-03 | Paylaşmayan üyenin satır, bakiye, yatırım ve hedeflerinin başka üyeye gitmemesi; oturumsuz ve başka siteden istek; yol aşma | Geçti |
+| REV-04 | Bakiyeler, raporlar, yıllık plan ve her üyenin kategori toplamları bağımsız hesapla; dışa aktar ve geri yükle | Geçti, fark yok |
+| REV-05 | Her adrese bozuk gövdeler | 36 istek yanıtsız kalıyordu; düzeltildi |
+| REV-06 | Her rolde görünen satır düğmelerine tek tek tıklama (110 tıklama) | Geçti |
+| REV-07 | Yedek geri yükleme sonrasında ekranın söylediği | "Geri yüklenmedi" yazıyordu; düzeltildi |
+| REV-08 | İşlem akışları (38 adım), boş veritabanından ilk kurulum, 11 sayfa × 4 kullanıcı masaüstü ve telefon | Geçti |
+
+Birim testleri 76/76. Erişilebilirlik taraması ve gerçek telefon, Raspberry Pi, Home Assistant denemesi yapılmadı.
+
 ## 24 Aralık 2026 turu 16: yönetici, kullanıcılar ve üç yıllık örnek aile
 
 Gerçek Chromium'da, örnek aileyle. Dört kullanıcı (yönetici, iki yetkili üye, bir yetkisiz üye) 11 sayfanın her birini masaüstünde ve 390 piksellik telefonda gezdi (88 sayfa görünümü): betik hatası, bozuk metin ve yana taşma yok. Test ortamından Merkez Bankası'na bağlanılamadığı için kur alma uyarısı beklenen biçimde çıktı. Erişilebilirlik taraması bu turda yapılmadı.

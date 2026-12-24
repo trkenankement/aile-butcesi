@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ElementTree
@@ -43,7 +44,7 @@ EXPORT_FORMAT = 1
 DATA_TABLES = ("household", "members", "member_incomes", "accounts", "categories", "year_rates", "member_shares", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries",
                "admin_account")
-APP_VERSION = "1.11.0"
+APP_VERSION = "1.11.1"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AILE_BUTCESI_PORT", "8765"))
 MAX_REQUEST_BYTES = 16_384
@@ -2375,6 +2376,25 @@ def save_household(connection: sqlite3.Connection, payload: object) -> dict[str,
     return {"name": name, "owner_name": owner.strip(), "setup_completed": completed, "auto_fx": auto_fx}
 
 
+def guarded(handler):
+    """Beklenmeyen girdi ya da hata bağlantıyı yanıtsız koparmasın. Yarım yazma database() bağlamında geri alınır.
+    Günlüğe yalnız hatanın türü ve satırı yazılır; kayıt içeriği yazılmaz."""
+    def wrapper(self) -> None:
+        try:
+            handler(self)
+        except ConnectionError:
+            raise
+        except Exception as error:
+            last = traceback.extract_tb(error.__traceback__)[-1]
+            print(f"Beklenmeyen hata: {self.command} {urlparse(self.path).path}: "
+                  f"{type(error).__name__} ({Path(last.filename).name}:{last.lineno})", file=sys.stderr)
+            self.close_connection = True
+            wrong_shape = isinstance(error, (TypeError, OverflowError))
+            self.send_json(400 if wrong_shape else 500,
+                           {"error": "İstek beklenen biçimde değil" if wrong_shape else "İstek işlenemedi; kayıt değişmedi"})
+    return wrapper
+
+
 class RequestHandler(BaseHTTPRequestHandler):
     def session_token(self) -> str | None:
         try:
@@ -2810,11 +2830,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(413, {"error": "İstek gövdesi izin verilen boyutu aşıyor"})
             return None
         try:
-            return json.loads(self.rfile.read(length).decode("utf-8"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             self.send_json(400, {"error": "Geçersiz JSON"})
             return None
+        if body is None:  # "null": yanıtsız kalmasın
+            self.send_json(400, {"error": "İstek gövdesi JSON nesnesi olmalıdır"})
+        return body
 
+    @guarded
     def do_GET(self) -> None:
         if not self.host_allowed():
             return
@@ -2932,12 +2956,18 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                body = upsert_price(connection, payload) if path == "/api/prices" else upsert_fx(connection, payload)
+                if path == "/api/prices":
+                    access.check_price_write(self.current_viewer(connection), require_object(payload).get("asset_id"))
+                    body = upsert_price(connection, payload)
+                else:
+                    self.require_manager(connection)  # kur bütün ailenin değerlemesini değiştirir
+                    body = upsert_fx(connection, payload)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
         self.send_json(200, body)
 
+    @guarded
     def do_POST(self) -> None:
         path = urlparse(self.path).path
         if path == "/api/session":
@@ -3072,6 +3102,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.send_json(200, body)
 
+    @guarded
     def do_PUT(self) -> None:
         path = urlparse(self.path).path
         if not self.authorized(path):
@@ -3087,6 +3118,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.write("PUT")
 
+    @guarded
     def do_DELETE(self) -> None:
         path = urlparse(self.path).path
         if path == "/api/session":
@@ -3113,9 +3145,23 @@ class RequestHandler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} - {format % args}")
 
 
+BACKUP_CHECK_SECONDS = 60 * 60
+
+
+def keep_daily_backups(stop: threading.Event) -> None:
+    """Uygulama günlerce açık kalırsa (ev sunucusu) her günün yedeği yine alınır."""
+    while not stop.wait(BACKUP_CHECK_SECONDS):
+        try:
+            daily_backup()
+        except (OSError, sqlite3.Error) as error:
+            print(f"Günlük yedek alınamadı: {type(error).__name__}", file=sys.stderr)
+
+
 def run() -> None:
     initialize_database()
     daily_backup()
+    stop = threading.Event()
+    threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
     print(f"Aile Bütçesi: http://{HOST}:{PORT}")
     print("Veritabanı:", DATABASE_PATH)
@@ -3125,6 +3171,7 @@ def run() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
         server.server_close()
 
 

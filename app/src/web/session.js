@@ -16,6 +16,17 @@ function controlsAccount(id) {
   const account = settings.accounts.find((item) => item.id === id);
   return !account || Boolean(account.is_kasa) || controlsOwner(account.owner_member_id);
 }
+const ownsAccount = (id) => settings.accounts.find((item) => item.id === id)?.owner_member_id === viewerId();
+// Yetkisi olmayan üye var olan kaydı yalnız kendi adına ve kendi hesabındansa değiştirir (sunucu da aynısını uygular).
+const canChangeRecord = (memberId, accountId) => controlsAccount(accountId) && (canManage() || (memberId === viewerId() && ownsAccount(accountId)));
+// Sahipsiz ya da kasa olan, birikim kutusu olmayan hesap: aile adına harcama buradan yazılabilir.
+const isSharedSpending = (id) => {
+  const account = settings.accounts.find((item) => item.id === id);
+  return Boolean(account) && !account.owner_member_id && !account.saving_category_id;
+};
+// Yeni kayıtta seçilebilecek hesap: yetkisiz üye ortak hesaba yalnız harcama yazar, oradan para aktaramaz.
+const mayRecordFrom = (accountId, type) => controlsAccount(accountId)
+  && (canManage() || ownsAccount(accountId) || ((type === "expense" || type === "refund") && isSharedSpending(accountId)));
 const assetOwner = (asset) => asset.owner_member_id || settings.accounts.find((a) => a.id === asset.account_id)?.owner_member_id || null;
 
 async function sessionRequest(method, path, body) {

@@ -24,6 +24,7 @@ function renderHousehold() {
   byId("admin-remove").disabled = !(settings.members || []).some((m) => m.active && m.has_pin && isAdminMember(m));
   byId("roles-card").hidden = !isAdmin() || !(settings.roles || []).length;
   applyPermissions();
+  renderSettingsPage();
   if (isAdminAccount() && document.activeElement?.id !== "admin-edit-name") byId("admin-edit-name").value = settings.admin?.name || "";
   // Aile tanımlarını değiştiren düğmeler yalnız yetkisi olanda görünür.
   ["family-settings", "category-note", "plan-year-add", "open-distribute", "kasa-expected-link", "scenario-new", "scenario-save", "scenario-reset", "scenario-activate"]

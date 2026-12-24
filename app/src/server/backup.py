@@ -19,6 +19,10 @@ def export_data(connection: sqlite3.Connection) -> dict[str, object]:
     tables = {}
     for table in DATA_TABLES:
         tables[table] = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid")]
+    # Dosya elden ele dolaşabilir: PIN ve şifre özetleri yazılmaz. Geri yüklerken o cihazdaki girişler korunur.
+    tables["admin_account"] = []
+    for row in tables["members"]:
+        row.update(pin_hash=None, has_password=0, login_code_hash=None)
     return {
         "app": "aile-butcesi",
         "app_version": APP_VERSION,
@@ -137,7 +141,15 @@ def prepare_restore(kind: str, body: bytes, work_path: Path) -> sqlite3.Connecti
 def keep_admins(connection: sqlite3.Connection, work: sqlite3.Connection) -> None:
     """Yöneticisi olmayan eski bir dosya bugünkü yöneticileri düşürmez: aynı adlı üye yönetici kalır,
     ad bulunamazsa o şifreyle girilen ayrı bir yönetici hesabı bırakılır."""
-    if access.has_admin(work):
+    # Dışa aktarma dosyasında giriş özeti yoktur; aynı adlı üyenin bu cihazdaki girişi sürer.
+    current = {turkish_fold(row["name"]): row for row in connection.execute(
+        "SELECT name, pin_hash, has_password FROM members WHERE active = 1 AND pin_hash IS NOT NULL")}
+    work_admins = {row["id"] for row in access.admin_members(work)}
+    for row in work.execute("SELECT id, name FROM members WHERE active = 1 AND pin_hash IS NULL").fetchall():
+        login = current.get(turkish_fold(row["name"]))
+        if login is not None and (login["has_password"] or row["id"] not in work_admins):
+            access.store_secret(work, row["id"], login["pin_hash"], password=bool(login["has_password"]))
+    if access.admin_can_sign_in(work):
         return
     keep = access.admin_account(connection)
     admins = [row for row in access.admin_members(connection) if row["pin_hash"] is not None]

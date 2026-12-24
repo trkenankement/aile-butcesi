@@ -26,7 +26,7 @@ PYTHON_SHA256 = "8a4fa1ea5416120d30b6488ac4757cd0ccca3f132e3b7da22d696ccad30090a
 SKIPPED_LIBRARY = ("site-packages", "ensurepip", "idlelib", "tkinter", "turtledemo", "venv", "pydoc_data", "test", "__pycache__")
 SKIPPED_DLLS = ("_tkinter", "_test", "_ctypes_test", "xxlimited")
 LAUNCHERS = ("baslat.py", "Aile Butcesi.cmd", "Aile Butcesi - telefondan da ac.cmd", "Yonetici sifresini sifirla.cmd", "BENIOKU.txt")
-LEFT_OUT = {"demo.py", "seed_demo_data.py"}
+LEFT_OUT = {"demo.py"}
 FOLDER = "AileButcesi"
 
 

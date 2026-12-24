@@ -254,6 +254,13 @@ button:disabled { cursor: default; }
 .notice.danger { border-color: var(--bad); background: #fdf0f0; }
 .notice-action { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 0 0 12px; }
 .notice-action > span:first-child { flex: 1 1 320px; }
+.toggle-list > li { gap: 16px; }
+.toggle-text { flex: 1; margin: 0; font-weight: 500; }
+.toggle-text small { display: block; font-weight: 400; }
+.toggle-list .form-select { width: auto; }
+.toggle-list .form-check { margin: 0; min-height: 0; }
+#page-toggles .form-check-input, .toggle-list .form-check-input { float: none; margin: 0; }
+#page-plan .toolbar-actions { max-width: 100%; }
 .limit-list { list-style: none; margin: 0; padding: 0; }
 .plan-table .group-row > th:first-child { padding-left: 16px; }
 .group-actions { white-space: nowrap; text-align: right; }

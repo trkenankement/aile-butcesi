@@ -27,6 +27,7 @@
   <script src="js/charts.js" defer></script>
   <script src="js/entry.js" defer></script>
   <script src="js/settings.js" defer></script>
+  <script src="js/preferences.js" defer></script>
   <script src="js/navigation.js" defer></script>
   <script src="js/data.js" defer></script>
   <script src="js/dates.js" defer></script>
@@ -45,6 +46,7 @@
         <p class="card-muted" id="login-forgot"></p>
       </form>
       <form id="login-setpin" hidden>
+        <label id="setpin-code-field">Giriş kodu (yönetici verir)<input class="form-control" id="setpin-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
         <label><span id="setpin-label">Yeni PIN (4-8 rakam)</span><input class="form-control" id="setpin-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
         <label><span id="setpin-again-label">PIN tekrar</span><input class="form-control" id="setpin-again" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>
         <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">Kaydet ve gir</button></div>
@@ -90,6 +92,7 @@
         <button type="button" class="nav-link" data-page="scenarios" data-needs="budget"><span data-icon="arrows-split"></span><span class="nav-label">Senaryolar</span></button>
         <button type="button" class="nav-link" data-page="reports" data-needs="budget"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
         <button type="button" class="nav-link" data-page="members"><span data-icon="users"></span><span class="nav-label">Aile ve Hesaplar</span></button>
+        <button type="button" class="nav-link" data-page="settings" data-admin><span data-icon="settings"></span><span class="nav-label">Ayarlar</span></button>
         <button type="button" class="nav-more" id="nav-more" aria-expanded="false" aria-controls="main-nav"><span data-icon="dots"></span><span class="nav-label">Diğer</span></button>
       </nav>
       <div class="side-accounts" id="side-accounts"></div>
@@ -115,6 +118,7 @@
         </div>
       </header>
 
+      <div class="notice notice-action" id="demo-banner" hidden><span>Demo verisi açık: gördüğünüz aile ve tutarlar uydurmadır. Kendi kayıtlarınız duruyor.</span><button type="button" class="btn btn-sm demo-switch" id="demo-banner-delete" data-admin>Demo verisini sil</button></div>
       <section class="page active" id="page-overview" data-months>
         <div id="overview-notices"></div>
         <div class="card stat-strip">
@@ -433,6 +437,24 @@
           <ul class="value-list" id="role-rows"></ul>
           <p class="card-footer card-muted">Rol, üyenin aileye ait neleri göreceğini ve değiştireceğini belirler. Herkes kendi kayıtlarını her zaman görür; başka bir üyenin kişisel kayıtları ayrıca yalnız o üye paylaşıyorsa görünür.</p>
         </section>
+      </section>
+
+      <section class="page" id="page-settings">
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Görünen sayfalar</h2><span class="card-meta">Kapatılan sayfa menüden kalkar; kayıtlar silinmez</span></div>
+          <ul class="value-list toggle-list" id="page-toggles"></ul>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Çalışma biçimi</h2></div>
+          <ul class="value-list toggle-list">
+            <li><label class="toggle-text" for="session-minutes">Kullanılmayan oturum kapansın<small class="card-muted">Süre dolunca yeniden PIN ya da şifre istenir</small></label><select class="form-select form-select-sm" id="session-minutes"><option value="15">15 dakika</option><option value="60">1 saat</option><option value="720">12 saat</option><option value="10080">7 gün</option></select></li>
+            <li><label class="toggle-text" for="settings-auto-fx">Kurları ve fiyatları her gün al<small class="card-muted">Merkez Bankası, TEFAS, Yahoo Finance ve CoinGecko'dan</small></label><span class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="settings-auto-fx"></span></li>
+          </ul>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Demo verisi</h2><div class="card-actions"><button type="button" class="btn btn-sm demo-switch" id="demo-open">Demo verisini aç</button><button type="button" class="btn btn-sm btn-danger demo-switch" id="demo-delete" hidden>Demo verisini sil</button></div></div>
+          <div class="card-body"><p class="card-muted" id="demo-note"></p></div>
+        </section>
         <section class="card" id="admin-panel" hidden>
           <div class="card-header"><h2 class="card-title">Ayrı yönetici hesabı</h2><button type="button" class="btn btn-link btn-sm" id="admin-logout">Çıkış yap</button></div>
           <div class="card-body">
@@ -449,7 +471,8 @@
         <section class="card" id="data-panel">
           <div class="card-header"><h2 class="card-title">Veri ve yedek</h2></div>
           <div class="card-body">
-            <p class="card-muted">Kayıtlar yalnız uygulamanın çalıştığı cihazda durur. Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır; yedeği ayrı bir diske de kopyalayın.</p>
+            <p class="card-muted">Kayıtlar yalnız uygulamanın çalıştığı cihazda durur. Dışa aktarma dosyasında PIN ve şifre bulunmaz ama bütün kayıtlar okunur biçimdedir; güvenli bir yerde saklayın. Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır; yedeği ayrı bir diske de kopyalayın.</p>
+            <p class="notice" id="data-demo-note" hidden>Demo verisi açıkken yedek, dışa aktarma ve geri yükleme kapalıdır.</p>
             <div class="data-actions"><a class="btn" id="export-json" href="api/export" download><span data-icon="download" class="icon-start"></span>Dışa aktar (JSON)</a><button type="button" class="btn" id="backup-now">Şimdi yedek al</button><input type="file" id="restore-file" accept=".json,.sqlite3,.sqlite,.db" class="visually-hidden"><label class="btn file-button" for="restore-file"><span data-icon="upload" class="icon-start"></span>Dosyadan geri yükle</label></div>
           </div>
           <div class="table-wrap"><table class="table table-vcenter backup-table"><thead><tr><th scope="col">Yedek</th><th scope="col">Tür</th><th scope="col" class="align-right">Boyut</th><th scope="col"><span class="visually-hidden">Eylem</span></th></tr></thead><tbody id="backup-rows"></tbody></table></div>
@@ -459,7 +482,7 @@
       <section class="page" id="page-scenarios">
         <div class="toolbar">
           <p class="toolbar-note">Senaryo gerçek planı değiştirmez.</p>
-          <div class="toolbar-actions"><label class="visually-hidden" for="scenario-select">Senaryo</label><select id="scenario-select" class="form-select"></select><button type="button" class="btn" id="scenario-settings">Ayarlar</button><button type="button" class="btn" id="scenario-new"><span data-icon="plus" class="icon-start"></span>Yeni senaryo</button></div>
+          <div class="toolbar-actions"><label class="visually-hidden" for="scenario-select">Senaryo</label><select id="scenario-select" class="form-select"></select><button type="button" class="btn" id="scenario-settings">Senaryoyu düzenle</button><button type="button" class="btn" id="scenario-new"><span data-icon="plus" class="icon-start"></span>Yeni senaryo</button></div>
         </div>
         <section class="card" id="scenario-panel">
           <div class="card-header"><div><h2 class="card-title" id="scenario-title">—</h2><p class="card-muted" id="scenario-meta"></p></div><div class="card-actions"><span class="status-tag" id="scenario-dirty" hidden>Kaydedilmedi</span><span class="status-tag ok-tag" id="scenario-active-tag" hidden></span><button type="button" class="btn btn-sm" id="scenario-activate">Devreye al</button></div></div>
@@ -761,6 +784,7 @@
           <p class="dialog-note">Kayıtlar yalnız uygulamanın çalıştığı cihazda tutulur. Aileyi, üyeleri ve hesapları tanımlayalım; hepsi sonradan değiştirilebilir.</p>
           <label>Aile adı<input id="setup-family" maxlength="40" placeholder="Örn. Yılmaz Ailesi"></label>
           <label>Sizin adınız<input id="setup-owner" maxlength="40" placeholder="Kurulumu yapan kişi"></label>
+          <p class="dialog-note">Önce denemek ister misiniz? Uydurma bir aileyle uygulamayı gezin; sildiğinizde kuruluma buradan devam edersiniz. <button type="button" class="text-action demo-switch" id="setup-demo">Demo verisini aç</button></p>
         </div>
         <div data-step="2">
           <p class="dialog-note">Bütçeye dahil kişileri ve düzenli aylık gelirlerini girin. Geliri olmayan üyede tutarı boş bırakın. Eklediğiniz üyeler "Üye" rolüyle başlar; ikinci yönetici (örneğin eşiniz) için sonradan Aile ve Hesaplar sayfasında rolünü değiştirin.</p>
@@ -777,7 +801,7 @@
         <div data-step="4">
           <p class="dialog-note">Gelir, aşağıdaki oranlarla kategorilere dağıtılır. Oranları Yıllık Plan'da değiştirebilirsiniz.</p>
           <ul class="setup-summary" id="setup-categories"></ul>
-          <p class="dialog-note">Uygulama her gün ilk açılışta yedek alır. Aile ve Hesaplar sayfasından dışa aktarıp başka bir diske de kopyalayın.</p>
+          <p class="dialog-note">Uygulama her gün ilk açılışta yedek alır. Ayarlar sayfasından dışa aktarıp başka bir diske de kopyalayın.</p>
         </div>
         <p class="notice danger" id="setup-error" hidden role="alert"></p>
       </div>

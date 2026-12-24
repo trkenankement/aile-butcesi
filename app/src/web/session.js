@@ -1,5 +1,13 @@
 // Giriş, paylaşım tercihi ve "kim nereye harcadı" tablosu.
 // app.js'ten önce yüklenir; oradaki yardımcıları (byId, makeElement...) yalnız işlevleri çağrıldığında kullanır.
+// Oturum süresi dolmuşsa hangi istek olursa olsun giriş ekranı açılır.
+const plainFetch = window.fetch.bind(window);
+window.fetch = async (...request) => {
+  const response = await plainFetch(...request);
+  if (response.status === 401 && (await response.clone().json().catch(() => ({}))).login) location.reload();
+  return response;
+};
+
 let session = { locked: false, member_id: null, members: [], family: "" };
 
 const viewerId = () => session.member_id;
@@ -116,7 +124,11 @@ function showLogin(mode) {
         el(id).maxLength = member.admin ? 64 : 8;
         el(id).inputMode = member.admin ? "text" : "numeric";
       });
-      show("login-setpin", `${member.name}, ${word} belirleyin`, `İlk girişiniz. Bundan sonra bu ${word} ile gireceksiniz.`);
+      el("setpin-code-field").hidden = !member.needs_code;
+      el("setpin-code").required = Boolean(member.needs_code);
+      show("login-setpin", `${member.name}, ${word} belirleyin`, member.needs_code
+        ? `İlk girişiniz. Yöneticiden aldığınız 6 haneli kodu yazın; bundan sonra belirlediğiniz ${word} ile girersiniz.`
+        : `İlk girişiniz. Bundan sonra bu ${word} ile gireceksiniz.`);
     } else {
       enter({ member_id: member.id }).catch(fail);
     }
@@ -185,6 +197,7 @@ function showLogin(mode) {
   const passwordRule = (v) => v.length >= 6;
   submitting("login-setpin", () => enter({
     member_id: chosen.id,
+    code: el("setpin-code").value.trim(),
     new_pin: checked(el("setpin-new").value, el("setpin-again").value,
       chosen.admin ? passwordRule : (v) => PIN_RULE.test(v), chosen.admin ? passwordMessage : pinMessage)
   }));

@@ -16,11 +16,12 @@ from urllib.parse import urlparse
 import access
 import clock
 import config
+import demo_mode
 from access import ApiError
 from backup import export_data, restore_from
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
-from db import backup_dir, backup_files, create_backup, database
+from db import backup_dir, backup_files, create_backup, database, demo_active
 from family import (approve_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
@@ -29,6 +30,16 @@ from market import check_price, fetch_prices, fetch_tcmb
 from plan import close_year, reopen_year, report_csv, year_report, year_summary
 from planning import add_year, change_group, remove_year
 from writes import RESOURCES, apply_write, distribute_savings
+
+# Sayfa yalnız kendi dosyalarını çalıştırır; başka bir site onu çerçeve içine alamaz (Home Assistant aynı adrestedir).
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none';"
+                               " base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "no-referrer",
+}
+
 
 def is_ip_address(name: str) -> bool:
     try:
@@ -71,7 +82,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         # Home Assistant altında çerez yalnız bu uygulamanın adresine gönderilsin.
         prefix = self.headers.get("X-Ingress-Path") or "" if config.INGRESS_PROXY else ""
         path = f"{prefix}/" if INGRESS_PATH_PATTERN.fullmatch(prefix) else "/"
-        return f"ab_oturum_{PORT}={token}; HttpOnly; SameSite=Strict; Path={path}"
+        secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").strip().lower() == "https" else ""
+        return f"ab_oturum_{PORT}={token}; HttpOnly; SameSite=Strict; Path={path}{secure}"
+
+    def end_headers(self) -> None:
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
+        super().end_headers()
 
     def session_token(self) -> str | None:
         try:
@@ -81,7 +98,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         return cookie.value if cookie else None
 
     def current_viewer(self, connection: sqlite3.Connection) -> access.Viewer | None:
-        member = access.SESSIONS.member_for(self.session_token())
+        row = connection.execute("SELECT session_minutes FROM household WHERE id = 1").fetchone()
+        # Sayfanın kendiliğinden yaptığı istekler (fiyat yenileme) oturumu uzatmaz.
+        member = access.SESSIONS.member_for(self.session_token(), row[0] if row else 720, urlparse(self.path).query != "auto=1")
         if member is None:
             return None
         if member == access.ADMIN_ID:
@@ -122,6 +141,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if data_file and not viewer.is_admin:
             self.close_connection = True
             self.send_json(403, {"error": "Yedek ve dışa aktarma yalnız yöneticiye açıktır"})
+            return False
+        if data_file and path != "/api/backups" and demo_active() or (path == "/api/backups" and self.command == "POST" and demo_active()):
+            self.close_connection = True
+            self.send_json(409, {"error": demo_mode.BLOCKED})
             return False
         # Verinin tamamını okuyan ya da değiştiren istekler: PIN kullanılıyorsa yöneticide de PIN olmalı.
         if data_file and locked and path != "/api/backups" and not viewer.account:
@@ -168,10 +191,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if row["pin_hash"] is not None:
                         access.SESSIONS.require_pin(row["id"], data.get("pin"), row["pin_hash"], "Şifre yanlış" if admin else "PIN yanlış")
                     elif access.has_admin(connection):
-                        # İlk giriş: üye kendi PIN'ini (yönetici ise şifresini) belirler.
+                        # İlk giriş: üye, yöneticinin verdiği kodla kendi PIN'ini (yönetici ise şifresini) belirler.
                         if data.get("new_pin") is None:
                             raise ApiError(409, "Önce kendinize bir şifre belirleyin" if admin else "Önce kendinize bir PIN belirleyin")
-                        access.store_secret(connection, member_id, access.hash_secret(data["new_pin"], admin), password=admin)
+                        secret_hash = access.hash_secret(data["new_pin"], admin)
+                        if access.needs_login_code(connection, member_id):
+                            code = connection.execute("SELECT login_code_hash FROM members WHERE id = ?", (member_id,)).fetchone()[0]
+                            if code is None:
+                                raise ApiError(403, "İlk giriş için yöneticiden giriş kodu isteyin (Aile ve Hesaplar sayfasında verilir)")
+                            access.SESSIONS.require_pin(member_id, data.get("code"), code, "Giriş kodu yanlış")
+                        access.store_secret(connection, member_id, secret_hash, password=admin)
                     elif config.network_access() and not access.is_locked(connection):
                         # Ağa açık boş kurulumda kimse girişsiz oturum açamaz; önce yönetici kurulur.
                         raise ApiError(403, "Önce yönetici hesabı kurulmalı")
@@ -308,6 +337,41 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         access.SESSIONS.drop_member(member_id, keep=self.session_token())
         self.send_json(200, {"id": member_id})
+
+    def login_code(self, member_id: int) -> None:
+        """Yönetici, henüz girişi olmayan üyeye ilk giriş kodu verir; kod yalnız bu yanıtta görünür."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True
+        try:
+            with database() as connection:
+                viewer = self.current_viewer(connection)
+                if viewer is None or not viewer.is_admin:
+                    raise ApiError(403, "Giriş kodunu yalnız yönetici verir")
+                body = {"id": member_id, "code": access.new_login_code(connection, member_id)}
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(201, body)
+
+    def demo_action(self, method: str) -> None:
+        """Demo verisini açar (POST) ya da siler (DELETE)."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True  # gövde kullanılmaz
+        try:
+            with database() as connection:
+                secret_hash = demo_mode.secret_of(connection, self.current_viewer(connection))
+            if method == "POST":
+                self.start_session(201, demo_mode.open_demo(secret_hash))
+                return
+            if not demo_active():
+                raise ApiError(409, "Demo verisi açık değil")
+            demo_mode.close_demo()
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, {})
 
     def send_json(self, status: int, payload: object, headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -612,6 +676,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/prices/check":
             self.price_check_action()
             return
+        if path == "/api/demo":
+            self.demo_action("POST")
+            return
+        code = re.fullmatch(r"/api/members/([0-9]{1,9})/code", path)
+        if code:
+            self.login_code(int(code.group(1)))
+            return
         if path == "/api/years":
             self.plan_action(add_year)
             return
@@ -718,7 +789,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                self.require_manager(connection)
+                viewer = self.require_manager(connection)
+                if viewer is not None and not viewer.is_admin and {"hidden_pages", "session_minutes"} & set(require_object(payload)):
+                    raise ApiError(403, "Bu ayarı yalnız yönetici değiştirir")
                 body = save_household(connection, payload)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
@@ -762,6 +835,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         reset = re.fullmatch(r"/api/members/([0-9]{1,9})/pin", path)
         if reset:
             self.pin_reset(int(reset.group(1)))
+            return
+        if path == "/api/demo":
+            self.demo_action("DELETE")
             return
         added = re.fullmatch(r"/api/years/([0-9]{4})", path)
         if added:

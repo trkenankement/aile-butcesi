@@ -21,7 +21,10 @@
 - **Kişisel yatırımlar** paylaşım açık olsa da yalnız sahibine ve yöneticiye görünür.
 - Yatırım ya da birikim hesabından ödeme girerken hesaptaki nakit ve önce satış girmek gerekip gerekmediği yazar.
 - "Kedi" kategorisi "Evcil Hayvan" oldu (kayıtlar korunur).
-- Şema sürümü 26.
+- **Ayarlar sayfası** (yalnız yönetici): sayfaları menüden kaldırma, oturum süresi, günlük kur alma, demo verisi, yedek ve geri yükleme.
+- **Demo verisi** kurulumun ilk adımından ya da Ayarlar'dan açılır ve silinir. Ayrı bir veritabanındadır; kendi kayıtlarınıza dokunmaz. Örnek üyelere yöneticinin kendi şifresiyle girilir.
+- **Güvenlik:** kullanılmayan oturum kapanır (başlangıçta 12 saat); PIN'i olmayan üye ilk girişte yöneticinin verdiği 6 haneli kodu yazar; JSON dışa aktarmada PIN ve şifre özetleri yoktur; tarayıcıya güvenlik başlıkları gönderilir.
+- Şema sürümü 27.
 
 ## 1.14.0 (24 Aralık 2026)
 

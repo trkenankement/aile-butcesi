@@ -65,7 +65,8 @@ Telefondan erişim, kayıtların yeri ve güncelleme: [Windows belgesi](https://
 - **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, kişisel kategorilerdeki harcama sınırı ve kalanı, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
 - **Yıllık Plan:** "Yıl ekle" ile yılın oranlarını ve kategorilerini birlikte girme (oranlar yalnız o yılındır), kategori ve grup düzenleme, kişi başına düşen pay; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
-- **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
+- **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları.
+- **Ayarlar** (yalnız yönetici): menüde görünen sayfalar, oturum süresi, günlük kur ve fiyat alma, demo verisi, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
 - **Senaryolar:** ailenin ya da tek bir üyenin geliri düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği. Devreye alınan senaryoda bu ayın harcaması sınırla karşılaştırılır.
 
@@ -78,9 +79,9 @@ Herkes aile üyesidir ve kendi adıyla girer. **Yönetici** ayrı bir hesap değ
 - **İlk yönetici:** uygulamayı ilk açan kişi adını ve 6-64 karakterli şifresini yazar; o adla aile üyesi olur ve yönetici rolünü alır.
 - **İkinci yönetici:** yönetici, "Aile ve Hesaplar" sayfasında üyeyi düzenleyip "Yönetici" rolünü seçer ve o kişiye bir şifre belirler. Rolü yalnız yöneticiler verip alabilir; en az bir yönetici kalır.
 - **Yöneticinin yetkisi:** paylaşım seçiminden bağımsız bütün kayıtları görür ve değiştirir; rolleri belirler, katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yedek alır, dışa aktarır ve geri yükler. İki yönetici birbirinin kayıtlarını da görür.
-- **Diğer üyeler:** 4-8 rakamlı PIN ile girer. PIN'i olmayan üye ilk girişte belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici rolünü seçip onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
+- **Diğer üyeler:** 4-8 rakamlı PIN ile girer. PIN'i olmayan üye ilk girişte, yöneticinin Aile ve Hesaplar sayfasındaki "Giriş kodu ver" düğmesiyle verdiği 6 haneli kodu yazıp PIN'ini belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici rolünü seçip onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
 
-1.13 ve öncesinden güncelleyenlerde aile üyesi olmayan eski yönetici hesabı çalışmaya devam eder. O hesapla girip kendinize "Yönetici" rolünü verin, sonra "Aile ve Hesaplar > Ayrı yönetici hesabı" bölümünden eskisini kaldırın.
+1.13 ve öncesinden güncelleyenlerde aile üyesi olmayan eski yönetici hesabı çalışmaya devam eder. O hesapla girip kendinize "Yönetici" rolünü verin, sonra "Ayarlar > Ayrı yönetici hesabı" bölümünden eskisini kaldırın.
 
 ### Roller
 
@@ -116,7 +117,7 @@ Bu gizlilik uygulama içindir: bilgisayardaki veritabanı, yedek ve dışa aktar
 
 Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dosyasındadır; Windows paketinde
 `%LOCALAPPDATA%\AileButcesi` klasöründe; kaynak koddan çalıştırınca `local-data/aile-butcesi.sqlite3` dosyasında. Uygulama açılışta, açık kaldığı sürece her gün ve şema
-güncellemesinden önce yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden
+güncellemesinden önce yedek alır (en yeni 30 otomatik yedek tutulur). "Ayarlar > Veri ve yedek" bölümünden
 elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Yedeği ara sıra başka bir yere de kopyalayın.
 
 ## Güvenlik
@@ -174,7 +175,7 @@ Aile Bütçesi/
 │   ├── src/server/               # server.py (giriş noktası), web.py (HTTP), access.py (giriş ve görünürlük),
 │   │                             # db, ledger, records, plan, investments, market ... (konu modülleri), demo.py
 │   ├── src/web/                  # index.html, js/ (sayfa sayfa), session.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-026 şema dosyaları
+│   ├── migrations/               # 001-027 şema dosyaları
 │   └── tests/                    # birim, API ve paket testleri; smoke.py çalışan kurulumu dener
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi

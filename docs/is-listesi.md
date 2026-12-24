@@ -21,14 +21,14 @@ Numaralar sabittir. **Kol A:** `claude/admiring-babbage-f1v7u9` dalı; göç ist
 | 12 | ✔ Özel Hedefler ve Harçlık kişisel; kategoriler aile / kişisel ayrılır | Göç |
 | 13 | ✔ Kişisel yatırımı yalnız sahibi ve yönetici görür | |
 | 14 | ✔ Yatırım hesabından borç ve kira ödemesi anlaşılır olsun | |
-| 18 | İlk kurulumda demo verisi sorulsun; sonradan silinebilsin | |
-| 19 | Oturum ve güvenlik sertleştirmesi | |
+| 18 | ✔ İlk kurulumda demo verisi sorulsun; sonradan silinebilsin | |
+| 19 | ✔ Oturum ve güvenlik sertleştirmesi | |
 | 21 | İşlem listesi parça parça yüklensin | Tarayıcıdaki toplamlar bozulmamalı |
 | 25 | İş listesi depoda (`docs/is-listesi.md`) | Bu dosya |
 | 29 | ✔ "Aile harcaması" kutusu | Kaldırıldı; kategori belirler |
 | 30 | Tüm veriler şifreli | Onaylandı; yedekler de şifreli (Bitwarden düzeni) |
 | 32 | ✔ Ay sonu yatırım akışı: transfer yatırım kalemi sayılır; Yatırımlar'da ayrılan, işlenen, kalan, kasada nakit ve hatırlatma | Göç |
-| 33 | Ayarlar ekranı (özellik aç/kapat) | Göç |
+| 33 | ✔ Ayarlar ekranı (özellik aç/kapat) | Göç |
 
 ## Sahibinde ve sonraya
 

@@ -87,7 +87,7 @@ class WindowsPackageTests(unittest.TestCase):
                            "app/src/server/server.py", "app/src/web/index.html", "app/migrations/001_transactions.sql",
                            *paketle.LAUNCHERS):
                 self.assertIn(needed, found)
-            self.assertFalse([name for name in found if name.endswith(("demo.py", "seed_demo_data.py", ".sqlite3", ".pyc"))])
+            self.assertFalse([name for name in found if name.endswith(("/demo.py", ".sqlite3", ".pyc"))])
             self.assertEqual((target / "simge.ico").read_bytes()[:4], b"\x00\x00\x01\x00")
             with zipfile.ZipFile(paketle.compress(target, Path(folder))) as archive:
                 self.assertIn("AileButcesi/python/python.exe", archive.namelist())

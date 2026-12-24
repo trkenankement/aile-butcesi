@@ -15,7 +15,7 @@ Ailenin gelir, harcama, birikim ve yatırım kayıtları. Kayıtlar yalnız bu H
 
 ## Bilgisayardaki kayıtları taşımak
 
-Bilgisayardaki uygulamada yönetici olarak **Aile ve Hesaplar** sayfasından **Dışa aktar (JSON)** deyin. Burada yönetici
+Bilgisayardaki uygulamada yönetici olarak **Ayarlar** sayfasından **Dışa aktar (JSON)** deyin. Burada yönetici
 olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra o dosyadaki yönetici adı ve şifresiyle girersiniz.
 
 ## Kayıtlar nerede
@@ -23,13 +23,13 @@ olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra o do
 - Kayıtlar Home Assistant cihazının diskinde, yalnız bu uygulamaya ayrılmış `/data` klasöründedir
   (`aile-butcesi.sqlite3` dosyası ve `yedekler` klasörü). Bu klasör Samba paylaşımında görünmez.
 - **Uygulamayı kaldırırsanız Home Assistant bu klasörü, içindeki yedeklerle birlikte siler.** Kaldırmadan önce
-  **Aile ve Hesaplar** sayfasından **Dışa aktar (JSON)** deyin ya da Home Assistant yedeği alın. Güncellemek ve
+  **Ayarlar** sayfasından **Dışa aktar (JSON)** deyin ya da Home Assistant yedeği alın. Güncellemek ve
   yeniden başlatmak kayıtları silmez.
 
 ## Yedek
 
 - `/data` klasörü Home Assistant yedeklerine girer (**Ayarlar → Sistem → Yedekler**).
-- Uygulama ayrıca her gün kendi yedeğini alır; **Aile ve Hesaplar** sayfasında listelenir.
+- Uygulama ayrıca her gün kendi yedeğini alır; **Ayarlar** sayfasında listelenir.
 
 ## Güvenlik
 

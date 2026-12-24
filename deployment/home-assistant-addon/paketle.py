@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Eklenti dosyaları depo kökündedir (depo adresiyle kurulum için); uygulamadan yalnız çalışması gerekenler alınır.
 ADDON_FILES = ("config.yaml", "Dockerfile", "DOCS.md", "CHANGELOG.md", "icon.png")
 FOLDERS = ("translations", "app/src", "app/migrations")
-LEFT_OUT = {"demo.py", "seed_demo_data.py"}
+LEFT_OUT = {"demo.py"}
 TEXT_SUFFIXES = {".py", ".js", ".css", ".html", ".sql", ".yaml", ".yml", ".md", ".json", ""}
 
 

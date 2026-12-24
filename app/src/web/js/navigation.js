@@ -22,7 +22,10 @@ function showPage(name) {
 
 // Rolün açmadığı sayfalar menüde ve bağlantılarda görünmez.
 function applyPermissions() {
-  document.querySelectorAll("[data-needs]").forEach((item) => { item.hidden = !sees(item.dataset.needs); });
+  document.querySelectorAll("[data-needs], [data-page], [data-go], [data-admin]").forEach((item) => {
+    const { needs, page, go } = item.dataset;
+    item.hidden = Boolean((needs && !sees(needs)) || pageHidden(page || go) || ("admin" in item.dataset && !isAdmin()));
+  });
   // Genel Bakış yoksa telefonun alt çubuğunda yerini Benim Sayfam alır.
   document.querySelector('.nav-link[data-page="me"]').toggleAttribute("data-primary", !sees("budget"));
   if (document.querySelector(".nav-link.active")?.hidden) showPage("me");

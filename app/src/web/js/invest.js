@@ -285,7 +285,7 @@ const waitingInvestment = () => investmentBoxes().reduce((sum, a) => sum + a.bal
 // Ayrılan para bir varlığa işlenmediyse hatırlatır; Genel Bakış'ta ve Yatırımlar'da görünür.
 function investmentNotice(onPage) {
   const waiting = waitingInvestment();
-  if (waiting < 1 || !sees("kasa") || !sees("investments")) return null;
+  if (waiting < 1 || pageHidden("investments") || !sees("kasa") || !sees("investments")) return null;
   const box = makeElement("div", "notice notice-action");
   box.appendChild(makeElement("span", "", `Yatırıma ayrılan ${formatMoney(waiting)} henüz işlenmedi. Hangi fona, hisseye ya da altına gittiğini girin; hesapta duracaksa nakit olarak işaretleyin.`));
   if (!canManage()) return box;

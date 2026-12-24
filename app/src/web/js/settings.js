@@ -238,8 +238,18 @@ async function adminStep(action, done) {
 }
 
 function resetPin(member) {
-  if (!window.confirm(`${member.name} adlı üyenin PIN'i sıfırlansın mı? Üye ilk girişinde yeni PIN belirler.`)) return;
-  adminStep(() => sessionRequest("DELETE", `api/members/${member.id}/pin`), `${member.name} adlı üyenin PIN'i sıfırlandı.`);
+  if (!window.confirm(`${member.name} adlı üyenin PIN'i sıfırlansın mı? Üye, vereceğiniz giriş koduyla yeni PIN belirler.`)) return;
+  adminStep(() => sessionRequest("DELETE", `api/members/${member.id}/pin`), `${member.name} adlı üyenin PIN'i sıfırlandı. "Giriş kodu ver" ile yeni kod verin.`);
+}
+
+// Kod yalnız bir kez gösterilir; yenisi istenirse eskisi geçersiz olur.
+async function giveLoginCode(member) {
+  try {
+    const { code } = await sessionRequest("POST", `api/members/${member.id}/code`);
+    window.alert(`${member.name} için giriş kodu: ${code}\n\nGiriş ekranında adına dokunup bu kodu ve kendi belirlediği ${isAdminMember(member) ? "şifreyi" : "PIN'i"} yazar. Kod bir kez kullanılır ve yeniden gösterilmez.`);
+  } catch (error) {
+    showToast(error.message);
+  }
 }
 
 function renderJoinRequests() {

@@ -773,7 +773,7 @@ class TransactionApiTests(unittest.TestCase):
         for row in data["tables"]["accounts"]:
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
-            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
+            row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("login_code_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
             row.pop("has_password")
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
@@ -785,7 +785,7 @@ class TransactionApiTests(unittest.TestCase):
         accounts = self.json_request("GET", "/api/settings")[1]["accounts"]
         self.assertEqual({a["kind"] == "ortak" for a in accounts if a["is_kasa"]}, {True})
         # Kaydı olan eski dosyada ilk kurulum tamamlanmış sayılır.
-        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"], {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True})
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"], {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})
         incomes = self.json_request("GET", "/api/settings")[1]["member_incomes"]
         self.assertEqual(sorted((r["effective_month"], r["monthly_income_minor"]) for r in incomes), [("2000-01", 4750000), ("2000-01", 5300000)])
 
@@ -1052,12 +1052,13 @@ class TransactionApiTests(unittest.TestCase):
 
     def test_household_and_first_run(self) -> None:
         household = lambda: self.json_request("GET", "/api/settings")[1]["household"]
-        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": False, "auto_fx": True})
+        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": False, "auto_fx": True,
+                                       "hidden_pages": [], "session_minutes": 720})
         status, body = self.json_request("PUT", "/api/household", {"name": " Deneme Ailesi ", "owner_name": "Burak"})
         self.assertEqual(status, 200, body)
-        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": False, "auto_fx": True})
-        self.assertEqual(self.json_request("PUT", "/api/household", {"setup_completed": True, "auto_fx": True})[0], 200)
-        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": True, "auto_fx": True})
+        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": False, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})
+        self.assertEqual(self.json_request("PUT", "/api/household", {"setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})[0], 200)
+        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})
         for bad in ({"name": ""}, {"name": "x" * 41}, {"owner_name": "y" * 41}, {"owner_name": 5}, {"setup_completed": "evet"}, []):
             self.assertEqual(self.json_request("PUT", "/api/household", bad)[0], 400, bad)
         status, _ = self.request("PUT", "/api/household", {"name": "Başka"}, {"Sec-Fetch-Site": "cross-site"})
@@ -1070,7 +1071,7 @@ class TransactionApiTests(unittest.TestCase):
         # Aile satırı olmayan dosya geri yüklenince varsayılan satır kurulur.
         data["tables"]["household"] = []
         self.assertEqual(self.request("POST", "/api/restore", data)[0], 200)
-        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True})
+        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})
         self.assertEqual(self.json_request("PUT", "/api/household", {"owner_name": "Burak"})[0], 200)
 
     def test_year_report(self) -> None:
@@ -2116,6 +2117,11 @@ class PrivacyTests(unittest.TestCase):
         self.mert_cookie = self.login(2)
 
     def call(self, method: str, path: str, payload: object | None = None, cookie: str | None = None):
+        if path == "/api/session" and isinstance(payload, dict) and "new_pin" in payload and "code" not in payload:
+            # Yöneticinin ilk giriş kodunu verdiği varsayılır; kodun kendisi LoginCodeTests'te denenir.
+            with db.database() as connection:
+                if connection.execute("SELECT 1 FROM members WHERE id = ? AND pin_hash IS NULL", (payload["member_id"],)).fetchone():
+                    payload = {**payload, "code": access.new_login_code(connection, payload["member_id"])}
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"Content-Type": "application/json"} if body is not None else {}
         if cookie:
@@ -2454,6 +2460,99 @@ class MemberAdminTests(unittest.TestCase):
         self.assertEqual(self.login(0, password="gizli123")[0], 200)
 
 
+class SettingsAndDemoTests(unittest.TestCase):
+    """Ayarlar ekranı: sayfa gizleme, oturum süresi, ilk giriş kodu ve ayrı veritabanındaki demo."""
+    setUp = TransactionApiTests.setUp
+    tearDown = TransactionApiTests.tearDown
+    call = lambda self, *args, **kwargs: PrivacyTests.call(self, *args, **kwargs)
+    first_admin = MemberAdminTests.first_admin
+    settings = MemberAdminTests.settings
+    login = MemberAdminTests.login
+
+    def test_first_login_needs_the_code_from_the_admin(self) -> None:
+        admin = self.first_admin()
+        self.assertEqual([m["needs_code"] for m in self.call("GET", "/api/session")[1]["members"]], [False, True])
+        self.assertEqual(self.login(2, new_pin="2222", code=None)[0], 403)
+        self.assertEqual(self.call("POST", "/api/members/1/code", cookie=admin)[0], 409)  # girişi var
+        status, body = self.call("POST", "/api/members/2/code", cookie=admin)[:2]
+        self.assertEqual(status, 201)
+        self.assertRegex(body["code"], r"^[0-9]{6}$")
+        wrong = "000000" if body["code"] != "000000" else "111111"
+        self.assertEqual(self.login(2, new_pin="2222", code=wrong)[0], 401)
+        mert = self.login(2, new_pin="2222", code=body["code"])
+        self.assertEqual(mert[0], 200)
+        self.assertEqual(self.call("POST", "/api/members/1/code", cookie=mert[2])[0], 403)
+        self.assertNotIn("login_code_hash", self.settings(admin)["members"][1])
+
+    def test_sessions_expire_when_unused(self) -> None:
+        admin = self.first_admin()
+        self.assertEqual(self.call("PUT", "/api/household", {"session_minutes": 7}, admin)[0], 400)
+        self.assertEqual(self.call("PUT", "/api/household", {"session_minutes": 15}, admin)[0], 200)
+        start = access.time.monotonic()
+        with mock.patch.object(access.time, "monotonic", return_value=start + 10 * 60):
+            self.assertEqual(self.call("GET", "/api/settings", cookie=admin)[0], 200)
+        with mock.patch.object(access.time, "monotonic", return_value=start + 24 * 60):
+            self.assertEqual(self.call("GET", "/api/settings", cookie=admin)[0], 200)  # kullanıldıkça uzar
+        with mock.patch.object(access.time, "monotonic", return_value=start + 40 * 60):
+            self.assertEqual(self.call("GET", "/api/settings", cookie=admin)[0], 401)
+
+    def test_only_the_admin_hides_pages(self) -> None:
+        admin = self.first_admin()
+        status, body = self.call("PUT", "/api/household", {"hidden_pages": ["scenarios", "goals"]}, admin)[:2]
+        self.assertEqual((status, body["hidden_pages"]), (200, ["goals", "scenarios"]))
+        self.assertEqual(self.call("PUT", "/api/household", {"hidden_pages": ["members"]}, admin)[0], 400)
+        with db.database() as connection:
+            connection.execute("UPDATE members SET role_id = 1 WHERE id = 2")
+        mert = self.login(2, new_pin="2222")[2]
+        self.assertEqual(self.call("PUT", "/api/household", {"auto_fx": False}, mert)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/household", {"hidden_pages": []}, mert)[0], 403)
+
+    def test_demo_lives_in_its_own_database(self) -> None:
+        admin = self.first_admin()
+        self.assertEqual(self.call("POST", "/api/transactions", {**TransactionApiTests.valid_transaction()}, admin)[0], 201)
+        before = config.DATABASE_PATH.read_bytes()
+        self.assertEqual(self.call("DELETE", "/api/demo", cookie=admin)[0], 409)
+        mert = self.login(2, new_pin="2222")[2]
+        self.assertEqual(self.call("POST", "/api/demo", cookie=mert)[0], 403)
+        before = config.DATABASE_PATH.read_bytes()
+        status, _, demo = self.call("POST", "/api/demo", cookie=self.login(1, pin="gizli123")[2])
+        self.assertEqual(status, 201)
+        settings = self.settings(demo)
+        self.assertEqual((settings["demo"], settings["household"]["name"]), (True, "Yılmaz Ailesi"))
+        # Bilinen demo şifresi geçmez; örnek üyelere yöneticinin kendi şifresiyle girilir.
+        self.assertEqual(self.login(1, pin="aile1234")[0], 401)
+        self.assertEqual(self.login(3, pin="gizli123")[0], 200)
+        for method, path in (("GET", "/api/export"), ("POST", "/api/backups"), ("POST", "/api/restore")):
+            self.assertEqual(self.call(method, path, {} if method == "POST" else None, demo)[0], 409, path)
+        db.daily_backup()
+        with closing(sqlite3.connect(db.backup_files()[0])) as copy:
+            self.assertEqual(copy.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], 1)  # gerçek kaydın yedeği
+        self.assertEqual(config.DATABASE_PATH.read_bytes(), before)
+        self.assertEqual(self.call("DELETE", "/api/demo", cookie=demo)[0], 200)
+        self.assertEqual(self.call("GET", "/api/settings", cookie=demo)[0], 401)
+        self.assertFalse(db.demo_path().exists())
+        self.assertEqual(len(self.call("GET", "/api/transactions", cookie=self.login(1, pin="gizli123")[2])[1]), 1)
+
+    def test_export_has_no_login_hashes_and_restore_keeps_logins(self) -> None:
+        admin = self.first_admin()
+        self.assertEqual(self.login(2, new_pin="2222")[0], 200)
+        data = self.call("GET", "/api/export", cookie=admin)[1]
+        self.assertNotIn("pbkdf2", json.dumps(data))
+        self.assertEqual(self.call("POST", "/api/restore", data, admin)[0], 200)
+        self.assertEqual(self.login(1, pin="gizli123")[0], 200)
+        self.assertEqual(self.login(2, pin="2222")[0], 200)
+
+    def test_security_headers(self) -> None:
+        for path in ("/", "/api/session"):
+            connection = http.client.HTTPConnection("127.0.0.1", self.port)
+            connection.request("GET", path)
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            self.assertIn("frame-ancestors 'self'", response.getheader("Content-Security-Policy"))
+            self.assertEqual(response.getheader("X-Content-Type-Options"), "nosniff")
+
+
 class NetworkModeTests(unittest.TestCase):
     """Docker ya da ev sunucusu: ağa açık serviste veri girişsiz verilmez."""
     setUp = TransactionApiTests.setUp
@@ -2570,7 +2669,7 @@ class HomeAssistantTests(unittest.TestCase):
         for needed in ("config.yaml", "Dockerfile", "app/src/server/server.py", "app/src/web/index.html",
                        "app/migrations/001_transactions.sql"):
             self.assertIn(f"aile_butcesi/{needed}", names)
-        self.assertFalse([name for name in names if name.endswith(("demo.py", "seed_demo_data.py", ".sqlite3", ".pyc"))])
+        self.assertFalse([name for name in names if name.endswith(("/demo.py", ".sqlite3", ".pyc"))])
 
     def test_wrong_pin_waits_grow_longer(self) -> None:
         store = access.SessionStore()

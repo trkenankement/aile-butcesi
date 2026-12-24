@@ -13,8 +13,9 @@ import threading
 from http.server import ThreadingHTTPServer
 
 import config
+import demo_mode
 from config import HOST, PORT
-from db import backup_dir, daily_backup, database, initialize_database
+from db import backup_dir, daily_backup, database, demo_active, initialize_database, using
 from web import RequestHandler
 
 BACKUP_CHECK_SECONDS = 60 * 60
@@ -54,7 +55,10 @@ class Server(ThreadingHTTPServer):
 
 
 def run() -> None:
-    initialize_database()
+    with using(config.DATABASE_PATH):
+        initialize_database()
+    if demo_active():
+        initialize_database()
     if config.INGRESS_PROXY:
         apply_addon_options()
     daily_backup()
@@ -77,6 +81,7 @@ def run() -> None:
 
 def reset_pin(name: str) -> None:
     """Yönetici PIN'ini unutursa: python app/src/server/server.py --pin-sifirla "Ad" """
+    demo_mode.close_demo()
     initialize_database()
     with database() as connection:
         changed = connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0 WHERE name = ?", (name,)).rowcount
@@ -86,6 +91,7 @@ def reset_pin(name: str) -> None:
 def reset_admin() -> None:
     """Yönetici şifresi unutulursa: python app/src/server/server.py --yonetici-sifirla
     Yönetici üyelerin şifresi kaldırılır, eski ayrı yönetici hesabı silinir; kayıtlara dokunulmaz."""
+    demo_mode.close_demo()
     initialize_database()
     with database() as connection:
         connection.execute("DELETE FROM admin_account")

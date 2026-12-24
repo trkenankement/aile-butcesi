@@ -38,6 +38,7 @@ PIN_ITERATIONS = 210_000
 MAX_PIN_FAILURES = 5
 # Her 5 yanlış denemede bekleme uzar: 1 dakika, 5 dakika, 15 dakika, sonra hep 1 saat.
 LOCKOUT_SECONDS = (60, 300, 900, 3600)
+SESSION_MAX_SECONDS = 30 * 24 * 60 * 60
 DENIED = "Bu kayıt başka bir üyeye ait; yalnız sahibi değiştirebilir"
 ADMIN_NEEDS_PIN = "Bunun için yönetici olarak önce kendi PIN'inizi belirleyin (Benim Sayfam)"
 NOT_ALLOWED = "Aile ayarlarını değiştirme yetkiniz yok; yöneticiden isteyin"
@@ -87,22 +88,34 @@ def secret_matches(secret: object, stored: str) -> bool:
 
 
 class SessionStore:
-    """Oturumlar bellekte tutulur; sunucu yeniden başlayınca herkes yeniden girer."""
+    """Oturumlar bellekte tutulur; sunucu yeniden başlayınca herkes yeniden girer. Kullanılmayan oturum ayardaki
+    süre sonunda, kullanılan da en geç 30 günde kapanır."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._tokens: dict[str, int] = {}
+        self._tokens: dict[str, tuple[int, float, float]] = {}  # üye, açılış, son kullanım
         self._failures: dict[int, tuple[int, float]] = {}
 
     def create(self, member_id: int) -> str:
         token = secrets.token_urlsafe(32)
         with self._lock:
-            self._tokens[token] = member_id
+            now = time.monotonic()
+            self._tokens[token] = (member_id, now, now)
         return token
 
-    def member_for(self, token: str | None) -> int | None:
+    def member_for(self, token: str | None, idle_minutes: int = 720, touch: bool = True) -> int | None:
         with self._lock:
-            return self._tokens.get(token) if token else None
+            entry = self._tokens.get(token or "")
+            if entry is None:
+                return None
+            member_id, created, used = entry
+            now = time.monotonic()
+            if now - used > idle_minutes * 60 or now - created > SESSION_MAX_SECONDS:
+                del self._tokens[token]
+                return None
+            if touch:
+                self._tokens[token] = (member_id, created, now)
+            return member_id
 
     def drop(self, token: str | None) -> None:
         with self._lock:
@@ -110,7 +123,7 @@ class SessionStore:
 
     def drop_member(self, member_id: int, keep: str | None = None) -> None:
         with self._lock:
-            for token in [t for t, m in self._tokens.items() if m == member_id and t != keep]:
+            for token in [t for t, entry in self._tokens.items() if entry[0] == member_id and t != keep]:
                 del self._tokens[token]
 
     def clear(self) -> None:
@@ -170,8 +183,30 @@ def hash_secret(secret: object, admin: bool) -> str:
 
 def store_secret(connection: sqlite3.Connection, member_id: int, secret_hash: str | None, password: bool = False) -> None:
     """Üyenin giriş özetini yazar; `password` girişin PIN değil şifre olduğunu belirtir. None girişi kaldırır."""
-    connection.execute("UPDATE members SET pin_hash = ?, has_password = ? WHERE id = ?",
+    connection.execute("UPDATE members SET pin_hash = ?, has_password = ?, login_code_hash = NULL WHERE id = ?",
                        (secret_hash, int(password and secret_hash is not None), member_id))
+
+
+def admin_can_sign_in(connection: sqlite3.Connection) -> bool:
+    return admin_account(connection) is not None or any(row["pin_hash"] for row in admin_members(connection))
+
+
+def needs_login_code(connection: sqlite3.Connection, member_id: int) -> bool:
+    """Girişi olmayan üyenin adına dokunan herkes PIN belirleyemesin diye ilk giriş, yöneticinin verdiği kodu ister.
+    Şifresi sıfırlanmış tek yöneticiye kod verecek kimse yoktur; o kodsuz belirler."""
+    return admin_can_sign_in(connection) or (has_admin(connection) and not is_admin_member(connection, member_id))
+
+
+def new_login_code(connection: sqlite3.Connection, member_id: int) -> str:
+    """Bir kez gösterilen 6 haneli ilk giriş kodu; yenisi eskisini geçersiz kılar."""
+    row = connection.execute("SELECT pin_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
+    if row is None:
+        raise ApiError(404, "Üye bulunamadı")
+    if row["pin_hash"] is not None:
+        raise ApiError(409, "Bu üyenin girişi zaten var; önce PIN'ini sıfırlayın")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    connection.execute("UPDATE members SET login_code_hash = ? WHERE id = ?", (_hash(code), member_id))
+    return code
 
 
 def first_member_id(connection: sqlite3.Connection) -> int | None:

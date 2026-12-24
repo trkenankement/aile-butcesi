@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -11,10 +12,45 @@ from pathlib import Path
 import config
 from config import AUTO_BACKUP_KEEP, BACKUP_NAME, MIGRATIONS_DIR
 
+_forced = threading.local()
+
+
+def demo_folder() -> Path:
+    return config.DATA_DIR / "demo"
+
+
+def demo_path() -> Path:
+    return demo_folder() / "demo.sqlite3"
+
+
+def demo_marker() -> Path:
+    return demo_folder() / "acik"
+
+
+def demo_active() -> bool:
+    """Ayarlar'dan demo verisi açıldıysa uygulama ayrı demo veritabanıyla çalışır."""
+    return demo_marker().exists()
+
+
+@contextmanager
+def using(path: Path) -> Iterator[None]:
+    """Bu iş parçacığında, demo açık olsa da olmasa da verilen veritabanı kullanılır."""
+    previous = getattr(_forced, "path", None)
+    _forced.path = path
+    try:
+        yield
+    finally:
+        _forced.path = previous
+
+
+def current_path() -> Path:
+    return getattr(_forced, "path", None) or (demo_path() if demo_active() else config.DATABASE_PATH)
+
+
 @contextmanager
 def database() -> Iterator[sqlite3.Connection]:
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(config.DATABASE_PATH)
+    connection = sqlite3.connect(current_path())
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     try:
@@ -58,7 +94,7 @@ def initialize_database() -> None:
     """Şemayı günceller. Var olan veritabanı yeni sürüme taşınmadan önce otomatik yedeklenir."""
     with database() as connection:
         current = connection.execute("PRAGMA user_version").fetchone()[0]
-        if current < latest_version() and has_data_tables(connection):
+        if current < latest_version() and has_data_tables(connection) and current_path() != demo_path():
             create_backup(f"goc-oncesi-v{current}", connection)
         apply_migrations(connection)
 
@@ -109,6 +145,6 @@ def daily_backup() -> None:
     today = datetime.now().strftime("%Y%m%d")
     if not config.DATABASE_PATH.exists() or any(p.name.startswith(f"aile-butcesi-{today}-") for p in backup_files()):
         return
-    with database() as connection:
+    with using(config.DATABASE_PATH), database() as connection:
         if connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] or connection.execute("SELECT COUNT(*) FROM members").fetchone()[0]:
             create_backup("gunluk", connection)

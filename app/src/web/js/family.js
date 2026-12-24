@@ -46,7 +46,7 @@ function renderMembers() {
     identity.appendChild(makeElement("strong", "", member.name));
     const notes = [member.active ? roleOf(member.role_id)?.name || "Aile üyesi" : "Pasif üye"];
     if (member.active && settings.has_admin && !member.has_pin) {
-      notes.push(isAdminMember(member) ? "şifresini ilk girişte belirler" : "PIN'ini ilk girişte belirler");
+      notes.push(isAdminMember(member) ? "henüz şifresi yok" : "henüz giriş yapmadı");
     }
     identity.appendChild(makeElement("small", "", notes.join(", ")));
     heading.appendChild(identity);
@@ -61,6 +61,7 @@ function renderMembers() {
     if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
     owned.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
     const actions = makeElement("div", "card-actions");
+    if (settings.has_admin && isAdmin() && member.active && !member.has_pin) actions.appendChild(actionButton("Giriş kodu ver", `${member.name} için ilk giriş kodu ver`, () => giveLoginCode(member), "btn btn-sm"));
     if (settings.has_admin && seesAll() && member.active && member.has_pin && !isAdminMember(member)) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
     if (isAdmin() || member.id === viewerId()) actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
     card.append(heading, income, accounts, actions);

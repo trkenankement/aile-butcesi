@@ -12,6 +12,7 @@
 | ROL-04 | Yönetici rol açıyor, veriyor, siliyor; katılma onayında rol seçimi; üye rol değiştiremiyor | Geçti |
 | ROL-05 | Şema 22 veritabanının 24'e taşınması (2.025 işlem): tutarlar aynı, bütünlük ve yabancı anahtar sorunu yok, göç öncesi yedek alınıyor | Geçti |
 | ROL-06 | İşlem akışları (53 adım), satır düğmeleri (109 tıklama), 11 sayfa × 4 kullanıcı masaüstü ve telefon, boş veritabanından ilk kurulum (18 adım) | Geçti; tek uyarı test ortamından Merkez Bankası'na erişilemediği için |
+| ROL-07 | 1.13.0 paketinden çıkan uygulama, Home Assistant'ın yan menüden açışını taklit eden ara sunucunun arkasında: ilk kurulum, geri yükleme, dışa aktarma, CSV, üye girişi, 11 sayfa, işlem ekleme | Geçti |
 
 Birim testleri 89/89. Home Assistant eklentisi gerçek Raspberry Pi'de, arayüz gerçek telefonda denenmedi; erişilebilirlik taraması yapılmadı.
 

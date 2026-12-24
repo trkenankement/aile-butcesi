@@ -11,7 +11,8 @@
   #error Kaynak verilmeli: /DKaynak=paket klasoru
 #endif
 
-#define Calistir "-I -B -X utf8 ""{app}\baslat.py"""
+; Tek tırnaklı dizge: ""...""; [Icons] ve [Run] içinde bir tırnak demektir.
+#define Calistir '-I -B -X utf8 ""{app}\baslat.py""'
 
 [Setup]
 AppId={{7C1E9B4A-52D3-4F8E-9A16-3B0D6E2F8C71}

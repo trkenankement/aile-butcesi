@@ -115,7 +115,7 @@ Birim testleri 41/41, Python 3.11, 3.12 ve 3.13'te; önceki tüm turlar 0 hata.
 | REP-05 | Yıl değişince rapor o yılla yenilenir; rapor açıkken eklenen işlem rapora yansır | Geçti |
 | REP-06 | Tamamen iade edilen harcama en büyükler listesinde yer almaz; kategori satırları toplamı gider toplamına eşit | Geçti (birim test) |
 
-Birim testleri 39/39, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo, bölünmüş işlem, kurulum) 0 hata. Kenan'ın veritabanının kopyasında 2026 raporu: kategori satırları toplamı gider toplamına eşit.
+Birim testleri 39/39, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo, bölünmüş işlem, kurulum) 0 hata. Var olan bir veritabanının kopyasında 2026 raporu: kategori satırları toplamı gider toplamına eşit.
 
 ## 23 Aralık 2026 turu 12: aile adı ve ilk kurulum
 
@@ -131,7 +131,7 @@ Boş veritabanıyla gerçek Chrome'da: 31 kontrol, 0 hata; erişilebilirlik tara
 | SET-06 | "Sonra" pencereyi kapatır; eksik kurulumda üst çubuktaki "Kurulumu tamamla" ile açılır | Geçti |
 | SET-07 | Ekranda sabit "Bizim Aile", "örnek veriler", "Yerel prototip" yazısı kalmaz | Geçti |
 
-Birim testleri 38/38, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo, bölünmüş işlem) 0 hata. Kenan'ın veritabanının kopyası 0 sürümünden 11'e taşındı: 26 işlem aynı, kurulum tamamlanmış sayıldı, aile adı "Bizim Aile" (Aile ayarlarından değiştirilir).
+Birim testleri 38/38, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo, bölünmüş işlem) 0 hata. Var olan bir veritabanının kopyası 0 sürümünden 11'e taşındı: 26 işlem aynı, kurulum tamamlanmış sayıldı, aile adı "Bizim Aile" (Aile ayarlarından değiştirilir).
 
 ## 23 Aralık 2026 turu 11: bölünmüş işlem ve iade
 
@@ -147,7 +147,7 @@ Kredi kartıyla gerçek Chrome'da: 30 kontrol, 0 hata; erişilebilirlik taramas�
 | REF-02 | İade listede "İade" etiketi ve artı tutarla görünür; kart borcu ve kategori harcaması net tutarla hesaplanır | Geçti |
 | REF-03 | İadeler toplamı harcamayı aşamaz; iadesi olan harcama iadelerin altına indirilemez, türü ve tarihi korunur | Geçti (Chrome + birim test) |
 
-Birim testleri 37/37, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo) 0 hata. Kenan'ın veritabanının kopyası 0 sürümünden 10'a taşındı: 26 işlem ve toplam tutar aynı.
+Birim testleri 37/37, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım, senaryo) 0 hata. Var olan bir veritabanının kopyası 0 sürümünden 10'a taşındı: 26 işlem ve toplam tutar aynı.
 
 ## 23 Aralık 2026 turu 10: senaryo ayarları
 
@@ -165,7 +165,7 @@ Birim testleri 37/37, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 k
 | SCN-08 | Senaryo silinir; hiç senaryo yokken boş durum ve Genel Bakış metni | Geçti |
 | SCN-09 | Mobilde (375 px) sayfa yana taşmaz | Geçti |
 
-Birim testleri 35/35, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım) 0 hata. Kenan'ın veritabanının kopyası 0 sürümünden 9'a taşındı: 26 işlem korunuyor, "İşsizlik" senaryosu beş kuralla kuruldu.
+Birim testleri 35/35, Python 3.11, 3.12 ve 3.13'te. Önceki turlar (675 ve 635 kontrollük iki veri seti, yedek, yıl kapanışı, gelir, kart, yatırım) 0 hata. Var olan bir veritabanının kopyası 0 sürümünden 9'a taşındı: 26 işlem korunuyor, "İşsizlik" senaryosu beş kuralla kuruldu.
 
 ## 23 Aralık 2026 turu 9: yatırım kayıtları
 
@@ -182,7 +182,7 @@ TL fon ve dolar bazlı ETF ile gerçek Chrome'da alım, satış, temettü, masra
 | INV-07 | Kapalı yılda işlem eklenemez ve silinemez; işlemi olan varlığın hesabı, fiyatı olan varlığın para birimi değişmez; ileri tarihli fiyat ve kur reddedilir | Geçti (birim test) |
 | INV-08 | Mobilde (375 px) sayfa yana taşmaz | Geçti |
 
-Birim testleri 34/34, Python 3.11, 3.12 ve 3.13'te. Önceki turlar: 675 ve 635 kontrollük iki veri seti, yedek 25, yıl kapanışı 30, gelir 31, kart 19 kontrol; hepsi 0 hata. Kenan'ın veritabanının kopyası 0 sürümünden 8'e taşındı: 26 işlem korunuyor, bütünlük ve yabancı anahtar kontrolü temiz.
+Birim testleri 34/34, Python 3.11, 3.12 ve 3.13'te. Önceki turlar: 675 ve 635 kontrollük iki veri seti, yedek 25, yıl kapanışı 30, gelir 31, kart 19 kontrol; hepsi 0 hata. Var olan bir veritabanının kopyası 0 sürümünden 8'e taşındı: 26 işlem korunuyor, bütünlük ve yabancı anahtar kontrolü temiz.
 
 ## 23 Aralık 2026 turu 8: kart ödeme günü
 

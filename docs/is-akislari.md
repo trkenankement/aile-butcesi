@@ -64,7 +64,7 @@
 
 ## Daha sonraki dağıtım akışı
 
-Home Assistant eklentisi hazırdır (eklenti dosyaları depo kökünde, kurulum `deployment/home-assistant-addon`). Gerçek Raspberry Pi üzerinde ARM64 imajı, Ingress, kalıcı veri dizini ve Home Assistant yedekleri ayrıca denenmelidir.
+Home Assistant eklentisi hazırdır (eklenti dosyaları depo kökünde, kurulum `deployment/home-assistant-addon`). Gerçek bir Home Assistant cihazında (ARM64 ya da x86-64) imaj, Ingress, kalıcı veri dizini ve Home Assistant yedekleri ayrıca denenmelidir.
 
 ## İş akış matrisi
 

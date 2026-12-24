@@ -13,7 +13,7 @@ services:
       - "8765:8765"   # soldaki sayı sunucudaki porttur
     environment:
       TZ: Europe/Istanbul
-      # Sunucuya adla ulaşacaksanız (örn. raspberrypi.local) buraya virgülle yazın; IP adresi için gerekmez.
+      # Sunucuya adla ulaşacaksanız (örn. sunucum.local) buraya virgülle yazın; IP adresi için gerekmez.
       AILE_BUTCESI_ALLOWED_HOSTS: ""
     volumes:
       - aile-veri:/data

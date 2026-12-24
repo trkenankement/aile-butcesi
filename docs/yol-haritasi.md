@@ -52,7 +52,7 @@ Bulunan açık hatalar düzeltildi (ayrıntı [değişiklik geçmişinde](../CHA
 
 | Konu | Karar | Durum |
 |---|---|---|
-| Home Assistant paketi | İlk iş olarak denenecek | Hazır (1.12.0); gerçek Raspberry Pi denemesi bekliyor |
+| Home Assistant paketi | İlk iş olarak denenecek | Hazır (1.12.0); gerçek cihaz denemesi bekliyor |
 | Paylaşım | Tek anahtar: paylaşıyorum ya da paylaşmıyorum | Hazır (1.13.0); grafik artık gün açıklamıyor |
 | Ortak nakitten yazılan harcama | Yazan sonradan düzeltebilsin | Hazır (1.13.0) |
 | Kimin neyi göreceği | Çocuk görünümü yok; yönetici rollerle belirler | Hazır (1.13.0) |

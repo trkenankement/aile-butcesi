@@ -1044,25 +1044,25 @@ class TransactionApiTests(unittest.TestCase):
     def test_household_and_first_run(self) -> None:
         household = lambda: self.json_request("GET", "/api/settings")[1]["household"]
         self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": False, "auto_fx": True})
-        status, body = self.json_request("PUT", "/api/household", {"name": " Kement Ailesi ", "owner_name": "Kenan"})
+        status, body = self.json_request("PUT", "/api/household", {"name": " Deneme Ailesi ", "owner_name": "Burak"})
         self.assertEqual(status, 200, body)
-        self.assertEqual(household(), {"name": "Kement Ailesi", "owner_name": "Kenan", "setup_completed": False, "auto_fx": True})
+        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": False, "auto_fx": True})
         self.assertEqual(self.json_request("PUT", "/api/household", {"setup_completed": True, "auto_fx": True})[0], 200)
-        self.assertEqual(household(), {"name": "Kement Ailesi", "owner_name": "Kenan", "setup_completed": True, "auto_fx": True})
+        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": True, "auto_fx": True})
         for bad in ({"name": ""}, {"name": "x" * 41}, {"owner_name": "y" * 41}, {"owner_name": 5}, {"setup_completed": "evet"}, []):
             self.assertEqual(self.json_request("PUT", "/api/household", bad)[0], 400, bad)
         status, _ = self.request("PUT", "/api/household", {"name": "Başka"}, {"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(status, 403)
-        self.assertEqual(household()["name"], "Kement Ailesi")
+        self.assertEqual(household()["name"], "Deneme Ailesi")
         self.assertEqual(self.request("POST", "/api/household", {"name": "x"})[0], 404)
         # Dışa aktarılan dosya aile bilgisini taşır.
         data = json.loads(self.request("GET", "/api/export")[1])
-        self.assertEqual(data["tables"]["household"][0]["name"], "Kement Ailesi")
+        self.assertEqual(data["tables"]["household"][0]["name"], "Deneme Ailesi")
         # Aile satırı olmayan dosya geri yüklenince varsayılan satır kurulur.
         data["tables"]["household"] = []
         self.assertEqual(self.request("POST", "/api/restore", data)[0], 200)
         self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True})
-        self.assertEqual(self.json_request("PUT", "/api/household", {"owner_name": "Kenan"})[0], 200)
+        self.assertEqual(self.json_request("PUT", "/api/household", {"owner_name": "Burak"})[0], 200)
 
     def test_year_report(self) -> None:
         settings = self.json_request("GET", "/api/settings")[1]
@@ -1680,10 +1680,10 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.call("PUT", "/api/me", {"pin": None, "current_pin": "2222"}, mert)[0], 400)
 
     def test_join_request_needs_admin_approval(self) -> None:
-        self.assertEqual(self.call("POST", "/api/join", {"name": "Kenan", "pin": "3333"})[0], 201)
-        self.assertEqual(self.call("POST", "/api/join", {"name": "KENAN", "pin": "3333"})[0], 409)
+        self.assertEqual(self.call("POST", "/api/join", {"name": "Burak", "pin": "3333"})[0], 201)
+        self.assertEqual(self.call("POST", "/api/join", {"name": "BURAK", "pin": "3333"})[0], 409)
         self.assertEqual(self.call("POST", "/api/join", {"name": "Elif", "pin": "3333"})[0], 409)
-        self.assertNotIn("Kenan", [m["name"] for m in self.call("GET", "/api/session")[1]["members"]])
+        self.assertNotIn("Burak", [m["name"] for m in self.call("GET", "/api/session")[1]["members"]])
         request = self.call("GET", "/api/settings", cookie=self.admin)[1]["join_requests"][0]
         member = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
         self.assertEqual(self.call("GET", "/api/settings", cookie=member)[1]["join_requests"], [])
@@ -1815,7 +1815,7 @@ class AdminAccountTests(unittest.TestCase):
                           ("Misafir", True, False, True)])
 
     def test_approval_gives_the_chosen_role(self) -> None:
-        for name in ("Kenan", "Ada"):
+        for name in ("Burak", "Ada"):
             self.assertEqual(self.call("POST", "/api/join", {"name": name, "pin": "3333"})[0], 201)
         first, second = self.call("GET", "/api/settings", cookie=self.admin)[1]["join_requests"]
         self.assertEqual(self.call("POST", f"/api/join/{first['id']}", cookie=self.admin)[0], 201)
@@ -1825,7 +1825,7 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.call("POST", f"/api/join/{second['id']}", {"role_id": admin_role}, self.admin)[0], 400)
         self.assertEqual(self.call("POST", f"/api/join/{second['id']}", {"role_id": 3}, self.admin)[0], 201)
         members = self.call("GET", "/api/settings", cookie=self.admin)[1]["members"]
-        self.assertEqual({m["name"]: m["role_id"] for m in members if m["name"] in ("Kenan", "Ada")}, {"Kenan": 2, "Ada": 3})
+        self.assertEqual({m["name"]: m["role_id"] for m in members if m["name"] in ("Burak", "Ada")}, {"Burak": 2, "Ada": 3})
 
     def test_migration_to_roles_keeps_who_could_change_settings(self) -> None:
         path = config.DATA_DIR / "eski-yetki.sqlite3"
@@ -2190,7 +2190,7 @@ class MemberAdminTests(unittest.TestCase):
         self.assertEqual(self.login(created["id"], pin="ece-sifre")[0], 200)
         self.assertEqual(self.call("PUT", f"/api/roles/{role}", {"name": "Patron"}, admin)[0], 409)
         self.assertEqual(self.call("DELETE", f"/api/roles/{role}", cookie=admin)[0], 409)
-        self.assertEqual(self.call("POST", "/api/join", {"name": "Kenan", "pin": "3333"})[0], 201)
+        self.assertEqual(self.call("POST", "/api/join", {"name": "Burak", "pin": "3333"})[0], 201)
         request = self.settings(admin)["join_requests"][0]["id"]
         self.assertEqual(self.call("POST", f"/api/join/{request}", {"role_id": role}, admin)[0], 400)
 

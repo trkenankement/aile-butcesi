@@ -1,11 +1,11 @@
 # Docker ile servis olarak çalıştırma
 
-Ev sunucusu, NAS ya da herhangi bir Linux makine (Raspberry Pi dahil) için. Home Assistant OS kullanıyorsanız bunun
+Ev sunucusu, NAS ya da herhangi bir Linux makine (ARM ya da x86) için. Home Assistant OS kullanıyorsanız bunun
 yerine [eklentiyi](../home-assistant-addon/README.md) kurun; Home Assistant OS kendi Docker'ını elle kullandırmaz.
 
 ## Kurulum
 
-Depo özel olduğu için indirirken GitHub girişi ister. Docker ve Compose kurulu olmalıdır.
+Docker ve Compose kurulu olmalıdır.
 
 ```bash
 git clone https://github.com/trkenankement/aile-butcesi.git
@@ -28,7 +28,7 @@ yapın. Uygulama makine açıldığında kendiliğinden başlar (`restart: unles
 |---|---|
 | `ports` | Soldaki sayı sunucudaki porttur |
 | `TZ` | Saat dilimi; "bugün" buna göre belirlenir |
-| `AILE_BUTCESI_ALLOWED_HOSTS` | Sunucuya adla ulaşılacaksa ad (örn. `raspberrypi.local`). IP adresi için gerekmez |
+| `AILE_BUTCESI_ALLOWED_HOSTS` | Sunucuya adla ulaşılacaksa ad (örn. `sunucum.local`). IP adresi için gerekmez |
 
 ## Güncelleme
 

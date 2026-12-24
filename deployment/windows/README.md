@@ -1,0 +1,47 @@
+# Windows paketi
+
+Windows 10 ya da 11 (64 bit). Python ya da başka bir program kurmak gerekmez; paket kendi Python'unu taşır.
+Yönetici izni istemez, yalnız kuran kullanıcıya kurulur.
+
+## Kurulum
+
+[Sürümler sayfasından](https://github.com/trkenankement/aile-butcesi/releases) iki dosyadan birini indirin:
+
+| Dosya | Ne yapar |
+|---|---|
+| `aile-butcesi-…-windows-kurulum.exe` | Başlat menüsüne ve masaüstüne kısayol koyar; isterseniz telefondan erişimi ve açılışta başlamayı ayarlar; "Uygulamalar" sayfasından kaldırılır |
+| `aile-butcesi-…-windows.zip` | Kurulum yok: bir klasöre açın, **Aile Butcesi** dosyasına çift tıklayın |
+
+Paket dijital olarak imzalı olmadığından Windows SmartScreen uyarabilir: **Ek bilgi → Yine de çalıştır**.
+
+## Kullanım
+
+- Açınca bir pencere ve tarayıcı gelir. Pencere açık kaldığı sürece uygulama çalışır; kapatınca durur.
+- İkinci kez açarsanız yeni bir kopya başlamaz, var olan tarayıcıda gösterilir.
+- **Telefondan erişim:** kurulumda ilgili kutuyu işaretleyin ya da zip'te **Aile Butcesi - telefondan da ac** dosyasını
+  kullanın. Pencerede telefona yazılacak adres görünür. Güvenlik duvarı sorarsa yalnız **Özel ağlar** için izin verin.
+  Bu modda giriş yapmadan veri verilmez; bağlantı düz HTTP olduğu için yalnız ev ağında kullanın.
+
+## Kayıtlar, yedek, güncelleme
+
+- Kayıtlar `%LOCALAPPDATA%\AileButcesi` klasöründedir (Dosya Gezgini'nin adres çubuğuna yazın). Güncelleme ve kaldırma
+  bu klasöre dokunmaz.
+- Uygulama her gün yedek alır. Bu klasörü ya da uygulamadan **Dışa aktar (JSON)** dosyasını başka bir yere de kopyalayın.
+- Güncellemek için yeni kurulum programını çalıştırın (açık uygulama kendiliğinden kapatılır) ya da yeni zip'i açın.
+- Unutulan yönetici şifresi: Başlat menüsünde (zip'te klasörde) **yönetici şifresini sıfırla**. Kayıtlar silinmez.
+
+## Paketi kendiniz hazırlamak
+
+Python 3.11+ ve internet gerekir; kurulum programı için ayrıca [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+```bash
+python deployment/windows/paketle.py
+```
+
+Kurulum programını üretmek (Windows'ta, `dist` klasörü hazırlandıktan sonra):
+
+```bash
+ISCC /DSurum=1.15.0 /DKaynak="%CD%\dist\windows\AileButcesi" /O"%CD%\dist" deployment\windows\kurulum.iss
+```
+
+Paketteki Python, Python Software Foundation'ın NuGet'teki resmi paketidir; sürümü ve özeti `paketle.py` içinde sabittir.

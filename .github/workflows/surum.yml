@@ -1,0 +1,147 @@
+name: Test ve paketler
+
+# Her değişiklikte: testler (Linux ve Windows), Windows paketi ve kurulum programı, Linux'ta Docker servisi,
+# Home Assistant imajı (64 bit ARM ve x86-64). Bir sürüm yayınlanınca paketler o sürüme eklenir.
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  testler:
+    name: Testler (${{ matrix.os }}, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, python: "3.11" }
+          - { os: ubuntu-24.04, python: "3.13" }
+          - { os: windows-2025, python: "3.14" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Birim, API ve paket testleri
+        run: python -m unittest discover -s app/tests -v 2>&1 | tee test.log
+      - name: Hata özeti
+        if: failure()
+        run: python .github/hata_ozeti.py test.log
+
+  docker:
+    name: Linux (Docker servisi)
+    runs-on: ubuntu-24.04
+    env:
+      COMPOSE_FILE: deployment/docker/compose.yaml
+    steps:
+      - uses: actions/checkout@v5
+      - name: Derle ve başlat
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Dene; kabı silip yeniden kurunca kayıt kalmalı
+        run: |
+          python3 app/tests/smoke.py http://127.0.0.1:8765
+          docker compose down
+          docker compose up -d --wait --wait-timeout 180
+          python3 app/tests/smoke.py http://127.0.0.1:8765 --oku
+      - name: Sunucu günlüğü
+        if: failure()
+        run: docker compose logs > test.log 2>&1; python3 .github/hata_ozeti.py test.log
+
+  home-assistant:
+    name: Home Assistant imajı (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: İmajı derle
+        run: docker build --build-arg BUILD_ARCH=${{ matrix.arch }} -t aile-ha .
+      - name: Home Assistant'ın ara sunucusu gibi bağlanıp dene
+        run: |
+          docker network create --subnet 172.30.32.0/23 hassio
+          docker run -d --name eklenti --network hassio --ip 172.30.33.5 -e TZ=Europe/Istanbul -v aile-ha:/data aile-ha
+          baglan() {
+            adres=$1; shift
+            docker run --rm --network hassio --ip "$adres" -v "$PWD":/depo:ro -e GITHUB_ACTIONS python:3.13-alpine \
+              python /depo/app/tests/smoke.py http://eklenti:8099 "$@"
+          }
+          baglan 172.30.32.2
+          docker restart eklenti
+          baglan 172.30.32.2 --oku
+          baglan 172.30.32.9 --reddedilmeli
+      - name: Sunucu günlüğü
+        if: failure()
+        run: docker logs eklenti > test.log 2>&1; python3 .github/hata_ozeti.py test.log
+
+  windows:
+    name: Windows paketi ve kurulum programı
+    runs-on: windows-2025
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Paketleri hazırla
+        run: |
+          surum=$(python -c "import sys; sys.path.insert(0, 'app/src/server'); import config; print(config.APP_VERSION)")
+          echo "SURUM=$surum" >> "$GITHUB_ENV"
+          python deployment/windows/paketle.py
+          python deployment/home-assistant-addon/paketle.py "dist/aile-butcesi-$surum-home-assistant.zip"
+      - name: Kurulum programını üret
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DSurum=$env:SURUM" "/DKaynak=$PWD\dist\windows\AileButcesi" "/O$PWD\dist" deployment\windows\kurulum.iss
+          if ($LASTEXITCODE) { Write-Host "::error::Kurulum programı üretilemedi"; exit 1 }
+      - name: Kurulumsuz zip'i dene
+        shell: pwsh
+        run: .github\windows-dene.ps1 -Kip zip
+      - name: Kurulum programını dene (kur, güncelle, kaldır)
+        shell: pwsh
+        run: .github\windows-dene.ps1 -Kip kurulum
+      - uses: actions/upload-artifact@v6
+        with:
+          name: paketler
+          path: |
+            dist/*.exe
+            dist/*.zip
+          if-no-files-found: error
+
+  surume-ekle:
+    name: Paketleri sürüme ekle
+    if: github.event_name == 'release'
+    needs: [testler, docker, home-assistant, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: paketler
+          path: dist
+      - name: Yükle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIKET: ${{ github.event.release.tag_name }}
+        run: |
+          if [ ! -f "dist/aile-butcesi-${ETIKET#v}-windows-kurulum.exe" ]; then
+            echo "::error::Sürüm etiketi ($ETIKET) uygulama sürümüyle uyuşmuyor; paket eklenmedi"
+            exit 1
+          fi
+          gh release upload "$ETIKET" dist/* --clobber --repo "$GITHUB_REPOSITORY"

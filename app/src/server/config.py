@@ -44,7 +44,7 @@ DATA_TABLES = ("household", "roles", "members", "member_incomes", "accounts", "c
 IMPORT_TABLES = DATA_TABLES[:7] + ("member_shares",) + DATA_TABLES[7:]
 
 
-APP_VERSION = "1.14.0"
+APP_VERSION = "1.15.0"
 
 
 # Home Assistant eklentisi: ağ bağlantısı yalnız Home Assistant'ın ara sunucusundan (ingress) kabul edilir.

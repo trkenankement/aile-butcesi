@@ -1,7 +1,8 @@
-# Aile Bütçesi 1.14
+# Aile Bütçesi 1.15
 
-Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama. Home Assistant eklentisi ya da Docker
-servisi olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır. Arayüz Türkçedir, ana para birimi TL'dir.
+Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama. Home Assistant eklentisi, Linux'ta
+Docker servisi ya da Windows programı olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır. Arayüz
+Türkçedir, ana para birimi TL'dir.
 Tüm işlemler elle girilir; internet yalnız döviz kuru ve fiyat almak için kullanılır.
 
 ## Kurulum
@@ -23,9 +24,9 @@ mini bilgisayar, sanal makine).
 Uygulama yan menüden açılır, kayıtlar cihazda kalır ve Home Assistant yedeklerine girer. İlk açan kişi yönetici olur.
 Ayrıntılar ve dosya kopyalayarak kurulum: [Home Assistant kurulum belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/home-assistant-addon/README.md).
 
-### Docker
+### Linux (Docker)
 
-Home Assistant kullanmayan bir sunucuda ya da NAS'ta, makine açılınca kendiliğinden başlayan servis olarak:
+Home Assistant kullanmayan bir Linux sunucusunda ya da NAS'ta, makine açılınca kendiliğinden başlayan servis olarak:
 
 ```bash
 git clone https://github.com/trkenankement/aile-butcesi.git
@@ -41,6 +42,17 @@ docker compose up -d --build
 
 Ev ağındaki cihazlardan `http://SUNUCUNUN-IP-ADRESI:8765` adresiyle açılır. Ayarlar, güncelleme ve yedek:
 [Docker belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/docker/README.md).
+
+### Windows
+
+Windows 10 ya da 11 (64 bit). Python ya da başka bir program kurmak gerekmez.
+
+1. [Sürümler sayfasından](https://github.com/trkenankement/aile-butcesi/releases) `aile-butcesi-…-windows-kurulum.exe` dosyasını indirip çalıştırın.
+   Kurmadan kullanmak isterseniz `…-windows.zip` dosyasını bir klasöre açıp **Aile Butcesi** dosyasına çift tıklayın.
+2. Windows "bilgisayarınızı korudu" derse **Ek bilgi → Yine de çalıştır** deyin (paket dijital olarak imzalı değil).
+3. Uygulama bir pencere açar ve tarayıcıda görünür. Pencereyi kapatmak uygulamayı kapatır.
+
+Telefondan erişim, kayıtların yeri ve güncelleme: [Windows belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/windows/README.md).
 
 ## Neler var
 
@@ -96,20 +108,20 @@ Ayarları yönetemeyen üye yalnız kendi adına kayıt girer ve kendi adına ya
 
 Her üye ayrıca tek bir seçim yapar: **paylaşıyorum** ya da **paylaşmıyorum**. Paylaşmayanın harcama satırları, hesapları, kartları, birikim, yatırım ve hedefleri diğer üyelere görünmez; bütçeyi görenler yalnız ay içinde kategori başına ne kadar harcadığını görür. Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; onları rol belirler.
 
-Yönetici şifresi unutulursa sunucunun çalıştığı bilgisayarda `python app/src/server/server.py --yonetici-sifirla` çalıştırın: kayıtlar silinmez; yönetici üyeler giriş ekranında adlarına dokunup yeni şifre belirler (bunu hemen yapın). Üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
+Yönetici şifresi unutulursa: Windows paketinde **Yönetici şifresini sıfırla**, Docker ve Home Assistant'ta kendi belgelerindeki adım, kaynak koddan çalıştırırken `python app/src/server/server.py --yonetici-sifirla`. Kayıtlar silinmez; yönetici üyeler giriş ekranında adlarına dokunup yeni şifre belirler (bunu hemen yapın). Üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
 
 Bu gizlilik uygulama içindir: bilgisayardaki veritabanı, yedek ve dışa aktarılan dosyaları açabilen kişi her şeyi okuyabilir.
 
 ## Kayıtlar
 
-Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dosyasındadır. Bilgisayarda çalıştırınca
-`local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama açılışta, açık kaldığı sürece her gün ve şema
+Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dosyasındadır; Windows paketinde
+`%LOCALAPPDATA%\AileButcesi` klasöründe; kaynak koddan çalıştırınca `local-data/aile-butcesi.sqlite3` dosyasında. Uygulama açılışta, açık kaldığı sürece her gün ve şema
 güncellemesinden önce yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden
 elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Yedeği ara sıra başka bir yere de kopyalayın.
 
 ## Güvenlik
 
-Bilgisayarda sunucu yalnız `127.0.0.1` üzerinde dinler (Home Assistant eklentisinde yalnız Home Assistant'ın ara sunucusunu kabul eder; Docker servisinde ev ağına açılır ve giriş yapmadan veri vermez), başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
+Bilgisayarda (Windows paketinde de) sunucu yalnız `127.0.0.1` üzerinde dinler; Windows'ta "telefondan da aç" seçilirse ev ağına açılır ve giriş yapmadan veri vermez (Home Assistant eklentisinde yalnız Home Assistant'ın ara sunucusunu kabul eder; Docker servisinde ev ağına açılır ve giriş yapmadan veri vermez), başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
 
 ## Deneme: uydurma bir aileyle
 
@@ -138,7 +150,9 @@ Python 3.11 ya da üstü kuruluysa proje kökünde `python app/src/server/server
 veritabanında ilk açılışta yönetici adını ve şifresini yazar, ardından 4 adımlı kurulum gelir: aile adı, üyeler ve
 aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
 
-Testler: `python -m unittest discover -s app/tests`. Sonuçlar [QA test senaryoları](https://github.com/trkenankement/aile-butcesi/blob/main/docs/qa-test-senaryolari.md)
+Testler: `python -m unittest discover -s app/tests`. Her değişiklikte GitHub Actions bu testleri Linux ve Windows'ta
+çalıştırır, Windows kurulum programını kurup dener, Docker ve Home Assistant (64 bit ARM ve x86-64) imajlarını derleyip
+açar ([iş akışı](https://github.com/trkenankement/aile-butcesi/actions)). Elle yapılan test sonuçları [QA test senaryoları](https://github.com/trkenankement/aile-butcesi/blob/main/docs/qa-test-senaryolari.md)
 belgesinde, değişiklikler [CHANGELOG](https://github.com/trkenankement/aile-butcesi/blob/main/CHANGELOG.md) dosyasındadır.
 
 ## Arayüz bileşenleri
@@ -153,19 +167,21 @@ Aile Bütçesi/
 ├── CHANGELOG.md
 ├── repository.yaml, config.yaml, Dockerfile, DOCS.md, translations/, icon.png
 │                                 # Home Assistant eklentisi (depo kökünde olmak zorunda)
-├── run-local.ps1                 # Windows'ta başlatma betiği
+├── run-local.ps1                 # kaynak koddan Windows'ta başlatma betiği
+├── .github/workflows/            # her değişiklikte çalışan testler ve paketler
 ├── docs/                         # gereksinimler, mimari, iş akışları, kararlar, QA sonuçları
 ├── app/
 │   ├── src/server/               # server.py (giriş noktası), web.py (HTTP), access.py (giriş ve görünürlük),
 │   │                             # db, ledger, records, plan, investments, market ... (konu modülleri), demo.py
 │   ├── src/web/                  # index.html, js/ (sayfa sayfa), session.js, styles.css, icons.js, vendor/
 │   ├── migrations/               # 001-025 şema dosyaları
-│   └── tests/                    # birim ve API testleri
+│   └── tests/                    # birim, API ve paket testleri; smoke.py çalışan kurulumu dener
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi
 └── deployment/
     ├── home-assistant-addon/     # Home Assistant kurulum belgesi ve paketleme betiği
-    └── docker/                   # Dockerfile, compose.yaml ve kurulum belgesi
+    ├── docker/                   # Dockerfile, compose.yaml ve kurulum belgesi
+    └── windows/                  # başlatıcı, paketleme betiği ve kurulum programı tanımı
 ```
 
 ## Belgeler
@@ -179,5 +195,4 @@ Aile Bütçesi/
 
 ## Sonraki aşamalar
 
-1. Gerçek bir Home Assistant cihazında ve gerçek telefonda denemek.
-2. Ayrı bir mobil uygulama gerekip gerekmediğine karar vermek; şimdilik telefonda tarayıcıdan kullanılır.
+Eksikler ve yapılacaklar [yol haritasındadır](https://github.com/trkenankement/aile-butcesi/blob/main/docs/yol-haritasi.md).

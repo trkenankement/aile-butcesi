@@ -7,7 +7,7 @@ services:
     build:
       context: ../..
       dockerfile: deployment/docker/Dockerfile
-    image: aile-butcesi
+    image: aile-butcesi:1.15.0
     restart: unless-stopped
     ports:
       - "8765:8765"   # soldaki sayı sunucudaki porttur

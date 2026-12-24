@@ -1,5 +1,13 @@
 # Değişiklik geçmişi
 
+## 1.15.0 (24 Aralık 2026)
+
+- **Windows paketi:** bilgisayara Python kurmadan çalışır. Kurulum programı (.exe) ya da kurulumsuz klasör (.zip); telefondan erişim, bilgisayar açılınca başlama ve yönetici şifresi sıfırlama seçenekleri. Kayıtlar `%LOCALAPPDATA%\AileButcesi` klasöründedir; güncelleme ve kaldırma onlara dokunmaz.
+- Home Assistant, Docker ve Windows aynı sürüm numarasını kullanır.
+- Windows'ta iki kopyanın aynı porta birden bağlanması engellendi.
+- Her değişiklik Linux, Windows ve Home Assistant imajında (64 bit ARM ve x86-64) kendiliğinden denenir.
+- Şema sürümü 25 (değişmedi).
+
 ## 1.14.0 (24 Aralık 2026)
 
 - **Yönetici bir aile üyesidir:** ilk kurulumda adınızı ve şifrenizi yazarsınız; o üye "Yönetici" rolünü alır. İki kişi (örneğin eşler) yönetici olabilir; en az bir yönetici kalır. Yönetici paylaşım seçiminden bağımsız bütün kayıtları görür. Yönetici rolünü yalnız bir yönetici verir ve verirken o kişiye şifre belirler.

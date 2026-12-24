@@ -6,6 +6,7 @@ balances, writes (yetkili yazma), family (ayar ve oturum), web (HTTP), access (g
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
 import threading
@@ -42,6 +43,11 @@ def apply_addon_options() -> None:
         done.touch()
 
 
+class Server(ThreadingHTTPServer):
+    # Windows'ta SO_REUSEADDR ikinci bir kopyanın aynı porta bağlanmasına izin verir; orada kapalıdır.
+    allow_reuse_address = os.name != "nt"
+
+
 def run() -> None:
     initialize_database()
     if config.INGRESS_PROXY:
@@ -49,7 +55,7 @@ def run() -> None:
     daily_backup()
     stop = threading.Event()
     threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True).start()
-    server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
+    server = Server((HOST, PORT), RequestHandler)
     note = f" (yalnız {config.INGRESS_PROXY} adresinden)" if config.INGRESS_PROXY else \
         " (ev ağına açık; tarayıcıya sunucunun IP adresini yazın)" if config.network_access() else ""
     print(f"Aile Bütçesi: http://{HOST}:{PORT}{note}")

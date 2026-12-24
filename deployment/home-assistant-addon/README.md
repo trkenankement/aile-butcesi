@@ -1,32 +1,22 @@
 # Home Assistant'a kurulum
 
-Home Assistant OS (Raspberry Pi 5 dahil) üzerinde uygulama bir "app" (eski adıyla add-on) olarak çalışır. İki yoldan
-**yalnız birini** kullanın: ikisi ayrı eklenti sayılır ve kayıtları ayrıdır.
+Home Assistant OS üzerinde uygulama bir "app" (eski adıyla add-on) olarak çalışır. 64 bit ARM (`aarch64`) ve x86-64
+(`amd64`) desteklenir. İki yoldan **yalnız birini** kullanın: ikisi ayrı eklenti sayılır ve kayıtları ayrıdır.
 
-## Depo adresiyle (güncellemeler Home Assistant'tan gelir)
+## Depo adresiyle (önerilen; güncellemeler Home Assistant'tan gelir)
 
-Depo özel olduğu sürece Home Assistant'a yalnız bu depoyu okuyabilen bir anahtar gerekir. Depo herkese açıksa 1. adımı
-atlayın ve adrese anahtar yazmayın.
-
-1. GitHub'da **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
-   "Only select repositories" ile yalnız `aile-butcesi` deposunu seçin, **Repository permissions → Contents: Read-only**
-   verin, anahtarı kopyalayın.
-2. Home Assistant'ta **Ayarlar → Apps (Eklentiler) → App store** sayfasında sağ üst menüden **Repositories** deyin ve
-   şu adresi ekleyin (`ANAHTAR` yerine kopyaladığınızı yazın):
+1. **Ayarlar → Apps (Eklentiler) → App store** sayfasında sağ üst menüden **Repositories** deyin.
+2. Şu adresi ekleyin:
 
    ```
-   https://x-access-token:ANAHTAR@github.com/trkenankement/aile-butcesi
+   https://github.com/trkenankement/aile-butcesi
    ```
 
-3. Listede **Aile Bütçesi**'ni açın, **Install** deyin (Pi'de ilk derleme birkaç dakika sürebilir), sonra **Start**.
-   "Show in sidebar" açıksa yan menüde "Aile Bütçesi" çıkar.
+3. Listede **Aile Bütçesi**'ni açın, **Install** deyin (ilk kurulumda imaj cihazınızda derlenir, birkaç dakika
+   sürebilir), sonra **Start**. "Show in sidebar" açıksa yan menüde "Aile Bütçesi" çıkar.
 
-Anahtar Home Assistant'ın depo listesinde ve Supervisor günlüğünde okunabilir; bu yüzden başka yetki vermeyin. Süresi
-dolarsa güncellemeler durur, kurulu uygulama çalışmaya devam eder.
-
-Home Assistant eklentiyi depo adresinden tanır: adres değişirse (yeni anahtar ya da anahtarlıdan anahtarsıza geçiş)
-yeni adres ayrı, boş bir eklenti sayılır. Geçerken eskisinde **Dışa aktar (JSON)** deyin, yenisinde **Dosyadan geri
-yükle** ile alın, sonra eskisini kaldırın. Bunun için anahtarın süresini baştan uzun tutun.
+Home Assistant eklentiyi depo adresinden tanır. Başka bir adresten (örneğin kendi kopyanızdan) kurarsanız ayrı, boş
+bir eklenti sayılır; geçerken **Dışa aktar (JSON)** ve **Dosyadan geri yükle** ile taşıyın.
 
 ## Dosya kopyalayarak
 

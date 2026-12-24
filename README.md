@@ -1,25 +1,63 @@
 # Aile Bütçesi 1.14
 
-Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama: bilgisayarda, ev sunucusunda (Docker) ya da Home Assistant'ta çalışır. Kayıtlar uygulamanın çalıştığı cihazdaki SQLite dosyasında durur. Tüm işlemler elle girilir; internet yalnız döviz kuru ve fiyat almak için kullanılır.
+Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama. Home Assistant eklentisi ya da Docker
+servisi olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır. Arayüz Türkçedir, ana para birimi TL'dir.
+Tüm işlemler elle girilir; internet yalnız döviz kuru ve fiyat almak için kullanılır.
 
-## Çalıştırma
+## Kurulum
 
-Python 3.11 ya da üstü kuruluysa proje kökünde PowerShell ile `.\run-local.ps1` çalıştırın (ya da `python app/src/server/server.py`) ve tarayıcıda `http://127.0.0.1:8765` adresini açın. Port varsayılan olarak 8765'tir; `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş veritabanında ilk açılışta yönetici adını ve şifresini yazar, ardından 4 adımlı kurulum gelir: aile adı, üyeler ve aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
+### Home Assistant
 
-## Home Assistant'ta çalıştırma
+Home Assistant OS üzerinde, 64 bit ARM ya da x86-64 cihazda çalışır (Raspberry Pi, Home Assistant Green ve Yellow,
+mini bilgisayar, sanal makine).
 
-Uygulama Home Assistant OS (Raspberry Pi 5 dahil) üzerinde eklenti olarak da çalışır ve yan menüden açılır. Depo adresini Home Assistant'a ekleyerek ya da dosya kopyalayarak kurulur: [deployment/home-assistant-addon](deployment/home-assistant-addon/README.md).
+1. **Ayarlar → Apps (Eklentiler) → App store** sayfasında sağ üst menüden **Repositories** deyin.
+2. Şu adresi ekleyin:
 
-## Docker ile servis olarak çalıştırma
+   ```
+   https://github.com/trkenankement/aile-butcesi
+   ```
 
-Ev sunucusunda ya da NAS'ta, makine açıldığında kendiliğinden başlayan bir servis olarak çalışır ve ev ağındaki cihazlardan açılır:
+3. Listeden **Aile Bütçesi → Install → Start**. İlk kurulumda imaj cihazınızda derlenir, birkaç dakika sürebilir.
+
+Uygulama yan menüden açılır, kayıtlar cihazda kalır ve Home Assistant yedeklerine girer. İlk açan kişi yönetici olur.
+Ayrıntılar ve dosya kopyalayarak kurulum: [Home Assistant kurulum belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/home-assistant-addon/README.md).
+
+### Docker
+
+Home Assistant kullanmayan bir sunucuda ya da NAS'ta, makine açılınca kendiliğinden başlayan servis olarak:
 
 ```bash
-cd deployment/docker
+git clone https://github.com/trkenankement/aile-butcesi.git
+```
+
+```bash
+cd aile-butcesi/deployment/docker
+```
+
+```bash
 docker compose up -d --build
 ```
 
-Ayarlar, güncelleme ve yedek: [deployment/docker](deployment/docker/README.md).
+Ev ağındaki cihazlardan `http://SUNUCUNUN-IP-ADRESI:8765` adresiyle açılır. Ayarlar, güncelleme ve yedek:
+[Docker belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/docker/README.md).
+
+## Neler var
+
+- **Genel Bakış:** ayın bütçesi, kalan tutar, harcama akışı grafiği (bu ay, geçen ay, bütçe), kim nereye harcadı tablosu, kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
+- **İşlemler:** açıklama, hesap ya da kart, kişi, kategori, tür, tarih ve tutara göre arama ve filtre; gelir, gider, hesap transferi ve iade; bir ödemeyi birden çok kategoriye bölme; aylık, haftalık ya da yıllık tekrar (hiçbir zaman kendiliğinden kaydedilmez, onay bekler).
+- **Kartlar:** kart başına hesap kesim dönemine göre harcama, son ekstrenin ödenme durumu, limit ve kullanılabilir tutar, altı dönemlik grafik, kategori ve kişi kırılımı, süren taksitler.
+- **Taksitli alışveriş:** toplam tutar ve taksit sayısı girilir; her ayın taksiti o ayın harcamasıdır, kalan taksitler kart limitinden düşer.
+- **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü. Sağlık, yatırım ve hedef birikimlerinin güncel tutarı, plana göre bu ay ayrılan ve "Kalanı dağıt" ile bu hesaplara aktarma.
+- **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden okunur ve her hedefte hangisi olduğu yazar. Bütçedeki "Özel Hedefler" payı hedeflerin bu ay istediği tutarla karşılaştırılır.
+- **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
+- **Yıllık Plan:** yıl seçip gelirin kategorilere yüzdelerle dağıtılması (oranlar yıla özel, önceki yıllar değişmez); beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
+- **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
+- **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
+- **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
+- **Senaryolar:** ailenin ya da tek bir üyenin geliri düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği. Devreye alınan senaryoda bu ayın harcaması sınırla karşılaştırılır.
+
+Tutarlar Türkçe biçimde girilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" ile girilir; gider olarak iki kez sayılmaz.
 
 ## Kullanıcılar, roller ve paylaşım
 
@@ -64,7 +102,14 @@ Bu gizlilik uygulama içindir: bilgisayardaki veritabanı, yedek ve dışa aktar
 
 ## Kayıtlar
 
-Kayıtlar `local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama açılışta, açık kaldığı sürece her gün ve şema güncellemesinden önce `local-data/yedekler/` klasörüne yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Bu klasörü ara sıra başka bir diske ya da buluta kopyalayın.
+Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dosyasındadır. Bilgisayarda çalıştırınca
+`local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama açılışta, açık kaldığı sürece her gün ve şema
+güncellemesinden önce yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden
+elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Yedeği ara sıra başka bir yere de kopyalayın.
+
+## Güvenlik
+
+Bilgisayarda sunucu yalnız `127.0.0.1` üzerinde dinler (Home Assistant eklentisinde yalnız Home Assistant'ın ara sunucusunu kabul eder; Docker servisinde ev ağına açılır ve giriş yapmadan veri vermez), başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
 
 ## Deneme: uydurma bir aileyle
 
@@ -86,30 +131,15 @@ Kayıtlar `local-data/deneme/` klasöründe durur. Baştan kurmak, ya da eski bi
 
 Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyasına çift tıklayın; tarayıcı kendiliğinden açılır.
 
-## Neler var
+## Bilgisayarda çalıştırma ve test
 
-- **Genel Bakış:** ayın bütçesi, kalan tutar, harcama akışı grafiği (bu ay, geçen ay, bütçe), kim nereye harcadı tablosu, kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
-- **İşlemler:** açıklama, hesap ya da kart, kişi, kategori, tür, tarih ve tutara göre arama ve filtre; gelir, gider, hesap transferi ve iade; bir ödemeyi birden çok kategoriye bölme; aylık, haftalık ya da yıllık tekrar (hiçbir zaman kendiliğinden kaydedilmez, onay bekler).
-- **Kartlar:** kart başına hesap kesim dönemine göre harcama, son ekstrenin ödenme durumu, limit ve kullanılabilir tutar, altı dönemlik grafik, kategori ve kişi kırılımı, süren taksitler.
-- **Taksitli alışveriş:** toplam tutar ve taksit sayısı girilir; her ayın taksiti o ayın harcamasıdır, kalan taksitler kart limitinden düşer.
-- **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü. Sağlık, yatırım ve hedef birikimlerinin güncel tutarı, plana göre bu ay ayrılan ve "Kalanı dağıt" ile bu hesaplara aktarma.
-- **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden okunur ve her hedefte hangisi olduğu yazar. Bütçedeki "Özel Hedefler" payı hedeflerin bu ay istediği tutarla karşılaştırılır.
-- **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
-- **Yıllık Plan:** yıl seçip gelirin kategorilere yüzdelerle dağıtılması (oranlar yıla özel, önceki yıllar değişmez); beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
-- **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
-- **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
-- **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
-- **Senaryolar:** ailenin ya da tek bir üyenin geliri düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği. Devreye alınan senaryoda bu ayın harcaması sınırla karşılaştırılır.
+Python 3.11 ya da üstü kuruluysa proje kökünde `python app/src/server/server.py` (Windows'ta `.\run-local.ps1`)
+çalıştırın ve `http://127.0.0.1:8765` adresini açın. Port `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş
+veritabanında ilk açılışta yönetici adını ve şifresini yazar, ardından 4 adımlı kurulum gelir: aile adı, üyeler ve
+aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
 
-Tutarlar Türkçe biçimde girilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" ile girilir; gider olarak iki kez sayılmaz.
-
-## Güvenlik
-
-Bilgisayarda sunucu yalnız `127.0.0.1` üzerinde dinler (Home Assistant eklentisinde yalnız Home Assistant'ın ara sunucusunu kabul eder; Docker servisinde ev ağına açılır ve giriş yapmadan veri vermez), başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
-
-## Test
-
-Proje kökünde `python -m unittest discover -s app/tests`. Tarayıcı testlerinin sonuçları [QA test senaryoları](docs/qa-test-senaryolari.md) belgesindedir. Değişiklik geçmişi [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
+Testler: `python -m unittest discover -s app/tests`. Sonuçlar [QA test senaryoları](https://github.com/trkenankement/aile-butcesi/blob/main/docs/qa-test-senaryolari.md)
+belgesinde, değişiklikler [CHANGELOG](https://github.com/trkenankement/aile-butcesi/blob/main/CHANGELOG.md) dosyasındadır.
 
 ## Arayüz bileşenleri
 
@@ -140,14 +170,14 @@ Aile Bütçesi/
 
 ## Belgeler
 
-- [Yol haritası (onay bekliyor)](docs/yol-haritasi.md)
-- [Gereksinimler](docs/gereksinimler.md)
-- [Mimari ve veri modeli](docs/mimari-ve-veri-modeli.md)
-- [İş akışları](docs/is-akislari.md)
-- [Karar listesi](docs/karar-listesi.md)
-- [QA test senaryolari ve sonuclari](docs/qa-test-senaryolari.md)
-- [Değişiklik geçmişi](CHANGELOG.md)
+- [Yol haritası](https://github.com/trkenankement/aile-butcesi/blob/main/docs/yol-haritasi.md)
+- [Gereksinimler](https://github.com/trkenankement/aile-butcesi/blob/main/docs/gereksinimler.md)
+- [Mimari ve veri modeli](https://github.com/trkenankement/aile-butcesi/blob/main/docs/mimari-ve-veri-modeli.md)
+- [İş akışları](https://github.com/trkenankement/aile-butcesi/blob/main/docs/is-akislari.md)
+- [Karar listesi](https://github.com/trkenankement/aile-butcesi/blob/main/docs/karar-listesi.md)
+- [QA test senaryoları ve sonuçları](https://github.com/trkenankement/aile-butcesi/blob/main/docs/qa-test-senaryolari.md)
 
 ## Sonraki aşamalar
 
-1. Home Assistant eklentisini gerçek Raspberry Pi üzerinde denemek.
+1. Gerçek bir Home Assistant cihazında ve gerçek telefonda denemek.
+2. Ayrı bir mobil uygulama gerekip gerekmediğine karar vermek; şimdilik telefonda tarayıcıdan kullanılır.

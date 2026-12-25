@@ -35,6 +35,18 @@ function transferToGoal(goal) {
     amount: (goal.monthly_needed_minor || 0) / 100, title: `${goal.name} için birikim`.slice(0, 80), date: settings.today || currentDateValue() });
 }
 
+async function completeGoal(goal) {
+  const short = goal.saved_minor === null || goal.saved_minor < goal.target_minor;
+  if (!window.confirm(`“${goal.name}” tamamlandı sayılsın mı?${short ? " Birikim şu anda hedefin altında görünüyor; parayı harcadıysanız bu olağandır." : ""}\n\nHedef listeden kalkar, geçmişte tarihiyle durur. Para ve hesap değişmez.`)) return;
+  try {
+    await sendSettings("PUT", "goals", goal.id, { completed: true });
+    await refreshAfterSettingsChange();
+    showToast(`“${goal.name}” tamamlandı.`);
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
 async function deleteGoalEntry(entry, goal) {
   if (!window.confirm(`“${goal.name}” hedefindeki ${formatDate(entry.entry_date)} kaydı silinsin mi?`)) return;
   try {
@@ -72,8 +84,9 @@ function goalItem(goal) {
   const done = goal.saved_minor !== null && saved >= goal.target_minor;
   const head = makeElement("div", "goal-head");
   const name = makeElement("strong", "", goal.name);
-  if (!goal.active) name.appendChild(makeElement("span", "status-tag muted-tag", "Pasif"));
-  else if (done) name.appendChild(makeElement("span", "status-tag ok-tag", "Tamamlandı"));
+  if (goal.completed_date) name.appendChild(makeElement("span", "status-tag ok-tag", `${formatDate(goal.completed_date)} tarihinde tamamlandı`));
+  else if (!goal.active) name.appendChild(makeElement("span", "status-tag muted-tag", "Pasif"));
+  else if (done) name.appendChild(makeElement("span", "status-tag ok-tag", "Hedefe ulaşıldı"));
   else if (goal.overdue) name.appendChild(makeElement("span", "status-tag", "Süresi geçti"));
   const amount = makeElement("span", "goal-amount", goal.saved_minor === null ? "—" : formatMoneySigned(saved / 100));
   amount.appendChild(makeElement("small", "", ` / ${formatMoney(goal.target_minor / 100)}`));
@@ -94,9 +107,15 @@ function goalItem(goal) {
   actions.hidden = !controlsOwner(goal.member_id);
   if (goal.active && goal.account_id) actions.appendChild(actionButton("Para aktar", `${goal.name} hedefine para aktar`, () => transferToGoal(goal), "btn btn-sm"));
   else if (goal.active && editsOwner(goal.member_id)) actions.appendChild(actionButton("Birikim ekle", `${goal.name} hedefine birikim ekle`, () => openGoalEntry(goal), "btn btn-sm"));
+  if (goal.active && editsOwner(goal.member_id)) actions.appendChild(actionButton("Tamamlandı", `${goal.name} hedefini tamamlandı say`, () => completeGoal(goal), done ? "btn btn-sm btn-primary" : "btn btn-sm"));
   if (editsOwner(goal.member_id)) actions.appendChild(actionButton("Düzenle", `${goal.name} hedefini düzenle`, () => openSettingsDialog("goals", goal)));
   foot.appendChild(actions);
-  item.append(head, track, foot, makeElement("small", "goal-source card-muted", goalSource(goal)));
+  if (goal.completed_date) {
+    // Para harcanmış olabilir; bugünkü bakiye tamamlanan hedefte yanıltır.
+    amount.textContent = formatMoney(goal.target_minor / 100);
+    foot.firstChild.textContent = "";
+    item.append(head, foot);
+  } else item.append(head, track, foot, makeElement("small", "goal-source card-muted", goalSource(goal)));
 
   const entries = goal.account_id ? [] : settings.goal_entries.filter((e) => e.goal_id === goal.id);
   if (entries.length) {
@@ -187,7 +206,7 @@ function renderGoals() {
   const archived = goals.filter((g) => !g.active);
   if (archived.length) {
     const card = makeElement("details", "card goal-archive");
-    card.appendChild(makeElement("summary", "", `Pasif hedefler (${archived.length})`));
+    card.appendChild(makeElement("summary", "", `Tamamlanan ve pasif hedefler (${archived.length})`));
     const list = makeElement("ul", "goal-list");
     archived.forEach((goal) => list.appendChild(goalItem(goal)));
     card.appendChild(list);

@@ -7,8 +7,8 @@ const kasaMonth = (month) => (settings.kasa || []).find((entry) => entry.month =
   || { month, contributions: {}, withdrawals: {}, spent_minor: 0, card_paid_minor: 0, moved_minor: 0, categories: {}, balance_minor: null, saved: {}, from_savings_minor: 0 };
 
 // Beklenen katkı, girildiği aydan öncesini yargılamaz.
-const expectedKasa = (member, month) => (member && (!member.kasa_expected_from || month >= member.kasa_expected_from)
-  ? member.kasa_expected_minor || 0 : 0);
+const expectedKasa = (member, month) => (member && (settings.kasa_expectations || [])
+  .filter((row) => row.member_id === member.id && row.effective_month <= month).pop()?.amount_minor) || 0;
 
 function kasaStatus(member, given, month) {
   const expected = expectedKasa(member, month);

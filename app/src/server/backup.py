@@ -10,6 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import access
+import undo
 import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
@@ -275,6 +276,7 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None) -
                     vault.sync(connection)
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
             access.SESSIONS.clear()
+            undo.forget_all()  # eski kayıtların silinenleri yeni kayıtlara karışmaz
             return result
         finally:
             work.close()

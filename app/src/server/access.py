@@ -637,6 +637,7 @@ def filter_settings(viewer: Viewer, result: dict, own: set[int]) -> None:
             entry["family_paid"] = {key: value for key, value in entry["family_paid"].items() if key == str(viewer.id)}
     if not viewer.sees_kasa:
         result["kasa"], result["savings"] = own_kasa(viewer, result["kasa"]), {}
+        result["kasa_expectations"] = [row for row in result["kasa_expectations"] if row["member_id"] == viewer.id]
         for member in result["members"]:
             if member["id"] != viewer.id:
                 member["kasa_expected_minor"] = member["kasa_expected_from"] = None

@@ -397,6 +397,16 @@ function currentDateValue() {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 }
 
+async function undoDelete(token) {
+  try {
+    await sessionRequest("POST", "api/transactions/undo", { undo: token });
+    await refreshAfterSettingsChange();
+    showToast("Silinen işlem geri alındı.");
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
 async function deleteTransaction(transaction) {
   const parts = transaction.splitGroup ? transactions.filter((t) => t.splitGroup === transaction.splitGroup).length : 1;
   const question = transaction.installmentGroup ? `“${transaction.title}” alışverişinin ${transaction.installmentCount} taksiti birlikte silinsin mi?`
@@ -415,8 +425,9 @@ async function deleteTransaction(transaction) {
     transactions = transactions.filter((item) => item.id !== transaction.id && !(transaction.splitGroup && item.splitGroup === transaction.splitGroup)
       && !(transaction.installmentGroup && item.installmentGroup === transaction.installmentGroup));
     transactionsLoaded = true;
+    const { undo } = await response.json().catch(() => ({}));
     await refreshAfterSettingsChange();
-    showToast("İşlem silindi.");
+    showToast("İşlem silindi.", undo ? { label: "Geri al", run: () => undoDelete(undo) } : null);
   } catch (error) {
     console.error(error);
     showToast(`İşlem silinemedi: ${sentence(error.message)}`);

@@ -311,6 +311,7 @@ async function deleteScenario() {
 
 function renderSummary() {
   keepFocus(drawSummary);
+  renderGuide();
   writeAddress();
 }
 

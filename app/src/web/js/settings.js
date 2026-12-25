@@ -169,6 +169,18 @@ function openSettingsDialog(kind, row, defaults = {}) {
   else dialog.setAttribute("open", "");
 }
 
+// Sabit sınırlar kategorinin aylık bütçesini aşarsa öteki üyelere pay kalmaz; kaydetmeden önce söylenir.
+function limitWarning(memberId, limits) {
+  const month = (settings.today || currentDateValue()).slice(0, 7);
+  const lines = Object.entries(limits).filter(([, amount]) => amount !== null).map(([key, amount]) => {
+    const category = categories.find((c) => c.id === Number(key));
+    const budget = Math.round(monthTarget(category, month) * 100);
+    const total = amount + settings.members.filter((m) => m.active && m.id !== memberId).reduce((sum, m) => sum + (fixedLimit(m.id, month, category.id) || 0), 0);
+    return total > budget ? `${category.name}: aylık bütçe ${formatMoney(budget / 100)}, sabit sınırların toplamı ${formatMoney(total / 100)}` : "";
+  }).filter(Boolean);
+  return lines.length ? `Sabit sınırlar bütçeyi aşıyor; bu kategorilerde öteki üyelere pay kalmaz:\n\n${lines.join("\n")}\n\nYine de kaydedilsin mi?` : "";
+}
+
 // Kişisel kategorilerde üyeye özel sabit aylık sınır; boş alan eşit pay demektir.
 function renderLimitFields(member) {
   const month = (settings.today || currentDateValue()).slice(0, 7);
@@ -450,6 +462,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
         }
         body.limits[input.dataset.limit] = amount === null ? null : Math.round(amount * 100);
       }
+      const excess = limitWarning(id, body.limits);
+      if (excess && !window.confirm(excess)) return;
     }
     if (!byId("settings-role-field").hidden) body.role_id = Number(byId("settings-role").value);
     if (!byId("settings-password-field").hidden && byId("settings-password").value) body.new_password = byId("settings-password").value;

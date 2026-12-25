@@ -63,6 +63,16 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
     return values
 
 
+def save_kasa_expectation(connection: sqlite3.Connection, member_id: int, amount: int | None) -> None:
+    """Beklenen kasa katkısını bu aydan geçerli yazar; geçmiş aylar o günkü tutarla karşılaştırılmaya devam eder."""
+    month = clock.today().strftime("%Y-%m")
+    last = connection.execute("SELECT amount_minor FROM kasa_expectations WHERE member_id = ? AND effective_month <= ? ORDER BY effective_month DESC LIMIT 1",
+                              (member_id, month)).fetchone()
+    if (amount or 0) != (last[0] if last else 0):
+        connection.execute("INSERT INTO kasa_expectations (member_id, effective_month, amount_minor) VALUES (?, ?, ?)"
+                           " ON CONFLICT (member_id, effective_month) DO UPDATE SET amount_minor = excluded.amount_minor", (member_id, month, amount or 0))
+
+
 def save_member_limits(connection: sqlite3.Connection, member_id: int, limits: dict[str, int | None]) -> None:
     """Sabit sınırları bu aydan geçerli yazar; geçmiş ayların sınırı değişmez. None: yeniden eşit pay."""
     month = clock.today().strftime("%Y-%m")
@@ -111,6 +121,13 @@ def validate_goal(connection: sqlite3.Connection, payload: object, current: sqli
         if active and other is not None:
             raise ApiError(400, f"Bu hesap \"{other['name']}\" hedefine bağlı")
     target_date = payload.get("target_date", current["target_date"] if current else None)
+    # "Tamamlandı": hedef listeden kalkar ve bağlı hesabı serbest kalır; yeniden etkinleştirilince işaret silinir.
+    completed = payload.get("completed", False)
+    if not isinstance(completed, bool):
+        raise ApiError(400, "completed true ya da false olmalıdır")
+    if completed:
+        active = 0
+    finished = current["completed_date"] if current else None
     return {
         "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
         "member_id": member,
@@ -119,6 +136,7 @@ def validate_goal(connection: sqlite3.Connection, payload: object, current: sqli
         "target_date": None if target_date in (None, "") else clean_date(target_date, "Hedef tarihi"),
         "account_id": account,
         "active": active,
+        "completed_date": None if active else finished or (clock.today().isoformat() if completed else None),
     }
 
 

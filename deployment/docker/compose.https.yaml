@@ -1,0 +1,40 @@
+# Ev ağında HTTPS ile kullanım (bu klasörde, .env dosyasına AILE_AD yazdıktan sonra):
+#   docker compose -f compose.https.yaml up -d --build
+# Sonra tarayıcıda  https://AILE_AD
+# compose.yaml ile aynı kayıtları kullanır; ikisi birlikte çalıştırılmaz.
+name: aile-butcesi
+
+services:
+  aile-butcesi:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+    image: ghcr.io/trkenankement/aile-butcesi:1.15.0
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: ${AILE_SAAT_DILIMI:-Europe/Istanbul}
+      AILE_BUTCESI_ALLOWED_HOSTS: ${AILE_AD:?.env dosyasina AILE_AD yazin}
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"
+    volumes:
+      - aile-veri:/data
+
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - aile-butcesi
+    ports:
+      - "${AILE_HTTPS_PORT:-443}:443"
+    environment:
+      AILE_AD: ${AILE_AD:?.env dosyasina AILE_AD yazin}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - https-sertifika:/data
+
+volumes:
+  aile-veri:
+  https-sertifika:

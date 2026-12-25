@@ -40,11 +40,11 @@ EXPORT_FORMAT = 1
 
 
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("household", "roles", "members", "member_incomes", "accounts", "categories", "member_limits", "plan_years", "year_rates", "recurring", "transactions", "year_closings", "plan_rates",
+DATA_TABLES = ("household", "roles", "members", "member_incomes", "kasa_expectations", "accounts", "categories", "member_limits", "plan_years", "year_rates", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries",
                "admin_account")
 # Eski dışa aktarma dosyalarında bulunabilen, artık olmayan tablolar da okunur (yabancı anahtar sırasındaki yerlerinde).
-IMPORT_TABLES = DATA_TABLES[:9] + ("member_shares",) + DATA_TABLES[9:]
+IMPORT_TABLES = DATA_TABLES[:10] + ("member_shares",) + DATA_TABLES[10:]
 
 
 APP_VERSION = "1.15.0"

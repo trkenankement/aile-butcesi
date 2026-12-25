@@ -245,6 +245,7 @@ def seed_members(seeder: Seeder) -> None:
     # Beklenen katkı bu yılın başından beri geçerli; eski yıllar "eksik" görünmez.
     seeder.connection.execute("UPDATE members SET kasa_expected_from = ? WHERE kasa_expected_minor IS NOT NULL",
                               (f"{seeder.today.year}-01",))
+    seeder.connection.execute("UPDATE kasa_expectations SET effective_month = ?", (f"{seeder.today.year}-01",))
 
 
 def seed_accounts(seeder: Seeder) -> None:

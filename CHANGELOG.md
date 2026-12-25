@@ -61,7 +61,16 @@
   - Her ayın ilk yedeği 24 ay saklanır.
 - **Yıl kapanışı:** sonraki yıla hiçbir bütçe tutarı geçmez (Özel Hedefler payı dahil). Yılı kapatırken harcanmayan ve yatırıma ayrılmamış para sorulur, 31 Aralık tarihiyle kapanan yılın birikimlerine aktarılır. Taksitler ve tekrar eden ödemeler sürer. Önceki sürümde kapatılmış yılların kalanı da artık bir sonraki yılın planına eklenmez.
 - **Sınırlı üye** gelir, maaş, oran ve aile kategorilerini görmez; yalnız kendi sınırını tutar olarak görür. Yönetici üye penceresinden kişiye sabit aylık sınır yazabilir; kalan bütçe öteki üyelere bölünür.
-- Şema sürümü 34.
+- **Sayfa rehberi:** her sayfa ilk açılışta ne işe yaradığını ve ne yapılacağını anlatır; sağ üstteki "i" düğmesiyle yeniden açılır. Yönetici ilk kurulumda sırayla yapılacakları Genel Bakış'ta görür. Kullanım kılavuzu: `docs/kullanim-kilavuzu.md`.
+- **Silineni geri alma:** silinen işlem (taksitli ve bölünmüş dahil) ekrandaki "Geri al" ile döner.
+- **Hedefler:** ulaşılan hedef "Tamamlandı" ile kapatılır; parası sonradan harcansa da geçmişte tamamlanmış görünür.
+- **Aile Kasası:** beklenen aylık katkı değişince önceki aylar eski tutarla karşılaştırılmaya devam eder.
+- **Altın:** gram, çeyrek ve Altın S1 sertifikası hazır seçilir. Yahoo Finance'te Altın S1 bulunmadığı için yanlış "ALTINS1.IS" önerisi kaldırıldı; altın fiyatı elle girilir.
+- Sabit harcama sınırları kategorinin bütçesini aşarsa kaydetmeden önce söylenir.
+- **Telefon:** "Ana ekrana ekle" uygulamanın adı ve simgesiyle ekler.
+- **Docker:** ev ağında HTTPS kurulumu (`compose.https.yaml`); sürüm yayınlanınca hazır imaj `ghcr.io` adresine konur.
+- Uygulama MIT lisanslıdır.
+- Şema sürümü 35.
 
 ## 1.14.0 (24 Aralık 2026)
 

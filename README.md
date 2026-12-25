@@ -43,7 +43,7 @@ cd aile-butcesi/deployment/docker
 docker compose up -d --build
 ```
 
-Ev ağındaki cihazlardan `http://SUNUCUNUN-IP-ADRESI:8765` adresiyle açılır. Ayarlar, güncelleme ve yedek:
+Ev ağındaki cihazlardan `http://SUNUCUNUN-IP-ADRESI:8765` adresiyle açılır. HTTPS ile kurulum, hazır imaj, ayarlar, güncelleme ve yedek:
 [Docker belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/docker/README.md).
 
 ### Windows
@@ -60,14 +60,14 @@ Telefondan erişim, kayıtların yeri ve güncelleme: [Windows belgesi](https://
 ## Neler var
 
 - **Genel Bakış:** ayın bütçesi, kalan tutar, harcama akışı grafiği (bu ay, geçen ay, bütçe), kim nereye harcadı tablosu, kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
-- **İşlemler:** açıklama, hesap ya da kart, kişi, kategori, tür, tarih ve tutara göre arama ve filtre; gelir, gider, hesap transferi ve iade; bir ödemeyi birden çok kategoriye bölme; aylık, haftalık ya da yıllık tekrar (hiçbir zaman kendiliğinden kaydedilmez, onay bekler).
+- **İşlemler:** açıklama, hesap ya da kart, kişi, kategori, tür, tarih ve tutara göre arama ve filtre; gelir, gider, hesap transferi ve iade; silineni geri alma; bir ödemeyi birden çok kategoriye bölme; aylık, haftalık ya da yıllık tekrar (hiçbir zaman kendiliğinden kaydedilmez, onay bekler).
 - **Kartlar:** kart başına hesap kesim dönemine göre harcama, son ekstrenin ödenme durumu, limit ve kullanılabilir tutar, altı dönemlik grafik, kategori ve kişi kırılımı, süren taksitler.
 - **Taksitli alışveriş:** toplam tutar ve taksit sayısı girilir; her ayın taksiti o ayın harcamasıdır, kalan taksitler kart limitinden düşer.
 - **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü. Sağlık, yatırım ve hedef birikimlerinin güncel tutarı, plana göre bu ay ayrılan ve "Kalanı dağıt" ile bu hesaplara aktarma.
-- **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden (yatırım hesabında varlıkların değeriyle birlikte) okunur ve her hedefte hangisi olduğu yazar. Kişinin "Özel Hedefler" payı, harcadığı ve kişisel hedeflerinin bu ay istediği tutar birlikte gösterilir.
+- **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken; ulaşılan hedef "Tamamlandı" ile kapatılır. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden (yatırım hesabında varlıkların değeriyle birlikte) okunur ve her hedefte hangisi olduğu yazar. Kişinin "Özel Hedefler" payı, harcadığı ve kişisel hedeflerinin bu ay istediği tutar birlikte gösterilir.
 - **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, kişisel kategorilerdeki harcama sınırı ve kalanı, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
 - **Yıllık Plan:** "Yıl ekle" ile yılın oranlarını ve kategorilerini birlikte girme (oranlar yalnız o yılındır), kategori ve grup düzenleme, kişi başına düşen pay; beklenen ve gerçekleşen gelir; yıl kapanışı (harcanmayan para sorularak o yılın yatırımına aktarılır, sonraki yıla tutar geçmez, kapalı yıl kilitlenir).
-- **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
+- **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan, altın elle; ortalama maliyet ve kâr/zarar.
 - **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları.
 - **Ayarlar** (yalnız yönetici): menüde görünen sayfalar, oturum süresi, günlük kur ve fiyat alma, demo verisi, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
@@ -174,6 +174,10 @@ belgesinde, değişiklikler [CHANGELOG](https://github.com/trkenankement/aile-bu
 
 Arayüz [Tabler](https://github.com/tabler/tabler) (MIT) üzerine kuruludur; simgeler [Tabler Icons](https://github.com/tabler/tabler-icons) (MIT), yazı tipi [Source Sans 3](https://github.com/adobe-fonts/source-sans) (OFL). Dosyalar `app/src/web/` içinde durur, internet gerekmez; lisans metinleri `app/src/web/vendor/` klasöründedir.
 
+## Lisans
+
+[MIT](https://github.com/trkenankement/aile-butcesi/blob/main/LICENSE): kodu serbestçe kullanabilir, değiştirebilir ve dağıtabilirsiniz; garanti verilmez. Paketlere giren diğer yazılımlar kendi lisanslarıyla gelir: Tabler ve Tabler Icons (MIT), Source Sans 3 (OFL), Windows paketindeki Python (PSF); şifreleme kitaplıklarının bildirimleri `app/src/UCUNCU-TARAF.txt` dosyasındadır.
+
 ## Klasör yapısı
 
 ```text
@@ -189,7 +193,7 @@ Aile Bütçesi/
 │   ├── src/server/               # server.py (giriş noktası), web.py (HTTP), access.py (giriş ve görünürlük),
 │   │                             # db, ledger, records, plan, investments, market ... (konu modülleri), demo.py
 │   ├── src/web/                  # index.html, js/ (sayfa sayfa), session.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-027 şema dosyaları
+│   ├── migrations/               # 001-035 şema dosyaları
 │   └── tests/                    # birim, API ve paket testleri; smoke.py çalışan kurulumu dener
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi
@@ -201,6 +205,7 @@ Aile Bütçesi/
 
 ## Belgeler
 
+- [Kullanım kılavuzu](https://github.com/trkenankement/aile-butcesi/blob/main/docs/kullanim-kilavuzu.md)
 - [Yol haritası](https://github.com/trkenankement/aile-butcesi/blob/main/docs/yol-haritasi.md)
 - [Gereksinimler](https://github.com/trkenankement/aile-butcesi/blob/main/docs/gereksinimler.md)
 - [Mimari ve veri modeli](https://github.com/trkenankement/aile-butcesi/blob/main/docs/mimari-ve-veri-modeli.md)

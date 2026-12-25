@@ -58,9 +58,9 @@ Uygulama Home Assistant eklentisi, Docker servisi ya da Windows programı olarak
 
 1. Gelir ve işlemler gözden geçirilir.
 2. Kategori tahsisi ile gerçekleşen harcama farkı hesaplanır.
-3. Kategori devri yapılmaz; kalan yatırım tahsisine aktarılır.
-4. Aktarım bütçe kaydıdır, otomatik varlık alımı değildir.
-5. Eski yıl raporu korunur ve gelecek yıl taslağı hazırlanır.
+3. Yıl kapatılırken harcanmayan ve ayrılmamış para sorulur; onaylanan tutar 31 Aralık tarihli transferle o yılın birikimine aktarılır.
+4. Sonraki yıla bütçe tutarı geçmez; taksitler ve tekrar eden ödemeler sürer.
+5. Eski yıl raporu korunur; yeni yıl "Yıl ekle" ile açılır.
 
 ## Daha sonraki dağıtım akışı
 
@@ -77,4 +77,4 @@ Home Assistant eklentisi hazırdır (eklenti dosyaları depo kökünde, kurulum 
 | Yatırım hesabına transfer | Ayrılan tutarı yatırıma hazırlar | Nakit azalır, yatırım hesabı artar | Hayır |
 | Varlık alımı | Portföy kaydı güncellenir | Nakit/varlık dağılımı değişir | Hayır |
 | Burs ödemesi | Burs bütçesi azalır | Ödeme hesabı azalır | Evet |
-| Yıl sonu kalan aktarımı | Eski kategori kapanır, yatırım tahsisi artar | Gerçek hesap değişmez | Hayır |
+| Yıl sonu kalan aktarımı | Kapanan yılın yatırımına ayrılmış sayılır | Kaynak hesap azalır, birikim hesabı artar | Hayır |

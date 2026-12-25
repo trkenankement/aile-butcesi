@@ -71,7 +71,7 @@ local-data/         yerel kayıtlar; depoya girmez
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 34)
+## Uygulanan veri modeli (şema sürümü 35)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -83,6 +83,7 @@ local-data/         yerel kayıtlar; depoya girmez
 | `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id`, `recurring_id`, `split_group`, `refund_of` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir. Bölünmüş giderin parçaları aynı `split_group` (ilk parçanın kimliği) değerini taşır. İade eksi tutarlı giderdir; `refund_of` iadesi yapılan harcamayı gösterir |
 | `recurring` | başlık, tür, tutar, üye, hesap, hedef hesap, kategori, sıklık (weekly, monthly, yearly), sabit gün, sonraki tarih, bitiş tarihi, etkin | Hiçbir zaman kendiliğinden kaydedilmez. Sonraki tarihi 7 gün içinde ya da geçmişte olan etkin kurallar Genel Bakış'ta "Kaydet" ve "Atla" ile çıkar. Aylık ve yıllıkta sabit gün ay sonuna sıkıştırılır (31 → 30 Kasım → 31 Aralık). Bitiş tarihi geçilince kural pasifleşir |
 | `year_closings` | yıl, kapanış zamanı, gerçekleşen gelir, harcama ve bağış tahsisi, harcanan, kalan, `moved_minor`, hedef kategori | Kalan = Σ(yılın geliri × oran − harcama), aşımlar dahil. Sonraki yıla hiçbir tutar geçmez. Kapanmadan önce `remaining`, sağlık ve yatırım payından henüz ayrılmamış tutarı (yatırıma harcama bütçesinden kalan eklenir, aşım düşülür) verir; `POST /api/years/{yıl}/close` gövdesinde `source_account_id` ve `items` gelirse bunlar 31 Aralık tarihli transfer olarak yazılır ve toplamı `moved_minor` olur. `transfer_minor` eski sürümlerden kalmıştır, kullanılmaz. Kapalı yıla işlem eklenemez, düzenlenemez, silinemez; yıl yeniden açılabilir |
+| `kasa_expectations` | üye, geçerli olduğu ay, aylık beklenen kasa katkısı (0: serbest) | Tutar değişince önceki aylar o günkü tutarla karşılaştırılır |
 | `member_limits` | üye, kategori, geçerli olduğu ay, tutar | Kişisel kategoride üyeye özel sabit aylık sınır (`PUT /api/members/{id}` gövdesinde `limits`). Bütçenin kalanı öteki üyelere eşit bölünür; boş tutar yeniden eşit pay demektir |
 | `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
 | `assets` | ad, sembol, tür (hisse, fon, etf, altin, doviz, kripto, tahvil, diger), para birimi (TRY, USD, EUR, GBP), sahibi, bağlı hesap, etkin | İşlemi ya da fiyatı olan varlığın para birimi, işlemi olan varlığın hesabı değiştirilemez. Kredi kartına bağlanamaz |
@@ -99,7 +100,9 @@ Taksitli alışveriş: toplam tutar taksit sayısına bölünür, kuruş artığ
 
 Aile kasası: `is_kasa` işaretli hesaplardır (yeni ortak hesap kendiliğinden işaretlenir; kredi kartı ve yatırım hesabı işaretlenemez). Katkı, kasa dışı hesaptan kasaya transfer (kaynak hesabın sahibine, sahibi yoksa işlemdeki üyeye yazılır) ve kasaya girilen gelirdir. Kasadan üyenin kendi hesabına dönen para geri alımdır; karta ödeme ve sahipsiz hesaplara aktarma ayrı satırlardır; kasa hesapları arasındaki transfer sayılmaz. Üyede aylık beklenen katkı (`kasa_expected_minor`) isteğe bağlıdır.
 
-Birikim hedefi (`goals`): sahibi (boşsa aile), hedef tutar, isteğe bağlı tarih. Bir hesaba bağlıysa biriken, hesabın bakiyesidir (bakiyesi izlenmeli, kredi kartı olamaz, bir hesap tek etkin hedefe bağlanır). Bağlı değilse `goal_entries` toplamıdır; bu kayıtlar hesaplarda para hareketi oluşturmaz, eksiye düşemez ve ileri tarihli olamaz. Aylık gereken = kalan / hedef tarihine kalan ay (en az 1).
+Birikim hedefi (`goals`): sahibi (boşsa aile), hedef tutar, isteğe bağlı tarih. Bir hesaba bağlıysa biriken, hesabın bakiyesidir (bakiyesi izlenmeli, kredi kartı olamaz, bir hesap tek etkin hedefe bağlanır). Bağlı değilse `goal_entries` toplamıdır; bu kayıtlar hesaplarda para hareketi oluşturmaz, eksiye düşemez ve ileri tarihli olamaz. Aylık gereken = kalan / hedef tarihine kalan ay (en az 1). `completed: true` hedefi pasifleştirir ve `completed_date` yazar.
+
+Silineni geri alma: `DELETE /api/transactions/{id}` yanıtındaki `undo` anahtarı 10 dakika içinde `POST /api/transactions/undo` ile gönderilirse satırlar aynı kimliklerle döner. Silinen satırlar yalnız sunucunun belleğinde tutulur; dosyaya, yedeğe ve günlüğe yazılmaz.
 
 Benim Sayfam (arayüzde hesaplanır): kişisel harcama, kişinin kendi hesap ve kartlarından yapılanlar ile sahipsiz, kasa olmayan hesaplardan onun adına girilenlerdir; kasadan ödenenler katılmaz. Gelirden kalan = gelir − kişisel harcama − kasaya katkı + kasadan geri alınan + başka üyenin hesabından gelen (verilen düşülür). Varlıklar: kişinin kasa olmayan hesapları (kart borcu eksi olarak) ve sahibi olduğu yatırımlar.
 

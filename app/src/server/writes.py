@@ -6,6 +6,7 @@ import sqlite3
 from datetime import date
 
 import access
+import undo
 import clock
 from access import ApiError
 from balances import savings_summary
@@ -14,7 +15,7 @@ from investments import check_positions, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
 from plan import check_rate_totals, close_year, set_year_rate
-from records import (save_member_limits, save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
+from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
 
 RESOURCES = {
@@ -89,12 +90,14 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         rows = installment_rows(connection, current)
         for row in rows:
             ensure_year_open(connection, row["transaction_date"])
+        token = undo.remember(connection, viewer, [row["id"] for row in rows])
         connection.execute("DELETE FROM transactions WHERE installment_group = ?", (current["installment_group"],))
-        return 200, {"deleted_id": item_id, "deleted_ids": [row["id"] for row in rows]}
+        return 200, {"deleted_id": item_id, "deleted_ids": [row["id"] for row in rows], "undo": token}
     if method == "DELETE" and resource == "transactions" and current["split_group"] is not None:
         ids = [row[0] for row in connection.execute("SELECT id FROM transactions WHERE split_group = ?", (current["split_group"],))]
+        token = undo.remember(connection, viewer, ids)
         connection.execute("DELETE FROM transactions WHERE split_group = ?", (current["split_group"],))
-        return 200, {"deleted_id": item_id, "deleted_ids": ids}
+        return 200, {"deleted_id": item_id, "deleted_ids": ids, "undo": token}
     if method == "DELETE" and resource == "trades":
         ensure_year_open(connection, current["trade_date"])
         check_positions([dict(row) for row in connection.execute(
@@ -124,7 +127,10 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
                 sync_member_income(connection, item_id, 0, "", False, was_active=True, active=False)
                 access.SESSIONS.drop_member(item_id)
         else:
+            token = undo.remember(connection, viewer, [item_id]) if resource == "transactions" else None
             connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
+            if token:
+                return 200, {"deleted_id": item_id, "undo": token}
         if resource == "categories":
             keep_regular_income(connection, current)
         return 200, {"id": item_id, "deactivated": True} if used else {"deleted_id": item_id}
@@ -174,6 +180,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if resource == "members":
             sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True)
             save_member_limits(connection, cursor.lastrowid, limits or {})
+            save_kasa_expectation(connection, cursor.lastrowid, values["kasa_expected_minor"])
             set_admin_secret(connection, cursor.lastrowid, secret)
         if rules is not None:
             save_scenario_rules(connection, cursor.lastrowid, rules)
@@ -193,6 +200,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if was_active and not values["active"]:
             access.SESSIONS.drop_member(item_id)
         save_member_limits(connection, item_id, limits or {})
+        save_kasa_expectation(connection, item_id, values["kasa_expected_minor"])
         set_admin_secret(connection, item_id, secret)
     if rules is not None:
         save_scenario_rules(connection, item_id, rules)

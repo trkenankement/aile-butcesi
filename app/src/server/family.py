@@ -71,6 +71,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         result[key] = rows
     result["member_incomes"] = [dict(row) for row in connection.execute(
         "SELECT member_id, effective_month, monthly_income_minor FROM member_incomes ORDER BY member_id, effective_month")]
+    result["kasa_expectations"] = [dict(row) for row in connection.execute("SELECT * FROM kasa_expectations ORDER BY member_id, effective_month")]
     # Bugün geçerli gelir her istekte geçmişten hesaplanır (zam ayı geldiğinde kendiliğinden güncellenir).
     this_month = today[:7]
     for member in result["members"]:

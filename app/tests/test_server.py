@@ -346,6 +346,13 @@ class TransactionApiTests(unittest.TestCase):
         connection.close()
         return result
 
+    def test_home_screen_icon_files_are_served(self) -> None:
+        status, body, headers = self.raw("GET", "/manifest.webmanifest")
+        self.assertEqual((status, headers["Content-Type"].split(";")[0]), (200, "application/manifest+json"))
+        for icon in json.loads(body)["icons"]:
+            status, image, headers = self.raw("GET", "/" + icon["src"].lstrip("./"))
+            self.assertEqual((status, headers["Content-Type"], image[:4]), (200, "image/png", b"\x89PNG"))
+
     def test_export_and_json_restore_round_trip(self) -> None:
         seed_demo_data.seed_demo_data()
         self.json_request("POST", "/api/transactions", self.valid_transaction(repeat="monthly"))
@@ -769,7 +776,7 @@ class TransactionApiTests(unittest.TestCase):
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
-                      "goals", "goal_entries", "plan_years", "year_rates", "admin_account", "roles", "member_limits"):
+                      "goals", "goal_entries", "plan_years", "year_rates", "admin_account", "roles", "member_limits", "kasa_expectations"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
@@ -1492,7 +1499,7 @@ class TransactionApiTests(unittest.TestCase):
         missing = make(name="Yok coin", asset_type="kripto", currency="USD", price_source="coingecko", price_code="yok-coin")[1]
         nope = make(name="Yok hisse", asset_type="hisse", price_source="yahoo", price_code="NOPE")[1]
         offline = make(name="Ulaşılamayan", asset_type="hisse", price_source="yahoo", price_code="GARAN.IS")[1]
-        manual = make(name="Elle hisse", asset_type="hisse", price_source="elle", price_code="BOŞVER")[1]
+        make(name="Elle hisse", asset_type="hisse", price_source="elle", price_code="BOŞVER")[1]
         self.assertIsNone(codes()["Elle hisse"])
         trade = lambda asset, price: self.json_request("POST", "/api/trades", {
             "asset_id": asset, "trade_type": "buy", "trade_date": "2026-01-05", "quantity_micro": 1_000_000_000, "price_minor": price,

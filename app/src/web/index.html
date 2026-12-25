@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#1e293b">
   <title>Aile Bütçesi</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23206bc4'/%3E%3Cpath d='M8 15l8-7 8 7v9h-6v-6h-4v6H8z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="icons/simge-ios-180.png">
+  <meta name="apple-mobile-web-app-title" content="Aile Bütçesi">
   <link rel="stylesheet" href="vendor/tabler.min.css">
   <link rel="stylesheet" href="styles.css">
   <script src="icons.js" defer></script>
@@ -30,6 +33,7 @@
   <script src="js/settings.js" defer></script>
   <script src="js/preferences.js" defer></script>
   <script src="js/encryption.js" defer></script>
+  <script src="js/rehber.js" defer></script>
   <script src="js/navigation.js" defer></script>
   <script src="js/data.js" defer></script>
   <script src="js/dates.js" defer></script>
@@ -122,6 +126,7 @@
             <input class="form-control" id="month-select" type="month" aria-label="Gösterilen ay">
             <button type="button" class="btn btn-icon" id="month-next" aria-label="Sonraki ay"><span data-icon="chevron-right"></span></button>
           </div>
+          <button type="button" class="btn btn-icon" id="guide-open" aria-label="Bu sayfa ne işe yarar" title="Bu sayfa ne işe yarar" aria-expanded="false"><span data-icon="info-circle"></span></button>
           <button type="button" class="btn btn-primary" id="open-transaction" aria-label="İşlem ekle"><span data-icon="plus" class="icon-start"></span><span class="add-label">İşlem ekle</span></button>
         </div>
       </header>
@@ -751,6 +756,7 @@
         <div data-mode="asset">
           <div class="form-row"><label>Varlık adı<input id="asset-name" maxlength="40" required placeholder="Örn. BIST 30 fonu"></label><label>Sembol<input id="asset-symbol" maxlength="20" placeholder="Örn. XU030"></label></div>
           <div class="form-row"><label>Tür<select id="asset-type"><option value="hisse">Hisse</option><option value="fon">Fon</option><option value="etf">ETF</option><option value="altin">Altın</option><option value="doviz">Döviz</option><option value="kripto">Kripto</option><option value="tahvil">Tahvil / bono</option><option value="nakit">Nakit (hesapta duran TL)</option><option value="diger">Diğer</option></select></label><label>Para birimi<select id="asset-currency"><option>TRY</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div>
+          <label id="asset-gold-field" hidden>Altın çeşidi<select id="asset-gold"><option value="">Seçin</option><option value="gram">Gram altın</option><option value="ceyrek">Çeyrek altın</option><option value="s1">Altın S1 sertifikası (Borsa İstanbul)</option></select></label>
           <div class="form-row"><label>Sahibi<select id="asset-owner"></select></label><label>Bağlı hesap<select id="asset-account" aria-describedby="asset-account-note"></select></label></div>
           <p class="dialog-note" id="asset-account-note"></p>
           <div id="asset-first">

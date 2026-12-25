@@ -54,7 +54,8 @@ class VersionTests(unittest.TestCase):
         self.assertIn(f'version: "{version}"', text("config.yaml"))
         self.assertEqual(re.search(r"^## (\S+)", text("CHANGELOG.md"), re.MULTILINE).group(1), version)
         self.assertEqual(text("README.md").splitlines()[0], f"# Aile Bütçesi {version.rsplit('.', 1)[0]}")
-        self.assertIn(f"image: aile-butcesi:{version}", text("deployment/docker/compose.yaml"))
+        self.assertIn(f"image: ghcr.io/trkenankement/aile-butcesi:{version}", text("deployment/docker/compose.yaml"))
+        self.assertIn(f"image: ghcr.io/trkenankement/aile-butcesi:{version}", text("deployment/docker/compose.https.yaml"))
         self.assertIn(f'org.opencontainers.image.version="{version}"', text("deployment/docker/Dockerfile"))
         self.assertEqual(paketle.app_version(), version)
 
@@ -86,7 +87,7 @@ class WindowsPackageTests(unittest.TestCase):
                 archive.writestr("sqlcipher3/__init__.py", b"")
             target = paketle.build(nupkg, Path(folder), [wheel])
             found = {path.relative_to(target).as_posix() for path in target.rglob("*") if path.is_file()}
-            for needed in ("python/python.exe", "python/Lib/os.py", "python/Lib/site-packages/sqlcipher3/__init__.py", "app/src/UCUNCU-TARAF.txt", "baslat.py", "BENIOKU.txt", "simge.ico",
+            for needed in ("python/python.exe", "python/Lib/os.py", "python/Lib/site-packages/sqlcipher3/__init__.py", "app/src/UCUNCU-TARAF.txt", "baslat.py", "BENIOKU.txt", "LISANS.txt", "simge.ico",
                            "app/src/server/server.py", "app/src/web/index.html", "app/migrations/001_transactions.sql",
                            *paketle.LAUNCHERS):
                 self.assertIn(needed, found)

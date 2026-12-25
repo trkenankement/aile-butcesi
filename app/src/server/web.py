@@ -21,6 +21,7 @@ import config
 import demo_mode
 import encryption
 import recovery
+import undo
 import vault
 from access import ApiError
 from backup import export_data, restore_from, without_logins
@@ -759,6 +760,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             ".js": "application/javascript; charset=utf-8",
             ".woff2": "font/woff2",
             ".txt": "text/plain; charset=utf-8",
+            ".png": "image/png",
+            ".webmanifest": "application/manifest+json; charset=utf-8",
         }
         tag, body, packed = static_file(requested)
         if tag in (self.headers.get("If-None-Match") or ""):
@@ -900,7 +903,25 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/kasa/distribute":
             self.distribute_action()
             return
+        if path == "/api/transactions/undo":
+            self.undo_action()
+            return
         self.write("POST")
+
+    def undo_action(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                body = undo.restore(connection, self.current_viewer(connection), payload.get("undo") if isinstance(payload, dict) else None)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
 
     def distribute_action(self) -> None:
         if not self.host_allowed() or not self.same_origin():

@@ -51,6 +51,8 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne yapılır:** kayıtların aileyle paylaşılıp paylaşılmayacağı seçilir, PIN ya da şifre değiştirilir.
 - **Neye bağlı:** kişisel kategorilerin payı Yıllık Plan'dan gelir. Aile harcamaları kişisel sınırdan düşmez.
 - **Görünüm:** açık, koyu ya da cihazın ayarına uyan renkler seçilir. Seçim yalnız o cihazda geçerlidir.
+- **Dil:** uygulama Türkçe ve İngilizce kullanılır. Dil giriş ekranından, kurulumun ilk adımından ya da Ayarlar'dan seçilir;
+  her cihaz kendi dilini hatırlar. Sizin yazdığınız adlar ve açıklamalar çevrilmez.
 
 ### İşlemler
 - **Ne gösterir:** bütün para hareketleri; arama ve filtre.
@@ -140,6 +142,8 @@ Bunlar beklenen tutarlardır. Maaş hesaba gelip gelir olarak girilince o ayın 
 
 ### Ayarlar (yalnız yönetici)
 - **Ne yapılır:** kullanılmayan sayfalar gizlenir, oturum süresi seçilir, yedek alınır, şifreleme açılır, demo verisi yüklenir ya da silinir.
+- **Para birimi:** Türk lirası, ABD doları, euro ya da sterlin. Tutarlar çevrilmez, yalnız birimi değişir; Merkez Bankası kurları
+  seçilen birime göre hesaplanır. Yatırım işlemi girilmişse değiştirilemez, bu yüzden kurulumda doğru seçin.
 
 ## Kim neyi görür
 

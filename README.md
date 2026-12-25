@@ -189,8 +189,8 @@ Aile Bütçesi/
 ├── app/
 │   ├── src/server/               # server.py (giriş noktası), web.py (HTTP), access.py (giriş ve görünürlük),
 │   │                             # db, ledger, records, plan, investments, market ... (konu modülleri), demo.py
-│   ├── src/web/                  # index.html, js/ (sayfa sayfa), session.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-035 şema dosyaları
+│   ├── src/web/                  # index.html, js/ (sayfa sayfa), session.js, i18n.js ve en.js (İngilizce), styles.css, icons.js, vendor/
+│   ├── migrations/               # 001-038 şema dosyaları
 │   └── tests/                    # birim, API ve paket testleri; smoke.py çalışan kurulumu dener
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi

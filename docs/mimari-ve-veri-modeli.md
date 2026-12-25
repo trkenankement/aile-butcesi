@@ -75,6 +75,10 @@ local-data/         yerel kayıtlar; depoya girmez
 
 ## Uygulanan veri modeli (şema sürümü 38)
 
+37 numaralı göç yatırım satışının aktarmasıdır, 38 numaralı göç para birimidir. Yayınlanmamış yerel 1.18.0'da para birimi 37
+numarayı almıştı; böyle bir veritabanı ya da dışa aktarma dosyası tanınır, eksik kalan 37 numaralı adım uygulanır ve 38 sayılır
+(`db.adopt_unpublished_currency`, `test_upgrade.py`).
+
 | Tablo | Alanlar | Not |
 |---|---|---|
 | `household` | tek satır: aile adı, kurulumu yapan kişinin adı, ilk kurulum bitti mi, `auto_fx` (kur ve fiyat kendiliğinden alınsın), oturum süresi, menüden kaldırılan sayfalar, `currency` (ailenin para birimi: TRY, USD, EUR, GBP; kurlar buna göre tutulur, Merkez Bankası kurları çapraz kurla çevrilir) | Kaydı olan veritabanında göç kurulumu tamamlanmış sayar. Boş veritabanında ilk açılışta 4 adımlı kurulum (aile, üyeler, hesaplar, oranlar) açılır; "Sonra" o oturum için kapatır. `PUT /api/household` |

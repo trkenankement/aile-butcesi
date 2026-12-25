@@ -13,6 +13,9 @@ Ailenin gelir, harcama, birikim ve yatırım kayıtları. Kayıtlar yalnız bu H
    "Üye" rolüyle başlar (her şeyi görür, aile ayarlarını değiştiremez); yalnız kendi kayıtlarını görmesi gereken kişiye
    "Sınırlı üye" rolünü verin.
 
+Dil (Türkçe / English) ve para birimi kurulumun ilk adımından seçilir; sonra **Ayarlar**'dan değiştirilir. Para birimi
+yatırım işlemi girildikten sonra değiştirilemez.
+
 ## Bilgisayardaki kayıtları taşımak
 
 Bilgisayardaki uygulamada yönetici olarak **Ayarlar** sayfasından **Dışa aktar (JSON)** deyin. Burada yönetici

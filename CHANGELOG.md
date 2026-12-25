@@ -8,7 +8,11 @@
 - Çok dar ekranlarda Senaryolar sayfası taşmaz.
 - **Güvenlik:** biçimi bozuk bir adresle (başında “/” olmadan) yapılan istek giriş istemeden kayıtları değiştirip silebiliyordu. Artık böyle istekler geri çevrilir.
 - **Güvenlik (Windows):** girişsiz bir istek, uygulamayı ağdaki başka bir bilgisayarın paylaşımına bağlanmaya zorlayabiliyordu (Windows oturum bilgisi sızabilirdi). Dosya adları artık diske sorulmadan denetlenir.
+- **Gizlilik:** kayıtlarını paylaşmayan üyenin kart ya da hesap adı, yıllık raporun "en yüksek harcamalar" listesinde başkalarına görünüyordu.
+- **Düzeltme:** silinen bir iade geri alınırken harcamasının tarihi ileri alınmış ya da türü değiştirilmişse iade artık o harcamaya bağlanmadan, bağımsız döner; harcamasından önce tarihli iade oluşmaz.
+- Kimlik yerine liste ya da nesne gönderen bozuk istek sunucu hatası yerine "İstek beklenen biçimde değil" yanıtı alır.
 - Sunucu yanıtlarında Python sürümü artık yazılmaz.
+- İngilizce ekranda Türkçe kalan yerler tamamlandı: harcama grafiğinin etiketi, yatırım düğmeleri, hesap açıklaması, uygulamanın kendi doldurduğu hesap adı ve açıklamalar. Bir kayıt adı artık bir cümlenin çevirisini bozmaz.
 
 ## 1.19.0 (25 Aralık 2026)
 

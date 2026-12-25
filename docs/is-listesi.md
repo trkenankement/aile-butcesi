@@ -27,6 +27,23 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 |---|---|
 | 27 | Home Assistant'ta, gerçek Windows bilgisayarda ve telefonda deneme |
 
+## 8 yıllık (2019–2026) simülasyon bulguları ve sonraki işler
+
+Beş kişilik (2 Yönetici, 1 gizlilik kapalı Üye, 1 Sınırlı üye, 1 Tam yetkili) 8 yıllık simülasyonda (96 ay, ~1.225 işlem, 7 yıl kapanışı) güvenlik/gizlilik sızıntısı çıkmadı; veritabanı 452 KB kaldı. Çıkan geliştirme noktaları:
+
+| Öncelik | Rol | İhtiyaç / Bulgu |
+|---|---|---|
+| Yüksek | Yönetici | Uzun geçmişte `GET /api/settings` (~100 ms / 8 yıl) her yıl için `personal_limits` ve bakiyeleri yeniden hesaplıyor; önbellekleme ya da yıllık özetle hızlandırılabilir |
+| Yüksek | Yönetici | `plan.py` (`monthly_bases`) ve `core.js` (`budgetBase`) aynı bütçe tabanı kuralını ayrı ayrı hesaplıyor; tek kaynağa (sunucu yanıtına) alınmalı |
+| Orta | Yönetici / Üye | Şifrelemeye geçişte (`encryption.py`) anahtar dosyası veritabanı değişiminden önce yazılıyor; ara kesintide kilit ekranına düşme riskini azaltmak için geçiş iyileştirilebilir |
+| Orta | Üye / Aile | Bankadan indirilen CSV/Excel ekstreden içe aktarma + mükerrer uyarısı |
+| Orta | Yönetici | Giriş kodu için tek tıkla kopyalama / QR kodu |
+| Düşük | Sınırlı üye / Mobil | Karanlık tema ve telefon ekranlarında erişilebilirlik (kontrast, klavye) taraması |
+| Düşük | Aile | Ödeme takvimi (fatura, abonelik, kart kesim/ödeme ve taksitler tek aylık görünümde) |
+| Düşük | Yatırımcı | Net varlık grafiği, portföy dağılım grafiği ve altın için otomatik fiyat kaynağı |
+
+Bu turda düzeltilenler: yedek geri yüklemede eksik yönetici rolü izinleri açıkça `1` yazıldı (`backup.py`), `undo.py` içinde `recurring_id` boşken yapılan gereksiz sorgu kaldırıldı, kullanılmayan `app/src/domain/` klasörü silindi.
+
 ## Bilerek bekletilenler
 
 | Kod | Konu | Neden |

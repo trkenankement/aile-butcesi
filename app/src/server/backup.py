@@ -183,7 +183,8 @@ def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = No
         # Varsayılan rolü olmayan ya da üyesi tanımsız role bağlı (elle düzenlenmiş) dosya da açılabilmeli.
         work.execute("INSERT OR IGNORE INTO roles (id, name) VALUES (?, 'Üye')", (access.DEFAULT_ROLE_ID,))
         if work.execute("SELECT COUNT(*) FROM roles WHERE is_admin = 1").fetchone()[0] == 0:
-            work.execute("INSERT OR IGNORE INTO roles (name, manage_settings, is_admin) VALUES ('Yönetici', 1, 1)")
+            work.execute("INSERT OR IGNORE INTO roles (name, see_budget, see_kasa, see_investments, manage_settings, is_admin)"
+                         " VALUES ('Yönetici', 1, 1, 1, 1, 1)")
         work.execute("UPDATE members SET role_id = ? WHERE role_id NOT IN (SELECT id FROM roles)", (access.DEFAULT_ROLE_ID,))
         # Senaryo kuralı yalnız harcama kategorilerine ait olabilir; elle düzenlenmiş dosyadaki gelir kuralları atılır.
         work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")

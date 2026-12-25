@@ -58,7 +58,7 @@ def restore(connection: sqlite3.Connection, viewer: access.Viewer | None, token:
             ensure_year_open(connection, row["transaction_date"])
             if row["refund_of"] is not None and row["refund_of"] not in restored and not fits(connection, row):
                 row = {**row, "refund_of": None}  # harcaması bu arada silinmiş ya da küçülmüş: bağımsız iade olarak döner
-            if connection.execute("SELECT 1 FROM recurring WHERE id = ?", (row["recurring_id"],)).fetchone() is None:
+            if row["recurring_id"] is not None and connection.execute("SELECT 1 FROM recurring WHERE id = ?", (row["recurring_id"],)).fetchone() is None:
                 row = {**row, "recurring_id": None}
             connection.execute(f"INSERT INTO transactions ({', '.join(row)}) VALUES ({', '.join(':' + key for key in row)})",
                                {**row, "version": row["version"] + 1})

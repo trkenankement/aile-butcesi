@@ -33,6 +33,8 @@ if (LANG === "en") {
   patterns.sort((a, b) => b.size - a.size);
   const cache = new Map();
   const MONTHS = new Set(["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]);
+  // Cümlelere ayırır: [cümle, boşluk, cümle, ...]. Geriye bakış (?<=) kullanılmaz; eski iPhone tarayıcısı betiği hiç okuyamaz.
+  const sentences = (text, ending) => text.replace(ending, "$1\u0001$2\u0001").split("\u0001");
   const find = (text, depth) => {
     if (exact.has(text)) return exact.get(text);
     // "Ocak 2026", "31 Ocak 2026"
@@ -53,8 +55,7 @@ if (LANG === "en") {
       if (head) return `${head} ${translate(text.slice(end.index + 2), depth + 1)}`;
     }
     // Birleştirilmiş yazılar: cümleler, sonra virgül, noktalı virgül, iki nokta ve okla ayrılan parçalar.
-    for (const separator of [/((?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ0-9“"]))/, /(; |, | → |: )/]) {
-      const pieces = text.split(separator);
+    for (const pieces of [sentences(text, /([.!?])(\s+)(?=[A-ZÇĞİÖŞÜ0-9“"])/g), text.split(/(; |, | → |: )/)]) {
       if (pieces.length < 2) continue;
       const parts = pieces.map((piece, index) => (index % 2 ? piece : translate(piece, depth + 1)));
       if (parts.some((part, index) => part !== pieces[index])) return parts.join("");
@@ -73,11 +74,12 @@ if (LANG === "en") {
       // Ad yalnız tam sözcükken korunur ("Maaş" adlı kayıt "Maaşın" sözcüğünü bölmez); sözlükte aynen bulunan cümleye dokunulmaz.
       const protect = (piece) => {
         [...userNames].filter((name) => piece.includes(name)).sort((a, b) => b.length - a.length).forEach((name) => {
-          piece = piece.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, "gu"), () => `\u0002${held.push(name) - 1}\u0002`);
+          // Geriye bakış (?<!) kullanılmaz: eski iPhone tarayıcılarında hata verip çeviriyi durdurur.
+          piece = piece.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, "gu"), (whole, before) => `${before}\u0002${held.push(name) - 1}\u0002`);
         });
         return piece;
       };
-      if (depth === 0 && !exact.has(core)) core = core.split(/((?<=[.!?]) )/).map((piece) => (exact.has(piece) ? piece : protect(piece))).join("");
+      if (depth === 0 && !exact.has(core)) core = sentences(core, /([.!?])( )/g).map((piece) => (exact.has(piece) ? piece : protect(piece))).join("");
       const original = core;
       result = (find(core, depth) ?? core).replace(/%(\d+(?:[.,]\d+)?)/g, "$1%");
       result = result === original ? body : result.replace(/\u0002(\d+)\u0002/g, (whole, index) => held[index] ?? whole);

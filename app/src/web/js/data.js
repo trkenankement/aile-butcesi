@@ -166,6 +166,26 @@ function countsText(counts) {
   return `${RESTORE_COUNTS.map(([key, label]) => `${counts[key] || 0} ${label}`).join(", ")}${closed}`;
 }
 
+// Başka anahtarla şifrelenmiş yedeğin şifresi; yazılan ekranda açık görünmez. Vazgeçilirse boş döner.
+function askBackupSecret(message) {
+  const dialog = byId("secret-dialog");
+  byId("secret-form").reset();
+  byId("secret-value").type = "password";
+  byId("secret-note").textContent = sentence(message);
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => {
+      const value = dialog.returnValue === "ok" ? byId("secret-value").value : "";
+      byId("secret-form").reset();
+      resolve(value);
+    }, { once: true });
+  });
+}
+byId("secret-form").addEventListener("submit", (event) => { event.preventDefault(); byId("secret-dialog").close("ok"); });
+["secret-close", "secret-cancel"].forEach((id) => byId(id).addEventListener("click", () => byId("secret-dialog").close("")));
+byId("secret-show").addEventListener("change", (event) => { byId("secret-value").type = event.target.checked ? "text" : "password"; });
+
 async function restoreData(url, body, contentType, label, key = "") {
   const headers = { ...(contentType && { "Content-Type": contentType }), ...(key && { "X-Backup-Key": encodeURIComponent(key) }) };
   const options = { method: "POST", headers, body: body || undefined };
@@ -173,7 +193,7 @@ async function restoreData(url, body, contentType, label, key = "") {
     const preview = await fetch(`${url}?dry_run=1`, options);
     const previewResult = await preview.json().catch(() => ({}));
     if (preview.status === 428) { // başka bir anahtarla şifrelenmiş yedek
-      const given = window.prompt(`${previewResult.error}:`);
+      const given = await askBackupSecret(previewResult.error);
       if (given) await restoreData(url, body, contentType, label, given);
       return;
     }

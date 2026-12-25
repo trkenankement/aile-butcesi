@@ -783,7 +783,7 @@ class TransactionApiTests(unittest.TestCase):
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
             row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("login_code_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
-            row.pop("has_password")
+            row.pop("has_password"), row.pop("inactive_from")
         for rows in data["tables"].values():
             for row in rows:
                 row.pop("version", None)

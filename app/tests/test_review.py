@@ -76,6 +76,25 @@ class SimulationTests(ReviewCase):
         self.assertEqual(status, 400)
         self.assertIn("önce o satışı", result["error"])
 
+    def test_leaving_member_does_not_change_past_limits(self) -> None:
+        self.add("transactions", {**self.valid_transaction(transaction_date="2026-01-05", amount_minor=9000000, transaction_type="income"),
+                                  "category": "Düzenli gelir"})
+        self.add("transactions", self.valid_transaction(transaction_date="2025-05-05"))
+        before = self.settings()["limits"]
+        self.assertTrue(before["2026-01"])
+        self.assertIn("2025-05", before)  # plana eklenmemiş ama kaydı olan yıl
+        member = self.named("members", "Mert")
+        self.change(f"members/{member['id']}", {"active": False})
+        after = self.settings()["limits"]
+        self.assertEqual(after["2026-01"], before["2026-01"])
+
+    def test_pin_reset_ends_the_waiting_time(self) -> None:
+        access.SESSIONS._failures[("1.2.3.4", 2)] = (5, 1e12)
+        access.SESSIONS._failures[("1.2.3.4", 1)] = (5, 1e12)
+        access.SESSIONS.forgive(2)
+        self.assertEqual(list(access.SESSIONS._failures), [("1.2.3.4", 1)])
+        access.SESSIONS._failures.clear()
+
     def test_installments_without_refund_are_not_called_refunded(self) -> None:
         card = self.add("accounts", {"name": "Deneme kartı", "kind": "kredi_karti"})["id"]
         self.add("transactions", {**self.valid_transaction(transaction_date="2026-03-01", amount_minor=1000000), "account_id": card, "installments": 3})

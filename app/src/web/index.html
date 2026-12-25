@@ -826,6 +826,18 @@
     </form>
   </dialog>
 
+  <dialog class="app-dialog" id="secret-dialog" aria-labelledby="secret-title">
+    <form id="secret-form" method="dialog">
+      <div class="dialog-heading"><h2 id="secret-title">Yedek şifreli</h2><button type="button" class="btn-close" id="secret-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <p class="dialog-note" id="secret-note"></p>
+        <label>Şifre ya da kurtarma anahtarı<input id="secret-value" type="password" autocomplete="off" required></label>
+        <label class="checkbox-label"><input id="secret-show" type="checkbox"> Yazdığımı göster</label>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="secret-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Devam et</button></div>
+    </form>
+  </dialog>
+
   <dialog class="app-dialog setup-dialog" id="setup-dialog" aria-labelledby="setup-title">
     <form id="setup-form" novalidate>
       <div class="dialog-heading"><h2 id="setup-title">Hoş geldiniz</h2><span class="card-meta" id="setup-step-label">1 / 4</span><button type="button" class="btn-close" id="setup-close" aria-label="Kapat"></button></div>

@@ -477,6 +477,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "Üye bulunamadı"})
             return
         access.SESSIONS.drop_member(member_id, keep=self.session_token())
+        access.SESSIONS.forgive(member_id)
         self.send_json(200, {"id": member_id})
 
     def login_code(self, member_id: int) -> None:

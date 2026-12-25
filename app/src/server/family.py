@@ -167,7 +167,7 @@ def check_join_request(connection: sqlite3.Connection, payload: object) -> str:
     name = clean_name(payload.get("name"), "Ad")
     taken = [row[0] for row in connection.execute("SELECT name FROM members UNION ALL SELECT name FROM join_requests")]
     if turkish_fold(name) in {turkish_fold(other) for other in taken}:
-        raise ApiError(409, "Bu adda bir üye ya da bekleyen istek var; giriş ekranında adınıza tıklayın")
+        raise ApiError(409, "Bu ad kullanılıyor. Giriş ekranında adınız varsa ona tıklayın; yoksa yöneticiden sizi yeniden etkinleştirmesini ya da isteğinizi onaylamasını isteyin")
     if connection.execute("SELECT COUNT(*) FROM join_requests").fetchone()[0] >= MAX_JOIN_REQUESTS:
         raise ApiError(429, "Bekleyen istek sayısı dolu; yöneticinin onaylamasını bekleyin")
     return name

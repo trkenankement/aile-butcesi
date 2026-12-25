@@ -43,8 +43,10 @@
   - "Kaydet ve yeni" ile fişler art arda girilir; uzak tarih ve hesabı eksiye düşürecek harcama kaydetmeden önce söylenir.
   - Yatırım hesabına bağlı hedef, hesaptaki parayla birlikte o hesaptan alınmış varlıkların değerini de sayar.
   - "Ay ay yatırım" tablosu hesaptan doğrudan ödenen kira ve borcu da gösterir. Satışta eldeki adet ve "Tümünü sat" görünür.
+  - Aileden ayrılan ya da sonradan katılan üye, geçmiş ayların kişisel sınırını değiştirmez.
+  - Yönetici PIN'i sıfırlayınca yanlış denemeden kalan bekleme süresi de biter. Şifreli yedeğin şifresi yazılırken ekranda görünmez.
   - Gelirsiz ayda bütçe yüzdesi yerine açıklama yazar; arama sonuçsuz kalırsa bütün aylarda arama önerilir.
-- Şema sürümü 31.
+- Şema sürümü 32.
 
 ## 1.14.0 (24 Aralık 2026)
 

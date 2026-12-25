@@ -145,6 +145,11 @@ class SessionStore:
             for token in [t for t, entry in self._tokens.items() if entry[0] == member_id and t != keep]:
                 del self._tokens[token]
 
+    def forgive(self, member_id: int) -> None:
+        """Yönetici PIN'i sıfırlayınca ya da yeni kod verince üyenin bekleme süresi de biter."""
+        with self._lock:
+            self._failures = {key: value for key, value in self._failures.items() if key[1] != member_id}
+
     def clear(self) -> None:
         with self._lock:
             self._tokens.clear()

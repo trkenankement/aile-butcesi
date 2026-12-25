@@ -124,6 +124,21 @@ Sahibine sorular:
 Şifreleme önerisi: `sqlcipher3` 0.7.0 (SQLCipher). Hazır paketi Home Assistant (Alpine, 3.13, x86_64 ve aarch64), Docker slim
 (x86_64 ve aarch64) ve Windows x64 (3.14) için var. Yalnız indirme denetlendi; şifreli açma, göç ve yedek denenmedi.
 
+## İki yıllık kullanım denemelerinden kalan fikirler
+
+Dört kullanıcı tipi (titiz yönetici, dağınık telefon kullanıcısı, yatırımcı çift, gizlilik isteyen altı kişilik aile) iki yıl boyunca
+toplam 3.796 kayıt girdi; hesaplar kuruşu kuruşuna tuttu. Bulunan hatalar düzeltildi (CHANGELOG). Kalanlar:
+
+| Fikir | Neden bekliyor |
+|---|---|
+| Kripto adedinde 8 hane | Kayıt yapısı 6 haneye göre; göç gerekir |
+| Taksitli iade | Yeni özellik; şimdilik iade tek kayıtla girilir |
+| Bedelsiz ve bölünmeyi oranla girme | Yeni özellik; şimdilik adet yazılır |
+| Kişiye özel harçlık tutarı, üyeyi paylaşımdan hariç tutma | Bütün kategoriler eşit bölünsün kararını değiştirir; sahibinin kararı |
+| Kurulumda maaş, kira ve ikinci yönetici adımı | 16. maddeyle (rehber) birlikte |
+| Silineni geri alma | Yeni özellik; silmeden önce sorulur |
+| "Bu üye ne görür" önizlemesi, giriş kodu için bağlantı ya da QR | Yeni özellik |
+
 ## Diğer araca yapıştırılacak talimat
 
 ```text

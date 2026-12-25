@@ -8,7 +8,7 @@ from datetime import date
 import access
 import clock
 from access import ApiError
-from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, require_object, shift_date
+from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
 from investments import check_positions, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
@@ -115,6 +115,9 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
             if resource == "categories" and current["active"]:
                 connection.execute("UPDATE categories SET inactive_from = ? WHERE id = ?", (clock.today().year, item_id))
+            if resource == "members" and current["active"]:
+                connection.execute("UPDATE members SET inactive_from = ? WHERE id = ?",
+                                   (next_month(clock.today().strftime("%Y-%m")), item_id))
         else:
             connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
         if resource == "categories":

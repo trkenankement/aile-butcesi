@@ -46,7 +46,7 @@ function renderMembers() {
     identity.appendChild(makeElement("strong", "", member.name));
     const notes = [member.active ? roleOf(member.role_id)?.name || "Aile üyesi" : "Pasif üye"];
     if (member.active && settings.has_admin && !member.has_pin) {
-      notes.push(isAdminMember(member) ? "henüz şifresi yok" : "henüz giriş yapmadı");
+      notes.push(isAdminMember(member) ? "henüz şifresi yok" : "henüz PIN belirlemedi");
     }
     identity.appendChild(makeElement("small", "", notes.join(", ")));
     heading.appendChild(identity);

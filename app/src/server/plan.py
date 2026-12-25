@@ -101,12 +101,17 @@ def monthly_bases(connection: sqlite3.Connection, years: list[int], today: str) 
 
 def personal_limits(connection: sqlite3.Connection, today: str) -> dict[str, dict[str, int]]:
     """Kişisel kategorilerde bir kişinin aylık harcama sınırı: {ay: {kategori kimliği: kuruş}}.
-    Kategorinin o ayki bütçesi etkin üyelere eşit bölünür."""
-    people = connection.execute("SELECT COUNT(*) FROM members WHERE active = 1").fetchone()[0]
+    Kategorinin o ayki bütçesi, o ay ailede olan üyelere eşit bölünür; sonradan ayrılan ya da katılan üye geçmiş ayları
+    değiştirmez. Uygulamaya ilk üyenin eklenmesinden önceki aylarda o ilk gündeki aile esas alınır."""
+    people = connection.execute("SELECT substr(created_at, 1, 7) AS joined, active, inactive_from FROM members").fetchall()
     personal = connection.execute("SELECT id, active, inactive_from FROM categories WHERE behavior <> 'income' AND is_family = 0").fetchall()
     if not people or not personal:
         return {}
-    years = sorted({*plan_years(connection), int(today[:4])})
+    first = min(row["joined"] for row in people)
+    # Plana eklenmemiş ama kaydı olan geçmiş yılların sınırı da görünür.
+    recorded = {int(row[0]) for row in connection.execute(
+        "SELECT DISTINCT substr(transaction_date, 1, 4) FROM transactions WHERE transaction_date <= ?", (today,))}
+    years = sorted({*plan_years(connection), *recorded, int(today[:4])})
     bases = monthly_bases(connection, years, today)
     limits: dict[str, dict[str, int]] = {}
     for year in years:
@@ -114,10 +119,12 @@ def personal_limits(connection: sqlite3.Connection, today: str) -> dict[str, dic
         rates = effective_rates(connection, year)
         for month in (f"{year}-{number:02d}" for number in range(1, 13)):
             shares = {}
-            for category in personal:
+            count = sum(1 for row in people if row["joined"] <= max(month, first)
+                        and (row["active"] or (row["inactive_from"] is not None and month < row["inactive_from"])))
+            for category in personal if count else ():
                 rate = frozen.get(category["id"], 0) if frozen else (rates[category["id"]] if in_use(category, year) else 0)
                 if rate:
-                    shares[str(category["id"])] = round(bases[month] * rate / 10000 / people)
+                    shares[str(category["id"])] = round(bases[month] * rate / 10000 / count)
             limits[month] = shares
     return limits
 

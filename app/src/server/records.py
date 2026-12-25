@@ -23,6 +23,11 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
                                           "Aylık gelir", 0, MAX_AMOUNT_MINOR),
         "active": clean_active(payload, current["active"] if current else 1),
     }
+    # Ayrılan üye bu ay daha sayılır; geliri de sonraki aydan kalkar.
+    if values["active"]:
+        values["inactive_from"] = None
+    elif current is None or current["active"]:
+        values["inactive_from"] = next_month(clock.today().strftime("%Y-%m"))
     # Aile kasasına aylık beklenen katkı isteğe bağlıdır; boş ya da 0 "serbest" demektir.
     expected = payload.get("kasa_expected_minor", current["kasa_expected_minor"] if current else None)
     if expected is not None:

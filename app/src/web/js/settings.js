@@ -92,7 +92,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
       .forEach((m) => owner.add(new Option(m.name, String(m.id))));
     byId("settings-kind").value = row ? row.kind : defaults.kind || "banka";
     byId("settings-is-kasa").checked = row ? Boolean(row.is_kasa) : byId("settings-kind").value === "ortak";
-    owner.value = row && row.owner_member_id ? String(row.owner_member_id) : canManage() ? "" : String(viewerId());
+    owner.value = row && row.owner_member_id ? String(row.owner_member_id) : canManage() && !(viewerId() && !row && defaults.kind === "kredi_karti") ? "" : String(viewerId());
     const saving = byId("settings-saving");
     saving.replaceChildren(new Option("Yok", ""), ...savingCategories().map((c) => new Option(c.name, String(c.id))));
     saving.value = String((row ? row.saving_category_id : defaults.saving) || "");
@@ -476,6 +476,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
     if (!byId("settings-family-field").hidden) body.is_family = byId("settings-is-family").value === "family";
     if (body.behavior === "income") body.is_regular = byId("settings-is-regular").checked;
   }
+  if (kind === "members" && id && !body.active && settings.members.find((m) => m.id === id)?.active
+    && !window.confirm(`${body.name} pasifleştirilsin mi?\n\nUygulamaya giremez, yeni kayıtlarda seçilemez; geliri ve kişi başına bölünen paydaki yeri gelecek aydan itibaren kalkar. Geçmiş kayıtları korunur, istediğiniz an yeniden etkinleştirebilirsiniz.`)) return;
   const warning = kind === "accounts" && id && !body.active ? balanceWarning(id) : "";
   if (warning && !window.confirm(`${warning} Devam edilsin mi?`)) return;
   try {
@@ -549,6 +551,10 @@ byId("goal-entry-form").addEventListener("submit", async (event) => {
 });
 byId("kasa-add-account").addEventListener("click", () => openSettingsDialog("accounts", null, { kind: "ortak" }));
 byId("settings-kind").addEventListener("change", () => {
+  // Yeni kart çoğunlukla ekleyenindir; "Ortak" isteyen değiştirir.
+  const owner = byId("settings-owner");
+  if (settingsEditing && !settingsEditing.id && byId("settings-kind").value === "kredi_karti" && !owner.value && viewerId()
+    && [...owner.options].some((option) => option.value === String(viewerId()))) owner.value = String(viewerId());
   togglePaymentDay();
   if (settingsEditing && !settingsEditing.id) byId("settings-is-kasa").checked = byId("settings-kind").value === "ortak";
 });

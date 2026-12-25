@@ -8,6 +8,8 @@ CHECKS = (
     ("TCMB kurları", lambda: market.parse_tcmb(market.read_tcmb_xml())),
     ("TEFAS fon (AFT)", lambda: market.price_from_tefas("AFT", "TRY")),
     ("Yahoo hisse (THYAO.IS)", lambda: market.price_from_yahoo("THYAO.IS", "TRY")),
+    ("Altın S1 (ALTINS1.IS)", lambda: market.price_from_yahoo("ALTINS1.IS", "TRY")),
+    ("Altın S1 ham", lambda: market.http_read(market.YAHOO_URL.format(code="ALTINS1.IS"))[:600]),
     ("Yahoo ETF (VOO)", lambda: market.price_from_yahoo("VOO", "USD")),
     ("CoinGecko (bitcoin)", lambda: market.price_from_coingecko("bitcoin", "TRY")),
 )

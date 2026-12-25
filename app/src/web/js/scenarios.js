@@ -80,7 +80,9 @@ function runwayText(gap) {
   if (liquid <= 0) return `Her ay ${deficit} açık var ve izlenen hesaplarda kullanılabilir birikim yok.`;
   const months = Math.floor(liquid / -gap);
   const span = months >= 120 ? "10 yıldan uzun" : months < 1 ? "bir aydan kısa" : `yaklaşık ${months} ay`;
-  return `Her ay ${deficit} açık var. İzlenen hesaplardaki ${formatMoney(liquid)} (kart borcu düşülmüş, yatırımlar hariç) ${span} yeter.`;
+  // Başkalarının paylaşmadığı hesaplar görünmez; sayı kişiye göre değişir.
+  const partial = settings.accounts.some((account) => account.name_hidden) ? " Paylaşılmayan hesaplar bu hesaba girmez; birikim daha uzun yetebilir." : "";
+  return `Her ay ${deficit} açık var. İzlenen hesaplardaki ${formatMoney(liquid)} (kart borcu düşülmüş, yatırımlar hariç) ${span} yeter.${partial}`;
 }
 
 const cutLabel = (cut) => (cut === 0 ? "keep" : cut === 10000 ? "stop" : "cut");
@@ -200,6 +202,7 @@ function renderScenarioOverview() {
   byId("overview-scenario").hidden = !scenario;
   if (!scenario) return;
   const outcome = scenarioOutcome(scenario, scenario.rules);
+  byId("overview-scenario-off").hidden = !canManage();
   byId("overview-scenario-name").textContent = `${scenario.name}: ${scenarioDropText(scenario)}`;
   const limit = outcome.rows.filter((row) => isSpending(row.category)).reduce((sum, row) => sum + row.kept, 0);
   byId("overview-scenario-result").textContent = `Bu ay ${formatMoney(spentThisMonth())} harcandı, sınır ${formatMoney(limit)}`;
@@ -351,7 +354,7 @@ function drawSummary() {
   writeMonth(byId("month-select"), selectedMonth);
   byId("portfolio-total").textContent = formatMoney(totalInvestments());
   byId("cost-total").textContent = formatMoney(totalCost());
-  byId("overview-notices").replaceChildren(...[backupNotice(), missingYearNotice(monthYear()), investmentNotice(false)].filter(Boolean));
+  byId("overview-notices").replaceChildren(...[backupNotice(), missingYearNotice(monthYear()), openYearNotice(), investmentNotice(false)].filter(Boolean));
   renderWhoSpent();
   renderBudget();
   renderTransactions("recent-transactions", 5);

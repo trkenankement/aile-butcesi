@@ -46,7 +46,20 @@
   - Aileden ayrılan ya da sonradan katılan üye, geçmiş ayların kişisel sınırını değiştirmez.
   - Yönetici PIN'i sıfırlayınca yanlış denemeden kalan bekleme süresi de biter. Şifreli yedeğin şifresi yazılırken ekranda görünmez.
   - Gelirsiz ayda bütçe yüzdesi yerine açıklama yazar; arama sonuçsuz kalırsa bütün aylarda arama önerilir.
-- Şema sürümü 32.
+- **Beş kişilik iki yıllık simülasyondan (55 bulgu) çıkan düzeltmeler:**
+  - Eski bir kaydı düzeltmek bakılan ayı değiştirmez; kasa penceresi başka aya yazacaksa söyler.
+  - "Pasifleştir" düğmesiyle ayrılan üyenin geliri de gelecek aydan itibaren bütçeden çıkar; açık oturumları kapanır.
+  - Tekrar eden kaydın hesabı değiştirilebilir. Kapatılan hesaba bağlı kayıt, hesabı değiştirilene kadar yazılmaz.
+  - İki kişi aynı anda "Kalanı dağıt" yaparsa ya da ödenmiş tekrar eden kaydı eski ekrandan düzenlerse ikinci kayıt oluşmaz.
+  - Yıllar sırayla kapatılır; kapatılmayan geçen yıl Genel Bakış'ta hatırlatılır. Kapalı yıla gelir girilemez.
+  - Kullanımdan kaldırılan kartın borcu ödenebilir ve toplamlarda durur. Borcuyla eklenen kartın ilk ödemesi zamanında hatırlatılır; önceki ekstreden kalan borç "gecikmiş" görünür.
+  - Yatırım: dolar ve euro işlemi düzenlenirken fiyat silinmez; hesaptaki paradan büyük alım uyarılır; borsadan çıkan hisse 0 fiyatla kapatılır; elde kalan pasif varlığın fiyatı güncellenir.
+  - Gizlilik: aile hedefine kişisel hesap bağlanamaz; kişisele çevrilen kategorinin tekrar eden kayıtları da gizlenir; bir kategoriyi aileye açmayı yalnız yönetici yapar.
+  - Unutulan sekme, kullanılan sekmenin oturumunu kapatmaz. Gün olarak seçilen oturum süresi tarayıcı kapanınca da sürer. Giriş kodu 7 gün geçerlidir.
+  - Açık kalan sayfa yeni aya kendiliğinden geçer. Kayıtlar okunamazsa boş rakam yerine uyarı ve yedekler gösterilir.
+  - Raporda "en büyük harcamalar" listesinde kira tek satırdır. Üyeden üyeye verilen harçlık Benim Sayfam'daki "Gelirden kalan"a katılır.
+  - Her ayın ilk yedeği 24 ay saklanır.
+- Şema sürümü 33.
 
 ## 1.14.0 (24 Aralık 2026)
 

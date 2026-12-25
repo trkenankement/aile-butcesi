@@ -85,8 +85,29 @@ byId("settings-auto-fx").addEventListener("change", (event) => saveSetting({ aut
 ["demo-delete", "demo-banner-delete"].forEach((id) => byId(id).addEventListener("click", () => switchDemo(false)));
 
 // Sayfa açık bırakılırsa ekrandaki kayıtlar da oturum süresi dolunca kapanır.
+// Son kullanım bütün sekmelerde ortaktır: unutulan bir sekme, kullanılan sekmenin oturumunu kapatmaz.
 let lastUse = Date.now();
-["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, () => { lastUse = Date.now(); }, { passive: true }));
+["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, () => {
+  if (Date.now() - lastUse > 5000) shareTab("son-kullanim", String(Date.now()));
+  lastUse = Date.now();
+}, { passive: true }));
+window.addEventListener("storage", (event) => {
+  if (event.key === "aile-butcesi-son-kullanim") lastUse = Math.max(lastUse, Number(event.newValue) || 0);
+  // Başka sekmede başka biri girdiyse bu sekmede öncekinin kayıtları kalmaz.
+  if (event.key === "aile-butcesi-giren" && event.newValue !== String(session.member_id)) reloadPage();
+});
+
+// Açık bırakılan sayfaya dönülünce kayıtlar yenilenir; ay değiştiyse ve "bu ay" açıktıysa yeni aya geçilir.
+let lastRefresh = Date.now();
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !transactionsLoaded || document.querySelector("dialog[open]")) return;
+  const before = (settings.today || currentDateValue()).slice(0, 7);
+  if (before === currentDateValue().slice(0, 7) && Date.now() - lastRefresh < 5 * 60000) return;
+  lastRefresh = Date.now();
+  await refreshAfterSettingsChange();
+  const now = (settings.today || currentDateValue()).slice(0, 7);
+  if (selectedMonth === before && now !== before) selectMonth(now);
+});
 window.setInterval(() => {
   const signedIn = session.member_id !== null && session.member_id !== undefined;
   if (signedIn && settings.household && Date.now() - lastUse > settings.household.session_minutes * 60000) leaveSession();

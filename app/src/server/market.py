@@ -158,7 +158,8 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
             if row is not None and not row["auto_fx"]:
                 return {"skipped": "kapalı", **tcmb_status()}
             interval = TCMB_RETRY_INTERVAL if TCMB_STATE["last_error"] else TCMB_AUTO_INTERVAL
-            if time.time() - float(TCMB_STATE["last_attempt"]) < interval:
+            # Saati geri alınan cihazda son deneme gelecekte görünür; yok sayılır.
+            if 0 <= time.time() - float(TCMB_STATE["last_attempt"]) < interval:
                 return {"skipped": "yakın zamanda denendi", **tcmb_status()}
         TCMB_STATE["last_attempt"] = time.time()
         TCMB_STATE["running"] = True
@@ -389,7 +390,11 @@ def fetch_prices(automatic: bool, asset_id: int | None = None) -> dict[str, obje
         with database() as connection:
             household = connection.execute("SELECT auto_fx FROM household WHERE id = 1").fetchone()
             assets = [dict(row) for row in connection.execute(
-                "SELECT id, name, currency, price_source, price_code FROM assets WHERE active = 1 AND price_source <> 'elle'"
+                "SELECT id, name, currency, price_source, price_code FROM assets WHERE price_source <> 'elle'"
+                # Elde kalan varlık pasif de olsa değeri güncellenir; tamamı satılmış varlık sorulmaz.
+                " AND CASE WHEN EXISTS (SELECT 1 FROM investment_trades WHERE asset_id = assets.id)"
+                " THEN (SELECT SUM(CASE WHEN trade_type IN ('buy', 'bonus') THEN quantity_micro WHEN trade_type IN ('sell', 'merge')"
+                " THEN -quantity_micro ELSE 0 END) FROM investment_trades WHERE asset_id = assets.id) > 0 ELSE active = 1 END"
                 " AND (:id IS NULL OR id = :id) ORDER BY name", {"id": asset_id})]
         if not assets:
             if asset_id is None:
@@ -400,7 +405,7 @@ def fetch_prices(automatic: bool, asset_id: int | None = None) -> dict[str, obje
                 return {"skipped": "kapalı", **prices_status()}
             # Bir varlığın kodu yanlışsa diğerleri yüzünden sık deneme yapılmaz; yalnızca hiçbiri alınamadıysa 15 dakikada bir.
             interval = TCMB_RETRY_INTERVAL if PRICE_STATE["all_failed"] else TCMB_AUTO_INTERVAL
-            if asset_id is None and time.time() - float(PRICE_STATE["last_attempt"]) < interval:
+            if asset_id is None and 0 <= time.time() - float(PRICE_STATE["last_attempt"]) < interval:
                 return {"skipped": "yakın zamanda denendi", **prices_status()}
         if asset_id is None:
             PRICE_STATE["last_attempt"] = time.time()

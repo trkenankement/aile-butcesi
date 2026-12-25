@@ -455,7 +455,7 @@ class TransactionApiTests(unittest.TestCase):
                 db.create_backup("gunluk")
         files = db.backup_files()
         self.assertEqual(sum(1 for p in files if p.name.endswith("-elle.sqlite3")), 1)
-        self.assertEqual(sum(1 for p in files if p.name.endswith("-gunluk.sqlite3")), 2)
+        self.assertEqual(sum(1 for p in files if p.name.endswith("-gunluk.sqlite3")), 3, "son iki yedek ve ayın ilk yedeği")
         self.assertEqual(sum(1 for p in files if "goc-oncesi" in p.name), 1, "sınır tür başınadır")
 
     def test_year_close_transfers_leftover_freezes_rates_and_locks_year(self) -> None:
@@ -783,7 +783,7 @@ class TransactionApiTests(unittest.TestCase):
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
             row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("login_code_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
-            row.pop("has_password"), row.pop("inactive_from")
+            row.pop("has_password"), row.pop("inactive_from"), row.pop("login_code_date")
         for rows in data["tables"].values():
             for row in rows:
                 row.pop("version", None)

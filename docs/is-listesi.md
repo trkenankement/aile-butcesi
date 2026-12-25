@@ -139,6 +139,23 @@ toplam 3.796 kayıt girdi; hesaplar kuruşu kuruşuna tuttu. Bulunan hatalar dü
 | Silineni geri alma | Yeni özellik; silmeden önce sorulur |
 | "Bu üye ne görür" önizlemesi, giriş kodu için bağlantı ya da QR | Yeni özellik |
 
+## Beş kişilik simülasyondan (S-01 … S-55) kalanlar
+
+55 bulgunun düzeltilenleri CHANGELOG'dadır. Aşağıdakiler bilerek bekletildi:
+
+| Kod | Konu | Neden bekliyor |
+|---|---|---|
+| S-08 | Sınırlı üye, harçlık sınırından ailenin gelirini hesaplayabiliyor | Eşit bölme kararının sonucu; sahibinin kararı |
+| S-26 | Biriken Özel Hedefler payı 1 Ocak'ta sıfırlanıyor | Kişiye mi, yatırıma mı geçsin: sahibinin kararı |
+| S-27 | Yatırıma ayrılmayan plan payı sonraki yıla geçmiyor | Sahibinin kararı |
+| S-23, S-52 | Gizli toplamdan tutar kestirilebiliyor | Toplam bütçe için gerekli; ekranda yazıyor |
+| S-19 | Kripto adedinde 8 hane | Kayıt yapısı değişir |
+| S-36 | Beklenen kasa katkısının geçmişi | Kayıt yapısı değişir |
+| S-38 | Ulaşılıp harcanan hedefi "tamamlandı" yapma | Yeni özellik; şimdilik hedef pasifleştirilir |
+| S-45 | İki yıllık listeyi sonuna kadar açmak yavaş | Günlük kullanımı etkilemiyor |
+| S-48 | Aynı adlı varlık iletisi, gizli varlığın adını belli ediyor | Ad bütün ailede tek; kayıt yapısı değişir |
+| S-32 | Aralık'ta başlayan taksit kapalı yılla birlikte kilitleniyor | Kapalı yıl kuralının sonucu; yıl yeniden açılır ya da iade girilir |
+
 ## Diğer araca yapıştırılacak talimat
 
 ```text

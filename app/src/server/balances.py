@@ -80,10 +80,19 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dic
     # Bakiye izleniyorsa ekstre, kesim günündeki borçtur (ödenmeyen eski borç dahil).
     if tracked and (card["opening_date"] or "") <= last.isoformat():
         statement = max(0, -account_balance(connection, card, last.isoformat()))
+    elif tracked and (due_after(last, card["payment_day"]) or date.min).isoformat() >= card["opening_date"]:
+        # Kart, son ekstresi kesilmiş ama ödenmemişken eklendi: açılış borcu o ekstrenindir.
+        statement = max(0, -card["opening_balance_minor"])
     else:
         statement = max(0, spent(previous, last))
     paid = total("((transaction_type = 'transfer' AND target_account_id = ?) OR (transaction_type = 'income' AND account_id = ?))"
                  " AND transaction_date > ? AND transaction_date <= ?", card["id"], card["id"], last.isoformat(), today.isoformat())
+    # Önceki ekstrenin son ödeme günü geçtiği halde ödenmeyen kısmı, yeni ekstrenin içinde gecikmiş borçtur.
+    overdue, earlier_due = 0, due_after(previous, card["payment_day"])
+    if tracked and earlier_due and earlier_due < today and (card["opening_date"] or "") <= previous.isoformat():
+        settled = total("((transaction_type = 'transfer' AND target_account_id = ?) OR (transaction_type = 'income' AND account_id = ?))"
+                        " AND transaction_date > ? AND transaction_date <= ?", card["id"], card["id"], previous.isoformat(), today.isoformat())
+        overdue = max(0, -account_balance(connection, card, previous.isoformat()) - settled)
     paid = min(paid, statement)
     if tracked:
         # Güncel borç ve ileri tarihli harcamalar limitten düşer.
@@ -99,6 +108,7 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dic
         "statement_minor": statement,
         "paid_minor": paid,
         "remaining_minor": statement - paid,
+        "overdue_minor": min(overdue, statement - paid),
         "period_start": (last + timedelta(days=1)).isoformat(),
         "period_end": upcoming.isoformat(),
         "period_due_date": next_due.isoformat() if next_due else None,

@@ -195,6 +195,7 @@
                 <p class="scenario-answer" id="overview-scenario-result"></p>
                 <p class="card-muted" id="overview-scenario-detail"></p>
                 <p class="card-muted">Sınır, senaryodaki kesinti kararlarından sonra bu ay harcanabilecek tutardır. Bütçe oranlarınız ve kayıtlarınız değişmez; gelir normale dönünce senaryoyu devreden çıkarın.</p>
+                <button type="button" class="btn btn-sm" id="overview-scenario-off">Devreden çıkar</button>
               </div>
             </section>
           </div>
@@ -335,7 +336,7 @@
                   <input class="form-check-input" type="checkbox" role="switch" id="sharing">
                   <span class="form-check-label">Kayıtlarımı ailemle paylaşıyorum</span>
                 </label>
-                <p class="card-muted">Açıkken harcama satırlarınızı, hesap ve kartlarınızı, birikim ve hedeflerinizi, rolü aile bilgilerini görmeye izin veren üyeler görür. Kapalıyken yalnız ay içinde hangi kategoride toplam ne kadar harcadığınız görünür; o ay o kategoride tek harcamanız varsa bu toplam onun tutarıdır.</p>
+                <p class="card-muted">Açıkken harcama satırlarınızı, hesap ve kartlarınızı, birikim ve hedeflerinizi, rolü aile bilgilerini görmeye izin veren üyeler görür. Kapalıyken yalnız ay içinde hangi kategoride toplam ne kadar harcadığınız görünür; o ay o kategoride tek harcamanız varsa bu toplam onun tutarıdır. Toplam her kayıtta güncellendiği için sık bakan biri tek tek tutarları da kestirebilir.</p>
                 <p class="card-muted">Kişisel yatırımlarınız bu seçimden bağımsızdır: onları yalnız siz ve yönetici görür.</p>
                 <p class="card-muted">Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; kimin göreceğini yönetici rollerle belirler.</p>
                 <p class="card-muted" id="share-admin-note" hidden></p>
@@ -605,6 +606,7 @@
       <div class="dialog-heading"><h2 id="distribute-title">Kalanı dağıt</h2><button type="button" class="btn-close" id="distribute-close" aria-label="Kapat"></button></div>
       <div class="dialog-body">
         <div class="form-row"><label>Paranın çıkacağı hesap<select id="distribute-source" required></select></label><label>Tarih<input id="distribute-date" type="date" min="2000-01-01" required></label></div>
+        <p class="card-muted" id="distribute-month" role="status"></p>
         <div id="distribute-rows"></div>
         <p class="distribute-summary" id="distribute-summary" role="status"></p>
         <p class="dialog-note">Her tutar, seçtiğiniz hesaba bir transfer olarak kaydedilir. Bankadaki transferi ayrıca yapmanız gerekir.</p>
@@ -679,6 +681,10 @@
         </div>
         <div data-kind="recurring">
           <p class="dialog-note" id="settings-recurring-what"></p>
+          <div class="form-row">
+            <label>Hesap<select id="settings-recurring-account" name="recurring_account" required></select></label>
+            <label id="settings-recurring-target-field">Hedef hesap<select id="settings-recurring-target" name="recurring_target" required></select></label>
+          </div>
           <div class="form-row">
             <label>Tutar (TL)<input id="settings-amount" name="amount" type="text" inputmode="decimal" autocomplete="off"></label>
             <label>Sıklık<select id="settings-frequency" name="frequency"><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>

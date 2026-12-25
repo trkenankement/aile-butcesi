@@ -44,6 +44,10 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
     # Gelirin hangi aydan itibaren geçerli olduğu; yeni üyede varsayılan tüm geçmiş, düzenlemede bu ay.
     default_month = FIRST_MONTH if current is None else clock.today().strftime("%Y-%m")
     values["_income_from"] = clean_month(payload.get("income_from") or default_month, "Gelirin geçerli olduğu ay")
+    if payload.get("income_from") and "monthly_income_minor" in payload and values["_income_from"] != FIRST_MONTH:
+        closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
+        if closed is not None and values["_income_from"] <= f"{closed}-12":
+            raise ApiError(409, f"{closed} yılı kapatıldı; gelir en erken Ocak {closed + 1} için girilebilir")
     remove = payload.get("remove_income_from")
     values["_remove_income_from"] = clean_month(remove, "Silinecek gelir ayı") if remove is not None else None
     values["_was_active"] = bool(current["active"]) if current is not None else True
@@ -74,9 +78,12 @@ def validate_goal(connection: sqlite3.Connection, payload: object, current: sqli
     active = clean_active(payload, current["active"] if current else 1)
     if account is not None:
         clean_int(account, "Hesap", 1, 2**62)
-        row = connection.execute("SELECT kind, track_balance FROM accounts WHERE id = ?", (account,)).fetchone()
+        row = connection.execute("SELECT kind, track_balance, owner_member_id FROM accounts WHERE id = ?", (account,)).fetchone()
         if row is None or row["kind"] == "kredi_karti" or not row["track_balance"]:
             raise ApiError(400, "Hedefe yalnız bakiyesi izlenen, kredi kartı olmayan bir hesap bağlanabilir")
+        # Aile hedefinin birikeni herkese görünür; kişinin hesabı bağlanırsa bakiyesi de açılırdı.
+        if member is None and row["owner_member_id"] is not None and (current is None or current["account_id"] != account or current["member_id"] is not None):
+            raise ApiError(400, "Aile hedefine yalnız aileye ait bir hesap bağlanabilir")
         # Bir hesabın parası iki hedefte birden sayılmaz.
         other = connection.execute("SELECT name FROM goals WHERE account_id = ? AND active = 1 AND id IS NOT ?",
                                    (account, current["id"] if current else None)).fetchone()

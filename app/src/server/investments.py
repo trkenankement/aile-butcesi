@@ -167,8 +167,9 @@ def validate_trade(connection: sqlite3.Connection, payload: object, current: sql
     if asset["is_cash"] and trade_type in ("buy", "sell"):
         values["price_minor"], values["price_e10"], values["fee_minor"] = 100, None, 0
     if trade_type in ("buy", "sell"):
-        if not values["quantity_micro"] or not (values["price_minor"] or values["price_e10"]):
-            raise ApiError(400, "Alım ve satışta adet ve birim fiyat sıfırdan büyük olmalıdır")
+        # Borsadan çıkan ya da batan varlık sıfır fiyatla satılarak kapatılır.
+        if not values["quantity_micro"] or (trade_type == "buy" and not (values["price_minor"] or values["price_e10"])):
+            raise ApiError(400, "Alımda adet ve birim fiyat, satışta adet sıfırdan büyük olmalıdır")
         values["amount_minor"] = 0
         if trade_type == "sell" and values["fee_minor"] > trade_gross_minor(values):
             raise ApiError(400, "Satış masrafı satış tutarından büyük olamaz")

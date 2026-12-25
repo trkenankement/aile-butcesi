@@ -40,6 +40,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
             created = row.pop("created_at", None)
             if table == "members":
                 row.pop("login_code_hash")
+                row.pop("login_code_date")
                 row["has_pin"] = row.pop("pin_hash") is not None
                 row["sharing"] = bool(row["sharing"])
                 row["has_password"] = bool(row["has_password"])
@@ -201,6 +202,7 @@ def session_info(connection: sqlite3.Connection, viewer: access.Viewer | None) -
         "admin": {"name": account["name"]} if account else None,
         "has_admin": access.has_admin(connection),
         "can_create_admin": may_create_admin(connection, viewer),
+        "demo": db.demo_active(),
         "hint": os.environ.get("AILE_BUTCESI_DEMO_HINT", ""),
         "family": (connection.execute("SELECT name FROM household WHERE id = 1").fetchone() or ["Bizim Aile"])[0],
         "members": [{"id": row["id"], "name": row["name"], "has_pin": row["pin_hash"] is not None,

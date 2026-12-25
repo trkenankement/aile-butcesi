@@ -10,6 +10,7 @@ import re
 import sqlite3
 import sys
 import traceback
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -300,7 +301,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Üye bulunamadı")
             with database() as connection:
                 account = access.admin_account(connection)
-                row = connection.execute("SELECT id, pin_hash, login_code_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
+                row = connection.execute("SELECT id, pin_hash, login_code_hash, login_code_date FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
                 admin = access.is_admin_member(connection, member_id)
                 has_admin, locked = access.has_admin(connection), access.is_locked(connection)
                 needs_code = row is not None and access.needs_login_code(connection, member_id)
@@ -324,6 +325,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if needs_code:
                     if row["login_code_hash"] is None:
                         raise ApiError(403, "İlk giriş için yöneticiden giriş kodu isteyin (Aile ve Hesaplar sayfasında verilir)")
+                    given = row["login_code_date"]
+                    if given and clock.today() > date.fromisoformat(given) + timedelta(days=access.LOGIN_CODE_DAYS):
+                        raise ApiError(403, "Giriş kodunun süresi doldu; yöneticiden yeni kod isteyin")
                     access.SESSIONS.require_pin(member_id, data.get("code"), row["login_code_hash"], "Giriş kodu yanlış")
                 with database() as connection:
                     connection.execute("BEGIN IMMEDIATE")
@@ -348,6 +352,11 @@ class RequestHandler(BaseHTTPRequestHandler):
     def start_session(self, status: int, member_id: int) -> None:
         access.SESSIONS.drop(self.session_token())
         cookie = self.session_cookie(access.SESSIONS.create(member_id))
+        with database() as connection:
+            row = connection.execute("SELECT session_minutes FROM household WHERE id = 1").fetchone()
+        if row is not None and row[0] > 1440:
+            # Süre gün olarak seçildiyse giriş, tarayıcı kapanınca da sürer; süreyi yine sunucu denetler.
+            cookie += f"; Max-Age={access.SESSION_MAX_SECONDS}"
         self.send_json(status, {"member_id": member_id}, {"Set-Cookie": cookie})
 
     def admin_action(self, method: str) -> None:

@@ -154,10 +154,15 @@ function renderMe() {
   if (family) parts.push(`cebinden aile harcaması ${formatMoney(family)}`);
   if (expectedKasa(member, month)) parts.push(`kasada beklenen ${formatMoney(expectedKasa(member, month) / 100)}`);
   byId("me-kasa-note").textContent = parts.join(", ");
-  const left = Math.round((income - sum(expenses) - family - given + taken) * 100) / 100;
+  // Başka bir üyenin kendi hesabından gelen ya da ona giden para (harçlık gibi).
+  const ownerOf = (id) => { const account = accounts.get(id); return account && !account.is_kasa ? account.owner_member_id : null; };
+  const between = monthly.filter((t) => t.type === "transfer" && ownerOf(t.accountId) !== ownerOf(t.targetAccountId)
+    && ownerOf(t.accountId) && ownerOf(t.targetAccountId));
+  const fromFamily = sum(between.filter((t) => ownerOf(t.targetAccountId) === member.id)) - sum(between.filter((t) => ownerOf(t.accountId) === member.id));
+  const left = Math.round((income - sum(expenses) - family - given + taken + fromFamily) * 100) / 100;
   byId("me-left").textContent = formatMoneySigned(left);
   byId("me-left").classList.toggle("negative", left < 0);
-  byId("me-left-note").textContent = `${taken ? `Kasadan alınan ${formatMoney(taken)} dahil; ` : ""}kişisel harcama ve aile katkısı düşülünce`;
+  byId("me-left-note").textContent = `${taken ? `Kasadan alınan ${formatMoney(taken)} dahil; ` : ""}${fromFamily > 0 ? `Aileden alınan ${formatMoney(fromFamily)} dahil; ` : fromFamily < 0 ? `Aileden birine verilen ${formatMoney(-fromFamily)} düşüldü; ` : ""}kişisel harcama ve aile katkısı düşülünce`;
 
   renderMyLimits(member, mine);
   renderMyWealth(member);

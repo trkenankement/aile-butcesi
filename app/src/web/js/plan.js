@@ -9,7 +9,11 @@ const ratesTotal = (year) => categories.reduce((sum, category) => sum + rateFor(
 // Önceki yılın kapanışından bu yılın yatırım tahsisine devreden tutar (TL).
 function carriedInFor(category, year = monthYear()) {
   const previous = (settings.closings || []).find((closing) => closing.year === year - 1);
-  return previous && previous.target_category_id === category.id ? previous.transfer_minor / 100 : 0;
+  if (!previous) return 0;
+  // Devredenin yazıldığı kategori sonradan kaldırıldıysa pay, etkin yatırım kategorisine geçer.
+  const target = categories.find((c) => c.id === previous.target_category_id && c.active)
+    || categories.find((c) => c.active && c.behavior === "investment_allocation") || { id: previous.target_category_id };
+  return target.id === category.id ? previous.transfer_minor / 100 : 0;
 }
 
 const activePeople = () => members.filter((member) => member.active).length;
@@ -39,6 +43,21 @@ function missingYearNotice(year) {
   const box = makeElement("div", "notice notice-action");
   box.appendChild(makeElement("span", "", `${year} yılı plana eklenmedi. ${source ? `${source} oranları geçici olarak kullanılıyor.` : "Kategorilerin başlangıç oranları geçici olarak kullanılıyor."}`));
   if (canManage()) box.appendChild(actionButton(`${year} yılını ekle`, `${year} yılını plana ekle`, () => openYearDialog(year), "btn btn-sm btn-primary"));
+  return box;
+}
+
+// Kapatılmayan geçen yılın kalanı bu yıla devretmez; ocaktan başlayarak hatırlatılır.
+function openYearNotice() {
+  const year = currentYear() - 1;
+  if (!canManage() || !sees("budget") || yearClosed(year) || !transactions.some((t) => t.date.startsWith(`${year}-`))) return null;
+  const box = makeElement("div", "notice notice-action");
+  box.appendChild(makeElement("span", "", `${year} yılı kapatılmadı. Kapatınca harcanmayan bütçe ${year + 1} yatırım payına devreder.`));
+  box.appendChild(actionButton(`${year} yılını kapat`, `Yıllık Plan'da ${year} yılını aç`, () => {
+    showPage("plan");
+    planChoice = year;
+    renderSummary();
+    byId("year-close-panel").scrollIntoView({ block: "start" });
+  }, "btn btn-sm"));
   return box;
 }
 

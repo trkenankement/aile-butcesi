@@ -24,6 +24,8 @@ DATABASE_PATH = DATA_DIR / "aile-butcesi.sqlite3"
 
 # Her türden en yeni bu kadar otomatik yedek tutulur; elle alınan yedeklere dokunulmaz. Sınır tür başınadır:
 # arka arkaya geri yükleme ya da güncelleme denemeleri günlük yedekleri silmez.
+# Günlük yedeklerden ayrıca her ayın ilki bu kadar ay saklanır.
+MONTHLY_BACKUP_KEEP = 24
 AUTO_BACKUP_KEEP = {"gunluk": 30, "goc-oncesi": 5, "geri-yukleme-oncesi": 10}
 
 

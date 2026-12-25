@@ -198,7 +198,7 @@ async function restoreData(url, body, contentType, label, key = "") {
       return;
     }
     if (!preview.ok) throw new Error(previewResult.error || "Dosya okunamadı.");
-    const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
+    const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Şifreler, PIN'ler ve paylaşım tercihleri de o günkü haline döner. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
     if (!window.confirm(question)) return;
     const response = await fetch(url, options);
     const result = await response.json().catch(() => ({}));
@@ -249,6 +249,16 @@ byId("scenario-new").addEventListener("click", () => {
     renderScenario();
   }
   openScenarioDialog(null);
+});
+byId("overview-scenario-off").addEventListener("click", async () => {
+  try {
+    await sendSettings("PUT", "scenarios", activeScenario().id, { is_active: false });
+    await loadSettings();
+    renderSummary();
+    showToast("Senaryo devreden çıkarıldı.");
+  } catch (error) {
+    showToast(error.message);
+  }
 });
 byId("scenario-settings").addEventListener("click", () => openScenarioDialog(currentScenario()));
 byId("scenario-activate").addEventListener("click", async () => {
@@ -330,7 +340,8 @@ byId("assets-inactive").addEventListener("click", () => {
 });
 byId("invest-delete").addEventListener("click", async () => {
   const asset = (settings.assets || []).find((item) => item.id === investEditing.id);
-  if (!asset || !window.confirm(`“${asset.name}” ${asset.used ? "pasifleştirilsin" : "silinsin"} mi? İşlemleri ve fiyatları korunur.`)) return;
+  const held = asset ? heldQuantity(asset) : 0;
+  if (!asset || !window.confirm(`“${asset.name}” ${asset.used ? "pasifleştirilsin" : "silinsin"} mi? İşlemleri ve fiyatları korunur.${held ? ` Elinizde hâlâ ${formatQuantity(held)} adet var; sattıysanız önce satışı girin. Pasifleştirilse de toplamda sayılır.` : ""}`)) return;
   try {
     await sendSettings("DELETE", "assets", asset.id);
     byId("invest-dialog").close();
@@ -388,6 +399,11 @@ startSession()
   })
   .catch((error) => {
     console.error(error);
-    byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";
+    byId("transaction-data-source").textContent = "Kayıtlar okunamadı";
+    // Boş rakamlar gerçek sanılmasın; yönetici yedeklerden geri dönebilsin.
+    const box = makeElement("div", "notice");
+    box.textContent = "Kayıtlarınız okunamadı; ekrandaki rakamlar gerçek değil. Sayfayı yenileyin. Sürerse Ayarlar sayfasındaki yedeklerden birine geri dönün.";
+    byId("overview-notices").replaceChildren(box);
+    loadBackups();
     showToast("Ayarlar yüklenemedi; sunucunun çalıştığını kontrol edin.");
   });

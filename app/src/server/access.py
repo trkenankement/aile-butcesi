@@ -19,6 +19,7 @@ Bu kurallar uygulama ekranı içindir: Ayarlar'dan şifreleme açılmadıysa ver
 from __future__ import annotations
 
 import calendar
+import clock
 import hashlib
 import hmac
 import re
@@ -40,6 +41,7 @@ MAX_TOTAL_FAILURES = 20
 # Her 5 yanlış denemede bekleme uzar: 1 dakika, 5 dakika, 15 dakika, sonra hep 1 saat.
 LOCKOUT_SECONDS = (60, 300, 900, 3600)
 SESSION_MAX_SECONDS = 30 * 24 * 60 * 60
+LOGIN_CODE_DAYS = 7
 DENIED = "Bu kayıt başka bir üyeye ait; yalnız sahibi değiştirebilir"
 ADMIN_NEEDS_PIN = "Bunun için yönetici olarak önce kendi PIN'inizi belirleyin (Benim Sayfam)"
 NOT_ALLOWED = "Aile ayarlarını değiştirme yetkiniz yok; yöneticiden isteyin"
@@ -250,7 +252,8 @@ def new_login_code(connection: sqlite3.Connection, member_id: int) -> str:
     if row["pin_hash"] is not None:
         raise ApiError(409, "Bu üyenin girişi zaten var; önce PIN'ini sıfırlayın")
     code = f"{secrets.randbelow(1_000_000):06d}"
-    connection.execute("UPDATE members SET login_code_hash = ? WHERE id = ?", (_hash(code), member_id))
+    connection.execute("UPDATE members SET login_code_hash = ?, login_code_date = ? WHERE id = ?",
+                       (_hash(code), clock.today().isoformat(), member_id))
     return code
 
 
@@ -387,6 +390,10 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
         return
     if resource == "roles" and not viewer.is_admin:
         raise ApiError(403, ROLES_ADMIN_ONLY)
+    if resource == "categories" and current is not None and not viewer.is_admin \
+            and bool(data.get("is_family", current["is_family"])) != bool(current["is_family"]):
+        # Aileye çevrilen kategoride paylaşmayan üyelerin sonraki harcamaları da görünür olurdu.
+        raise ApiError(403, "Kategorinin aile ya da kişisel oluşunu yalnız yönetici değiştirir")
     if not viewer.can_manage:
         check_family_settings(connection, viewer, method, resource, current, data)
 
@@ -613,7 +620,7 @@ def filter_settings(viewer: Viewer, result: dict) -> None:
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]
     result["trades"] = [row for row in result["trades"] if viewer.sees_asset(row["asset_id"])]
     result["goals"] = [row for row in result["goals"] if viewer.sees_goal(row["member_id"])
-                       and (row["member_id"] is None or row["account_id"] is None or viewer.sees_account(row["account_id"]))]
+                       and (row["account_id"] is None or viewer.sees_account(row["account_id"]))]
     if not (viewer.sees_kasa and viewer.sees_investments):
         result["investment_flow"] = []
     goals = {row["id"] for row in result["goals"]}

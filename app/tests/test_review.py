@@ -8,7 +8,7 @@ import sqlite3
 import time
 import unittest
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from unittest import mock
 
 import test_server
@@ -573,6 +573,179 @@ class RobustnessTests(ReviewCase):
             self.assertEqual(self.json_request("POST", "/api/members", {"name": name})[0], 400, ascii(name))
         self.add("members", {"name": " Ada\n Naz "})
         self.assertTrue(self.named("members", "Ada Naz"))
+
+
+class FiveMemberSimulationTests(ReviewCase):
+    """docs/analiz/2026-12-25/11-iki-yillik-simulasyon.md bulguları (S-01 … S-55)."""
+
+    def today(self, *day: int):
+        return mock.patch.object(clock, "today", return_value=date(*day))
+
+    def rule(self, **changes: object) -> dict:
+        body = self.valid_transaction(title="Kira", amount_minor=2400000, transaction_date="2026-01-01")
+        body.pop("transaction_date")
+        return {**body, "frequency": "monthly", "next_date": "2026-02-01", **changes}
+
+    def test_s02_leaving_with_the_button_ends_the_income_too(self) -> None:
+        member = self.add("members", {"name": "Can", "monthly_income_minor": 3880000})["id"]
+        self.add("transactions", {**self.valid_transaction(), "member_id": member, "member_name": "Can"})
+        self.assertEqual(self.json_request("DELETE", f"/api/members/{member}")[1].get("deactivated"), True)
+        rows = [row for row in self.settings()["member_incomes"] if row["member_id"] == member]
+        self.assertEqual(rows[-1]["monthly_income_minor"], 0)
+
+    def test_s03_rule_on_a_closed_account_waits_for_a_new_account(self) -> None:
+        old = self.add("accounts", {"name": "Eski kasa", "kind": "ortak"})["id"]
+        new = self.add("accounts", {"name": "Yeni kasa", "kind": "ortak"})["id"]
+        body = self.rule(account_id=old)
+        body.pop("account_name")
+        rule = self.add("recurring", body)["id"]
+        self.change(f"accounts/{old}", {"active": False})
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/post", {})[0], 409)
+        self.change(f"recurring/{rule}", {"account_id": new})
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/post", {})[0], 201)
+
+    def test_s11_stale_edit_cannot_bring_a_posted_month_back(self) -> None:
+        rule = self.add("recurring", self.rule())["id"]
+        opened = next(row for row in self.settings()["recurring"] if row["id"] == rule)
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/post", {})[0], 201)
+        self.change(f"recurring/{rule}", {"amount_minor": 2600000, "next_date": opened["next_date"], "version": opened["version"]}, 409)
+
+    def test_s12_second_distribution_with_old_amounts_is_refused(self) -> None:
+        category = next(c for c in self.settings()["categories"] if c["behavior"] == "investment_allocation")["id"]
+        kasa = self.add("accounts", {"name": "Kasa", "kind": "ortak"})["id"]
+        box = self.add("accounts", {"name": "Fon hesabı", "kind": "yatirim"})["id"]
+        body = {"source_account_id": kasa, "date": "2026-01-10", "items": [{"category_id": category, "account_id": box, "amount_minor": 500000, "saved_minor": 0}]}
+        self.add("kasa/distribute", body)
+        self.add("kasa/distribute", body, 409)
+        body["items"][0]["saved_minor"] = 500000
+        self.add("kasa/distribute", body)
+
+    def test_s13_years_close_in_order(self) -> None:
+        for year in (2024, 2025):
+            self.add("transactions", self.valid_transaction(transaction_date=f"{year}-05-01"))
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 409)
+        self.assertEqual(self.json_request("POST", "/api/years/2024/close")[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
+
+    def card(self, **changes: object) -> int:
+        return self.add("accounts", {"name": "Kart", "kind": "kredi_karti", "statement_day": 15, "payment_day": 5, "track_balance": True,
+                                     "opening_balance_minor": -500000, "opening_date": "2026-01-10", **changes})["id"]
+
+    def summary(self, card: int, *day: int) -> dict:
+        with db.database() as connection:
+            return balances.card_summary(connection, dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (card,)).fetchone()), date(*day))
+
+    def test_s14_debt_of_a_retired_card_can_be_paid(self) -> None:
+        card = self.card()
+        self.change(f"accounts/{card}", {"active": False})
+        pay = {**self.valid_transaction(transaction_type="transfer", amount_minor=500000), "target_account_id": card, "transaction_date": "2026-02-01"}
+        pay.pop("category")
+        self.add("transactions", pay)
+        self.add("transactions", pay, 400)  # borç bitti
+
+    def test_s15_opening_debt_is_the_statement_waiting_for_payment(self) -> None:
+        card = self.card(opening_date="2025-12-25")
+        first = self.summary(card, 2025, 12, 26)
+        self.assertEqual((first["remaining_minor"], first["due_date"]), (500000, "2026-01-05"))
+        # Son ödeme günü geçmişken eklenen kartın borcu, kesilmemiş dönemindir.
+        self.assertEqual(self.summary(self.card(name="Öteki", opening_date="2026-01-10"), 2026, 1, 11)["remaining_minor"], 0)
+
+    def test_s33_unpaid_old_statement_stays_overdue(self) -> None:
+        card = self.card(opening_date="2025-12-01")
+        self.assertEqual(self.summary(card, 2026, 1, 20)["overdue_minor"], 500000)
+        pay = {**self.valid_transaction(transaction_type="transfer", amount_minor=500000), "target_account_id": card, "transaction_date": "2026-01-18"}
+        pay.pop("category")
+        self.add("transactions", pay)
+        self.assertEqual(self.summary(card, 2026, 1, 20)["overdue_minor"], 0)
+
+    def test_s21_rules_follow_a_category_made_personal(self) -> None:
+        kitchen = self.named("categories", "Mutfak")
+        body = self.rule(category="Mutfak")
+        rule = self.add("recurring", body)["id"]
+        self.assertTrue(next(r for r in self.settings()["recurring"] if r["id"] == rule)["is_family"])
+        self.change(f"categories/{kitchen['id']}", {"is_family": False})
+        self.assertFalse(next(r for r in self.settings()["recurring"] if r["id"] == rule)["is_family"])
+
+    def test_s22_family_goal_does_not_open_a_personal_balance(self) -> None:
+        own = self.add("accounts", {"name": "Kişisel", "kind": "birikim", "owner_member_id": 1, "track_balance": True})["id"]
+        self.add("goals", {"name": "Tatil", "target_minor": 100, "account_id": own}, 400)
+        self.add("goals", {"name": "Tatil", "target_minor": 100, "account_id": own, "member_id": 1})
+
+    def test_s35_income_cannot_change_a_closed_year(self) -> None:
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
+        self.change("members/1", {"monthly_income_minor": 1, "income_from": "2025-03"}, 409)
+        self.change("members/1", {"monthly_income_minor": 1, "income_from": "2026-01"})
+
+    def test_s41_s42_prices_follow_what_is_held(self) -> None:
+        asked = []
+        reader = {"yahoo": lambda code, currency: asked.append(code) or ("2026-03-01", 10 ** 10)}
+        trade = {"trade_date": "2026-02-01", "quantity_micro": 1000000, "price_minor": 100}
+        ids = {}
+        for code in ("ELDE", "SATILDI", "YENI"):
+            ids[code] = self.add("assets", {"name": code, "asset_type": "hisse", "currency": "TRY", "price_source": "yahoo", "price_code": code})["id"]
+        for code in ("ELDE", "SATILDI"):
+            self.add("trades", {**trade, "asset_id": ids[code], "trade_type": "buy"})
+        self.add("trades", {**trade, "asset_id": ids["SATILDI"], "trade_type": "sell", "price_minor": 0})  # borsadan çıktı
+        self.change(f"assets/{ids['ELDE']}", {"active": False})
+        with mock.patch.dict(market.PRICE_READERS, reader):
+            market.fetch_prices(False)
+        self.assertEqual(sorted(asked), ["ELDE", "YENI"])
+
+    def test_s43_rent_is_one_line_in_top_expenses(self) -> None:
+        rule = self.add("recurring", self.rule())["id"]
+        for _ in range(3):
+            self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/post", {})[0], 201)
+        self.add("transactions", self.valid_transaction(title="Buzdolabı", amount_minor=3000000))
+        top = self.json_request("GET", "/api/reports/2026")[1]["top_expenses"]
+        self.assertEqual([(row["title"], row["net_minor"], row["times"]) for row in top], [("Kira", 7200000, 3), ("Buzdolabı", 3000000, 1)])
+
+    def test_s54_clock_that_went_back_does_not_stop_prices(self) -> None:
+        with mock.patch.dict(market.PRICE_STATE, {"last_attempt": time.time() + 1e7}), mock.patch.dict(market.PRICE_READERS, {"yahoo": lambda *_: ("2026-03-01", 10 ** 10)}):
+            self.add("assets", {"name": "A", "asset_type": "hisse", "currency": "TRY", "price_source": "yahoo", "price_code": "A"})
+            self.assertNotIn("skipped", market.fetch_prices(True))
+
+    def test_s55_first_backup_of_each_month_is_kept(self) -> None:
+        folder = db.backup_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        for month in ("202401", "202612"):
+            for day in ("03", "04", "05"):
+                (folder / f"aile-butcesi-{month}{day}-080000-gunluk.sqlite3").write_bytes(b"x")
+        with mock.patch.dict(config.AUTO_BACKUP_KEEP, {"gunluk": 1}):
+            db.prune_backups()
+        self.assertEqual([p.name[13:21] for p in db.backup_files()], ["20261205", "20261203", "20240103"])
+
+
+class FiveMemberAccessTests(unittest.TestCase):
+    setUp = test_server.PrivacyTests.setUp
+    tearDown = test_server.PrivacyTests.tearDown
+    call = test_server.PrivacyTests.call
+    login = test_server.PrivacyTests.login
+
+    def test_s49_only_an_admin_opens_a_personal_category(self) -> None:
+        self.call("POST", "/api/admin", {"name": "Elif", "password": "gizli123"}, self.elif_cookie)
+        with db.database() as connection:
+            connection.execute("UPDATE members SET role_id = 1 WHERE id = 2")
+        path = f"/api/categories/{self.personal}"
+        self.assertEqual(self.call("PUT", path, {"is_family": True}, self.mert_cookie)[0], 403)
+        self.assertEqual(self.call("PUT", path, {"is_family": False, "name": "Bakım"}, self.mert_cookie)[0], 200)
+
+    def test_s29_deactivated_member_signs_in_again(self) -> None:
+        for active in (False, True):
+            self.assertEqual(self.call("PUT", "/api/members/2", {"active": active}, self.elif_cookie)[0], 200)
+        self.assertEqual(access.SESSIONS.member_for(self.mert_cookie.split("=")[1]), None)
+
+    def test_s50_login_code_expires(self) -> None:
+        self.call("POST", "/api/admin", {"name": "Elif", "password": "gizli123"}, self.elif_cookie)
+        with db.database() as connection:
+            connection.execute("UPDATE members SET pin_hash = NULL WHERE id = 2")
+            code = access.new_login_code(connection, 2)
+        body = {"member_id": 2, "new_pin": "4321", "code": code}
+        real = clock.today()
+        with mock.patch.object(clock, "today", return_value=real + timedelta(days=8)):
+            status, answer, _ = self.call("POST", "/api/session", body)
+        self.assertEqual(status, 403, answer)
+        self.assertIn("süresi doldu", answer["error"])
+        self.assertEqual(self.call("POST", "/api/session", body)[0], 200)
 
 
 if __name__ == "__main__":

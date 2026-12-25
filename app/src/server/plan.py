@@ -279,7 +279,8 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
     members = sorted(member_totals.values(), key=lambda member: turkish_fold(str(member["name"])))
     # En büyük harcamalar, bağlı iadeler düşülmüş net tutara göre; tamamen iade edilenler listelenmez.
     # Taksitli alışveriş, o yıla düşen taksitlerinin toplamıyla tek satırdır.
-    top = []
+    # Tekrar eden ödemenin (kira gibi) o yılki kayıtları da tek satırda toplanır.
+    grouped: dict[object, dict] = {}
     for row in connection.execute(
             "SELECT * FROM (" + TRANSACTION_QUERY.replace("t.refund_of", "t.refund_of, COALESCE((SELECT SUM(p.amount_minor) FROM transactions p"
             " WHERE p.installment_group = t.installment_group AND p.transaction_date BETWEEN :start AND :end), t.amount_minor) + COALESCE("
@@ -290,9 +291,11 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
             " WHERE p.installment_group = t.installment_group AND p.transaction_date BETWEEN :start AND :end)))"
             " WHERE net_minor > 0 ORDER BY net_minor DESC, transaction_date", {"start": start, "end": end}):
         if viewer is None or viewer.sees_movement(row):
-            top.append(dict(row))
-        if len(top) == 5:
-            break
+            item = grouped.setdefault(row["recurring_id"] and ("rule", row["recurring_id"]) or row["id"], {**dict(row), "net_minor": 0, "refund_minor": 0, "times": 0})
+            item["net_minor"] += row["net_minor"]
+            item["refund_minor"] += row["refund_minor"]
+            item["times"] += 1
+    top = sorted(grouped.values(), key=lambda item: -item["net_minor"])[:5]
     invested = {"buy_minor": 0, "sell_minor": 0, "income_minor": 0, "fee_minor": 0}
     for trade in connection.execute("SELECT * FROM investment_trades WHERE trade_date BETWEEN ? AND ?", (start, end)):
         if viewer is not None and not viewer.sees_asset(trade["asset_id"]):
@@ -356,6 +359,10 @@ def close_year(connection: sqlite3.Connection, year: int) -> dict[str, object]:
         raise ApiError(400, f"{year} yılı en erken 31 Aralık'ta kapatılabilir")
     if connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year,)).fetchone():
         raise ApiError(409, f"{year} yılı zaten kapatılmış")
+    # Devreden tutar bir sonraki yıla yazılır; önceki yıl açık kalırsa onun kalanı kapalı bir yıla düşerdi.
+    if connection.execute("SELECT 1 FROM transactions WHERE transaction_date BETWEEN ? AND ? LIMIT 1", (f"{year - 1:04d}-01-01", f"{year - 1:04d}-12-31")).fetchone() \
+            and not connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year - 1,)).fetchone():
+        raise ApiError(409, f"Önce {year - 1} yılını kapatın; kalanı {year} yılına devreder")
     summary = year_summary(connection, year)
     if summary["target"] is None:
         raise ApiError(400, "Kalanın aktarılacağı etkin bir yatırım tahsisi kategorisi yok")

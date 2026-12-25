@@ -569,8 +569,10 @@ function applyTradeType() {
   const cash = asset?.asset_type === "nakit";
   byId("trade-quantity-label").textContent = split ? (type === "bonus" ? "Eklenen adet" : "Azalan adet") : cash ? "Tutar (TL)" : "Adet";
   byId("trade-price-field").hidden = cash || split;
+  // Dolar gibi varlıkta fiyat gerçekten 1 olabilir; yalnız nakit için doldurulan 1 silinir.
   if (cash) byId("trade-price").value = "1";
-  else if (byId("trade-price").value === "1") byId("trade-price").value = "";
+  else if (byId("trade-price").dataset.cash) byId("trade-price").value = "";
+  byId("trade-price").dataset.cash = cash ? "1" : "";
   byId("trade-qty-row").hidden = !priced && !split;
   byId("trade-quantity").required = priced || split;
   byId("trade-price").required = priced;
@@ -608,11 +610,15 @@ function updateTradeSummary() {
     const gross = Math.round(q * p / 1e4);
     const account = settings.accounts.find((a) => a.id === asset.account_id);
     const effect = account ? ` Para “${account.name}” hesabı${type === "buy" ? "ndan düşer" : "na girer"}.` : "";
-    byId("trade-summary").textContent = `${amountText(q, p, gross, asset.currency, rate)}${fee ? ` Masraf ${formatNative(fee, asset.currency)}.` : ""}${effect}`;
+    // Hesapta görünen nakitten büyük alım uyarılır.
+    const cost = Math.round((gross + fee) * rate / 1e6);
+    const short = type === "buy" && !investEditing?.id && account?.track_balance && typeof account.balance_minor === "number" && cost > account.balance_minor
+      ? ` Dikkat: hesapta ${formatMoneySigned(account.balance_minor / 100)} görünüyor; alım bundan büyük.` : "";
+    byId("trade-summary").textContent = `${amountText(q, p, gross, asset.currency, rate)}${fee ? ` Masraf ${formatNative(fee, asset.currency)}.` : ""}${effect}${short}`;
   } else if (SPLIT_TYPES.includes(type)) {
     byId("trade-summary").textContent = type === "bonus"
-      ? "Bedelsiz pay ya da bölünmeyle eklenen adedi girin (100 adet %100 bedelsizde 100). Maliyet ve hesap bakiyesi değişmez."
-      : "Hisse birleştirmede azalan adedi girin (100 adet 10 adede inerse 90). Maliyet ve hesap bakiyesi değişmez.";
+      ? "Bedelsiz pay ya da bölünmeyle eklenen adedi girin (100 adet %100 bedelsizde 100). Tarih olarak payların bölündüğü günü yazın. Maliyet ve hesap bakiyesi değişmez."
+      : "Hisse birleştirmede azalan adedi girin (100 adet 10 adede inerse 90). Tarih olarak borsadaki birleşme gününü yazın. Maliyet ve hesap bakiyesi değişmez.";
   } else {
     byId("trade-summary").textContent = "";
   }

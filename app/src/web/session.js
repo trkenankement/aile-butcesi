@@ -70,8 +70,16 @@ async function sessionRequest(method, path, body) {
   return result;
 }
 
+// Aynı tarayıcının öteki sekmelerine haber verir; saklama kapalıysa sekmeler yalnız kendini izler.
+function shareTab(name, value) {
+  try {
+    localStorage.setItem(`aile-butcesi-${name}`, value);
+  } catch { /* gizli pencere */ }
+}
+
 async function enter(body) {
-  await sessionRequest("POST", "api/session", body);
+  const entered = await sessionRequest("POST", "api/session", body);
+  shareTab("giren", String(entered.member_id));
   reloadPage();
 }
 
@@ -105,7 +113,8 @@ function showLogin(mode) {
     el(panel).querySelector("input, button")?.focus();
   };
   const home = () => show("login-members", "Kim kullanıyor?",
-    session.members.length ? "" : "Henüz aile üyesi yok. Yönetici olarak girip üyeleri ekleyin.");
+    session.demo ? "Demo verisi açık; buradaki kişiler örnektir. Ailenizin kayıtları duruyor, bir yönetici demoyu silince geri gelir."
+      : session.members.length ? "" : "Henüz aile üyesi yok. Yönetici olarak girip üyeleri ekleyin.");
   // kind: "member" (PIN), "password" (yöneticiyken şifre belirlemiş üye), "admin" ya da "account" (ayrı yönetici hesabı).
   const resetHelp = "uygulamanın kurulu olduğu yerden sıfırlayın: Windows'ta \"Yönetici şifresini sıfırla\" kısayolu, Home Assistant'ta eklentinin Yapılandırma sekmesi, Docker'da kurulum belgesindeki komut. Kayıtlarınız silinmez.";
   const askSecret = (title, kind) => {

@@ -267,7 +267,9 @@ function updateDistributeSummary() {
   summary.classList.toggle("negative", known && left < 0);
 }
 
-function openDistribute() {
+async function openDistribute() {
+  // Başka bir yönetici az önce dağıtmış olabilir; pencere güncel tutarlarla açılır.
+  await refreshAfterSettingsChange();
   const sources = settings.accounts.filter((a) => a.active && a.is_kasa && a.kind !== "kredi_karti");
   if (!sources.length) return;
   const preferred = sources.find((a) => a.kind === "ortak" && !a.saving_category_id) || sources.find((a) => !a.saving_category_id) || sources[0];
@@ -283,12 +285,15 @@ function openDistribute() {
 // Plan ve ayrılan tutarlar, dağıtımın yazılacağı ayındır; tarih değişince yenilenir.
 function renderDistributeRows() {
   const month = (byId("distribute-date").value || distributeDate()).slice(0, 7);
+  const current = (settings.today || currentDateValue()).slice(0, 7);
+  byId("distribute-month").textContent = month === current ? "" : `Dikkat: para ${formatMonth(month)} ayına yazılacak, bu aya değil.`;
   byId("distribute-rows").replaceChildren(...savingCategories().map((category) => {
     const plan = monthTarget(category, month);
     const saved = savedIn(category, month);
     const rest = Math.max(0, Math.round((plan - saved) * 100) / 100);
     const row = makeElement("fieldset", "distribute-row");
     row.dataset.category = String(category.id);
+    row.dataset.saved = String(Math.round(saved * 100));
     const legend = makeElement("legend", "", category.name);
     const note = makeElement("p", "card-muted", `${monthWord(month)} planı ${formatMoney(plan)}, ayrılan ${formatMoney(saved)}`);
     const select = document.createElement("select");
@@ -332,7 +337,8 @@ async function submitDistribute(event) {
       problem[0].reportValidity();
       return;
     }
-    items.push({ category_id: Number(row.dataset.category), account_id: Number(select.value), amount_minor: Math.round(amount * 100) });
+    items.push({ category_id: Number(row.dataset.category), account_id: Number(select.value), amount_minor: Math.round(amount * 100),
+      saved_minor: Number(row.dataset.saved) });
   }
   if (!items.length) {
     showToast("Dağıtılacak bir tutar girin.");

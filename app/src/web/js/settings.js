@@ -115,6 +115,14 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-frequency").value = row.frequency;
     byId("settings-next-date").value = row.next_date;
     byId("settings-end-date").value = row.end_date || "";
+    const allowed = (id) => mayRecordFrom(id, row.transaction_type);
+    [["settings-recurring-account", row.account_id, allowed], ["settings-recurring-target", row.target_account_id, () => true]].forEach(([id, current, may]) => {
+      byId(id).replaceChildren();
+      addAccountOptions(byId(id), current, may);
+      byId(id).value = String(current || "");
+    });
+    byId("settings-recurring-target-field").hidden = row.transaction_type !== "transfer";
+    byId("settings-recurring-target").disabled = row.transaction_type !== "transfer";
     byId("settings-recurring-what").textContent = `${TYPE_LABELS[row.transaction_type]}, ${recurringDescription(row).what}`;
   }
   if (kind === "goals") {
@@ -151,6 +159,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
       : `Yalnız ${year} planını değiştirir ve o yılın geçmiş aylarına da uygulanır; diğer yıllar aynı kalır. Dağıtılan toplam şu an %${formatRate(ratesTotal(year))}; toplam %100 olmalıdır.`;
     byId("settings-is-family").value = !row || row.is_family ? "family" : "personal";
     byId("settings-is-regular").checked = Boolean(row && row.is_regular);
+    byId("settings-is-family").disabled = Boolean(row) && !isAdmin();
     toggleRate();
   }
   const dialog = byId("settings-dialog");
@@ -250,7 +259,7 @@ function resetPin(member) {
 async function giveLoginCode(member) {
   try {
     const { code } = await sessionRequest("POST", `api/members/${member.id}/code`);
-    window.alert(`${member.name} için giriş kodu: ${code}\n\nGiriş ekranında adına dokunup bu kodu ve kendi belirlediği ${isAdminMember(member) ? "şifreyi" : "PIN'i"} yazar. Kod bir kez kullanılır ve yeniden gösterilmez.`);
+    window.alert(`${member.name} için giriş kodu: ${code}\n\nGiriş ekranında adına dokunup bu kodu ve kendi belirlediği ${isAdminMember(member) ? "şifreyi" : "PIN'i"} yazar. Kod bir kez kullanılır, 7 gün geçerlidir ve yeniden gösterilmez.`);
   } catch (error) {
     showToast(error.message);
   }
@@ -322,8 +331,30 @@ function defaultIncomeMonth(member) {
 // İçinde para görünen hesap pasifleşince toplamlardan düşer; önce sorulur.
 function balanceWarning(id) {
   const account = settings.accounts.find((row) => row.id === id);
-  return account && account.active && account.track_balance && account.balance_minor
-    ? `“${account.name}” hesabında ${formatMoneySigned(account.balance_minor / 100)} görünüyor. Pasifleştirilirse bu tutar toplamlardan çıkar.` : "";
+  if (!account || !account.active) return "";
+  const rules = (settings.recurring || []).filter((rule) => rule.active && [rule.account_id, rule.target_account_id].includes(id));
+  return [
+    !account.track_balance || !account.balance_minor ? "" : owesOnCard(account)
+      ? `“${account.name}” kartında ${formatMoney(-account.balance_minor / 100)} borç var. Pasifleştirilince yeni harcama yazılamaz; borç ödenene kadar toplamlarda kalır ve ödemesi girilebilir.`
+      : `“${account.name}” hesabında ${formatMoneySigned(account.balance_minor / 100)} görünüyor. Pasifleştirilirse bu tutar toplamlardan çıkar.`,
+    rules.length ? `Bu hesaba bağlı ${rules.length} tekrar eden kayıt var (${rules.slice(0, 3).map((rule) => rule.title).join(", ")}); İşlemler sayfasında hesaplarını değiştirene kadar kaydedilemezler.` : ""
+  ].filter(Boolean).join(" ");
+}
+
+// Geçmiş aktarmalar hesabın bugünkü birikimine göre sayılır.
+function savingWarning(id, body) {
+  const before = settings.accounts.find((row) => row.id === id)?.saving_category_id || null;
+  return before && body.saving_category_id !== undefined && (body.saving_category_id || null) !== before
+    ? "Hesabın bağlı olduğu birikim değişiyor; geçmiş aylarda bu hesaba ayrılan para da yeni seçime göre sayılır." : "";
+}
+
+// Geçen yıl kaldırılan kategori geri açılınca, kapatılmamış yılın planında da yeniden yer alır.
+function reopenWarning(id, body) {
+  const category = settings.categories.find((row) => row.id === id);
+  const year = currentYear() - 1;
+  return category && !category.active && body.active && category.inactive_from && category.inactive_from <= year && !yearClosed(year)
+    && transactions.some((t) => t.date.startsWith(`${year}-`))
+    ? `${year} yılı henüz kapatılmadı; kategori geri açılınca ${year} planı ve devredecek tutar da değişir. Önce ${year} yılını kapatmanız önerilir.` : "";
 }
 
 async function refreshAfterSettingsChange() {
@@ -447,6 +478,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
     body.frequency = byId("settings-frequency").value;
     body.next_date = byId("settings-next-date").value;
     body.end_date = byId("settings-end-date").value || null;
+    body.account_id = Number(byId("settings-recurring-account").value);
+    if (!byId("settings-recurring-target").disabled) body.target_account_id = Number(byId("settings-recurring-target").value);
   }
   if (kind === "goals") {
     const target = parseAmount(byId("settings-goal-target").value);
@@ -478,7 +511,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
   }
   if (kind === "members" && id && !body.active && settings.members.find((m) => m.id === id)?.active
     && !window.confirm(`${body.name} pasifleştirilsin mi?\n\nUygulamaya giremez, yeni kayıtlarda seçilemez; geliri ve kişi başına bölünen paydaki yeri gelecek aydan itibaren kalkar. Geçmiş kayıtları korunur, istediğiniz an yeniden etkinleştirebilirsiniz.`)) return;
-  const warning = kind === "accounts" && id && !body.active ? balanceWarning(id) : "";
+  const warning = [kind === "accounts" && id && !body.active ? balanceWarning(id) : "", kind === "accounts" && id ? savingWarning(id, body) : "",
+    kind === "categories" && id ? reopenWarning(id, body) : ""].filter(Boolean).join(" ");
   if (warning && !window.confirm(`${warning} Devam edilsin mi?`)) return;
   try {
     await sendSettings(id ? "PUT" : "POST", kind, id, body);

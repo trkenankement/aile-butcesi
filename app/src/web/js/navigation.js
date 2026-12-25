@@ -174,8 +174,8 @@ byId("transaction-form").addEventListener("submit", async (event) => {
       const problem = await response.json().catch(() => ({}));
       throw new Error(problem.error || "İşlem kaydedilemedi.");
     }
-    // Düzenlenen taksitli alışverişin ilk taksiti eski bir aydadır; bakılan ay değişmez.
-    if (!(editing && editingTransaction?.installmentGroup)) selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
+    // Eski bir kaydı düzeltmek bakılan ayı değiştirmez; sonraki kasa işlemi eski aya yazılmasın.
+    if (!editing) selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
     const accountName = settings.accounts.find((account) => account.id === body.account_id)?.name || "";
     const day = body.transaction_date === (settings.today || currentDateValue()) ? "" : `, ${formatDate(body.transaction_date)}`;
     const where = `${formatMoney(amount)} ${categoryName}, ${accountName}${day}`;

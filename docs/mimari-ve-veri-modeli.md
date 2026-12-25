@@ -45,7 +45,7 @@ local-data/         yerel kayıtlar; depoya girmez
 - Yönetici şifresi 6-64 karakterdir ve `members.pin_hash` içinde durur. `members.has_password` giriş kutusunun şifre mi PIN mi isteyeceğini söyler; rolü alınan eski yönetici şifresiyle girmeyi sürdürür.
 - `POST /api/admin` yalnız yönetici yokken çalışır: yazılan ad etkin bir üyeyle eşleşirse o üye, yoksa yeni bir üye yönetici olur. Kilitli eski kurulumda yalnız PIN'li ilk üye kurabilir.
 - `admin_account` eski sürümlerden kalan, aile üyesi olmayan hesaptır (oturum kimliği 0); yeni kurulumda oluşturulmaz. `PUT /api/admin` adını ve şifresini değiştirir, `DELETE /api/admin` şifreli bir yönetici üye varsa kaldırır.
-- Yönetici varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `code` (yöneticinin `POST /api/members/{id}/code` ile aldığı tek kullanımlık kod) ve `new_pin` ile belirler. Yönetici şifresi sıfırlandıysa kod komutun çıktısına (Home Assistant'ta eklenti günlüğüne) yazılır; kodsuz yeni şifre belirlenemez.
+- Yönetici varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `code` (yöneticinin `POST /api/members/{id}/code` ile aldığı, 7 gün geçerli tek kullanımlık kod) ve `new_pin` ile belirler. Yönetici şifresi sıfırlandıysa kod komutun çıktısına (Home Assistant'ta eklenti günlüğüne) yazılır; kodsuz yeni şifre belirlenemez.
 - Oturum `household.session_minutes` kadar kullanılmazsa, her durumda 30 günde kapanır; `?auto=1` istekleri süreyi uzatmaz.
 - Şifreleme isteğe bağlıdır (`vault.py`, `encryption.py`): dosyanın başlığı `SQLite format 3` değilse SQLCipher'la açılır. `sifre-anahtarlari.json` veri anahtarının Argon2id + AES-GCM ile sarılmış kopyalarını tutar; yönetici ya da şifresi değişince `database()` çıkışında güncellenir. `.aile-yedek` = başlık + anahtar kopyaları + şifreli veritabanı.
 - Demo (`POST` ve `DELETE /api/demo`) `demo/demo.sqlite3` dosyasında ayrı bir veritabanıdır; `demo/acik` dosyası varken uygulama onunla çalışır, günlük yedek yine ailenin veritabanından alınır.
@@ -71,7 +71,7 @@ local-data/         yerel kayıtlar; depoya girmez
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 32)
+## Uygulanan veri modeli (şema sürümü 33)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -100,7 +100,7 @@ Aile kasası: `is_kasa` işaretli hesaplardır (yeni ortak hesap kendiliğinden 
 
 Birikim hedefi (`goals`): sahibi (boşsa aile), hedef tutar, isteğe bağlı tarih. Bir hesaba bağlıysa biriken, hesabın bakiyesidir (bakiyesi izlenmeli, kredi kartı olamaz, bir hesap tek etkin hedefe bağlanır). Bağlı değilse `goal_entries` toplamıdır; bu kayıtlar hesaplarda para hareketi oluşturmaz, eksiye düşemez ve ileri tarihli olamaz. Aylık gereken = kalan / hedef tarihine kalan ay (en az 1).
 
-Benim Sayfam (arayüzde hesaplanır): kişisel harcama, kişinin kendi hesap ve kartlarından yapılanlar ile sahipsiz, kasa olmayan hesaplardan onun adına girilenlerdir; kasadan ödenenler katılmaz. Gelirden kalan = gelir − kişisel harcama − kasaya katkı + kasadan geri alınan. Varlıklar: kişinin kasa olmayan hesapları (kart borcu eksi olarak) ve sahibi olduğu yatırımlar.
+Benim Sayfam (arayüzde hesaplanır): kişisel harcama, kişinin kendi hesap ve kartlarından yapılanlar ile sahipsiz, kasa olmayan hesaplardan onun adına girilenlerdir; kasadan ödenenler katılmaz. Gelirden kalan = gelir − kişisel harcama − kasaya katkı + kasadan geri alınan + başka üyenin hesabından gelen (verilen düşülür). Varlıklar: kişinin kasa olmayan hesapları (kart borcu eksi olarak) ve sahibi olduğu yatırımlar.
 
 Aylık kategori hedefleri: içinde bulunulan ve gelecek aylarda her üyenin maaşı girildiyse girilen, girilmediyse beklenen tutar; geçmiş aylarda gelir girildiyse yalnız girilenler, hiç girilmediyse beklenen gelir. Ek gelirler her durumda eklenir. Yıllık plan, 12 ayın beklenen gelirinin toplamıdır.
 
@@ -120,7 +120,7 @@ Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `
 
 ## Yedek ve geri yükleme
 
-- Yedekler veri dizinindeki `yedekler/` klasörüne SQLite'ın yedekleme API'siyle alınır: açılışta ve açık kaldıkça saatte bir bakılarak günde bir kez (`gunluk`), şema güncellemesinden önce (`goc-oncesi-vN`), geri yüklemeden önce (`geri-yukleme-oncesi`) ve elle (`elle`). En yeni 30 otomatik yedek tutulur; elle alınanlar silinmez.
+- Yedekler veri dizinindeki `yedekler/` klasörüne SQLite'ın yedekleme API'siyle alınır: açılışta ve açık kaldıkça saatte bir bakılarak günde bir kez (`gunluk`), şema güncellemesinden önce (`goc-oncesi-vN`), geri yüklemeden önce (`geri-yukleme-oncesi`) ve elle (`elle`). En yeni 30 günlük yedek ve ayrıca her ayın ilki (24 ay) tutulur; elle alınanlar silinmez.
 - `GET /api/export` tabloları (bekleyen katılma istekleri ve giriş bilgileri dışında) tek JSON dosyası olarak indirir (`app`, `format`, `schema_version`, `exported_at`, `tables`).
 - `POST /api/restore` JSON ya da `.sqlite3` dosyası alır; `POST /api/backups/{ad}/restore` listedeki yedeği geri yükler. `?dry_run=1` yalnız dosyadaki kayıt sayılarını döndürür.
 - Geri yükleme önce geçici bir veritabanında yapılır: JSON için dosyanın şema sürümüne kadar göç, kayıtlar, sonra kalan göçler; ardından tür, tarih, CHECK, yabancı anahtar ve bütünlük kontrolleri. Dosya geçmezse asıl veriye dokunulmaz ve yedek de alınmaz.

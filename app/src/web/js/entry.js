@@ -113,15 +113,15 @@ function parseAmount(raw) {
 }
 
 // Seçenek listesi: etkin kayıtlar, düzenlenen işlemin bağlı olduğu pasif kayıt da eklenir.
-function optionsFor(rows, keepId, label) {
-  return rows.filter((row) => row.active || row.id === keepId).map((row) => new Option(label(row), String(row.id)));
+function optionsFor(rows, keepId, label, also = () => false) {
+  return rows.filter((row) => row.active || row.id === keepId || also(row)).map((row) => new Option(label(row), String(row.id)));
 }
 
 // Hesaplar türlerine göre gruplanır.
-function addAccountOptions(select, keepId, allowed = () => true) {
+function addAccountOptions(select, keepId, allowed = () => true, also = () => false) {
   Object.entries(ACCOUNT_KIND_LABELS).forEach(([kind, label]) => {
     const rows = settings.accounts.filter((account) => account.kind === kind && (allowed(account.id) || account.id === keepId));
-    const options = optionsFor(rows, keepId, (account) => account.name);
+    const options = optionsFor(rows, keepId, (account) => account.name, also);
     if (!options.length) return;
     const group = document.createElement("optgroup");
     group.label = label;
@@ -262,7 +262,8 @@ function fillTargetAccounts(type, keepId) {
     }));
   } else {
     select.replaceChildren(new Option("Hedef hesap seçin", ""));
-    if (type === "transfer") addAccountOptions(select, keepId);
+    // Kullanımdan kalkan kartın borcu ödenebilir.
+    if (type === "transfer") addAccountOptions(select, keepId, undefined, owesOnCard);
   }
   if ([...select.options].some((option) => option.value === chosen)) select.value = chosen;
 }
@@ -282,6 +283,11 @@ function describeEntry() {
     else if (category.is_family) note = "Aile harcamasıdır: ortak bütçeden düşer, bütçeyi görenler bu satırı görür.";
     else if (member) note = `Kişisel harcamadır: ${member.name} için ayrılan sınırdan düşer.${limit ? ` ${limit.left < 0 ? `Sınır ${formatMoney(-limit.left)} aşılmış.` : `${limit.yearly ? "Birikmiş paydan" : "Bu ay"} ${formatMoney(limit.left)} kaldı.`}` : ""}`;
   }
+  // Paylaşmayan üyenin adına yazılan kişisel harcamayı yazan kişi sonradan göremez.
+  const owner = settings.members.find((m) => m.id === Number(byId("transaction-member").value));
+  if (note.startsWith("Kişisel") && owner && owner.id !== viewerId() && !seesAll() && !owner.sharing) {
+    note += ` ${owner.name} kayıtlarını paylaşmıyor; kaydettikten sonra bu satırı göremez ve düzeltemezsiniz.`;
+  }
   byId("family-note").textContent = note;
   byId("pay-note").textContent = payingFromSavings(type, account);
   byId("date-note").textContent = editingId ? "" : farDateNote(byId("transaction-date").value);
@@ -292,7 +298,8 @@ function farDateNote(date) {
   const today = settings.today || currentDateValue();
   if (!date) return "";
   if (Date.parse(date) - Date.parse(today) > 31 * 864e5) return `Dikkat: ${formatDate(date)} ileri bir tarih. Doğruysa kaydedebilirsiniz.`;
-  return date < today.slice(0, 4) && Date.parse(today) - Date.parse(date) > 31 * 864e5 ? `Dikkat: ${formatDate(date)} geçmiş bir yılda. Doğruysa kaydedebilirsiniz.` : "";
+  if (date < today.slice(0, 4) && Date.parse(today) - Date.parse(date) > 31 * 864e5) return `Dikkat: ${formatDate(date)} geçmiş bir yılda. Doğruysa kaydedebilirsiniz.`;
+  return date.slice(0, 7) < today.slice(0, 7) ? `Kayıt ${formatMonth(date.slice(0, 7))} ayına yazılır.` : "";
 }
 
 // Yatırım ve birikim hesabından ödeme: yalnız hesapta nakit duran para harcanabilir.

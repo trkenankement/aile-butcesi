@@ -238,8 +238,14 @@ def prune_backups(newest: Path | None = None) -> None:
     """Az önce alınan yedek, cihazın saati geri kalmış olsa da silinmez."""
     for reason, keep in config.AUTO_BACKUP_KEEP.items():
         files = [p for p in backup_files() if re.search(rf"-\d{{6}}(?:-\d+)?-{reason}(?:-v\d+)?$", p.stem) and p != newest]
+        monthly = {}
+        if reason == "gunluk":
+            for path in files:  # yeniden eskiye: her ayın son yazılanı o ayın ilk yedeğidir
+                monthly[path.name[len("aile-butcesi-"):][:6]] = path
+        kept = {monthly[month] for month in sorted(monthly, reverse=True)[:config.MONTHLY_BACKUP_KEEP]}
         for old in files[keep - (newest is not None and f"-{reason}" in newest.stem):]:
-            old.unlink(missing_ok=True)
+            if old not in kept:
+                old.unlink(missing_ok=True)
 
 
 def daily_backup() -> None:

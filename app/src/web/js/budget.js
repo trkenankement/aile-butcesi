@@ -31,9 +31,9 @@ function monthTarget(category, month = selectedMonth, base = budgetBase(month).a
   const year = Number(month.slice(0, 4));
   return Math.round(base * rateFor(category, year) + carriedInFor(category, year) * 100 / 12) / 100;
 }
-const totalAllocated = () => categories.reduce((sum, category) => sum + budgetBase().amount * rateFor(category) / 100, 0);
 const spendableAllocated = () => categories.filter(isSpending).reduce((sum, category) => sum + budgetBase().amount * rateFor(category) / 100, 0);
-const reservedAllocated = () => totalAllocated() - spendableAllocated();
+// Satırlarla aynı hesap: geçen yıldan devreden pay da katılır.
+const reservedAllocated = () => categories.filter((category) => !isSpending(category)).reduce((sum, category) => sum + monthTarget(category), 0);
 const totalSpent = () => transactionsForSelectedMonth()
   .filter((transaction) => transaction.type === "expense")
   .reduce((sum, transaction) => sum + transaction.amount, 0);

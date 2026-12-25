@@ -8,6 +8,7 @@ from datetime import date
 import access
 import clock
 from access import ApiError
+from balances import savings_summary
 from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
 from investments import check_positions, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
@@ -118,6 +119,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             if resource == "members" and current["active"]:
                 connection.execute("UPDATE members SET inactive_from = ? WHERE id = ?",
                                    (next_month(clock.today().strftime("%Y-%m")), item_id))
+                sync_member_income(connection, item_id, 0, "", False, was_active=True, active=False)
+                access.SESSIONS.drop_member(item_id)
         else:
             connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
         if resource == "categories":
@@ -183,12 +186,18 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
                            isinstance(payload, dict) and "monthly_income_minor" in payload,
                            remove_income_from, was_active, bool(values["active"]))
+        if was_active and not values["active"]:
+            access.SESSIONS.drop_member(item_id)
         set_admin_secret(connection, item_id, secret)
     if rules is not None:
         save_scenario_rules(connection, item_id, rules)
     if resource == "categories":
         save_rate(item_id)
         keep_regular_income(connection, current)
+        if current["is_family"] and not values["is_family"]:
+            # Kişiye çevrilen kategorinin tekrar eden ödemeleri de artık kişinindir; kasadan ödenen ailede kalır.
+            connection.execute("UPDATE recurring SET is_family = 0 WHERE category_id = ?"
+                               " AND account_id NOT IN (SELECT id FROM accounts WHERE is_kasa = 1)", (item_id,))
     return 200, {"id": item_id, **({"version": current["version"] + 1} if "version" in current.keys() else {})}
 
 
@@ -260,6 +269,7 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
         raise ApiError(400, "Dağıtılacak en az bir tutar girin")
     # Aileden bağımsız yönetici hesabı üye değildir; kayıtlar ilk üyenin adına yazılır.
     member = viewer.id if viewer is not None and not viewer.account else access.first_member_id(connection)
+    saved = savings_summary(connection, clock.today().isoformat()).get(str(payload.get("date"))[:7], {})
     ids = []
     for item in items:
         item = require_object(item)
@@ -267,6 +277,9 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
         category = connection.execute("SELECT * FROM categories WHERE id = ? AND active = 1", (item["category_id"],)).fetchone()
         if category is None or category["behavior"] not in SAVING_BEHAVIORS:
             raise ApiError(400, "Birikim kutusu bulunamadı")
+        # İstemci o ay ayrılmış gördüğü tutarı gönderir; arada başka biri dağıttıysa para ikinci kez ayrılmaz.
+        if item.get("saved_minor") not in (None, saved.get(str(category["id"]), 0)):
+            raise ApiError(409, f"{category['name']} için az önce başka biri para ayırmış. Güncel tutarları görmek için pencereyi kapatıp yeniden açın.")
         account = account_of(item.get("account_id"), "Birikim hesabı")
         if account["id"] == source["id"] or account["owner_member_id"] is not None or account["kind"] == "kredi_karti":
             raise ApiError(400, "Birikim hesabı, kaynaktan farklı bir aile hesabı olmalıdır")

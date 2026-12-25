@@ -105,7 +105,7 @@ function renderReport() {
   top.replaceChildren(...report.top_expenses.map((item) => {
     const li = document.createElement("li");
     const label = makeElement("span", "", item.title);
-    label.appendChild(makeElement("small", "", `${formatDate(item.transaction_date)}, ${item.category}`));
+    label.appendChild(makeElement("small", "", `${item.times > 1 ? `${item.times} kez` : formatDate(item.transaction_date)}, ${item.category}`));
     if (item.refund_minor) label.querySelector("small").textContent += `, iade sonrası (ilk tutar ${money(item.net_minor - item.refund_minor)})`;
     li.append(label, makeElement("strong", "", money(item.net_minor)));
     return li;

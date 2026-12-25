@@ -28,7 +28,7 @@ def export_data(connection: sqlite3.Connection) -> dict[str, object]:
     # Dosya elden ele dolaşabilir: PIN ve şifre özetleri yazılmaz. Geri yüklerken o cihazdaki girişler korunur.
     tables["admin_account"] = []
     for row in tables["members"]:
-        row.update(pin_hash=None, has_password=0, login_code_hash=None)
+        row.update(pin_hash=None, has_password=0, login_code_hash=None, login_code_date=None)
     return {
         "app": "aile-butcesi",
         "app_version": APP_VERSION,

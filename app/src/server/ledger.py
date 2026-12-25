@@ -5,10 +5,16 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
+import clock
 from access import ApiError
-from balances import day_of_month
+from balances import account_balance, day_of_month
 from fields import (EXPENSE_BEHAVIORS, MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TEXT_LIMITS, TRANSACTION_TYPES,
     clean_active, clean_int, clean_name, ensure_year_open, parse_iso_date, require_object, resolve, shift_date)
+
+def owes(connection: sqlite3.Connection, account: sqlite3.Row) -> bool:
+    """Kullanımdan kaldırılan kartın kalan borcu ödenebilir."""
+    return account["kind"] == "kredi_karti" and bool(account["track_balance"]) and account_balance(connection, account, clock.today().isoformat()) < 0
+
 
 def validate_transaction(connection: sqlite3.Connection, payload: object, existing: sqlite3.Row | None = None,
                          check_year: bool = True, rule: sqlite3.Row | None = None) -> dict[str, object]:
@@ -63,7 +69,10 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     target = None
     category = None
     if transaction_type == "transfer":
-        target = resolve(connection, "accounts", payload, "target_account_id", "target_account_name", "Hedef hesap", keep("target_account_id"))
+        debt = connection.execute("SELECT * FROM accounts WHERE id = ? AND active = 0", (payload.get("target_account_id"),)).fetchone() \
+            if isinstance(payload.get("target_account_id"), int) else None
+        target = resolve(connection, "accounts", payload, "target_account_id", "target_account_name", "Hedef hesap",
+                         debt["id"] if debt is not None and owes(connection, debt) else keep("target_account_id"))
         if target is None:
             raise ApiError(400, "Transfer için hedef hesap seçilmelidir")
         if target["id"] == account["id"]:
@@ -315,7 +324,7 @@ def validate_recurring(connection: sqlite3.Connection, payload: object, current:
 def advance_recurring(connection: sqlite3.Connection, rule: sqlite3.Row) -> dict[str, object]:
     following = shift_date(date.fromisoformat(rule["next_date"]), rule["frequency"], rule["anchor_day"])
     active = int(rule["end_date"] is None or following.isoformat() <= rule["end_date"])
-    connection.execute("UPDATE recurring SET next_date = ?, active = ? WHERE id = ?", (following.isoformat(), active, rule["id"]))
+    connection.execute("UPDATE recurring SET next_date = ?, active = ?, version = version + 1 WHERE id = ?", (following.isoformat(), active, rule["id"]))
     return {"next_date": following.isoformat(), "active": bool(active)}
 
 
@@ -336,6 +345,10 @@ def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, 
         if "amount_minor" in payload:
             tx["amount_minor"] = payload["amount_minor"]
         values = validate_transaction(connection, tx, rule=rule)
+        for account_id in (rule["account_id"], rule["target_account_id"]):
+            account = connection.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+            if account is not None and not account["active"] and not owes(connection, account):
+                raise ApiError(409, f"{account['name']} pasif. İşlemler sayfasındaki Tekrar eden işlemler listesinde bu kaydı açıp hesabını değiştirin")
         values["recurring_id"] = rule_id
         columns = list(values)
         cursor = connection.execute(

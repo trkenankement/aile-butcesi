@@ -49,6 +49,8 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 
+# Yalnız bu biçimdeki adlar diske sorulur: ".." yoktur, Windows'ta "\\sunucu\paylaşım" ya da "C:" ile başka yere gidilemez.
+STATIC_PATH = re.compile(r"(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)+")
 
 _static: dict[Path, tuple[int, str, bytes, bytes | None]] = {}
 
@@ -102,6 +104,7 @@ def guarded(handler):
 
 class RequestHandler(BaseHTTPRequestHandler):
     timeout = 30  # saniye; yarım kalan bağlantı sunucuda beklemesin (süre her okumada yeniden başlar)
+    server_version, sys_version = "AileButcesi", ""  # yanıtlar Python sürümünü duyurmaz
 
     def parse_request(self) -> bool:
         if not super().parse_request():
@@ -109,6 +112,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         if config.INGRESS_PROXY and self.client_address[0] != config.INGRESS_PROXY:
             self.close_connection = True
             self.send_error(403)
+            return False
+        # Yalnız "/yol" biçimi kabul edilir. "api/..." ya da "http://ad//api/..." gibi hedefler giriş denetimine
+        # başka, yönlendiriciye başka görünür. Tarayıcı ve ara sunucular hedefi her zaman tek "/" ile yazar.
+        if not self.path.startswith("/") or self.path.startswith("//"):
+            self.close_connection = True
+            self.send_error(400)
             return False
         access.client.address = self.client_address[0]
         return True
@@ -146,7 +155,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def locked_action(self) -> bool:
         """Kayıtlar şifreli ve kilitliyken yalnız sayfa dosyaları ve kilidi açma isteği çalışır."""
         path = urlparse(self.path).path
-        if self.command == "GET" and not path.startswith("/api/"):
+        if self.command == "GET" and path.strip("/").split("/")[0] != "api":
             return False
         if not self.host_allowed() or (self.command != "GET" and not self.same_origin()):
             return True
@@ -251,7 +260,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def authorized(self, path: str) -> bool:
         """PIN kullanılıyorsa veri yolları oturum ister; yedek ve dışa aktarma yalnız yöneticiye açıktır."""
-        if not path.startswith("/api/") or path == "/api/session":
+        # Yol, yönlendiricilerin ayırdığı gibi ayrılır: onların API saydığı her yol burada da API'dir.
+        if path.strip("/").split("/")[0] != "api" or path == "/api/session":
             return True
         with database() as connection:
             viewer = self.current_viewer(connection)
@@ -767,6 +777,9 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         if path == "/":
             path = "/index.html"
+        if not STATIC_PATH.fullmatch(path):
+            self.send_error(404)
+            return
         requested = (WEB_ROOT / path.lstrip("/")).resolve()
         if WEB_ROOT.resolve() not in requested.parents or not requested.is_file():
             self.send_error(404)

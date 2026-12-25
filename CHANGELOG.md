@@ -6,6 +6,9 @@
 - **Para birimi:** ailenin para birimi Türk lirası, ABD doları, euro ya da sterlin olabilir. Tutarlar çevrilmez; Merkez Bankası kurları seçilen birime göre hesaplanır. Yatırım işlemi girilmişken para birimi değiştirilemez.
 - Kredi kartı: hesap kesiminden sonra karta gelen iade artık ödenecek ekstreden düşülür; borç kalmadıysa ödeme istenmez.
 - Çok dar ekranlarda Senaryolar sayfası taşmaz.
+- **Güvenlik:** biçimi bozuk bir adresle (başında “/” olmadan) yapılan istek giriş istemeden kayıtları değiştirip silebiliyordu. Artık böyle istekler geri çevrilir.
+- **Güvenlik (Windows):** girişsiz bir istek, uygulamayı ağdaki başka bir bilgisayarın paylaşımına bağlanmaya zorlayabiliyordu (Windows oturum bilgisi sızabilirdi). Dosya adları artık diske sorulmadan denetlenir.
+- Sunucu yanıtlarında Python sürümü artık yazılmaz.
 
 ## 1.19.0 (25 Aralık 2026)
 

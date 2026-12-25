@@ -73,7 +73,7 @@ local-data/         yerel kayıtlar; depoya girmez
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 36)
+## Uygulanan veri modeli (şema sürümü 37)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -90,7 +90,7 @@ local-data/         yerel kayıtlar; depoya girmez
 | `member_limits` | üye, kategori, geçerli olduğu ay, tutar | Kişisel kategoride üyeye özel sabit aylık sınır (`PUT /api/members/{id}` gövdesinde `limits`). Bütçenin kalanı öteki üyelere eşit bölünür; boş tutar yeniden eşit pay demektir |
 | `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
 | `assets` | ad, sembol, tür (hisse, fon, etf, altin, doviz, kripto, tahvil, diger), para birimi (TRY, USD, EUR, GBP), sahibi, bağlı hesap, etkin | İşlemi ya da fiyatı olan varlığın para birimi, işlemi olan varlığın hesabı değiştirilemez. Kredi kartına bağlanamaz |
-| `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |
+| `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir), satış parasının aktarma kaydı (`transfer_id`) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |
 | `asset_prices`, `fx_rates` | varlık ya da para birimi, tarih, fiyat ya da kur, kaynak | Elle girilir ya da TCMB, TEFAS, Yahoo Finance ve CoinGecko'dan alınır (aşağıda), ileri tarih olamaz; aynı güne ikinci giriş öncekini günceller |
 | `scenarios` | ad, gelir düşüşü (baz puan), ek aylık gelir, not, `member_id`, `active_since` | Ad Türkçe büyük/küçük harf farkı gözetmeden tekildir. Göç, eski örnek senaryoyu "İşsizlik" adıyla kurar. `member_id` doluysa düşüş yalnız o üyenin gelirine uygulanır. `active_since` doluysa senaryo devrededir; aynı anda en çok bir senaryo devrede olur (`PUT` gövdesinde `is_active`) |
 | `scenario_rules` | senaryo, kategori, kesinti (baz puan, 1-10000) | Kural yoksa kategori korunur; 10000 durdurulur. Senaryo ya da kategori silinince, kategori gelire çevrilince kural gider |

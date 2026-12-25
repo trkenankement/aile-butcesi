@@ -34,7 +34,7 @@ siz girersiniz ve gerçek para transferini bankanızdan ayrıca yaparsınız.
 | 4 | Üyelerin maaşlarını yazın | Aile ve Hesaplar, üyeyi düzenle |
 | 5 | Hazır yüzdeleri kendi ailenize göre değiştirin | Yıllık Plan |
 | 6 | İlk harcamayı girin | "İşlem ekle" düğmesi |
-| 7 | Diğer üyelere giriş kodu verin | Aile ve Hesaplar, "Giriş kodu ver" |
+| 7 | Diğer üyelere giriş kodu verin; kodu kopyalayıp gönderin ya da karekodu telefonuna okutun | Aile ve Hesaplar, "Giriş kodu ver" |
 
 Yönetici bu listeyi Genel Bakış'ta görür; biten adım işaretlenir. Önce denemek isterseniz **Ayarlar > Demo verisi** ile
 uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
@@ -50,6 +50,7 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne gösterir:** kendi harcamanız, kişisel harcama sınırınız ve kalanı, hesaplarınız, kartlarınız, hedefleriniz.
 - **Ne yapılır:** kayıtların aileyle paylaşılıp paylaşılmayacağı seçilir, PIN ya da şifre değiştirilir.
 - **Neye bağlı:** kişisel kategorilerin payı Yıllık Plan'dan gelir. Aile harcamaları kişisel sınırdan düşmez.
+- **Görünüm:** açık, koyu ya da cihazın ayarına uyan renkler seçilir. Seçim yalnız o cihazda geçerlidir.
 
 ### İşlemler
 - **Ne gösterir:** bütün para hareketleri; arama ve filtre.
@@ -75,6 +76,12 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne gösterir:** kartın bu dönemki harcaması, son ekstrenin durumu, borç, kalan limit, süren taksitler.
 - **Ne yapılır:** kesim ve ödeme günü kartın tanımına yazılır. Bankanıza ödeme yapınca "Borcu ödedim" denir.
 - **Neye bağlı:** karttan yapılan harcama o ayın bütçesinden düşer; ekstre ödemesi ikinci kez harcama sayılmaz.
+
+### Ödeme Takvimi
+- **Ne gösterir:** seçili ayın faturaları, kirası, kart ödemeleri, taksitleri ve beklenen geliri; kalan ödemelere paranın yetip yetmediği.
+- **Ne yapılır:** vadesi gelen ödeme için "Kaydet" ya da "Atla", kart için "Borcu ödedim" denir.
+- **Neye bağlı:** "İşlem ekle"de "Tekrarla" seçilen ödemelere ve kartın son ödeme gününe. Henüz kesilmemiş kart ekstresi, şimdiden
+  yazılı harcamalarla hesaplanan bir tahmindir. Kartla yapılan harcama ayrıca toplanmaz; parası kart ödemesiyle çıkar.
 
 ### Aile Kasası
 - **Ne gösterir:** ortak hesaplardaki para, kimin ne kadar yatırdığı, sağlık ve yatırım birikimi.
@@ -111,6 +118,8 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 ### Raporlar
 - **Ne gösterir:** yılın gelir ve gideri, önceki yılla karşılaştırma, en büyük harcamalar.
 - **Ne yapılır:** CSV olarak indirilir ve Excel'de açılır.
+- **Net varlık grafiği:** ay sonlarında hesaplardaki para ve yatırımlar, eksi kart borcu. Yalnız bakiyesi izlenen hesaplar sayılır;
+  hesap, izlenmeye başladığı aydan önce görünmez.
 - **Enflasyon:** yönetici ya da tam yetkili üye yılın ortalama enflasyonunu yazarsa (TÜİK, "on iki aylık ortalamalara göre"),
   önceki yılın tutarları bu yılın parasına çevrilir. Harcama %40, enflasyon %32 arttıysa gerçek artış yaklaşık %6'dır.
 

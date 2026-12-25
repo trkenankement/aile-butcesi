@@ -1,4 +1,4 @@
-// Bütün sayfaları ve pencereleri bilgisayar ve telefon genişliğinde açıp denetler.
+// Bütün sayfaları ve pencereleri bilgisayar ve telefon genişliğinde, açık ve koyu görünümde açıp denetler.
 // Kullanım: node tara.cjs <adres> <üye adı> <şifre>   (playwright ve axe-core gerekir)
 const { chromium } = require("playwright");
 const axe = require("axe-core").source;
@@ -18,15 +18,16 @@ const OPENERS = {
   let views = 0;
   const report = (text, where) => problems.set(text, [...(problems.get(text) || []), where]);
 
-  const scan = async (label, viewport) => {
-    const context = await browser.newContext({ viewport, bypassCSP: true });
+  const scan = async (label, viewport, colorScheme) => {
+    // Pencere açılırken yarı saydam yazı ölçülmesin diye animasyonlar kapalıdır.
+    const context = await browser.newContext({ viewport, colorScheme, reducedMotion: "reduce", bypassCSP: true });
     const page = await context.newPage();
     page.on("pageerror", (error) => report(`sayfa hatası: ${error.message}`, label));
     page.on("dialog", (dialog) => dialog.accept());
     const check = async (where) => {
       views += 1;
       const found = await page.evaluate(async (rules) => (await axe.run(document, { runOnly: rules, resultTypes: ["violations"] })).violations
-        .flatMap((rule) => rule.nodes.slice(0, 3).map((node) => `${rule.id}: ${rule.help} (${node.target.join(" ")})`)), RULES);
+        .flatMap((rule) => rule.nodes.slice(0, 3).map((node) => `${rule.id}: ${rule.help} (${node.target.join(" ")})${rule.id === "color-contrast" ? ` ${node.any[0]?.data?.fgColor} / ${node.any[0]?.data?.bgColor}` : ""}`)), RULES);
       found.forEach((text) => report(text, `${label}/${where}`));
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) report("sayfa yana taşıyor", `${label}/${where}`);
     };
@@ -53,7 +54,8 @@ const OPENERS = {
     }
   };
 
-  await Promise.all([scan("bilgisayar", { width: 1280, height: 900 }), scan("telefon", { width: 390, height: 844 })]);
+  const wide = { width: 1280, height: 900 }, phone = { width: 390, height: 844 };
+  await Promise.all([scan("bilgisayar", wide, "light"), scan("telefon", phone, "light"), scan("bilgisayar koyu", wide, "dark"), scan("telefon koyu", phone, "dark")]);
   await browser.close();
   for (const [text, where] of problems) console.log(`- ${text}\n    ${where.length} yerde: ${where.slice(0, 5).join(", ")}`);
   console.log(`${views} görünüm denetlendi; ${problems.size ? `${problems.size} kusur var` : "kusur yok"}.`);

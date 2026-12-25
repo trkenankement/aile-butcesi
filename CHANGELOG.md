@@ -1,5 +1,13 @@
 # Değişiklik geçmişi
 
+## 1.19.0 (25 Aralık 2026)
+
+- **Yatırım satışı:** satış ya da temettü girilirken "Para nereye geçsin" ile hesap seçilir; ayrıca transfer girilmez. Satış düzeltilir ya da silinirse aktarma da değişir.
+- **Giriş kodu:** kod tek dokunuşla kopyalanır; telefonla karekodu okutan üyenin adı ve kodu hazır gelir.
+- **Ödeme Takvimi:** fatura, kira, kart ödemesi, taksit ve beklenen gelir tek ayda. Kartla yapılan harcama iki kez toplanmaz.
+- **Net varlık grafiği:** Raporlar'da son iki yılın ay sonu varlığı; bütün aile ya da yalnız kendi hesaplarınız.
+- **Koyu görünüm:** Benim Sayfam'dan açık, koyu ya da cihazın ayarına uyan görünüm seçilir; başlangıçta cihazın ayarına uyar.
+
 ## 1.18.2 (25 Aralık 2026)
 
 - **Düzeltme:** bağlantı tam kayıt sırasında kopunca ekran "Kaydedilemedi" diyor, yeniden Kaydet'e basılınca aynı kayıt iki kez yazılıyordu. Artık tek kayıt kalır.

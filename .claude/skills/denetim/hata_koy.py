@@ -38,6 +38,9 @@ CHANGES = [
     ("undo.py", "and not fits(connection, row)", "and False"),
     ("backup.py", "rows = tables.get(table, [])", "rows = tables.get(table, [])[:60]"),
     ("writes.py", 'DELETE FROM transactions WHERE installment_group = ?", (current["installment_group"],)', 'DELETE FROM transactions WHERE id = ?", (item_id,)'),
+    ("writes.py", '"amount_minor": amount, "transaction_type": "transfer"', '"amount_minor": amount + 1, "transaction_type": "transfer"'),
+    ("networth.py", "if month <= day[:7])", "if month < day[:7])"),
+    ("networth.py", 'account["opening_balance_minor"] + moved', "moved"),
 ]
 
 

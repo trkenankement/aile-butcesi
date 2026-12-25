@@ -130,12 +130,12 @@ class RandomRulesTests(unittest.TestCase):
                 self.assertEqual(self.rows(connection), before, "geri alınan kayıt eskisinden farklı")
             else:
                 self.deleted.append(token)
-        elif action < .87 and self.deleted:  # arada başka kayıtlar değişmişken geri alma
+        elif action < .89 and self.deleted:  # arada başka kayıtlar değişmişken geri alma
             undo.restore(connection, None, self.deleted.pop(rng.randrange(len(self.deleted))))
-        elif action < .89:
-            rule = connection.execute("SELECT id FROM recurring WHERE active = 1 ORDER BY random() LIMIT 1").fetchone()
-            if rule:
-                apply_write(connection, "POST", rng.choice(["recurring/post", "recurring/skip"]), rule[0], {})
+        elif action < .91:
+            rules = [row[0] for row in connection.execute("SELECT id FROM recurring WHERE active = 1 ORDER BY id")]
+            if rules:
+                apply_write(connection, "POST", rng.choice(["recurring/post", "recurring/skip"]), rng.choice(rules), {})
         else:
             self.trade_step(rng, connection)
 
@@ -306,6 +306,23 @@ class RandomRulesTests(unittest.TestCase):
                     self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertGreater(done, STEPS * .6)
                 self.check_round_trip()
+
+    def test_late_undo_and_single_part_split(self) -> None:
+        db.initialize_database()
+        with db.database() as connection:
+            self.start_family(connection)
+            spend = {"title": "Ayakkabı", "transaction_type": "expense", "member_id": self.members[0], "transaction_date": "2026-01-10",
+                     "account_id": self.accounts[1], "category_id": self.spend[0], "amount_minor": 1000}
+            bought = apply_write(connection, "POST", "transactions", None, spend)[1]["id"]
+            refund = apply_write(connection, "POST", "transactions", None, {**spend, "transaction_type": "refund", "refund_of": bought, "amount_minor": 800})[1]["id"]
+            token = apply_write(connection, "DELETE", "transactions", refund, {})[1]["undo"]
+            apply_write(connection, "PUT", "transactions", bought, {**spend, "amount_minor": 500})
+            undo.restore(connection, None, token)  # harcama küçüldü: iade geri gelir ama ona bağlanmaz
+            self.assertEqual([(row["amount_minor"], row["refund_of"]) for row in self.rows(connection)], [(500, None), (-800, None)])
+            parts = [{"category_id": category, "amount_minor": 500} for category in self.spend[:2]]
+            split = apply_write(connection, "POST", "transactions", None, {**spend, "splits": parts})[1]
+            alone = apply_write(connection, "PUT", "transactions", split["id"], {**spend, "splits": [{**parts[0], "amount_minor": 1000}]})[1]
+            self.assertEqual((alone["ids"], alone["split_group"]), ([split["id"]], None))
 
     def test_monthly_budget_matches_the_shared_examples(self) -> None:
         """Aylık bütçe hem burada hem tarayıcıda (budgetBase) hesaplanır; iki yan aynı örneklerle denetlenir (web.test.mjs)."""

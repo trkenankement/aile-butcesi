@@ -26,6 +26,7 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | | Senaryo ve maaş değişikliğinin iki kez sayılması; sabit sınır uyarısı | 1.16.0 |
 | | Baştan denetim: rastgele işlem testleri, bozuk istek denemesi, ekran taraması; iki denetim skill'i depoda | 1.18.2. Kopan bağlantıda çift kayıt düzeltildi |
 | | Sunucu ve ekrandaki aylık bütçe hesabının otomatik karşılaştırması | 1.18.2 (`butce_ornekleri.json`) |
+| | Yatırım satışında paranın seçilen hesaba geçmesi, giriş kodu için kopyalama ve karekod, ödeme takvimi, net varlık grafiği, koyu görünüm | 1.19.0. Karekod gerçek telefonda denenmedi |
 | | Silinen işlemi geri alma | 10 dakika içinde; uygulama yeniden başlarsa geri alınamaz |
 
 ## Sahibinde
@@ -40,11 +41,7 @@ Beş kişilik (2 Yönetici, 1 gizlilik kapalı Üye, 1 Sınırlı üye, 1 Tam ye
 
 | Öncelik | Rol | İhtiyaç / Bulgu |
 |---|---|---|
-| Orta | Yatırımcı | Yatırım satarken parayı seçilen hesaba aynı adımda aktarma (bugün iki adım) |
-| Orta | Yönetici | Giriş kodu için tek tıkla kopyalama / QR kodu |
-| Düşük | Sınırlı üye / Mobil | Karanlık tema |
-| Düşük | Aile | Ödeme takvimi (fatura, abonelik, kart kesim/ödeme ve taksitler tek aylık görünümde) |
-| Düşük | Yatırımcı | Net varlık grafiği, portföy dağılım grafiği ve altın için otomatik fiyat kaynağı |
+| Düşük | Yatırımcı | Portföy dağılım grafiği ve altın için otomatik fiyat kaynağı |
 
 Ölçülüp listeden çıkarılanlar: `GET /api/settings` 8 yıllık kayıtta 14 ms, 20 üye ve 10 yılda 34 ms sürüyor. Şifrelemeye geçiş yarıda kesilince kayıtlar şifresiz ve açık kalıyor, yeniden denenebiliyor.
 
@@ -61,5 +58,5 @@ Bu turda düzeltilenler: yedek geri yüklemede eksik yönetici rolü izinleri a�
 | S-48 | Aynı adlı varlık iletisi, gizli varlığın adını belli ediyor | Ad bütün ailede tek; kayıt yapısı değişir |
 | | Altın için otomatik fiyat | Güvenilir ve herkese açık bir kaynak bulunmalı |
 | | Taksitli iade; bedelsiz ve bölünmeyi oranla girme | İhtiyaç olursa; şimdilik tek iade ve adet yazılır |
-| | "Bu üye ne görür" önizlemesi, giriş kodu için bağlantı ya da QR | Yeni özellik |
+| | "Bu üye ne görür" önizlemesi | Yeni özellik |
 | 28 | Hatırlatma bildirimi, kim kime borçlu, erişilebilirlik | Sonraki fikirler |

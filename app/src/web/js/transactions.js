@@ -225,6 +225,7 @@ function transactionRow(transaction, allowDelete) {
   title.appendChild(makeElement("span", "", transaction.private ? `${transaction.member}, ${formatMonth(transaction.date.slice(0, 7))}` : transaction.title));
   if (transaction.recurringId) {
     const mark = makeElement("span", "repeat-tag");
+    mark.setAttribute("role", "img");
     mark.appendChild(icon("repeat"));
     mark.title = "Tekrar eden işlemden";
     mark.setAttribute("aria-label", "Tekrar eden işlemden");

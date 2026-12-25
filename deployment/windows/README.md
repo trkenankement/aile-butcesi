@@ -5,8 +5,7 @@ Yönetici izni istemez, yalnız kuran kullanıcıya kurulur.
 
 ## Kurulum
 
-[Sürümler sayfasından](https://github.com/trkenankement/aile-butcesi/releases) iki dosyadan birini indirin (depo gizliyse
-GitHub girişi gerekir; dosyayı başka birine USB bellekle de verebilirsiniz):
+[Sürümler sayfasından](https://github.com/trkenankement/aile-butcesi/releases) iki dosyadan birini indirin (dosyayı başka birine USB bellekle de verebilirsiniz):
 
 | Dosya | Ne yapar |
 |---|---|

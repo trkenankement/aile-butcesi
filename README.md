@@ -7,9 +7,6 @@ Tüm işlemler elle girilir; internet yalnız döviz kuru ve fiyat almak için k
 
 ## Kurulum
 
-> Bu depo GitHub'da gizliyse aşağıdaki adresler yalnız depoya erişimi olanlarda açılır. O durumda Home Assistant'ta
-> [dosya kopyalayarak kurulum](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/home-assistant-addon/README.md), Windows'ta indirilen paketi elden vermek kullanılır.
-
 ### Home Assistant
 
 Home Assistant OS üzerinde, 64 bit ARM ya da x86-64 cihazda çalışır (Raspberry Pi, Home Assistant Green ve Yellow,

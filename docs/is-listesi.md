@@ -18,13 +18,13 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | S-08, S-26, S-27 | Sınırlı üye, sabit harçlık, yıl kapanışı | |
 | S-36 | Beklenen kasa katkısının geçmişi | |
 | S-38 | Hedefi "Tamamlandı" yapma | |
+| 26 | 1.15.0'ın ana dala alınması ve yayınlanması | `main` dalına alındı ve yayınlandı |
 | | Silinen işlemi geri alma | 10 dakika içinde; uygulama yeniden başlarsa geri alınamaz |
 
 ## Sahibinde
 
 | No | İş |
 |---|---|
-| 26 | 1.15.0'ın ana dala alınması ve yayınlanması |
 | 27 | Home Assistant'ta, gerçek Windows bilgisayarda ve telefonda deneme |
 
 ## Bilerek bekletilenler

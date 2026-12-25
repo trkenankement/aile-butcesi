@@ -7,8 +7,6 @@ yerine [eklentiyi](../home-assistant-addon/README.md) kurun; Home Assistant OS k
 
 Docker ve Compose kurulu olmalıdır.
 
-Depo gizliyse `git` GitHub girişi ister: önce `gh auth login` ile girin ya da depoya salt okunur bir "deploy key" ekleyin.
-
 ```bash
 git clone https://github.com/trkenankement/aile-butcesi.git
 ```

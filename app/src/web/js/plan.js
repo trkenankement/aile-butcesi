@@ -6,27 +6,18 @@ function formatRate(value) {
 
 const ratesTotal = (year) => categories.reduce((sum, category) => sum + rateFor(category, year), 0);
 
-// Önceki yılın kapanışından bu yılın yatırım tahsisine devreden tutar (TL).
-function carriedInFor(category, year = monthYear()) {
-  const previous = (settings.closings || []).find((closing) => closing.year === year - 1);
-  if (!previous) return 0;
-  // Devredenin yazıldığı kategori sonradan kaldırıldıysa pay, etkin yatırım kategorisine geçer.
-  const target = categories.find((c) => c.id === previous.target_category_id && c.active)
-    || categories.find((c) => c.active && c.behavior === "investment_allocation") || { id: previous.target_category_id };
-  return target.id === category.id ? previous.transfer_minor / 100 : 0;
-}
-
 const activePeople = () => members.filter((member) => member.active).length;
 
 // ---- Kişisel sınır: kişisel kategorinin aylık bütçesi etkin üyelere eşit bölünür ----
-// Kişisel hedefte pay ocaktan beri birikir; diğerlerinde her ay yeniden başlar.
+// Yönetici bir üyeye sabit sınır yazdıysa o geçerlidir. Kişisel hedefte pay ocaktan beri birikir; diğerlerinde her ay yeniden başlar.
+const fixedLimit = (memberId, month, categoryId) => settings.fixed_limits?.[month]?.[memberId]?.[categoryId];
+const memberLimit = (memberId, month, categoryId) => fixedLimit(memberId, month, categoryId) ?? settings.limits?.[month]?.[categoryId];
 function personalLimits(member, month = selectedMonth) {
-  const limits = settings.limits || {};
   const since = `${month.slice(0, 4)}-01`;
-  return categories.filter((category) => !category.is_family && (limits[month] || {})[category.id]).map((category) => {
+  return categories.filter((category) => !category.is_family && memberLimit(member.id, month, category.id) !== undefined).map((category) => {
     const yearly = category.behavior === "personal_goal";
     const months = yearly ? yearMonths(Number(month.slice(0, 4))).filter((m) => m <= month) : [month];
-    const limit = months.reduce((sum, m) => sum + ((limits[m] || {})[category.id] || 0), 0) / 100;
+    const limit = months.reduce((sum, m) => sum + (memberLimit(member.id, m, category.id) || 0), 0) / 100;
     const spent = transactions.filter((t) => t.type === "expense" && !t.family && t.memberId === member.id && t.categoryId === category.id
       && t.date.slice(0, 7) <= month && t.date.slice(0, 7) >= (yearly ? since : month)).reduce((sum, t) => sum + t.amount, 0);
     return { category, yearly, limit, spent, left: Math.round((limit - spent) * 100) / 100 };
@@ -46,12 +37,12 @@ function missingYearNotice(year) {
   return box;
 }
 
-// Kapatılmayan geçen yılın kalanı bu yıla devretmez; ocaktan başlayarak hatırlatılır.
+// Kapatılmayan geçen yıl, ocaktan başlayarak hatırlatılır.
 function openYearNotice() {
   const year = currentYear() - 1;
   if (!canManage() || !sees("budget") || yearClosed(year) || !transactions.some((t) => t.date.startsWith(`${year}-`))) return null;
   const box = makeElement("div", "notice notice-action");
-  box.appendChild(makeElement("span", "", `${year} yılı kapatılmadı. Kapatınca harcanmayan bütçe ${year + 1} yatırım payına devreder.`));
+  box.appendChild(makeElement("span", "", `${year} yılı kapatılmadı. Kapatırken harcanmayan para ${year} yatırımına aktarılır; ${year + 1} yılına tutar geçmez.`));
   box.appendChild(actionButton(`${year} yılını kapat`, `Yıllık Plan'da ${year} yılını aç`, () => {
     showPage("plan");
     planChoice = year;
@@ -75,9 +66,7 @@ function renderPlanStats(year) {
   const rateTotal = ratesTotal(year);
   byId("rate-total").textContent = `%${formatRate(rateTotal)}`;
   byId("rate-note").textContent = rateTotal < 100 ? `%${formatRate(100 - rateTotal)} dağıtılmamış` : "Gelirin tamamı dağıtıldı";
-  byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + income / 12 * rateFor(category, year) / 100 + carriedInFor(category, year) / 12, 0));
-  const carried = categories.reduce((sum, category) => sum + carriedInFor(category, year), 0);
-  byId("monthly-note").textContent = carried > 0 ? "Ek gelir hariç, geçen yıldan devreden dahil" : "Ek gelir hariç";
+  byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + income / 12 * rateFor(category, year) / 100, 0));
 }
 
 // ---- Kategori tablosu ----
@@ -90,7 +79,7 @@ function planGroupRow(name, items, annualBase, year) {
   row.appendChild(head);
   addCell(row, "");
   const rate = items.reduce((sum, category) => sum + rateFor(category, year), 0);
-  const annual = items.reduce((sum, category) => sum + annualBase * rateFor(category, year) / 100 + carriedInFor(category, year), 0);
+  const annual = items.reduce((sum, category) => sum + annualBase * rateFor(category, year) / 100, 0);
   const income = items.every((category) => category.behavior === "income");
   addCell(row, income ? "" : `%${formatRate(rate)}`, "align-right");
   addCell(row, income ? "" : formatMoney(annual), "align-right");
@@ -117,20 +106,20 @@ function planRow(category, annualBase, year) {
   nameCell.appendChild(makeElement("span", "plan-category", category.name));
   if (!category.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
   if (income && category.is_regular) nameCell.appendChild(makeElement("span", "kind-tag", "Düzenli"));
-  const carried = income ? 0 : carriedInFor(category, year);
-  if (carried) nameCell.appendChild(makeElement("span", "carry-tag", `+${formatMoney(carried)} ${year - 1} yılından devreden`));
   addCell(row, income ? BEHAVIOR_LABELS.income : category.behavior === "personal_goal" ? category.type : `${category.type}, ${category.is_family ? "aile" : "kişisel"}`, "type-label");
   if (income) {
     ["—", "—", "—"].forEach((text) => addCell(row, text, "align-right"));
   } else {
     const rate = rateFor(category, year);
-    const annual = annualBase * rate / 100 + carried;
+    const annual = annualBase * rate / 100;
     const rateCell = addCell(row, `%${formatRate(rate)}`, "align-right");
     const before = rateFor(category, year - 1);
     if (planYears().includes(year - 1) && before !== rate) rateCell.appendChild(makeElement("small", "price-meta", `${year - 1}: %${formatRate(before)}`));
     addCell(row, formatMoney(annual), "align-right");
     const monthly = addCell(row, formatMoney(annual / 12), "align-right");
-    if (activePeople() > 1 && annual) monthly.appendChild(makeElement("small", "price-meta", `kişi başına ${formatMoney(annual / 12 / activePeople())}`));
+    const month = (settings.today || currentDateValue()).slice(0, 7);
+    if (members.some((member) => member.active && fixedLimit(member.id, month, category.id) !== undefined)) monthly.appendChild(makeElement("small", "price-meta", "sabit sınırı olan üye var"));
+    else if (activePeople() > 1 && annual) monthly.appendChild(makeElement("small", "price-meta", `kişi başına ${formatMoney(annual / 12 / activePeople())}`));
   }
   const actions = addCell(row, "");
   if (canManage()) actions.appendChild(actionButton("Düzenle", `${category.name} kategorisini düzenle`, () => openSettingsDialog("categories", category)));

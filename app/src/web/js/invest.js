@@ -41,7 +41,7 @@ function formatUnitPrice(scaled, currency) {
 const PRICE_SOURCE_HINTS = {
   elle: "Fiyatı \"Fiyat / kur gir\" ile siz girersiniz.",
   tefas: "TEFAS'taki fon kodu, örneğin AFT. Fiyat her iş günü akşamı yayımlanır.",
-  yahoo: "Yahoo Finance sembolü: Borsa İstanbul için sonuna .IS ekleyin (THYAO.IS; Altın S1 sertifikası ALTINS1.IS), yurt dışı için VOO gibi. Para birimi varlıkla aynı olmalı. \"Fiyatı dene\" sonuç vermezse fiyatı elle girin.",
+  yahoo: "Yahoo Finance sembolü: Borsa İstanbul için sonuna .IS ekleyin (THYAO.IS), yurt dışı için VOO gibi. Para birimi varlıkla aynı olmalı. \"Fiyatı dene\" sonuç vermezse fiyatı elle girin.",
   coingecko: "CoinGecko'daki kimlik, örneğin bitcoin, ethereum. Fiyat varlığın para biriminde alınır."
 };
 const COINGECKO_IDS = { BTC: "bitcoin", ETH: "ethereum", USDT: "tether", BNB: "binancecoin", SOL: "solana", XRP: "ripple", ADA: "cardano", DOGE: "dogecoin", AVAX: "avalanche-2", USDC: "usd-coin" };
@@ -51,7 +51,6 @@ function suggestedPriceCode(source) {
   const symbol = byId("asset-symbol").value.trim().toUpperCase();
   if (!symbol) return "";
   if (source === "tefas") return symbol;
-  if (source === "yahoo" && symbol.replace(/[\s.]/g, "") === "ALTINS1") return "ALTINS1.IS";  // "Altın S1" diye de yazılır
   if (source === "yahoo" && /[=^-]/.test(symbol)) return symbol;  // parite, endeks: olduğu gibi (USDTRY=X)
   if (source === "yahoo" && byId("asset-currency").value === "TRY") return symbol.includes(".") ? symbol : `${symbol}.IS`;
   if (source === "yahoo") return byId("asset-currency").value === "USD" ? symbol.replace(".", "-") : symbol;  // BRK.B → BRK-B
@@ -59,9 +58,26 @@ function suggestedPriceCode(source) {
   return "";
 }
 
+// Altın çeşidi seçilince ad ve sembol hazır gelir; elle yazılmış ad değişmez.
+const GOLD_KINDS = { gram: ["Gram altın", "GRAM"], ceyrek: ["Çeyrek altın", "CEYREK"], s1: ["Altın S1 sertifikası", "ALTIN.S1"] };
+function applyGoldKind() {
+  const kind = GOLD_KINDS[byId("asset-gold").value];
+  if (!kind) return;
+  [["asset-name", 0], ["asset-symbol", 1]].forEach(([id, index]) => {
+    const value = byId(id).value.trim();
+    if (!value || Object.values(GOLD_KINDS).some((known) => known[index] === value)) byId(id).value = kind[index];
+  });
+  byId("asset-currency").value = "TRY";
+  byId("asset-price-source").value = "elle";
+  applyPriceSource(false);
+  updateAssetNotes();
+}
+byId("asset-gold").addEventListener("change", applyGoldKind);
+
 // Nakit: fiyatı ve kuru yoktur, yalnız tutar girilir.
 function applyAssetType() {
   const cash = byId("asset-type").value === "nakit";
+  byId("asset-gold-field").hidden = byId("asset-type").value !== "altin" || Boolean(investEditing.id);
   const used = Boolean((settings.assets || []).find((item) => item.id === investEditing.id)?.used);
   if (cash) {
     byId("asset-currency").value = "TRY";
@@ -94,7 +110,7 @@ function applyPriceSource(fillCode) {
     code.dataset.suggested = code.value;
   }
   byId("asset-source-note").textContent = source === "elle" && byId("asset-type").value === "altin"
-    ? "Gram ve çeyrek altın için otomatik fiyat kaynağı yoktur: \"Fiyat / kur gir\" ile haftada bir güncelleyin. Altın S1 sertifikasında kaynağı Yahoo Finance seçin; bir sertifika 0,01 gramdır."
+    ? "Altın için otomatik fiyat kaynağı yoktur (Altın S1 sertifikası Yahoo Finance'te bulunmuyor). Fiyatı bankanızdan ya da aracı kurumunuzdan bakıp \"Fiyat / kur gir\" ile haftada bir güncelleyin. Bir Altın S1 sertifikası 0,01 gramdır."
     : PRICE_SOURCE_HINTS[source];
   byId("asset-price-check").hidden = source === "elle";
   byId("asset-check-result").textContent = "";
@@ -485,6 +501,7 @@ function openInvestDialog(mode, row) {
     byId("asset-name").value = asset ? asset.name : "";
     byId("asset-symbol").value = asset && asset.symbol ? asset.symbol : "";
     byId("asset-type").value = asset ? asset.asset_type : "fon";
+    byId("asset-gold").value = "";
     byId("asset-currency").value = asset ? asset.currency : "TRY";
     byId("asset-currency").disabled = Boolean(asset && asset.used);
     byId("asset-owner").value = asset ? String(asset.owner_member_id || "") : canManage() ? "" : String(viewerId());

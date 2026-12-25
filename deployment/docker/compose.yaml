@@ -1,4 +1,4 @@
-# Kullanım (bu klasörde):  docker compose up -d --build
+# Kullanım (bu klasörde):  docker compose up -d --build   (hazır imajla: docker compose pull, sonra docker compose up -d)
 # Sonra tarayıcıda  http://SUNUCUNUN-IP-ADRESI:8765
 name: aile-butcesi
 
@@ -7,7 +7,7 @@ services:
     build:
       context: ../..
       dockerfile: deployment/docker/Dockerfile
-    image: aile-butcesi:1.15.0
+    image: ghcr.io/trkenankement/aile-butcesi:1.15.0
     restart: unless-stopped
     init: true        # durdurma komutu uygulamaya ulaşsın
     # Değişecek ayarlar bu dosyada değil, yanındaki .env dosyasında durur (ornek.env); güncelleme onlara dokunmaz.

@@ -7,15 +7,21 @@ let refreshFailed = false; // Kayıt yapıldı ama ekran tazelenemedi: bildirim 
 const sentence = (text) => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 
 // Açık pencerenin arkasında kalmasın diye bildirim o pencerenin içine alınır.
-function showToast(message) {
+function showToast(message, action) {
   const toast = byId("toast");
   const open = [...document.querySelectorAll("dialog[open]")].pop();
   (open || document.body).appendChild(toast);
   toast.textContent = refreshFailed ? `${sentence(message)} Ekran yenilenemedi; sayfayı yenileyin.` : message;
   refreshFailed = false;
+  if (action) {
+    const button = makeElement("button", "btn btn-sm toast-action", action.label);
+    button.type = "button";
+    button.addEventListener("click", action.run);
+    toast.appendChild(button);
+  }
   toast.classList.add("show");
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toast.classList.remove("show"), Math.max(3000, toast.textContent.length * 70));
+  toastTimer = window.setTimeout(() => toast.classList.remove("show"), Math.max(action ? 12000 : 3000, toast.textContent.length * 70));
 }
 document.getElementById("toast").addEventListener("click", (event) => event.currentTarget.classList.remove("show"));
 

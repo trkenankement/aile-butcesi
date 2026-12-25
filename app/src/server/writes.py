@@ -6,6 +6,7 @@ import sqlite3
 from datetime import date
 
 import access
+import undo
 import clock
 from access import ApiError
 from balances import savings_summary
@@ -13,8 +14,8 @@ from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, n
 from investments import check_positions, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
-from plan import check_rate_totals, set_year_rate
-from records import (save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
+from plan import check_rate_totals, close_year, set_year_rate
+from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
 
 RESOURCES = {
@@ -70,6 +71,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
     secret = None
     if resource == "members":
         secret = check_admin_change(connection, viewer, method, current, payload)
+        if isinstance(payload, dict) and "limits" in payload and viewer is not None and not viewer.can_manage:
+            raise ApiError(403, access.NOT_ALLOWED)
 
     if resource == "transactions" and method != "DELETE":
         installments = payload.get("installments") if isinstance(payload, dict) else None
@@ -87,12 +90,14 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         rows = installment_rows(connection, current)
         for row in rows:
             ensure_year_open(connection, row["transaction_date"])
+        token = undo.remember(connection, viewer, [row["id"] for row in rows])
         connection.execute("DELETE FROM transactions WHERE installment_group = ?", (current["installment_group"],))
-        return 200, {"deleted_id": item_id, "deleted_ids": [row["id"] for row in rows]}
+        return 200, {"deleted_id": item_id, "deleted_ids": [row["id"] for row in rows], "undo": token}
     if method == "DELETE" and resource == "transactions" and current["split_group"] is not None:
         ids = [row[0] for row in connection.execute("SELECT id FROM transactions WHERE split_group = ?", (current["split_group"],))]
+        token = undo.remember(connection, viewer, ids)
         connection.execute("DELETE FROM transactions WHERE split_group = ?", (current["split_group"],))
-        return 200, {"deleted_id": item_id, "deleted_ids": ids}
+        return 200, {"deleted_id": item_id, "deleted_ids": ids, "undo": token}
     if method == "DELETE" and resource == "trades":
         ensure_year_open(connection, current["trade_date"])
         check_positions([dict(row) for row in connection.execute(
@@ -122,7 +127,10 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
                 sync_member_income(connection, item_id, 0, "", False, was_active=True, active=False)
                 access.SESSIONS.drop_member(item_id)
         else:
+            token = undo.remember(connection, viewer, [item_id]) if resource == "transactions" else None
             connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
+            if token:
+                return 200, {"deleted_id": item_id, "undo": token}
         if resource == "categories":
             keep_regular_income(connection, current)
         return 200, {"id": item_id, "deactivated": True} if used else {"deleted_id": item_id}
@@ -135,6 +143,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
     remove_income_from = values.pop("_remove_income_from", None)
     was_active = values.pop("_was_active", True)
     rules = values.pop("_rules", None)
+    limits = values.pop("_limits", None)
     year_rate = values.pop("_year_rate", None)
     rate_year = values.pop("_rate_year", None)
     columns = list(values)
@@ -170,6 +179,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             result["trade_id"] = trade_cursor.lastrowid
         if resource == "members":
             sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True)
+            save_member_limits(connection, cursor.lastrowid, limits or {})
+            save_kasa_expectation(connection, cursor.lastrowid, values["kasa_expected_minor"])
             set_admin_secret(connection, cursor.lastrowid, secret)
         if rules is not None:
             save_scenario_rules(connection, cursor.lastrowid, rules)
@@ -188,6 +199,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
                            remove_income_from, was_active, bool(values["active"]))
         if was_active and not values["active"]:
             access.SESSIONS.drop_member(item_id)
+        save_member_limits(connection, item_id, limits or {})
+        save_kasa_expectation(connection, item_id, values["kasa_expected_minor"])
         set_admin_secret(connection, item_id, secret)
     if rules is not None:
         save_scenario_rules(connection, item_id, rules)
@@ -249,9 +262,20 @@ def set_admin_secret(connection: sqlite3.Connection, member_id: int, secret: str
     access.SESSIONS.drop_member(member_id)  # eski PIN'le açılmış oturumlar kapanır
 
 
-def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: access.Viewer | None) -> dict[str, object]:
+def close_and_move(connection: sqlite3.Connection, year: int, payload: object, viewer: access.Viewer | None) -> dict[str, object]:
+    """Yılı kapatır; istenirse önce harcanmayan ve ayrılmamış parayı 31 Aralık tarihiyle o yılın birikimlerine aktarır."""
+    payload = require_object(payload)
+    moved = 0
+    if payload.get("items"):
+        distribute_savings(connection, {**payload, "date": f"{year:04d}-12-31"}, viewer, closing=True)
+        moved = sum(item["amount_minor"] for item in payload["items"])
+    return close_year(connection, year, moved)
+
+
+def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: access.Viewer | None, closing: bool = False) -> dict[str, object]:
     """Kasadaki parayı birikim kutularına ayırır: her kutu için kasa hesabından kutunun hesabına bir transfer.
-    Hepsi birlikte kaydedilir; henüz kutusu olmayan hesap o kutuya bağlanır."""
+    Hepsi birlikte kaydedilir; henüz kutusu olmayan hesap o kutuya bağlanır. Yıl kapanırken para kasa dışındaki bir
+    hesaptan da çıkabilir."""
     payload = require_object(payload)
 
     def account_of(value: object, label: str) -> sqlite3.Row:
@@ -262,7 +286,9 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
         return row
 
     source = account_of(payload.get("source_account_id"), "Kaynak hesap")
-    if not source["is_kasa"]:
+    if closing and (source["kind"] == "kredi_karti" or source["saving_category_id"] is not None):
+        raise ApiError(400, "Para, kredi kartı ya da birikim hesabı olmayan bir hesaptan aktarılır")
+    if not closing and not source["is_kasa"]:
         raise ApiError(400, "Dağıtım bir aile kasası hesabından yapılır")
     items = payload.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 20:

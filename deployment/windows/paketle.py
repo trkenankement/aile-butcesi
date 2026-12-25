@@ -109,6 +109,7 @@ def build(nupkg: Path, out: Path, wheels: list[Path] | tuple = ()) -> Path:
                 shutil.copyfile(path, destination)
     for name in LAUNCHERS:
         shutil.copyfile(HERE / name, target / name)
+    shutil.copyfile(ROOT / "LICENSE", target / "LISANS.txt")
     (target / "simge.ico").write_bytes(icon_file((ROOT / "icon.png").read_bytes()))
     return target
 

@@ -10,7 +10,7 @@ Ailenin kendi cihazında (Home Assistant, Docker ya da Windows) çalışan, tara
 - Yıllık kategori oranları yıllık toplam aile gelirine uygulanır.
 - Yıllık temel kategori hedefi 12 aya eşit bölünür.
 - Ek gelir aynı kategori oranlarıyla ilgili ayın tahsisini artırır.
-- Kategori bütçesi devretmez; yıl sonu kalan yatırım tahsisine aktarılır.
+- Sonraki yıla hiçbir bütçe tutarı geçmez; yıl kapatılırken harcanmayan ve ayrılmamış para sorularak o yılın yatırımına aktarılır. Taksitler ve tekrar eden ödemeler sürer.
 - Burs, kişiye/kuruma verilen bir giderdir.
 - Sağlık ve Acil Durum, kullanıcıya göre yapılandırılan likit tasarruf rezervidir.
 - Özel Hedefler kişinin kendisi için yaptığı giderdir; Yatırım ailenin yatırım payıdır.

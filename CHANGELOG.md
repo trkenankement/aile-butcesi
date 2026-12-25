@@ -51,7 +51,7 @@
   - "Pasifleştir" düğmesiyle ayrılan üyenin geliri de gelecek aydan itibaren bütçeden çıkar; açık oturumları kapanır.
   - Tekrar eden kaydın hesabı değiştirilebilir. Kapatılan hesaba bağlı kayıt, hesabı değiştirilene kadar yazılmaz.
   - İki kişi aynı anda "Kalanı dağıt" yaparsa ya da ödenmiş tekrar eden kaydı eski ekrandan düzenlerse ikinci kayıt oluşmaz.
-  - Yıllar sırayla kapatılır; kapatılmayan geçen yıl Genel Bakış'ta hatırlatılır. Kapalı yıla gelir girilemez.
+  - Kapatılmayan geçen yıl Genel Bakış'ta hatırlatılır. Kapalı yıla gelir girilemez.
   - Kullanımdan kaldırılan kartın borcu ödenebilir ve toplamlarda durur. Borcuyla eklenen kartın ilk ödemesi zamanında hatırlatılır; önceki ekstreden kalan borç "gecikmiş" görünür.
   - Yatırım: dolar ve euro işlemi düzenlenirken fiyat silinmez; hesaptaki paradan büyük alım uyarılır; borsadan çıkan hisse 0 fiyatla kapatılır; elde kalan pasif varlığın fiyatı güncellenir.
   - Gizlilik: aile hedefine kişisel hesap bağlanamaz; kişisele çevrilen kategorinin tekrar eden kayıtları da gizlenir; bir kategoriyi aileye açmayı yalnız yönetici yapar.
@@ -59,7 +59,18 @@
   - Açık kalan sayfa yeni aya kendiliğinden geçer. Kayıtlar okunamazsa boş rakam yerine uyarı ve yedekler gösterilir.
   - Raporda "en büyük harcamalar" listesinde kira tek satırdır. Üyeden üyeye verilen harçlık Benim Sayfam'daki "Gelirden kalan"a katılır.
   - Her ayın ilk yedeği 24 ay saklanır.
-- Şema sürümü 33.
+- **Yıl kapanışı:** sonraki yıla hiçbir bütçe tutarı geçmez (Özel Hedefler payı dahil). Yılı kapatırken harcanmayan ve yatırıma ayrılmamış para sorulur, 31 Aralık tarihiyle kapanan yılın birikimlerine aktarılır. Taksitler ve tekrar eden ödemeler sürer. Önceki sürümde kapatılmış yılların kalanı da artık bir sonraki yılın planına eklenmez.
+- **Sınırlı üye** gelir, maaş, oran ve aile kategorilerini görmez; yalnız kendi sınırını tutar olarak görür. Yönetici üye penceresinden kişiye sabit aylık sınır yazabilir; kalan bütçe öteki üyelere bölünür.
+- **Sayfa rehberi:** her sayfa ilk açılışta ne işe yaradığını ve ne yapılacağını anlatır; sağ üstteki "i" düğmesiyle yeniden açılır. Yönetici ilk kurulumda sırayla yapılacakları Genel Bakış'ta görür. Kullanım kılavuzu: `docs/kullanim-kilavuzu.md`.
+- **Silineni geri alma:** silinen işlem (taksitli ve bölünmüş dahil) ekrandaki "Geri al" ile döner.
+- **Hedefler:** ulaşılan hedef "Tamamlandı" ile kapatılır; parası sonradan harcansa da geçmişte tamamlanmış görünür.
+- **Aile Kasası:** beklenen aylık katkı değişince önceki aylar eski tutarla karşılaştırılmaya devam eder.
+- **Altın:** gram, çeyrek ve Altın S1 sertifikası hazır seçilir. Yahoo Finance'te Altın S1 bulunmadığı için yanlış "ALTINS1.IS" önerisi kaldırıldı; altın fiyatı elle girilir.
+- Sabit harcama sınırları kategorinin bütçesini aşarsa kaydetmeden önce söylenir.
+- **Telefon:** "Ana ekrana ekle" uygulamanın adı ve simgesiyle ekler.
+- **Docker:** ev ağında HTTPS kurulumu (`compose.https.yaml`); sürüm yayınlanınca hazır imaj `ghcr.io` adresine konur.
+- Uygulama MIT lisanslıdır.
+- Şema sürümü 35.
 
 ## 1.14.0 (24 Aralık 2026)
 

@@ -620,12 +620,97 @@ class FiveMemberSimulationTests(ReviewCase):
         body["items"][0]["saved_minor"] = 500000
         self.add("kasa/distribute", body)
 
-    def test_s13_years_close_in_order(self) -> None:
-        for year in (2024, 2025):
-            self.add("transactions", self.valid_transaction(transaction_date=f"{year}-05-01"))
-        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 409)
-        self.assertEqual(self.json_request("POST", "/api/years/2024/close")[0], 200)
+    def test_s27_unspent_money_goes_to_the_same_years_investment(self) -> None:
+        self.add("transactions", self.valid_transaction(transaction_type="income", category="Düzenli gelir", amount_minor=100_000_000, transaction_date="2025-02-01"))
+        categories = {c["id"]: c for c in self.settings()["categories"]}
+        invest = next(c for c in categories.values() if c["behavior"] == "investment_allocation")
+        kasa = self.add("accounts", {"name": "Kasa", "kind": "ortak"})["id"]
+        box = self.add("accounts", {"name": "Fon hesabı", "kind": "yatirim", "saving_category_id": invest["id"]})["id"]
+        move = {**self.valid_transaction(transaction_type="transfer", amount_minor=1_000_000, transaction_date="2025-06-01"), "target_account_id": box}
+        move.pop("category")
+        self.add("transactions", move)
+        summary = self.json_request("GET", "/api/years/2025/close")[1]
+        row = next(r for r in summary["remaining"] if r["category_id"] == invest["id"])
+        self.assertEqual((row["plan_minor"], row["saved_minor"]), (invest["rate_bp"] * 10_000, 1_000_000))
+        self.assertEqual(row["amount_minor"], row["plan_minor"] - 1_000_000 + summary["leftover_minor"])
+        body = {"source_account_id": kasa, "items": [{"category_id": invest["id"], "account_id": box, "amount_minor": row["amount_minor"]}]}
+        # Hatalı hesapta yıl da kapanmaz, para da aktarılmaz.
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close", {**body, "source_account_id": box})[0], 400)
+        self.assertFalse(self.json_request("GET", "/api/years/2025/close")[1]["closed"])
+        status, closed = self.json_request("POST", "/api/years/2025/close", body)
+        self.assertEqual((status, closed["closed"], closed["moved_minor"]), (200, True, row["amount_minor"]))
+        last = next(t for t in self.json_request("GET", "/api/transactions")[1] if t["amount_minor"] == row["amount_minor"])
+        self.assertEqual((last["transaction_date"], last["transaction_type"], last["target_account_id"]), ("2025-12-31", "transfer", box))
+        # Yeniden açılan yılda aktarılan para ayrılmış sayılır, ikinci kez istenmez.
+        reopened = self.json_request("DELETE", "/api/years/2025/close")[1]
+        self.assertEqual(next(r for r in reopened["remaining"] if r["category_id"] == invest["id"])["amount_minor"], 0)
+
+    def test_deleted_transaction_can_be_taken_back(self) -> None:
+        rows = lambda: sorted(self.json_request("GET", "/api/transactions")[1], key=lambda row: row["id"])
+        bare = lambda: [{k: v for k, v in row.items() if k != "version"} for row in rows()]
+        spend = self.add("transactions", self.valid_transaction(amount_minor=50_000))["id"]
+        refund = self.add("transactions", self.valid_transaction(transaction_type="refund", refund_of=spend, amount_minor=20_000))["id"]
+        self.add("accounts", {"name": "Kart", "kind": "kredi_karti", "statement_day": 10})
+        plan = self.add("transactions", self.valid_transaction(amount_minor=90_000, installments=3, account_name="Kart"))["ids"][0]
+        before = bare()
+        for item in (spend, refund, plan):
+            token = self.json_request("DELETE", f"/api/transactions/{item}")[1]["undo"]
+            self.assertLess(len(rows()), len(before))
+            self.assertEqual(self.json_request("POST", "/api/transactions/undo", {"undo": token})[0], 200)
+            self.assertEqual(bare(), before)
+            self.assertEqual(self.json_request("POST", "/api/transactions/undo", {"undo": token})[0], 410)
+        # Harcaması bu arada küçülen iade bağımsız döner; toplam iade harcamayı aşmaz.
+        token = self.json_request("DELETE", f"/api/transactions/{refund}")[1]["undo"]
+        self.change(f"transactions/{spend}", self.valid_transaction(amount_minor=10_000))
+        self.assertEqual(self.json_request("POST", "/api/transactions/undo", {"undo": token})[0], 200)
+        self.assertIsNone(next(row for row in rows() if row["id"] == refund)["refund_of"])
+        old = self.add("transactions", self.valid_transaction(transaction_date="2025-05-01"))["id"]
+        token = self.json_request("DELETE", f"/api/transactions/{old}")[1]["undo"]
         self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/transactions/undo", {"undo": token})[0], 409)  # yıl kapandı
+        for bad in (None, 5, "yok"):
+            self.assertEqual(self.json_request("POST", "/api/transactions/undo", {"undo": bad})[0], 410)
+
+    def test_s36_expected_contribution_keeps_its_history(self) -> None:
+        member = self.settings()["members"][0]["id"]
+        history = lambda: [(row["effective_month"], row["amount_minor"]) for row in self.settings()["kasa_expectations"]]
+        with self.today(2026, 3, 10):
+            self.change(f"members/{member}", {"kasa_expected_minor": 100_000})
+        with self.today(2026, 8, 10):
+            self.change(f"members/{member}", {"kasa_expected_minor": 150_000})
+            self.change(f"members/{member}", {"name": "Başka ad"})
+        with self.today(2026, 9, 1):
+            self.change(f"members/{member}", {"kasa_expected_minor": None})
+        self.assertEqual(history(), [("2026-03", 100_000), ("2026-08", 150_000), ("2026-09", 0)])
+
+    def test_s38_reached_goal_can_be_finished(self) -> None:
+        box = self.add("accounts", {"name": "Tatil hesabı", "kind": "birikim", "track_balance": True, "opening_balance_minor": 0, "opening_date": "2026-01-01"})["id"]
+        goal = self.add("goals", {"name": "Tatil", "target_minor": 100_000, "account_id": box})["id"]
+        self.change(f"goals/{goal}", {"completed": True})
+        row = self.named("goals", "Tatil")
+        self.assertEqual((row["active"], row["completed_date"]), (0, clock.today().isoformat()))
+        self.add("goals", {"name": "Yeni tatil", "target_minor": 100_000, "account_id": box})  # hesap serbest kaldı
+        self.assertEqual(self.json_request("PUT", f"/api/goals/{goal}", {"active": True})[0], 400)
+        self.change(f"goals/{goal}", {"active": True, "account_id": None})
+        self.assertIsNone(self.named("goals", "Tatil")["completed_date"])
+
+    def test_s08_fixed_limit_replaces_the_equal_share(self) -> None:
+        people = [row["id"] for row in self.settings()["members"] if row["active"]]
+        pocket = self.named("categories", "Harçlık")
+        if pocket["is_family"]:
+            self.change(f"categories/{pocket['id']}", {"is_family": False})
+        for person in people:
+            self.change(f"members/{person}", {"monthly_income_minor": 10_000_000, "income_from": "2026-01"})
+        month, key, child = clock.today().strftime("%Y-%m"), str(pocket["id"]), str(people[0])
+        before = self.settings()["limits"][month][key]
+        self.change(f"members/{child}", {"limits": {key: 100_000}})
+        after = self.settings()
+        self.assertEqual(after["fixed_limits"][month][child], {key: 100_000})
+        self.assertAlmostEqual(after["limits"][month][key], (before * len(people) - 100_000) / (len(people) - 1), delta=1)
+        self.assertNotIn(child, after["fixed_limits"].get(f"{int(month[:4]) - 1}-12", {}))  # geçmiş aylar değişmez
+        self.assertEqual(self.json_request("PUT", f"/api/members/{child}", {"limits": {str(self.named('categories', 'Mutfak')['id']): 1}})[0], 400)
+        self.change(f"members/{child}", {"limits": {key: None}})
+        self.assertEqual((self.settings()["fixed_limits"], self.settings()["limits"][month][key]), ({}, before))
 
     def card(self, **changes: object) -> int:
         return self.add("accounts", {"name": "Kart", "kind": "kredi_karti", "statement_day": 15, "payment_day": 5, "track_balance": True,
@@ -733,6 +818,20 @@ class FiveMemberAccessTests(unittest.TestCase):
         for active in (False, True):
             self.assertEqual(self.call("PUT", "/api/members/2", {"active": active}, self.elif_cookie)[0], 200)
         self.assertEqual(access.SESSIONS.member_for(self.mert_cookie.split("=")[1]), None)
+
+    def test_s08_limited_member_sees_only_the_amount(self) -> None:
+        with db.database() as connection:
+            connection.execute("UPDATE members SET role_id = 3, monthly_income_minor = 777 WHERE id = 2")
+            connection.execute("INSERT OR REPLACE INTO member_incomes VALUES (2, '2000-01', 777)")
+            pocket = connection.execute("SELECT id FROM categories WHERE name = 'Kişisel Bakım'").fetchone()[0]
+        self.assertEqual(self.call("PUT", "/api/members/2", {"limits": {str(pocket): 100_000}}, self.elif_cookie)[0], 200)
+        body = self.call("GET", "/api/settings", None, self.mert_cookie)[1]
+        self.assertEqual({row["rate_bp"] for row in body["categories"]}, {0})
+        self.assertEqual([row["name"] for row in body["categories"] if row["is_family"] and row["behavior"] != "income"], [])
+        self.assertEqual((body["member_incomes"], {row["monthly_income_minor"] for row in body["members"]}), ([], {0}))
+        self.assertEqual((body["fixed_limits"], body["plan_rates"], body["year_rates"], body["scenarios"]), ({}, {}, {}, []))
+        self.assertEqual(body["limits"][clock.today().strftime("%Y-%m")][str(pocket)], 100_000)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"limits": {str(pocket): 900_000}}, self.mert_cookie)[0], 403)
 
     def test_s50_login_code_expires(self) -> None:
         self.call("POST", "/api/admin", {"name": "Elif", "password": "gizli123"}, self.elif_cookie)

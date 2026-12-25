@@ -34,7 +34,7 @@ function renderYearClose(summary) {
   if (summary.closed) status = `Kapatıldı (${formatDate(stampDate(summary.closed_at))}). Oranlar donduruldu; bu yıla kayıt eklenemez.`;
   else if (year > thisYear) status = "Bu yıl henüz başlamadı.";
   else if (year === thisYear && today < summary.closable_from) status = "Yıl henüz bitmedi; 31 Aralık'tan itibaren kapatılabilir. Aşağıdaki rakamlara yılın ileri tarihli kayıtları (taksitler) da girer.";
-  else status = "Bu yıl kapatılmadı. Kapatınca kalan tutar sonraki yılın yatırım tahsisine eklenir.";
+  else status = "Bu yıl kapatılmadı. Kapatırken harcanmayan ve ayrılmamış para bu yılın birikimlerine aktarılır; sonraki yıla tutar geçmez.";
   byId("year-close-status").textContent = status;
   byId("year-income").textContent = formatMoney(summary.income_minor / 100);
   byId("year-allocated").textContent = formatMoney(summary.allocated_minor / 100);
@@ -42,15 +42,11 @@ function renderYearClose(summary) {
   const leftover = byId("year-leftover");
   leftover.textContent = formatMoneySigned(summary.leftover_minor / 100);
   leftover.classList.toggle("negative", summary.leftover_minor < 0);
-  const target = summary.target ? summary.target.name : "yatırım kategorisi";
-  byId("year-transfer-note").textContent = summary.transfer_minor > 0
-    ? `${formatMoney(summary.transfer_minor / 100)}, ${year + 1} yılında “${target}” tahsisine ${summary.closed ? "aktarıldı" : "aktarılır"}. Bu bir bütçe kaydıdır; hesaplar arasında para taşınmaz.`
-    : summary.leftover_minor < 0
-      ? `Harcamalar, harcamaya ayrılan payı aştığı için ${year + 1} yılına aktarılacak tutar yok.${summary.income_minor > summary.allocated_minor ? ` Gelirin ${formatMoney((summary.income_minor - summary.allocated_minor) / 100)} kadarı sağlık ve yatırıma ayrıldığından bu hesaba girmez.` : ""}`
-      : `${year + 1} yılına aktarılacak kalan yok.`;
-  const carried = byId("year-carried-in");
-  carried.hidden = !summary.carried_in_minor;
-  carried.textContent = summary.carried_in_minor ? `${year - 1} kapanışından bu yıla devreden yatırım tahsisi: ${formatMoney(summary.carried_in_minor / 100)}` : "";
+  const waiting = summary.remaining.reduce((sum, row) => sum + row.amount_minor, 0);
+  byId("year-transfer-note").textContent = summary.closed
+    ? summary.moved_minor ? `Kapanışta ${formatMoney(summary.moved_minor / 100)} bu yılın birikimlerine aktarıldı.` : "Kapanışta birikime para aktarılmadı."
+    : waiting ? `Henüz birikime ayrılmamış ${formatMoney(waiting / 100)} var; yılı kapatırken ${year} birikimlerine aktarılması sorulur.`
+      : summary.leftover_minor < 0 ? "Harcamalar, harcamaya ayrılan payı aştı; aktarılacak tutar yok." : "";
   const body = byId("year-close-rows");
   body.replaceChildren();
   summary.categories.forEach((row) => {
@@ -69,29 +65,131 @@ function renderYearClose(summary) {
     body.appendChild(tr);
   }
   const button = byId("year-close-button");
-  button.hidden = !canManage() || (!summary.closed && today < summary.closable_from) || (summary.closed && summary.next_year_closed);
+  button.hidden = !canManage() || (!summary.closed && today < summary.closable_from);
   button.textContent = summary.closed ? `${year} yılını yeniden aç` : `${year} yılını kapat`;
   button.className = summary.closed ? "btn" : "btn btn-primary";
   button.onclick = () => toggleYearClose(summary);
 }
 
+const closeWarning = (summary) => (summary.due_recurring
+  ? `${summary.due_recurring} tekrar eden kaydın tarihi bu yıl içinde; kapattıktan sonra bunları kaydedemez, yalnız atlayabilirsiniz.` : "");
+
 async function toggleYearClose(summary) {
   const { year } = summary;
+  if (!summary.closed && summary.remaining.some((row) => row.amount_minor)) {
+    openCloseYear(summary);
+    return;
+  }
   const question = summary.closed
-    ? `${year} yılı yeniden açılsın mı?\n\nDondurulan oranlar kaldırılır ve ${year + 1} yılına aktarılan tutar geri alınır. Kayıtlar silinmez.`
-    : `${year} yılı kapatılsın mı?\n\n${summary.transfer_minor > 0 ? `Kalan ${formatMoney(summary.transfer_minor / 100)}, ${year + 1} yılının yatırım tahsisine eklenir.` : `${year + 1} yılına aktarılacak kalan yok.`} Bu yılın oranları dondurulur ve bu yıla kayıt eklenemez. Gerekirse yeniden açabilirsiniz.`
-      + (summary.due_recurring ? `\n\n${summary.due_recurring} tekrar eden kaydın tarihi bu yıl içinde; kapattıktan sonra bunları kaydedemez, yalnız atlayabilirsiniz.` : "");
+    ? `${year} yılı yeniden açılsın mı?\n\nDondurulan oranlar kaldırılır. Kayıtlar silinmez;${summary.moved_minor ? " kapanışta birikime aktarılan para da yerinde kalır, geri almak isterseniz İşlemler sayfasından silin." : " yılı istediğinizde yeniden kapatabilirsiniz."}`
+    : `${year} yılı kapatılsın mı?\n\n${year + 1} yılına tutar geçmez. Bu yılın oranları dondurulur ve bu yıla kayıt eklenemez. Gerekirse yeniden açabilirsiniz.${summary.due_recurring ? `\n\n${closeWarning(summary)}` : ""}`;
   if (!window.confirm(question)) return;
   try {
-    const response = await fetch(`api/years/${year}/close`, { method: summary.closed ? "DELETE" : "POST" });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
-    await refreshAfterSettingsChange();
+    await saveYearClose(year, summary.closed ? "DELETE" : "POST");
     showToast(summary.closed ? `${year} yılı yeniden açıldı.` : `${year} yılı kapatıldı.`);
   } catch (error) {
     showToast(error.message);
   }
 }
+
+async function saveYearClose(year, method, body) {
+  const response = await fetch(`api/years/${year}/close`, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
+  await refreshAfterSettingsChange();
+}
+
+// ---- Yılı kapatırken kalan parayı o yılın birikimlerine aktarma ----
+let closingYear = null;
+const closeRows = () => [...byId("close-year-rows").children];
+
+function openCloseYear(summary) {
+  const { year } = summary;
+  closingYear = year;
+  byId("close-year-title").textContent = `${year} yılını kapat`;
+  byId("close-year-note").textContent = `Bu tutarlar için birikime ya da yatırıma aktarma girilmemiş. 31/12/${year} tarihiyle ${year} birikimlerine aktarılsın mı? Tutarı değiştirebilirsiniz. ${year + 1} yılına tutar geçmez.`;
+  byId("close-year-warning").textContent = closeWarning(summary);
+  byId("close-year-error").hidden = true;
+  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer"));
+  const preferred = sources.find((a) => a.is_kasa && a.kind === "ortak") || sources.find((a) => a.is_kasa) || sources[0];
+  byId("close-year-source").replaceChildren(...sources.map((a) => new Option(a.name, String(a.id))));
+  if (preferred) byId("close-year-source").value = String(preferred.id);
+  byId("close-year-rows").replaceChildren(...summary.remaining.filter((row) => row.amount_minor).map((row) => {
+    const box = makeElement("fieldset", "distribute-row");
+    box.dataset.category = String(row.category_id);
+    const parts = [`Plan ${formatMoney(row.plan_minor / 100)}, ayrılan ${formatMoney(row.saved_minor / 100)}`];
+    if (row.leftover_minor > 0) parts.push(`harcama bütçesinden kalan ${formatMoney(row.leftover_minor / 100)}`);
+    if (row.leftover_minor < 0) parts.push(`harcama bütçesindeki ${formatMoney(-row.leftover_minor / 100)} aşım düşüldü`);
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `${row.name} hesabı`);
+    const input = Object.assign(document.createElement("input"), { type: "text", inputMode: "decimal", autocomplete: "off", value: formatSigned(row.amount_minor / 100) });
+    input.setAttribute("aria-label", `${row.name} tutarı (TL)`);
+    const fields = makeElement("div", "form-row");
+    fields.append(select, input);
+    box.append(makeElement("legend", "", row.name), makeElement("p", "card-muted", `${parts.join(", ")}.`), fields);
+    return box;
+  }));
+  fillCloseAccounts();
+  openDialogBox("close-year-dialog");
+}
+
+function fillCloseAccounts() {
+  const source = Number(byId("close-year-source").value);
+  closeRows().forEach((box) => {
+    const category = Number(box.dataset.category);
+    const select = box.querySelector("select");
+    const previous = select.value;
+    const usable = settings.accounts.filter((a) => a.active && a.id !== source && !a.owner_member_id && a.kind !== "kredi_karti");
+    const linked = usable.filter((a) => a.saving_category_id === category);
+    const options = linked.length ? linked : usable.filter((a) => !a.saving_category_id);
+    select.replaceChildren(...(linked.length ? [] : [new Option(options.length ? "Hesap seçin" : "Uygun aile hesabı yok", "")]), ...options.map((a) => new Option(a.name, String(a.id))));
+    if (options.some((a) => String(a.id) === previous)) select.value = previous;
+  });
+  updateCloseTotal();
+}
+
+function updateCloseTotal() {
+  const total = closeRows().reduce((sum, box) => sum + (parseAmount(box.querySelector("input").value) || 0), 0);
+  const source = settings.accounts.find((a) => a.id === Number(byId("close-year-source").value));
+  const known = source && source.track_balance;
+  const summary = byId("close-year-summary");
+  summary.textContent = `Aktarılacak ${formatMoney(total)}.${known ? ` Seçili hesapta bugün ${formatMoneySigned(source.balance_minor / 100)} var.` : ""}`;
+  summary.classList.toggle("negative", Boolean(known) && total > source.balance_minor / 100);
+}
+
+async function submitCloseYear(transfer) {
+  const problem = (text) => { byId("close-year-error").textContent = text; byId("close-year-error").hidden = false; };
+  const items = [];
+  if (transfer) {
+    for (const box of closeRows()) {
+      const name = box.querySelector("legend").textContent;
+      const raw = box.querySelector("input").value.trim();
+      const amount = raw ? parseAmount(raw) : 0;
+      if (Number.isNaN(amount)) { problem(`${name} tutarını 1.234,56 biçiminde girin.`); return; }
+      if (!amount) continue;
+      if (!box.querySelector("select").value) { problem(`${name} için paranın gideceği hesabı seçin. Uygun hesap yoksa Aile ve Hesaplar sayfasından ekleyin.`); return; }
+      items.push({ category_id: Number(box.dataset.category), account_id: Number(box.querySelector("select").value), amount_minor: Math.round(amount * 100) });
+    }
+  }
+  const buttons = [byId("close-year-save"), byId("close-year-skip")];
+  buttons.forEach((button) => { button.disabled = true; });
+  const year = closingYear;
+  try {
+    await saveYearClose(year, "POST", items.length ? { source_account_id: Number(byId("close-year-source").value), items } : {});
+    byId("close-year-dialog").close();
+    showToast(items.length ? `${year} yılı kapatıldı; ${formatMoney(items.reduce((sum, item) => sum + item.amount_minor, 0) / 100)} ${year} birikimlerine aktarıldı.` : `${year} yılı kapatıldı.`);
+  } catch (error) {
+    problem(error.message);
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+  }
+}
+
+byId("close-year-source").addEventListener("change", fillCloseAccounts);
+byId("close-year-rows").addEventListener("input", updateCloseTotal);
+byId("close-year-form").addEventListener("submit", (event) => { event.preventDefault(); submitCloseYear(true); });
+byId("close-year-skip").addEventListener("click", () => submitCloseYear(false));
+["close-year-cancel", "close-year-x"].forEach((id) => byId(id).addEventListener("click", () => byId("close-year-dialog").close()));
 
 // ---- Veri ve yedek ----
 const BACKUP_REASONS = {

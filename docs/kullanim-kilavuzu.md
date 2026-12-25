@@ -1,0 +1,142 @@
+# Kullanım kılavuzu
+
+Uygulamanın her sayfası ne işe yarar, neyi nereden yaparsınız. Uygulama içinde aynı bilgilerin kısası, sağ üstteki
+"i" düğmesiyle her sayfada açılır.
+
+## Paranın yolu
+
+```mermaid
+flowchart LR
+  G[Maaş ve ek gelir] --> P[Yıllık Plan: yüzdeler]
+  P --> A[Aile kategorileri]
+  P --> K[Kişisel kategoriler<br/>üyelere eşit ya da sabit tutar]
+  P --> S[Sağlık ve yatırım payı]
+  A --> I[İşlemler]
+  K --> I
+  S --> T[Birikim ve yatırım hesapları]
+  T --> Y[Yatırımlar]
+  T --> H[Hedefler]
+  I --> O[Genel Bakış ve Raporlar]
+  O --> C[Yıl kapanışı:<br/>kalan, o yılın yatırımına]
+  C --> T
+```
+
+Her şey iki sorudan çıkar: **ne kadar gelir geldi** ve **bu para nereye gitti**. Uygulama bankaya bağlanmaz; kayıtları
+siz girersiniz ve gerçek para transferini bankanızdan ayrıca yaparsınız.
+
+## İlk kurulum
+
+| Sıra | Yapılacak | Nerede |
+|---|---|---|
+| 1 | Adınızı ve şifrenizi yazın; ilk açan kişi yönetici olur | İlk açılış ekranı |
+| 2 | Aile üyelerini ekleyin | Kurulum penceresi ya da Aile ve Hesaplar |
+| 3 | Banka hesaplarını, nakdi ve kredi kartlarını bugünkü tutarlarıyla ekleyin | Kurulum penceresi ya da Aile ve Hesaplar |
+| 4 | Üyelerin maaşlarını yazın | Aile ve Hesaplar, üyeyi düzenle |
+| 5 | Hazır yüzdeleri kendi ailenize göre değiştirin | Yıllık Plan |
+| 6 | İlk harcamayı girin | "İşlem ekle" düğmesi |
+| 7 | Diğer üyelere giriş kodu verin | Aile ve Hesaplar, "Giriş kodu ver" |
+
+Yönetici bu listeyi Genel Bakış'ta görür; biten adım işaretlenir. Önce denemek isterseniz **Ayarlar > Demo verisi** ile
+uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
+
+## Sayfalar
+
+### Genel Bakış
+- **Ne gösterir:** seçili ayın geliri, harcaması, kalan bütçesi, kategori çubukları, yaklaşan ödemeler.
+- **Ne yapılır:** ay değiştirilir; yaklaşan ödeme için "Kaydet" ya da "Atla" denir.
+- **Neye bağlı:** İşlemler ve Yıllık Plan. Buraya elle rakam yazılmaz.
+
+### Benim Sayfam
+- **Ne gösterir:** kendi harcamanız, kişisel harcama sınırınız ve kalanı, hesaplarınız, kartlarınız, hedefleriniz.
+- **Ne yapılır:** kayıtların aileyle paylaşılıp paylaşılmayacağı seçilir, PIN ya da şifre değiştirilir.
+- **Neye bağlı:** kişisel kategorilerin payı Yıllık Plan'dan gelir. Aile harcamaları kişisel sınırdan düşmez.
+
+### İşlemler
+- **Ne gösterir:** bütün para hareketleri; arama ve filtre.
+- **Ne yapılır:** "İşlem ekle" ile kayıt girilir. Silinen işlem, ekrandaki "Geri al" ile geri gelir (kısa süre).
+
+| Durum | Seçilecek tür |
+|---|---|
+| Market, fatura, kira | Harcama |
+| Maaş, ikramiye | Gelir |
+| Kredi kartı borcunu ödeme | Hesap transferi (bankadan karta) |
+| Aile kasasına para koyma | Hesap transferi (kendi hesabınızdan ortak hesaba) |
+| Sağlık ya da yatırım için para ayırma | Birikime / yatırıma ayır |
+| Geri gelen ürün parası | İade |
+
+### Kartlar
+- **Ne gösterir:** kartın bu dönemki harcaması, son ekstrenin durumu, borç, kalan limit, süren taksitler.
+- **Ne yapılır:** kesim ve ödeme günü kartın tanımına yazılır.
+- **Neye bağlı:** karttan yapılan harcama o ayın bütçesinden düşer; ekstre ödemesi ikinci kez harcama sayılmaz.
+
+### Aile Kasası
+- **Ne gösterir:** ortak hesaplardaki para, kimin ne kadar yatırdığı, sağlık ve yatırım birikimi.
+- **Ne yapılır:** ay sonunda "Kalanı dağıt" ile ayrılacak paylar birikim hesaplarına aktarılır.
+- **Neye bağlı:** hesabın "Aile kasası sayılır" işaretine. Üyeden beklenen aylık katkı değişirse önceki aylar eski tutarla karşılaştırılır.
+
+### Yatırımlar
+- **Ne gösterir:** varlıkların maliyeti, bugünkü değeri, kâr ya da zararı.
+- **Ne yapılır:** varlık ilk alımıyla eklenir; sonra alım, satım, temettü girilir.
+- **Fiyatlar:** fon TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan, döviz Merkez Bankası'ndan gelir.
+  Altının (Altın S1 sertifikası dahil) otomatik fiyatı yoktur; "Fiyat / kur gir" ile yazılır.
+- **Neye bağlı:** varlığın bağlı olduğu hesaptan alımda para düşer, satışta para girer.
+
+### Hedefler
+- **Ne gösterir:** birikim hedefleri ve her ay ayrılması gereken tutar.
+- **Ne yapılır:** hedef eklenir, bir hesaba bağlanır ya da birikim elle yazılır. Ulaşılan hedef "Tamamlandı" ile kapatılır.
+- **Neye bağlı:** hesaba bağlı hedefte ilerleme, hesabın bakiyesidir.
+
+### Yıllık Plan
+- **Ne gösterir:** gelirin yüzde kaçının hangi kategoriye ayrıldığı.
+- **Ne yapılır:** "Yıl ekle" ile yeni yıl açılır, oranlar ve kategoriler düzenlenir, biten yıl kapatılır.
+- **Kişisel kategori:** bütçesi üyelere eşit bölünür. Yönetici bir üyeye sabit tutar yazarsa kalan ötekilere bölünür.
+- **Yıl kapanışı:** harcanmayan ve yatırıma ayrılmamış para sorulur, onaylanırsa 31 Aralık tarihiyle o yılın birikimine
+  aktarılır. Sonraki yıla bütçe tutarı geçmez; taksitler ve tekrar eden ödemeler sürer. Kapalı yıl gerekirse yeniden açılır.
+
+### Senaryolar
+- **Ne gösterir:** gelir düşerse hangi kategorinin kısılacağı ve birikimin kaç ay yeteceği.
+- **"Devrede" ne demek:** Genel Bakış, bu ayın harcamasını senaryodaki sınırla karşılaştırır. Bütçe ve kayıtlar değişmez.
+
+### Raporlar
+- **Ne gösterir:** yılın gelir ve gideri, önceki yılla karşılaştırma, en büyük harcamalar.
+- **Ne yapılır:** CSV olarak indirilir ve Excel'de açılır.
+
+### Aile ve Hesaplar
+- **Ne gösterir:** üyeler, roller, hesaplar, kartlar.
+- **Ne yapılır:** üye ve hesap eklenir, maaş yazılır, giriş kodu verilir, kişiye özel harcama sınırı belirlenir.
+- **Neye bağlı:** başka her sayfa buradaki üye ve hesapları kullanır.
+
+### Ayarlar (yalnız yönetici)
+- **Ne yapılır:** kullanılmayan sayfalar gizlenir, oturum süresi seçilir, yedek alınır, şifreleme açılır, demo verisi yüklenir ya da silinir.
+
+## Kim neyi görür
+
+| Rol | Gördüğü | Değiştirebildiği |
+|---|---|---|
+| Yönetici | Her şey, paylaşılmayan kayıtlar dahil | Her şey |
+| Tam yetkili | Aile bütçesi, kasa, yatırımlar ve paylaşılan kayıtlar | Aile ayarları ve ortak para |
+| Üye | Aile bütçesi, kasa, yatırımlar ve paylaşılan kayıtlar | Yalnız kendi kayıtları |
+| Sınırlı üye | Yalnız kendi kayıtları ve harcama sınırı; gelir, maaş ve yüzdeleri görmez | Yalnız kendi kayıtları |
+
+Kaydını paylaşmayan üyenin satırları ötekilere görünmez; bütçeyi görenler yalnız kategori toplamını görür.
+
+## Yedek ve güvenlik
+
+- Uygulama her gün kendisi yedek alır. Ara sıra **Ayarlar > Veri ve yedek** bölümünden bir yedeği başka bir cihaza kopyalayın.
+- **Ayarlar > Şifreleme** açılırsa kayıtlar ve yedekler şifrelenir. Kurtarma anahtarını cihazın dışında saklayın; bütün
+  yönetici şifreleri ve bu anahtar kaybolursa kayıtlar açılamaz.
+- Telefona simge eklemek için tarayıcının menüsünden **Ana ekrana ekle** deyin.
+
+## Terimler
+
+| Terim | Anlamı |
+|---|---|
+| Bütçe / pay | Gelirden bir kategoriye ayrılan tutar |
+| Aile kasası | Ailenin ortak hesapları |
+| Hesap transferi | Kendi hesaplarınız arasında aktarma; harcama sayılmaz |
+| Beklenen gelir | Üyenin tanımındaki maaş; gerçek maaş girilene kadar bütçe bununla hesaplanır |
+| Ek gelir | İkramiye, satış gibi düzenli olmayan gelir |
+| Aile kategorisi | Bütün ailenin gideri (kira, mutfak) |
+| Kişisel kategori | Kişinin kendi gideri (harçlık, hobi) |
+| Devrede | Seçili senaryonun sınırlarıyla karşılaştırma açık |
+| Kapalı yıl | Kayıt eklenemeyen, oranları dondurulmuş yıl |

@@ -51,6 +51,7 @@ function renderMembers() {
     identity.appendChild(makeElement("small", "", notes.join(", ")));
     heading.appendChild(identity);
     const income = makeElement("div", "member-income");
+    income.hidden = !sees("budget");
     income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
     income.appendChild(makeElement("strong", "", member.income_hidden ? "Gizli" : formatMoney(member.income)));
     const thisMonth = (settings.today || currentDateValue()).slice(0, 7);

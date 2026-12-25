@@ -71,6 +71,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         result[key] = rows
     result["member_incomes"] = [dict(row) for row in connection.execute(
         "SELECT member_id, effective_month, monthly_income_minor FROM member_incomes ORDER BY member_id, effective_month")]
+    result["kasa_expectations"] = [dict(row) for row in connection.execute("SELECT * FROM kasa_expectations ORDER BY member_id, effective_month")]
     # Bugün geçerli gelir her istekte geçmişten hesaplanır (zam ayı geldiğinde kendiliğinden güncellenir).
     this_month = today[:7]
     for member in result["members"]:
@@ -81,7 +82,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result["savings"] = savings_summary(connection, today)
     result["investment_flow"] = investment_flow(connection, today)
     result["plan_years"] = plan_years(connection)
-    result["limits"] = personal_limits(connection, today)
+    result["limits"], result["fixed_limits"] = personal_limits(connection, today)
     result["closings"] = [dict(row) for row in connection.execute("SELECT * FROM year_closings ORDER BY year")]
     plan_rates: dict[str, dict[str, int]] = {}
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
@@ -112,7 +113,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         "SELECT id, name, created_at FROM join_requests ORDER BY id")] if viewer is not None and viewer.is_admin else []
     result["hidden_daily"] = []
     if viewer is not None:
-        access.filter_settings(viewer, result)
+        access.filter_settings(viewer, result, access.own_categories(connection, viewer))
         rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " WHERE t.transaction_type = 'expense'")]
         daily = access.spread_evenly(access.hidden_totals(viewer, rows)[2], today)
         result["hidden_daily"] = [{"date": day, "amount_minor": daily[day]} for day in sorted(daily)]

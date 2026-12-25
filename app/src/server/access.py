@@ -607,8 +607,14 @@ def own_kasa(viewer: Viewer, months: list[dict]) -> list[dict]:
     return shown
 
 
-def filter_settings(viewer: Viewer, result: dict) -> None:
-    """Ayar yanıtından başkasına ait, paylaşılmayan bilgileri çıkarır."""
+def own_categories(connection: sqlite3.Connection, viewer: Viewer) -> set[int]:
+    """Üyenin kendi kayıtlarında geçen kategoriler; eski kaydını açtığında adı seçili kalmalıdır."""
+    return {row[0] for row in connection.execute(
+        "SELECT category_id FROM transactions WHERE member_id = :id UNION SELECT category_id FROM recurring WHERE member_id = :id", {"id": viewer.id})}
+
+
+def filter_settings(viewer: Viewer, result: dict, own: set[int]) -> None:
+    """Ayar yanıtından başkasına ait, paylaşılmayan bilgileri çıkarır. `own`: üyenin kendi kayıtlarındaki kategoriler."""
     hidden = viewer.hidden_accounts()
     for account in result["accounts"]:
         if account["id"] in hidden:
@@ -631,20 +637,26 @@ def filter_settings(viewer: Viewer, result: dict) -> None:
             entry["family_paid"] = {key: value for key, value in entry["family_paid"].items() if key == str(viewer.id)}
     if not viewer.sees_kasa:
         result["kasa"], result["savings"] = own_kasa(viewer, result["kasa"]), {}
+        result["kasa_expectations"] = [row for row in result["kasa_expectations"] if row["member_id"] == viewer.id]
         for member in result["members"]:
             if member["id"] != viewer.id:
                 member["kasa_expected_minor"] = member["kasa_expected_from"] = None
     if not viewer.sees_budget:
+        # Sınırlı üye gelir, maaş, oran ve aile kategorilerini görmez; yalnız kendi harcama sınırını tutar olarak görür.
         for member in result["members"]:
-            if member["id"] != viewer.id:
-                member.update(monthly_income_minor=0, income_hidden=True)
-        result["member_incomes"] = [row for row in result["member_incomes"] if row["member_id"] == viewer.id]
+            member.update(monthly_income_minor=0, income_hidden=True)
+        result["member_incomes"] = []
+        if not viewer.sees_kasa:
+            result["categories"] = [row for row in result["categories"] if not row["is_family"] or row["behavior"] == "income" or row["id"] in own]
         for category in result["categories"]:
             category["rate_bp"] = 0
+        result["limits"] = {month: {**shares, **result["fixed_limits"].get(month, {}).get(str(viewer.id), {})}
+                            for month, shares in result["limits"].items()}
+        result["fixed_limits"] = {}
         result["scenarios"], result["plan_rates"], result["year_rates"] = [], {}, {}
         # Kapanan yıl bilinmeli (kayıt eklenemez), tutarları değil.
         result["closings"] = [{**row, "income_minor": 0, "allocated_minor": 0, "spent_minor": 0, "leftover_minor": 0,
-                               "transfer_minor": 0, "target_category_id": None} for row in result["closings"]]
+                               "transfer_minor": 0, "moved_minor": 0, "target_category_id": None} for row in result["closings"]]
 
 
 def filter_prices(connection: sqlite3.Connection, viewer: Viewer | None, result: dict) -> dict:

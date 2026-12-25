@@ -79,7 +79,7 @@ function renderMyLimits(member, mine) {
   byId("me-limits").replaceChildren(...rows.map(({ category, yearly, limit, spent, left: rest }) => {
     const row = makeElement("li", "budget-row");
     const name = makeElement("div", "budget-name", category.name);
-    if (yearly) name.appendChild(makeElement("small", "price-meta", "Pay ocak ayından beri birikir"));
+    if (yearly) name.appendChild(makeElement("small", "price-meta", "Yıl içinde birikir"));
     const ratio = Math.max(0, Math.min(100, limit ? spent / limit * 100 : 0));
     const track = makeElement("div", "bar-track");
     track.setAttribute("role", "img");
@@ -164,6 +164,10 @@ function renderMe() {
   byId("me-left").classList.toggle("negative", left < 0);
   byId("me-left-note").textContent = `${taken ? `Kasadan alınan ${formatMoney(taken)} dahil; ` : ""}${fromFamily > 0 ? `Aileden alınan ${formatMoney(fromFamily)} dahil; ` : fromFamily < 0 ? `Aileden birine verilen ${formatMoney(-fromFamily)} düşüldü; ` : ""}kişisel harcama ve aile katkısı düşülünce`;
 
+  // Sınırlı üyede gelir ve bütçe hesabı gösterilmez; yalnız kendi sınırı, harcaması ve hesapları vardır.
+  ["me-income", "me-left"].forEach((id) => { byId(id).closest(".stat").hidden = !sees("budget"); });
+  byId("me-limits-note").textContent = sees("budget") ? "Kişisel kategorilerin bütçesi üyelere eşit bölünür; yönetici bir üyeye sabit sınır yazabilir. Aile kategorileri bu sınırdan düşmez."
+    : "Kendiniz için harcayabileceğiniz tutar.";
   renderMyLimits(member, mine);
   renderMyWealth(member);
   renderMyCards(member);

@@ -550,7 +550,7 @@ def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method
         check_restricted_movement(connection, viewer, resource, method, current, data)
     if resource == "members" and current is not None:
         changed = any(key in data and data[key] != current[key] for key in ("monthly_income_minor", "kasa_expected_minor"))
-        if changed or data.get("income_from") is not None or data.get("remove_income_from") is not None:
+        if changed or data.get("income_from") is not None or data.get("remove_income_from") is not None or data.get("incomes") is not None:
             raise ApiError(403, NOT_ALLOWED)
 
     def require_own_account(account_id: object) -> None:

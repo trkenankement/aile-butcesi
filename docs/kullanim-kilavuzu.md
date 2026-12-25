@@ -117,6 +117,16 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne yapılır:** üye ve hesap eklenir, maaş yazılır, giriş kodu verilir, kişiye özel harcama sınırı belirlenir.
 - **Neye bağlı:** başka her sayfa buradaki üye ve hesapları kullanır.
 
+| Gelirinizin durumu | Ne yaparsınız |
+|---|---|
+| Her ay aynı | Üyeyi düzenleyip "Düzenli aylık gelir" yazın |
+| Zam geldi | Aynı yerde yeni tutarı ve geçerli olduğu ayı yazın |
+| Net maaş aydan aya değişiyor | "Aylık gelirler" ile 12 ayı ayrı ayrı yazın |
+| İşsiz kaldınız, ödenek alıyorsunuz | "Aylık gelirler"de başlangıç ayını, ödenek tutarını ve kaç ay süreceğini yazın; sonrası 0 olur |
+| Gelir tamamen kesildi | Aynı yerde yalnız ayı seçin, tutarı boş bırakın |
+
+Bunlar beklenen tutarlardır. Maaş hesaba gelip gelir olarak girilince o ayın bütçesi gelen tutarla hesaplanır.
+
 ### Ayarlar (yalnız yönetici)
 - **Ne yapılır:** kullanılmayan sayfalar gizlenir, oturum süresi seçilir, yedek alınır, şifreleme açılır, demo verisi yüklenir ya da silinir.
 

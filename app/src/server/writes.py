@@ -141,6 +141,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         values = RESOURCES[resource][1](connection, payload, current)
     income_from = values.pop("_income_from", None)
     remove_income_from = values.pop("_remove_income_from", None)
+    incomes = values.pop("_incomes", None)
     was_active = values.pop("_was_active", True)
     rules = values.pop("_rules", None)
     limits = values.pop("_limits", None)
@@ -178,7 +179,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
                 f"INSERT INTO investment_trades ({', '.join(trade)}) VALUES ({', '.join(':' + c for c in trade)})", trade)
             result["trade_id"] = trade_cursor.lastrowid
         if resource == "members":
-            sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True)
+            sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True, incomes=incomes)
             save_member_limits(connection, cursor.lastrowid, limits or {})
             save_kasa_expectation(connection, cursor.lastrowid, values["kasa_expected_minor"])
             set_admin_secret(connection, cursor.lastrowid, secret)
@@ -196,7 +197,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
     if resource == "members":
         sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
                            isinstance(payload, dict) and "monthly_income_minor" in payload,
-                           remove_income_from, was_active, bool(values["active"]))
+                           remove_income_from, was_active, bool(values["active"]), incomes=incomes)
         if was_active and not values["active"]:
             access.SESSIONS.drop_member(item_id)
         save_member_limits(connection, item_id, limits or {})

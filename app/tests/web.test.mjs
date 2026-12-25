@@ -60,6 +60,16 @@ test("bütçe dışı gelir dağıtılmaz; reel değişim", () => {
   assert.equal(run("realChange(165, 0)"), null);
 });
 
+test("vadesi gelen maaş o ayın geliriyle gelir", () => {
+  const due = (incomes, extra = "") => run(`members = [{ id: 1, name: "Elif", active: true }]; regularIncome = new Set([9]);
+    settings = { today: "2026-05-20", member_incomes: ${JSON.stringify(incomes)}.map(([effective_month, tl]) => ({ member_id: 1, effective_month, monthly_income_minor: tl * 100 })),
+      recurring: [{ id: 1, active: 1, transaction_type: "income", member_id: 1, category_id: 9, frequency: "monthly", next_date: "2026-05-25", amount_minor: 10000000 }${extra}] };
+    dueAmount(settings.recurring[0])`);
+  assert.equal(due([["2000-01", 100000], ["2026-05", 97250]]), 9725000);
+  assert.equal(due([["2000-01", 100000], ["2026-05", 0]]), 10000000);  // gelir 0 yazıldıysa kuralın tutarı kalır; gelmediyse Atla denir
+  assert.equal(due([["2000-01", 97250]], ', { id: 2, active: 1, transaction_type: "income", member_id: 1, category_id: 9, frequency: "monthly", next_date: "2026-05-28", amount_minor: 1 }'), 10000000);
+});
+
 test("cümle sonu", () => {
   assert.equal(run('sentence("Kayıt silinemedi")'), "Kayıt silinemedi.");
   assert.equal(run('sentence("Olmadı!")'), "Olmadı!");

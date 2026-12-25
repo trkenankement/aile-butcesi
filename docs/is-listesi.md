@@ -19,6 +19,7 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | S-36 | Beklenen kasa katkısının geçmişi | |
 | S-38 | Hedefi "Tamamlandı" yapma | |
 | 26 | 1.15.0'ın ana dala alınması ve yayınlanması | `main` dalına alındı ve yayınlandı |
+| | Aylara göre değişen gelir, işsizlik ödeneği ve gelirin kesilmesi | 1.18.0 |
 | | Ekstre aktarma (CSV, .xlsx), mükerrer uyarısı | 1.16.0. Örnek dosyalarla denendi; gerçek banka ekstresiyle denenmedi |
 | | Tek seferlik geliri bütçe dışında tutma | 1.16.0 |
 | | Raporlarda enflasyondan arındırılmış karşılaştırma | 1.16.0. Oran elle girilir |

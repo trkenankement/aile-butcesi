@@ -78,6 +78,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     fillRoleSelect(byId("settings-role"), row ? row.role_id : DEFAULT_ROLE_ID,
       (settings.has_admin && seesAll()) || isAdminMember(row));
     describeRoleChoice();
+    byId("settings-incomes").hidden = !row || !row.active || !canManage();
     byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
     writeMonth(byId("settings-income-from"), defaultIncomeMonth(row));
     byId("settings-income-from").setCustomValidity("");

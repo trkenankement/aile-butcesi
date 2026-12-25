@@ -10,7 +10,7 @@ import zipfile
 
 import test_server
 from test_review import ReviewCase
-from test_server import clock
+from test_server import clock, db
 
 import statement
 
@@ -202,6 +202,35 @@ class OutsideBudgetTests(ReviewCase):
         self.assertNotEqual(self.settings()["limits"][month], before[0])
         self.add("transactions", {**income, "category_id": regular}, 400)
         self.add("transactions", {**income, "transaction_type": "expense", "category_id": self.named("categories", "Mutfak")["id"]}, 400)
+
+    def test_income_month_by_month(self) -> None:
+        year, member = clock.today().year, 1
+        self.change(f"members/{member}", {"monthly_income_minor": 10_000_000, "income_from": "2000-01"})
+        rows = lambda: {r["effective_month"]: r["monthly_income_minor"] for r in self.settings()["member_incomes"] if r["member_id"] == member}
+        at = lambda month: [amount for since, amount in sorted(rows().items()) if since <= month][-1]
+        # Brüt maaş: net tutar aydan aya düşer, mayısta iş biter, on ay ödenek, sonra 0.
+        this = [9_800_000, 9_700_000, 9_700_000, 9_500_000] + [2_000_000] * 8
+        self.change(f"members/{member}", {"incomes": {str(year): this, str(year + 1): [2_000_000] * 2 + [0] * 10}})
+        self.assertEqual([at(f"{year}-{m:02d}") for m in range(1, 13)], this)
+        self.assertEqual([at(f"{year + 1}-{m:02d}") for m in (1, 2, 3, 12)] + [at(f"{year + 2}-06")], [2_000_000, 2_000_000, 0, 0, 0])
+        self.assertEqual(at(f"{year - 1}-12"), 10_000_000)
+        self.assertNotIn(f"{year}-03", rows())  # değişmeyen ay ayrıca yazılmaz
+        now = clock.today().month
+        self.assertEqual(self.named("members", "Elif")["monthly_income_minor"], this[now - 1])
+        # Kişisel sınır o ayın gelirini izler.
+        limits = self.settings()["limits"]
+        key = next(iter(limits[f"{year}-12"]))
+        self.assertNotEqual(limits[f"{year}-12"][key], limits.get(f"{year + 1}-03", {}).get(key))
+        # Geçmiş yılı düzeltmek bugünü değiştirmez.
+        self.change(f"members/{member}", {"incomes": {str(year - 1): [1_000_000] * 12}})
+        self.assertEqual((at(f"{year - 1}-12"), at(f"{year}-01")), (1_000_000, 9_800_000))
+        self.change(f"members/{member}", {"incomes": {str(year - 3): [500_000] * 12}})
+        self.assertEqual((at(f"{year - 3}-12"), at(f"{year - 2}-01")), (500_000, 10_000_000))
+        for bad in ([], {"2026": [1] * 11}, {"26": [1] * 12}, {str(year): [-1] * 12}, {str(year): ["1"] * 12}, {"1999": [0] * 12}):
+            self.change(f"members/{member}", {"incomes": bad}, 400)
+        with db.database() as connection:
+            connection.execute("INSERT INTO year_closings (year, income_minor, allocated_minor, spent_minor, leftover_minor, transfer_minor, moved_minor) VALUES (?, 0, 0, 0, 0, 0, 0)", (year - 1,))
+        self.change(f"members/{member}", {"incomes": {str(year - 1): [0] * 12}}, 409)
 
     def test_inflation_is_kept_and_reported(self) -> None:
         self.change("inflation", {"year": 2026, "rate_bp": 3250})

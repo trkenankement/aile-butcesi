@@ -2122,6 +2122,7 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/fx", rate, mert)[0], 403)
         self.assertEqual(self.call("POST", "/api/fx", rate, self.admin)[0], 200)
         self.assertEqual(self.call("PUT", "/api/members/2", {"monthly_income_minor": 100}, mert)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"incomes": {"2026": [100] * 12}}, mert)[0], 403)
         self.assertEqual(self.call("PUT", "/api/members/2", {"name": "Mert", "active": False}, mert)[0], 403)
         self.assertEqual(self.call("PUT", "/api/members/2", {"name": "Mert", "active": True}, mert)[0], 200)
 

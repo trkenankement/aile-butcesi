@@ -59,8 +59,44 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
     values["_limits"] = limits
     remove = payload.get("remove_income_from")
     values["_remove_income_from"] = clean_month(remove, "Silinecek gelir ayı") if remove is not None else None
+    values["_incomes"] = clean_incomes(connection, payload.get("incomes"))
     values["_was_active"] = bool(current["active"]) if current is not None else True
     return values
+
+
+def clean_incomes(connection: sqlite3.Connection, incomes: object) -> dict[int, list[int]]:
+    """Aylara göre gelir: {yıl: 12 tutar}. Kapatılan yıl değiştirilmez."""
+    if incomes is None:
+        return {}
+    closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
+    clean = {}
+    for key, amounts in require_object(incomes).items():
+        if not key.isdecimal() or len(key) != 4 or not MIN_DATE.year <= int(key) <= MAX_DATE.year or not isinstance(amounts, list) or len(amounts) != 12:
+            raise ApiError(400, "Aylık gelirler her yıl için 12 tutar olmalıdır")
+        if closed is not None and int(key) <= closed:
+            raise ApiError(409, f"{closed} yılı kapatıldı; gelir en erken Ocak {closed + 1} için girilebilir")
+        clean[int(key)] = [clean_int(amount, "Aylık gelir", 0, MAX_AMOUNT_MINOR) for amount in amounts]
+    return dict(sorted(clean.items()))
+
+
+def income_at(connection: sqlite3.Connection, member_id: int, month: str) -> int:
+    row = connection.execute("SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND effective_month <= ?"
+                             " ORDER BY effective_month DESC LIMIT 1", (member_id, month)).fetchone()
+    return row[0] if row else 0
+
+
+def save_year_incomes(connection: sqlite3.Connection, member_id: int, year: int, amounts: list[int]) -> None:
+    """Yılın 12 ayını yazar. Aralık tutarı sonraki yılda da sürer; geçmiş yıl düzeltilirken sonraki yılın geliri değişmez."""
+    after = f"{year + 1}-01"
+    if year < clock.today().year:
+        connection.execute("INSERT OR IGNORE INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)",
+                           (member_id, after, income_at(connection, member_id, after)))
+    for number, amount in enumerate(amounts, 1):
+        month = f"{year}-{number:02d}"
+        if month != FIRST_MONTH:
+            connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month = ?", (member_id, month))
+        if month == FIRST_MONTH or income_at(connection, member_id, month) != amount:
+            connection.execute("INSERT OR REPLACE INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)", (member_id, month, amount))
 
 
 def save_kasa_expectation(connection: sqlite3.Connection, member_id: int, amount: int | None) -> None:
@@ -203,7 +239,8 @@ def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dic
 
 
 def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: int, month: str, changed: bool,
-                       remove_month: str | None = None, was_active: bool = True, active: bool = True, new: bool = False) -> None:
+                       remove_month: str | None = None, was_active: bool = True, active: bool = True, new: bool = False,
+                       incomes: dict[int, list[int]] | None = None) -> None:
     """Gelir geçmişini günceller ve üyenin bugünkü gelirini geçmişten yeniden hesaplar.
     Pasifleştirilen üyenin geliri sonraki aydan 0 olur; böylece geçmiş ayların beklenen geliri korunur."""
     this_month = clock.today().strftime("%Y-%m")
@@ -221,6 +258,10 @@ def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: i
             raise ApiError(404, "Bu ay için gelir kaydı yok")
     if changed:
         connection.execute(upsert, (member_id, month, amount))
+    if incomes and not active:
+        raise ApiError(400, "Pasif üyeye aylık gelir yazılamaz")
+    for year, amounts in (incomes or {}).items():
+        save_year_incomes(connection, member_id, year, amounts)
     if was_active and not active:
         connection.execute(upsert, (member_id, next_month(this_month), 0))
         # İleri tarihli zam, ayrılan üyenin gelirini geri getirmesin.

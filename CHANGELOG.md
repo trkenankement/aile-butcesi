@@ -1,5 +1,10 @@
 # Değişiklik geçmişi
 
+## 1.18.0 (25 Aralık 2026)
+
+- **Aylara göre gelir:** net maaşı aydan aya değişen üyenin her ayı ayrı yazılır ("Aylık gelirler"). Gelir kesilince başlangıç ayı, varsa işsizlik ödeneğinin tutarı ve süresi girilir; süre bitince gelir 0 olur. Bütçe, sınırlar, yıllık plan ve senaryolar her ay kendi tutarını kullanır.
+- Vadesi gelen maaş kaydı, o ay için yazılan tutarla hazır gelir.
+
 ## 1.17.1 (25 Aralık 2026)
 
 - Limiti girilmiş kartta limiti aşan harcama yazılırken uyarı çıkar.

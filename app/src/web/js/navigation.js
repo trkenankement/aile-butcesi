@@ -208,8 +208,8 @@ function renderIncomeHistory(member) {
   const history = member ? (settings.member_incomes || []).filter((row) => row.member_id === member.id) : [];
   box.hidden = history.length < 2;
   if (box.hidden) return;
-  box.appendChild(makeElement("span", "history-title", "Gelir geçmişi"));
-  history.forEach((row) => {
+  box.appendChild(makeElement("span", "history-title", history.length > 6 ? "Gelirin son 6 değişikliği" : "Gelir geçmişi"));
+  history.slice(-6).forEach((row) => {
     const line = makeElement("span", "history-row", `${row.effective_month === "2000-01" ? "Başlangıç" : formatMonth(row.effective_month)}: ${formatMoney(row.monthly_income_minor / 100)}`);
     if (row.effective_month !== "2000-01" && canManage()) {
       line.appendChild(actionButton("Kaldır", `${formatMonth(row.effective_month)} gelir kaydını kaldır`, async () => {

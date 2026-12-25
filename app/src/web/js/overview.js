@@ -108,7 +108,7 @@ function renderDue() {
       const input = makeElement("input", "form-control due-amount");
       input.inputMode = "decimal";
       input.autocomplete = "off";
-      input.value = formatSigned(rule.amount_minor / 100);
+      input.value = formatSigned(dueAmount(rule) / 100);
       input.setAttribute("aria-label", `${rule.title}, bu seferki tutar (TL)`);
       amount = input;
       actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false, input), "btn btn-primary btn-sm"));
@@ -155,7 +155,7 @@ function renderRecurring() {
 }
 
 async function postRecurring(rule, skip, input) {
-  const amount = input ? parseAmount(input.value) : rule.amount_minor / 100;
+  const amount = input ? parseAmount(input.value) : dueAmount(rule) / 100;
   if (!skip && !(amount > 0)) {
     showToast("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
     input.focus();

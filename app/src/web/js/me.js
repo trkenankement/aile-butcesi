@@ -146,6 +146,7 @@ function renderMe() {
   byId("me-income-label").textContent = `${monthWord(month)} geliri`;
   byId("me-income").textContent = formatMoney(income);
   byId("me-income-note").textContent = expected ? `Beklenen düzenli ${formatMoney(expected)}` : "Düzenli gelir girilmemiş";
+  byId("me-incomes").hidden = !mine || !canManage();
   byId("me-spent-label").textContent = `${monthWord(month)} kişisel harcaması`;
   byId("me-spent").textContent = formatMoney(sum(expenses));
   byId("me-spent-note").textContent = "Aile harcamaları ayrı sayılır";

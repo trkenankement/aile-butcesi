@@ -44,6 +44,7 @@ const GUIDES = {
     "Tabloyu Excel'de açmak için CSV olarak indirin."]],
   members: () => ["Aile üyeleri, hesaplar ve kartlar.", [
     canManage() ? "Önce üyeleri, sonra banka hesaplarını, nakdi ve kredi kartlarını ekleyin." : "Kendi hesabınızı ve kartınızı buradan ekleyin.",
+    canManage() && "Net maaşı aydan aya değişen ya da geliri kesilen üye için \"Aylık gelirler\" ile her ayı ayrı yazın.",
     isAdmin() && "Üyenin telefondan girebilmesi için \"Giriş kodu ver\" deyin; kişi bu kodla PIN'ini belirler.",
     isAdmin() && "Kimin neyi göreceğini Roller bölümünden belirleyin.",
     "Hesaptaki tutar gerçekle uyuşmuyorsa hesabı düzenleyip bugünkü gerçek tutarı yazın."]],

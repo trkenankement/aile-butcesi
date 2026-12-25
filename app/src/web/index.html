@@ -32,6 +32,7 @@
   <script src="js/entry.js" defer></script>
   <script src="js/ekstre.js" defer></script>
   <script src="js/settings.js" defer></script>
+  <script src="js/gelir.js" defer></script>
   <script src="js/preferences.js" defer></script>
   <script src="js/encryption.js" defer></script>
   <script src="js/rehber.js" defer></script>
@@ -303,7 +304,7 @@
         <div class="btn-group member-picker" id="me-picker" role="group" aria-label="Kimin sayfası"></div>
         <div id="me-content">
           <div class="card stat-strip">
-            <div class="stat"><div class="stat-label" id="me-income-label">Gelir</div><div class="stat-value" id="me-income">—</div><div class="stat-note" id="me-income-note"></div></div>
+            <div class="stat"><div class="stat-label" id="me-income-label">Gelir</div><div class="stat-value" id="me-income">—</div><div class="stat-note" id="me-income-note"></div><button type="button" class="btn btn-link btn-sm" id="me-incomes" hidden>Aylık gelirlerim</button></div>
             <div class="stat"><div class="stat-label" id="me-spent-label">Harcama</div><div class="stat-value" id="me-spent">—</div><div class="stat-note" id="me-spent-note"></div></div>
             <div class="stat"><div class="stat-label">Aileye katkı</div><div class="stat-value" id="me-kasa">—</div><div class="stat-note" id="me-kasa-note"></div></div>
             <div class="stat"><div class="stat-label">Gelirden kalan</div><div class="stat-value" id="me-left">—</div><div class="stat-note" id="me-left-note"></div></div>
@@ -607,6 +608,27 @@
     </form>
   </dialog>
 
+  <dialog id="incomes-dialog" class="app-dialog incomes-dialog" aria-labelledby="incomes-title">
+    <form id="incomes-form">
+      <div class="dialog-heading"><h2 id="incomes-title">Aylara göre gelir</h2><button type="button" class="btn-close" id="incomes-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <p class="dialog-note">Her ayın elinize geçen net tutarını yazın. Boş bıraktığınız ay bir önceki ayla aynı sayılır; Aralık tutarı değiştirilene kadar sonraki yılda da sürer.</p>
+        <label>Yıl<select id="income-year"></select></label>
+        <ul class="income-months" id="income-months"></ul>
+        <p class="income-total" id="income-total" role="status"></p>
+        <fieldset class="income-change">
+          <legend>Gelir kesildi ya da değişti</legend>
+          <div class="form-row"><label>Hangi aydan başlayarak<select id="income-change-month"></select></label><label>Yeni aylık tutar (TL)<input id="income-change-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Boşsa 0"></label><label>Kaç ay sürecek<input id="income-change-count" type="text" inputmode="numeric" autocomplete="off" placeholder="Boşsa sürekli"></label></div>
+          <button type="button" class="btn btn-sm" id="income-change-apply">Aylara yaz</button>
+          <p class="field-help" id="income-change-done" role="status">İşsiz kaldıysanız ödeneğin aylık tutarını ve kaç ay ödeneceğini yazın; süre bitince gelir 0 olur. Ödenek yoksa tutarı boş bırakın.</p>
+        </fieldset>
+        <p class="dialog-note">Bunlar beklenen tutarlardır. Para hesabınıza gelince ayrıca gelir olarak girin; o ayın bütçesi gelen tutarla hesaplanır.</p>
+        <p class="notice danger" id="income-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="incomes-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+
   <dialog id="pay-card-dialog" class="app-dialog" aria-labelledby="pay-card-title">
     <form id="pay-card-form">
       <div class="dialog-heading"><h2 id="pay-card-title">Borcu ödedim</h2><button type="button" class="btn-close" id="pay-card-close" aria-label="Kapat"></button></div>
@@ -673,6 +695,8 @@
           <label>Düzenli aylık gelir (TL)<input id="settings-income" name="income" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 47.500,00"></label>
           <p class="field-help">Maaş gibi her ay beklenen tutar. Geliri henüz girilmemiş aylarda bütçe bununla hesaplanır. Para hesaba gelince ayrıca "İşlem ekle" ile gelir olarak girin.</p>
           <label id="settings-income-from-field">Bu gelir hangi aydan geçerli<input id="settings-income-from" name="income_from" type="month" min="2000-01" max="2100-12"></label>
+          <button type="button" class="btn btn-sm" id="settings-incomes" hidden>Aylara göre gir</button>
+          <p class="field-help">Net maaşınız aydan aya değişiyorsa ya da geliriniz kesildiyse her ayı ayrı yazabilirsiniz.</p>
           <div class="income-history" id="settings-income-history" hidden></div>
           </div>
           <label>Aile kasasına aylık beklenen katkı (TL)<input id="settings-kasa-expected" name="kasa_expected" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılırsa serbest"></label>

@@ -14,6 +14,19 @@ from writes import apply_write
 MAX_NEW_CATEGORIES = 50
 
 
+def set_inflation(connection: sqlite3.Connection, payload: object, viewer: access.Viewer | None) -> dict[str, object]:
+    """Yılın önceki yıla göre ortalama enflasyonu (onbinde); boş gönderilirse silinir."""
+    payload = require_object(payload)
+    year = clean_int(payload.get("year"), "Yıl", MIN_DATE.year, MAX_DATE.year)
+    rate = payload.get("rate_bp")
+    if rate is None:
+        connection.execute("DELETE FROM inflation_rates WHERE year = ?", (year,))
+    else:
+        connection.execute("INSERT INTO inflation_rates (year, rate_bp) VALUES (?, ?) ON CONFLICT (year) DO UPDATE SET rate_bp = excluded.rate_bp",
+                           (year, clean_int(rate, "Enflasyon", -5000, 100000)))
+    return {"year": year, "rate_bp": rate}
+
+
 def add_year(connection: sqlite3.Connection, payload: object, viewer: access.Viewer | None) -> dict[str, object]:
     """Yılı plana ekler. Verilmeyen oranlar önceki yıldan kopyalanır; yeni kategoriler aynı istekte eklenebilir."""
     payload = require_object(payload)

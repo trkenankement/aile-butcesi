@@ -58,11 +58,18 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 | Durum | Seçilecek tür |
 |---|---|
 | Market, fatura, kira | Harcama |
-| Maaş, ikramiye | Gelir |
+| Maaş | Gelir |
+| Büyük ve tek seferlik para (ikramiye, miras, satış) | Gelir, "Bütçeye katma" işaretli |
 | Kredi kartı borcunu ödeme | Hesap transferi (bankadan karta) |
 | Aile kasasına para koyma | Hesap transferi (kendi hesabınızdan ortak hesaba) |
 | Sağlık ya da yatırım için para ayırma | Birikime / yatırıma ayır |
 | Geri gelen ürün parası | İade |
+
+- **"Bütçeye katma" ne demek:** para hesaba girer ve raporlarda görünür ama kategorilere dağıtılmaz; kimsenin aylık sınırı
+  büyümez. Nereye gideceğine siz karar verirsiniz: biriktirecekseniz ayrıca "Birikime / yatırıma ayır" girin.
+- **Ekstre aktar:** bankanızdan indirdiğiniz CSV ya da Excel (.xlsx) dosyasını seçin, hesabı ve kişiyi belirtin. Daha önce
+  girilmiş görünen satırların işareti kaldırılmış gelir; siz onaylayana kadar bir şey kaydedilmez. Kart borcu ödemesini ve kendi
+  hesaplarınız arasındaki aktarmayı kategori yerine öteki hesabı seçerek işaretleyin. PDF ve eski .xls okunmaz.
 
 ### Kartlar
 - **Ne gösterir:** kartın bu dönemki harcaması, son ekstrenin durumu, borç, kalan limit, süren taksitler.
@@ -96,10 +103,14 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 ### Senaryolar
 - **Ne gösterir:** gelir düşerse hangi kategorinin kısılacağı ve birikimin kaç ay yeteceği.
 - **"Devrede" ne demek:** Genel Bakış, bu ayın harcamasını senaryodaki sınırla karşılaştırır. Bütçe ve kayıtlar değişmez.
+- **Maaşı da değiştirirseniz:** senaryo eski gelirle karşılaştırmayı sürdürür; düşüş iki kez sayılmaz.
+- **Sabit harcama sınırı:** senaryo onu kısmaz, yalnız uyarır. Gerekirse sınırı Aile ve Hesaplar'dan düşürün.
 
 ### Raporlar
 - **Ne gösterir:** yılın gelir ve gideri, önceki yılla karşılaştırma, en büyük harcamalar.
 - **Ne yapılır:** CSV olarak indirilir ve Excel'de açılır.
+- **Enflasyon:** yönetici ya da tam yetkili üye yılın ortalama enflasyonunu yazarsa (TÜİK, "on iki aylık ortalamalara göre"),
+  önceki yılın tutarları bu yılın parasına çevrilir. Harcama %40, enflasyon %32 arttıysa gerçek artış yaklaşık %6'dır.
 
 ### Aile ve Hesaplar
 - **Ne gösterir:** üyeler, roller, hesaplar, kartlar.

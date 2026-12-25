@@ -12,6 +12,7 @@ const GUIDES = {
     "PIN'inizi ya da şifrenizi buradan değiştirirsiniz."]],
   transactions: () => ["Para hareketlerinin tamamı: harcama, gelir, hesaplar arası aktarma ve iade.", [
     "Yeni kayıt için üstteki \"İşlem ekle\" düğmesini kullanın.",
+    "Bankadan indirdiğiniz CSV ya da Excel dosyasını \"Ekstre aktar\" ile topluca alabilirsiniz; daha önce girilenler işaretsiz gelir.",
     "Kredi kartı borcunu öderken \"Hesap transferi\" seçin; harcama seçerseniz aynı para iki kez sayılır.",
     "Her ay yinelenen ödemede \"Tekrar\" alanını doldurun; günü gelince onayınız istenir."]],
   cards: () => ["Kredi kartlarınızın bu dönemki harcaması, borcu ve kalan limiti.", [
@@ -39,6 +40,7 @@ const GUIDES = {
     "Senaryo bütçeyi değiştirmez. Devreye alırsanız Genel Bakış, harcamanızı senaryodaki sınırla karşılaştırır."]],
   reports: () => ["Yılın dökümü: aylara, kategorilere ve üyelere göre gelir ve gider.", [
     "Yılı üstten seçin; önceki yılla karşılaştırma aynı tabloda yer alır.",
+    canManage() && "Yılın enflasyonunu yazarsanız gerçek artış da görünür.",
     "Tabloyu Excel'de açmak için CSV olarak indirin."]],
   members: () => ["Aile üyeleri, hesaplar ve kartlar.", [
     canManage() ? "Önce üyeleri, sonra banka hesaplarını, nakdi ve kredi kartlarını ekleyin." : "Kendi hesabınızı ve kartınızı buradan ekleyin.",

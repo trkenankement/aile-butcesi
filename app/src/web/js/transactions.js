@@ -231,6 +231,7 @@ function transactionRow(transaction, allowDelete) {
     title.appendChild(mark);
   }
   if (refund) title.appendChild(makeElement("span", "kind-tag", "İade"));
+  if (transaction.outsideBudget) title.appendChild(makeElement("span", "kind-tag", "Bütçe dışı"));
   if (transaction.splitGroup) {
     const parts = transactions.filter((item) => item.splitGroup === transaction.splitGroup).sort((a, b) => a.id - b.id);
     const tag = makeElement("span", "kind-tag", `Bölünmüş ${parts.indexOf(transaction) + 1}/${parts.length}`);

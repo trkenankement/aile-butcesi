@@ -12,13 +12,17 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | 17 | [Kullanım kılavuzu](kullanim-kilavuzu.md) | |
 | 20 | Docker'da HTTPS (`compose.https.yaml`) | Ad ve IP adresiyle denendi. Windows paketi HTTP kalır |
 | 22 | Telefonda ana ekran simgesi | Gerçek telefonda denenmedi |
-| 23 | Hazır Docker imajı | Yalnız sürüm yayınlanınca çalışır; gönderme adımı henüz denenmedi |
+| 23 | Hazır Docker imajı | 1.15.0 ile yayınlandı; her sürümde yenilenir |
 | 24 | Geçici kur ve fiyat deneme dosyaları | Silindi |
 | 31 | MIT lisansı | |
 | S-08, S-26, S-27 | Sınırlı üye, sabit harçlık, yıl kapanışı | |
 | S-36 | Beklenen kasa katkısının geçmişi | |
 | S-38 | Hedefi "Tamamlandı" yapma | |
 | 26 | 1.15.0'ın ana dala alınması ve yayınlanması | `main` dalına alındı ve yayınlandı |
+| | Ekstre aktarma (CSV, .xlsx), mükerrer uyarısı | 1.16.0. Örnek dosyalarla denendi; gerçek banka ekstresiyle denenmedi |
+| | Tek seferlik geliri bütçe dışında tutma | 1.16.0 |
+| | Raporlarda enflasyondan arındırılmış karşılaştırma | 1.16.0. Oran elle girilir |
+| | Senaryo ve maaş değişikliğinin iki kez sayılması; sabit sınır uyarısı | 1.16.0 |
 | | Silinen işlemi geri alma | 10 dakika içinde; uygulama yeniden başlarsa geri alınamaz |
 
 ## Sahibinde
@@ -33,14 +37,14 @@ Beş kişilik (2 Yönetici, 1 gizlilik kapalı Üye, 1 Sınırlı üye, 1 Tam ye
 
 | Öncelik | Rol | İhtiyaç / Bulgu |
 |---|---|---|
-| Yüksek | Yönetici | Uzun geçmişte `GET /api/settings` (~100 ms / 8 yıl) her yıl için `personal_limits` ve bakiyeleri yeniden hesaplıyor; önbellekleme ya da yıllık özetle hızlandırılabilir |
-| Yüksek | Yönetici | `plan.py` (`monthly_bases`) ve `core.js` (`budgetBase`) aynı bütçe tabanı kuralını ayrı ayrı hesaplıyor; tek kaynağa (sunucu yanıtına) alınmalı |
-| Orta | Yönetici / Üye | Şifrelemeye geçişte (`encryption.py`) anahtar dosyası veritabanı değişiminden önce yazılıyor; ara kesintide kilit ekranına düşme riskini azaltmak için geçiş iyileştirilebilir |
-| Orta | Üye / Aile | Bankadan indirilen CSV/Excel ekstreden içe aktarma + mükerrer uyarısı |
+| Orta | Yatırımcı | Yatırım satarken parayı seçilen hesaba aynı adımda aktarma (bugün iki adım) |
+| Düşük | Yönetici | `plan.py` (`monthly_bases`) ve `core.js` (`budgetBase`) aynı kuralı iki yerde hesaplıyor; 84 karşılaştırmada fark çıkmadı, otomatik karşılaştırma testi eklenebilir |
 | Orta | Yönetici | Giriş kodu için tek tıkla kopyalama / QR kodu |
 | Düşük | Sınırlı üye / Mobil | Karanlık tema ve telefon ekranlarında erişilebilirlik (kontrast, klavye) taraması |
 | Düşük | Aile | Ödeme takvimi (fatura, abonelik, kart kesim/ödeme ve taksitler tek aylık görünümde) |
 | Düşük | Yatırımcı | Net varlık grafiği, portföy dağılım grafiği ve altın için otomatik fiyat kaynağı |
+
+Ölçülüp listeden çıkarılanlar: `GET /api/settings` 8 yıllık kayıtta 14 ms, 20 üye ve 10 yılda 34 ms sürüyor. Şifrelemeye geçiş yarıda kesilince kayıtlar şifresiz ve açık kalıyor, yeniden denenebiliyor.
 
 Bu turda düzeltilenler: yedek geri yüklemede eksik yönetici rolü izinleri açıkça `1` yazıldı (`backup.py`), `undo.py` içinde `recurring_id` boşken yapılan gereksiz sorgu kaldırıldı, kullanılmayan `app/src/domain/` klasörü silindi.
 

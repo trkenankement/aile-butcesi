@@ -53,7 +53,7 @@ TRANSACTION_QUERY = """
         COALESCE(a.name, t.account_name) AS account_name, t.account_id,
         COALESCE(ta.name, t.target_account_name) AS target_account_name, t.target_account_id,
         t.transaction_date, t.amount_minor, t.transaction_type, t.recurring_id, t.split_group, t.refund_of,
-        t.installment_group, t.installment_no, t.installment_count, t.is_family, t.version
+        t.installment_group, t.installment_no, t.installment_count, t.is_family, t.outside_budget, t.version
     FROM transactions t
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN members m ON m.id = t.member_id

@@ -156,7 +156,8 @@ const expectedAnnualIncome = (year = monthYear()) => yearMonths(year).reduce((su
 // Geçmiş aylarda maaş girildiyse yalnız girilenler sayılır; hiç maaş girilmediyse beklenen gelir kullanılır.
 // Ek gelirler her durumda üstüne eklenir.
 function budgetBase(month = selectedMonth) {
-  const income = transactions.filter((t) => t.type === "income" && normalizeDate(t.date).slice(0, 7) === month);
+  // Bütçe dışı tutulan tek seferlik gelir dağıtılmaz.
+  const income = transactions.filter((t) => t.type === "income" && !t.outsideBudget && normalizeDate(t.date).slice(0, 7) === month);
   const pastMonth = month < (settings.today || currentDateValue()).slice(0, 7);
   if (pastMonth) {
     const actual = income.reduce((sum, t) => sum + t.amount, 0);
@@ -232,6 +233,7 @@ async function loadPersistedTransactions() {
       installmentNo: transaction.installment_no,
       installmentCount: transaction.installment_count,
       family: Boolean(transaction.is_family),
+      outsideBudget: Boolean(transaction.outside_budget),
       // Başkasının paylaşmadığı harcamalar: yalnız ay, üye ve kategori toplamı gelir.
       private: Boolean(transaction.private),
       date: normalizeDate(transaction.transaction_date),

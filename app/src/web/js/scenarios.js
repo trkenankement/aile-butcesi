@@ -37,17 +37,52 @@ function syncScenarioDraft() {
   }
 }
 
+// Üyenin gelir düşmeden önceki geliri. Maaş kaydı da düşürüldüyse kesinti ikinci kez sayılmaz; senaryo eski gelirle karşılaştırır.
+function incomeBeforeDrop(scenario, member) {
+  const month = scenarioMonth();
+  const now = expectedIncomeFor(member, month);
+  if (scenario.member_id ? scenario.member_id !== member.id : !member.active) return now;
+  let before = 0;
+  if (scenario.active_since) {
+    const [year, number] = scenario.active_since.split("-").map(Number);
+    before = expectedIncomeFor(member, number === 1 ? `${year - 1}-12` : `${year}-${String(number - 1).padStart(2, "0")}`);
+  }
+  if (!now && !before && scenario.member_id) {
+    const history = (settings.member_incomes || []).filter((row) => row.member_id === member.id && row.effective_month <= month && row.monthly_income_minor);
+    before = history.length ? history[history.length - 1].monthly_income_minor / 100 : 0;
+  }
+  return Math.max(now, before);
+}
+// Gelirden giden: maaş kaydındaki düşüş ile senaryodaki düşüşten büyük olanı.
+const incomeLost = (scenario, member) => {
+  if (scenario.member_id && scenario.member_id !== member.id) return 0;
+  const before = incomeBeforeDrop(scenario, member);
+  return Math.max(before - expectedIncomeFor(member, scenarioMonth()), before * scenario.income_drop_bp / 10000);
+};
+
+// Sabit harcama sınırı senaryoda kendiliğinden kısılmaz; kategoriye kalan tutarla çelişirse söylenir.
+function fixedLimitWarnings(outcome) {
+  const month = scenarioMonth();
+  return outcome.rows.filter(({ category }) => !category.is_family).map(({ category, cut, kept }) => {
+    const people = members.filter((member) => member.active && fixedLimit(member.id, month, category.id));
+    const total = people.reduce((sum, member) => sum + fixedLimit(member.id, month, category.id), 0) / 100;
+    if (!total || (!cut && total <= kept + 0.005)) return "";
+    const who = people.map((member) => `${member.name} ${formatMoney(fixedLimit(member.id, month, category.id) / 100)}`).join(", ");
+    return `${category.name}: sabit sınırlar kendiliğinden kısılmaz (${who}). Senaryoda bu kategoriye ${formatMoney(kept)} kalıyor.`;
+  }).filter(Boolean);
+}
+
 // Senaryo seçili aydan bağımsızdır: bu ayın beklenen geliri ve güncel oranlarla hesaplanır.
-function scenarioBase() {
+function scenarioBase(scenario) {
   const thisMonth = scenarioMonth();
-  const expected = expectedIncome(thisMonth);
+  const expected = members.reduce((sum, member) => sum + incomeBeforeDrop(scenario, member), 0);
   if (expected > 0) return expected;
   return transactions.filter((t) => t.type === "income" && isRegular(t) && t.date.slice(0, 7) === thisMonth)
     .reduce((sum, t) => sum + t.amount, 0);
 }
 
 function scenarioOutcome(scenario, rules) {
-  const base = scenarioBase();
+  const base = scenarioBase(scenario);
   const year = Number(scenarioMonth().slice(0, 4));
   const rows = categories.filter((category) => category.active && rateFor(category, year) > 0).map((category) => {
     const normal = base * rateFor(category, year) / 100;
@@ -55,11 +90,12 @@ function scenarioOutcome(scenario, rules) {
     return { category, normal, cut, kept: normal * (10000 - cut) / 10000 };
   });
   const member = scenarioMember(scenario);
-  // Tek üyenin senaryosunda yalnız onun bu ayki geliri düşer.
-  const affected = !member ? base : expectedIncome(scenarioMonth()) > 0 ? expectedIncomeFor(member, scenarioMonth())
-    : transactions.filter((t) => t.type === "income" && isRegular(t) && t.memberId === member.id && t.date.slice(0, 7) === scenarioMonth())
+  const planned = members.some((person) => incomeBeforeDrop(scenario, person) > 0);
+  // Tek üyenin senaryosunda yalnız onun geliri düşer. Hiç maaş tanımlanmadıysa bu ay girilen gelire bakılır.
+  const recorded = () => !member ? base : transactions.filter((t) => t.type === "income" && isRegular(t) && t.memberId === member.id && t.date.slice(0, 7) === scenarioMonth())
       .reduce((sum, t) => sum + t.amount, 0);
-  const income = base - affected * scenario.income_drop_bp / 10000 + scenario.extra_income_minor / 100;
+  const lost = planned ? members.reduce((sum, person) => sum + incomeLost(scenario, person), 0) : recorded() * scenario.income_drop_bp / 10000;
+  const income = base - lost + scenario.extra_income_minor / 100;
   const spending = rows.reduce((sum, row) => sum + row.kept, 0);
   return { base, rows, income, spending, gap: income - spending };
 }
@@ -71,8 +107,13 @@ function liquidSavings() {
   return tracked.length ? tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100 : null;
 }
 
-function runwayText(gap) {
-  if (!budgetBase().amount) return "Hesap için önce Aile ve Hesaplar'da üyelerin aylık gelirini girin.";
+function showWarnings(id, warnings) {
+  byId(id).hidden = !warnings.length;
+  byId(id).replaceChildren(...warnings.map((text) => makeElement("p", "", text)));
+}
+
+function runwayText(gap, base) {
+  if (!base) return "Hesap için önce Aile ve Hesaplar'da üyelerin aylık gelirini girin.";
   if (gap >= 0) return `Senaryo geliri harcamayı karşılıyor; her ay ${formatMoney(gap)} artar.`;
   const deficit = formatMoney(-gap);
   const liquid = liquidSavings();
@@ -189,7 +230,8 @@ function refreshScenarioNumbers() {
   const gap = byId("scenario-saved");
   gap.textContent = `${outcome.gap < 0 ? "Açık " : "Fazla "}${formatMoney(Math.abs(outcome.gap))}`;
   gap.className = outcome.gap < 0 ? "over-text" : "amount-in";
-  byId("scenario-runway").textContent = runwayText(outcome.gap);
+  byId("scenario-runway").textContent = runwayText(outcome.gap, outcome.base);
+  showWarnings("scenario-warnings", fixedLimitWarnings(outcome));
   const dirty = scenarioDirty();
   byId("scenario-dirty").hidden = !dirty;
   byId("scenario-save").disabled = !dirty;
@@ -210,6 +252,7 @@ function renderScenarioOverview() {
   const cut = outcome.rows.filter((row) => row.cut > 0 && row.cut < 10000).length;
   const decisions = [stopped ? `${stopped} kategori durdurulur` : "", cut ? `${cut} kategori kısılır` : ""].filter(Boolean).join(", ");
   byId("overview-scenario-detail").textContent = decisions || "Henüz kesinti kararı yok";
+  showWarnings("overview-scenario-warnings", canManage() ? fixedLimitWarnings(outcome) : []);
 }
 
 function confirmDiscardScenario() {
@@ -339,6 +382,8 @@ function drawSummary() {
       ? `Bazı maaşlar henüz girilmedi; hedefler girilenler ve beklenenlerle ${formatMoney(basis.amount)} gelire göre planlandı.`
       : `Bu ay henüz gelir girilmedi; hedefler beklenen ${formatMoney(basis.amount)} gelire göre planlandı.`)
     : "Bu ay girilen gelire göre tahsis; ek gelir de aynı oranlarla dağıtılır.";
+  const outside = incomeTransactions.filter((t) => t.outsideBudget).reduce((sum, t) => sum + t.amount, 0);
+  if (outside) byId("budget-note").textContent += ` ${formatMoney(outside)} tek seferlik gelir bütçeye katılmadı.`;
   byId("budget-list").classList.toggle("is-planned", basis.planned);
   renderIncomeCheck();
   byId("expense-value").textContent = formatMoney(spent);

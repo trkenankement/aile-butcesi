@@ -144,6 +144,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     amount_minor: amountMinor,
     transaction_type: type
   };
+  if (type === "income") body.outside_budget = !byId("outside-field").hidden && byId("transaction-outside").checked;
   const installments = installmentCount();
   if (installments > 1 || (editingTransaction && editingTransaction.installmentGroup)) body.installments = installments;
   if (!editingId && type !== "refund" && !splitActive && installments === 1 && form.get("repeat") && form.get("repeat") !== "none") body.repeat = form.get("repeat");

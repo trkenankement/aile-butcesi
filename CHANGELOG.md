@@ -1,5 +1,13 @@
 # Değişiklik geçmişi
 
+## 1.16.0 (25 Aralık 2026)
+
+- **Ekstre aktarma:** İşlemler sayfasındaki "Ekstre aktar" ile bankadan indirilen CSV ya da Excel (.xlsx) dosyası okunur. Daha önce girilmiş görünen satırlar işaretsiz gelir, kategori önceki kayıtlardan önerilir, aktarma tek düğmeyle geri alınır.
+- **Tek seferlik gelir:** ikramiye, miras ya da satış geliri "Bütçeye katma" ile girilince hesaba girer ama aylık bütçeyi ve kişisel sınırları büyütmez.
+- **Enflasyon:** Raporlar'da yılın ortalama enflasyonu girilince önceki yıl bu yılın parasına çevrilir, gerçek değişim görünür.
+- **Senaryolar:** senaryo kısarken sabit harcama sınırı olan üye varsa uyarı çıkar; sabit sınır kendiliğinden kısılmaz.
+- **Düzeltme:** senaryo devredeyken işini kaybeden üyenin maaşı da 0 yazılınca gelir düşüşü iki kez sayılmıyor.
+
 ## 1.15.0 (25 Aralık 2026)
 
 - **Windows paketi:** bilgisayara Python kurmadan çalışır. Kurulum programı (.exe) ya da kurulumsuz klasör (.zip); telefondan erişim, bilgisayar açılınca başlama ve yönetici şifresi sıfırlama seçenekleri. Kayıtlar `%LOCALAPPDATA%\AileButcesi` klasöründedir; güncelleme ve kaldırma onlara dokunmaz.

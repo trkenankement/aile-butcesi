@@ -21,6 +21,7 @@ import config
 import demo_mode
 import encryption
 import recovery
+import statement
 import undo
 import vault
 from access import ApiError
@@ -34,7 +35,7 @@ from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_ob
 from investments import portfolio, upsert_fx, upsert_price
 from market import check_price, fetch_prices, fetch_tcmb
 from plan import reopen_year, report_csv, year_report, year_summary
-from planning import add_year, change_group, remove_year
+from planning import add_year, change_group, remove_year, set_inflation
 from writes import RESOURCES, apply_write, close_and_move, distribute_savings
 
 # Sayfa yalnız kendi dosyalarını çalıştırır; başka bir site onu çerçeve içine alamaz (Home Assistant aynı adrestedir).
@@ -640,7 +641,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.send_json(status, body)
 
-    def read_json_body(self) -> object | None:
+    def read_json_body(self, limit: int = MAX_REQUEST_BYTES) -> object | None:
         if self.headers.get_content_type() != "application/json":
             self.close_connection = True
             self.send_json(415, {"error": "Content-Type application/json olmalıdır"})
@@ -653,7 +654,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if length == 0:
             self.send_json(400, {"error": "İstek gövdesi boş olamaz"})
             return None
-        if length > MAX_REQUEST_BYTES:
+        if length > limit:
             self.close_connection = True
             self.send_json(413, {"error": "İstek gövdesi izin verilen boyutu aşıyor"})
             return None
@@ -906,7 +907,50 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/transactions/undo":
             self.undo_action()
             return
+        if path == "/api/statement/read":
+            self.statement_read()
+            return
+        if path in ("/api/statement/import", "/api/statement/undo"):
+            self.statement_write(statement.import_rows if path.endswith("import") else statement.remove_rows)
+            return
         self.write("POST")
+
+    def statement_read(self) -> None:
+        """Ekstre dosyasını okur; hiçbir şey kaydetmez."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        length = self.body_length()
+        if self.headers.get_content_type() != "application/octet-stream" or not 0 < length <= statement.MAX_FILE_BYTES:
+            self.close_connection = True
+            self.send_json(413 if length > statement.MAX_FILE_BYTES else 400, {"error": "Dosya boş ya da 5 MB'tan büyük"})
+            return
+        body = self.rfile.read(length)
+        query = {key: values[0] for key, values in parse_qs(urlparse(self.path).query).items()}
+        numbers = {key: int(value) for key, value in query.items() if re.fullmatch(r"[0-9]{1,9}", value)}
+        try:
+            with database() as connection:
+                result = statement.preview(connection, self.current_viewer(connection), body, numbers.get("account"),
+                                           {key: numbers[key] for key in statement.HEADERS if key in numbers},
+                                           bool(numbers["flip"]) if "flip" in numbers else None)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, result)
+
+    def statement_write(self, action) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body(statement.MAX_IMPORT_BYTES)
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                body = action(connection, self.current_viewer(connection), payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
 
     def undo_action(self) -> None:
         if not self.host_allowed() or not self.same_origin():
@@ -1045,6 +1089,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/category-groups":
             self.plan_action(change_group)
+            return
+        if path == "/api/inflation":
+            self.plan_action(set_inflation)
             return
         self.write("PUT")
 

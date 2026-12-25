@@ -1,0 +1,390 @@
+"""Banka ve kart ekstresi: CSV, Excel (.xlsx) ya da bankaların .xls adıyla verdiği HTML tablo okunur, satırlar işleme çevrilir."""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+import sqlite3
+import unicodedata
+import zipfile
+from datetime import date, timedelta
+from html.parser import HTMLParser
+from xml.etree import ElementTree
+
+import access
+from access import ApiError
+from fields import MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_int, require_object, turkish_fold
+from writes import apply_write
+
+MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_UNPACKED_BYTES = 40 * 1024 * 1024
+MAX_ROWS = 1000
+MAX_COLUMNS = 40
+MAX_IMPORT_BYTES = 1024 * 1024
+NEAR_DAYS = 3  # banka işlemi birkaç gün sonra yazabilir
+UNREADABLE = "Dosya okunamadı. Bankanızdan CSV ya da Excel (.xlsx) olarak indirip yeniden deneyin"
+
+MONTHS = {name: number for number, name in enumerate(
+    ("oca", "şub", "mar", "nis", "may", "haz", "tem", "ağu", "eyl", "eki", "kas", "ara"), 1)}
+# Başlık satırındaki sözcükler; önce yazılan önce aranır.
+HEADERS = {
+    "date": ("işlem tarihi", "tarih", "date"),
+    "text": ("açıklama", "işlem adı", "işyeri", "üye işyeri", "detay", "description", "işlem"),
+    "out": ("borç", "çıkan", "çekilen", "harcama tutarı", "debit"),
+    "in": ("alacak", "giren", "yatan", "credit"),
+    "amount": ("işlem tutarı", "tutar", "miktar", "amount"),
+}
+
+
+# ---- Dosyayı satırlara çevirme ----
+def table_of(body: bytes) -> list[list[object]]:
+    """Dosyanın satırları; hücreler metin, Excel'deki sayılar sayı olarak gelir."""
+    if body[:4] == b"PK\x03\x04":
+        return read_xlsx(body)
+    if body[:4] == b"\xd0\xcf\x11\xe0":
+        raise ApiError(400, "Eski Excel biçimi (.xls) okunamıyor. Dosyayı Excel'de açıp .xlsx ya da CSV olarak kaydedin")
+    if body[:5] == b"%PDF-":
+        raise ApiError(400, "PDF okunamıyor. Bankanızdan CSV ya da Excel (.xlsx) olarak indirin")
+    text = decode(body)
+    if re.search(r"<t(able|r)\b", text[:200_000], re.IGNORECASE):
+        reader = HtmlTable()
+        reader.feed(text)
+        return reader.rows
+    return read_csv(text)
+
+
+def decode(body: bytes) -> str:
+    if body[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return body.decode("utf-16", "replace")
+    try:
+        return body.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return body.decode("cp1254", "replace")  # Türkçe Windows
+
+
+def read_csv(text: str) -> list[list[object]]:
+    best: list[list[object]] = []
+    best_score = 0
+    for delimiter in ";\t,|":
+        try:
+            rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+        except csv.Error:
+            continue
+        score = sum(1 for row in rows if len(row) >= 3 and any(to_date(cell) for cell in row))
+        if score > best_score:
+            best, best_score = rows, score
+    return best
+
+
+class HtmlTable(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[list[object]] = []
+        self.cell: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: object) -> None:
+        if tag == "tr":
+            self.rows.append([])
+        elif tag in ("td", "th"):
+            self.close_cell()
+            self.cell = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("td", "th", "tr", "table"):
+            self.close_cell()
+
+    def handle_data(self, data: str) -> None:
+        if self.cell is not None:
+            self.cell.append(data)
+
+    def close_cell(self) -> None:
+        if self.cell is not None and self.rows:
+            self.rows[-1].append(" ".join("".join(self.cell).split()))
+        self.cell = None
+
+
+def read_xlsx(body: bytes) -> list[list[object]]:
+    try:
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            wanted = [info for info in archive.infolist() if info.filename == "xl/sharedStrings.xml"
+                      or re.fullmatch(r"xl/worksheets/[^/]+\.xml", info.filename)]
+            if sum(info.file_size for info in wanted) > MAX_UNPACKED_BYTES:
+                raise ApiError(413, "Dosya çok büyük; daha kısa bir dönem indirin")
+            parts = {info.filename: parse_xml(archive.read(info)) for info in wanted}
+    except (zipfile.BadZipFile, ElementTree.ParseError, KeyError, RuntimeError, NotImplementedError, OSError, EOFError):
+        raise ApiError(400, UNREADABLE) from None
+    strings = [text_of(item) for item in parts.pop("xl/sharedStrings.xml", [])]
+    sheets = [sheet_rows(root, strings) for _, root in sorted(parts.items())]
+    return max(sheets, key=len, default=[])
+
+
+def parse_xml(data: bytes) -> ElementTree.Element:
+    # Excel bu bildirimleri yazmaz; bellek şişiren iç içe tanımlar buradan gelir.
+    if b"\x00" in data[:200] or b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+        raise ApiError(400, UNREADABLE)
+    return ElementTree.fromstring(data)
+
+
+def local(element: ElementTree.Element) -> str:
+    return element.tag.rsplit("}", 1)[-1]
+
+
+def text_of(item: ElementTree.Element) -> str:
+    """Hücre metni; okunuş yardımı (rPh) metne katılmaz."""
+    if local(item) == "t":
+        return item.text or ""
+    return "".join(text_of(child) for child in item if local(child) != "rPh")
+
+
+def sheet_rows(root: ElementTree.Element, strings: list[str]) -> list[list[object]]:
+    rows: list[list[object]] = []
+    for row in root.iter():
+        if local(row) != "row":
+            continue
+        cells: list[object] = []
+        for cell in row:
+            letters = re.match(r"[A-Z]{1,3}", cell.get("r") or "")
+            index = len(cells)
+            if letters:
+                index = 0
+                for letter in letters.group():
+                    index = index * 26 + ord(letter) - 64
+                index -= 1
+            if index >= MAX_COLUMNS:
+                break
+            cells += [""] * (index + 1 - len(cells))
+            cells[index] = cell_value(cell, strings)
+        rows.append(cells)
+        if len(rows) > MAX_ROWS * 3:
+            break
+    return rows
+
+
+def cell_value(cell: ElementTree.Element, strings: list[str]) -> object:
+    kind = cell.get("t") or "n"
+    if kind == "inlineStr":
+        return text_of(cell)
+    value = next((child.text or "" for child in cell if local(child) == "v"), "")
+    try:
+        if kind == "s":
+            return strings[int(value)]
+        if kind == "n" and value:
+            number = float(value)
+            return number if abs(number) < 1e15 else ""
+    except (ValueError, IndexError):
+        return ""
+    return value
+
+
+# ---- Hücreleri anlama ----
+def to_date(cell: object) -> date | None:
+    try:
+        if isinstance(cell, float):  # Excel tarihi: 1900'den beri geçen gün
+            found = date(1899, 12, 30) + timedelta(days=int(cell)) if 36526 <= cell < 73416 else None
+        else:
+            text = str(cell).strip()[:40]
+            if match := re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)", text):
+                found = date(*map(int, match.groups()))
+            elif match := re.match(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)", text):
+                day, month, year = map(int, match.groups())
+                found = date(year if year > 99 else 2000 + year, month, day)
+            elif match := re.match(r"(\d{1,2})\s+([^\W\d_]{3,})\.?\s+(\d{4})(?!\d)", text):
+                found = date(int(match[3]), MONTHS[turkish_fold(match[2])[:3]], int(match[1]))
+            else:
+                found = None
+    except (ValueError, KeyError, OverflowError):
+        return None
+    return found if found is not None and MIN_DATE <= found <= MAX_DATE else None
+
+
+def to_minor(cell: object) -> int | None:
+    """Tutar, kuruş olarak. "1.234,56", "1,234.56", "-50,00 TL", "50,00-" ve "(50,00)" anlaşılır."""
+    if isinstance(cell, float):
+        minor = round(cell * 100)
+    else:
+        text = re.sub(r"\s|₺|TL|TRY", "", str(cell), flags=re.IGNORECASE).replace("−", "-")
+        match = re.fullmatch(r"(\()?([+-])?(\d[\d.,]*)([+-])?(\))?", text)
+        if not match:
+            return None
+        digits = match[3]
+        tail = re.search(r"[.,](\d{1,2})$", digits)
+        whole = digits[:tail.start()] if tail else digits
+        if not re.fullmatch(r"\d+|\d{1,3}([.,]\d{3})+", whole):
+            return None
+        minor = int(re.sub(r"\D", "", whole)) * 100 + (int(tail[1].ljust(2, "0")) if tail else 0)
+        if match[1] or "-" in (match[2], match[4]):
+            minor = -minor
+    return minor if abs(minor) <= MAX_AMOUNT_MINOR else None
+
+
+def simple(title: str) -> str:
+    """Aynı işyerinin satırlarını eşleyen ad: rakam, noktalama ve harf büyüklüğü sayılmaz."""
+    return " ".join(re.sub(r"[\W\d_]+", " ", turkish_fold(title)).split())
+
+
+def guess_columns(table: list[list[object]]) -> tuple[int, dict[str, int]]:
+    """Başlık satırının sırası (yoksa -1) ve hangi sütunun ne olduğu."""
+    for index, row in enumerate(table[:60]):
+        names = [turkish_fold(str(cell)).strip() for cell in row]
+        found: dict[str, int] = {}
+        for key, words in HEADERS.items():
+            for word in words:
+                place = next((i for i, name in enumerate(names) if word in name and len(name) < 40 and "bakiye" not in name
+                              and i not in found.values()), None)
+                if place is not None:
+                    found[key] = place
+                    break
+        if "in" in found and "out" in found:
+            found.pop("amount", None)
+        elif "amount" in found:
+            found.pop("in", None)
+            found.pop("out", None)
+        if "date" in found and ("amount" in found or ("in" in found and "out" in found)):
+            return index, found
+    # Başlık yoksa içeriğe bakılır: en çok tarih, en çok tutar ve en uzun yazı.
+    sample = [row for row in table if any(to_date(cell) for cell in row)][:50]
+    if not sample:
+        return -1, {}
+    width = max(len(row) for row in sample)
+
+    def score(test) -> int | None:
+        totals = [sum(test(row[i]) for row in sample if i < len(row)) for i in range(width)]
+        return totals.index(max(totals)) if max(totals) else None
+    when = score(lambda cell: to_date(cell) is not None)
+    amount = score(lambda cell: to_minor(cell) is not None and to_date(cell) is None)
+    text = score(lambda cell: len(cell) if isinstance(cell, str) and to_date(cell) is None and to_minor(cell) is None else 0)
+    return -1, {key: place for key, place in (("date", when), ("amount", amount), ("text", text)) if place is not None}
+
+
+# ---- Önizleme ----
+def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: bytes, account_id: int,
+            columns: dict[str, int] | None = None, flip: bool | None = None) -> dict[str, object]:
+    account = own_account(connection, viewer, account_id)
+    table = [row[:MAX_COLUMNS] for row in table_of(body) if any(str(cell).strip() for cell in row)]
+    head, guessed = guess_columns(table)
+    chosen = columns or guessed
+    if not table or not chosen:
+        raise ApiError(400, "Dosyada tarih ve tutar içeren satır bulunamadı")
+    width = max(len(row) for row in table)
+    names = [str(table[head][i]).strip()[:40] if head >= 0 and i < len(table[head]) else "" for i in range(width)]
+
+    def cell(row: list[object], key: str) -> object:
+        place = chosen.get(key)
+        return row[place] if place is not None and place < len(row) else ""
+    rows, skipped = [], 0
+    for row in table[head + 1:]:
+        when = to_date(cell(row, "date"))
+        if "amount" in chosen:
+            amount = to_minor(cell(row, "amount"))
+        else:
+            out, into = to_minor(cell(row, "out")), to_minor(cell(row, "in"))
+            amount = None if out is None and into is None else abs(into or 0) - abs(out or 0)
+        if when is None or not amount:
+            skipped += 1
+            continue
+        title = " ".join("".join(" " if unicodedata.category(c) == "Cc" else c for c in str(cell(row, "text"))).split())[:80].strip()
+        rows.append({"date": when.isoformat(), "title": title or "Ekstre kaydı", "amount_minor": amount})
+        if len(rows) > MAX_ROWS:
+            raise ApiError(413, f"Dosyada {MAX_ROWS} satırdan fazla işlem var; daha kısa bir dönem indirin")
+    # Kart ekstresinde harcama artı yazılır; hesap özetinde eksi.
+    if flip is None:
+        flip = "amount" in chosen and account["kind"] == "kredi_karti" and sum(1 if row["amount_minor"] > 0 else -1 for row in rows) > 0
+    if flip and "amount" in chosen:
+        for row in rows:
+            row["amount_minor"] = -row["amount_minor"]
+    compare(connection, viewer, account_id, rows)
+    return {"names": names, "columns": chosen, "flip": flip, "rows": rows, "skipped": skipped}
+
+
+def own_account(connection: sqlite3.Connection, viewer: access.Viewer | None, account_id: object) -> sqlite3.Row:
+    account = connection.execute("SELECT * FROM accounts WHERE id = ? AND active = 1", (account_id,)).fetchone()
+    if account is None or (viewer is not None and not viewer.controls_account(account["id"])):
+        raise ApiError(400, "Kayıt girebileceğiniz bir hesap seçin")
+    return account
+
+
+def compare(connection: sqlite3.Connection, viewer: access.Viewer | None, account_id: int, rows: list[dict]) -> None:
+    """Satırlara, daha önce girilmiş aynı kaydı ve aynı adlı eski kayıtların kategorisini ekler."""
+    visible = [row for row in connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date, t.id")
+               if viewer is None or viewer.sees_movement(row)]
+    known: dict[str, int] = {}
+    movements: dict[object, dict] = {}
+    for row in visible:
+        if row["category_id"] is not None:
+            known[(row["transaction_type"] == "income", simple(row["title"]))] = row["category_id"]
+        if account_id not in (row["account_id"], row["target_account_id"]):
+            continue
+        effect = row["amount_minor"] if row["transaction_type"] == "income" or row["target_account_id"] == account_id else -row["amount_minor"]
+        # Bölünmüş harcama ekstrede tek satırdır.
+        key = ("bölünmüş", row["split_group"]) if row["split_group"] is not None else row["id"]
+        item = movements.setdefault(key, {"date": date.fromisoformat(row["transaction_date"]), "title": row["title"], "amount": 0})
+        item["amount"] += effect
+    waiting: dict[int, list[dict]] = {}
+    for item in movements.values():
+        waiting.setdefault(item["amount"], []).append(item)
+    closed = {row[0] for row in connection.execute("SELECT year FROM year_closings")}
+    # Her eski kayıt yalnız bir satırla eşlenir; önce aynı gün, sonra yakın gün.
+    for limit in (0, NEAR_DAYS):
+        for row in rows:
+            if "same" in row:
+                continue
+            day = date.fromisoformat(row["date"])
+            near = [item for item in waiting.get(row["amount_minor"], []) if abs((item["date"] - day).days) <= limit]
+            if near:
+                item = min(near, key=lambda other: abs((other["date"] - day).days))
+                waiting[row["amount_minor"]].remove(item)
+                row["same"] = {"date": item["date"].isoformat(), "title": item["title"]}
+    active = {row[0] for row in connection.execute("SELECT id FROM categories WHERE active = 1")}
+    for row in rows:
+        row["key"] = simple(row["title"])
+        category = known.get((row["amount_minor"] > 0, row["key"])) if row["key"] else None
+        row["category_id"] = category if category in active else None
+        row["closed"] = int(row["date"][:4]) in closed
+
+
+# ---- Kaydetme ----
+def import_rows(connection: sqlite3.Connection, viewer: access.Viewer | None, payload: object) -> dict[str, object]:
+    """Seçilen satırları tek seferde yazar; biri geçersizse hiçbiri yazılmaz."""
+    data = require_object(payload)
+    account_id = own_account(connection, viewer, data.get("account_id"))["id"]
+    rows = data.get("rows")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
+        raise ApiError(400, "Aktarılacak satır seçilmedi")
+    ids = []
+    for number, row in enumerate(rows, 1):
+        row = require_object(row)
+        amount = clean_int(row.get("amount_minor"), "Tutar", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
+        record = {"title": row.get("title"), "transaction_date": row.get("date"), "amount_minor": abs(amount),
+                  "member_id": data.get("member_id"), "account_id": account_id}
+        other = row.get("other_account_id")
+        if other is not None:
+            record.update(transaction_type="transfer", target_account_id=other)
+            if amount > 0:
+                record.update(account_id=other, target_account_id=account_id)
+        else:
+            record["category_id"] = row.get("category_id")
+            found = connection.execute("SELECT behavior FROM categories WHERE id = ?", (record["category_id"],)).fetchone() \
+                if isinstance(record["category_id"], int) else None
+            income = found is not None and found[0] == "income"
+            if income and amount < 0:
+                raise ApiError(400, f"{number}. satır ({row.get('title')}): hesaptan çıkan para gelir olamaz")
+            record["transaction_type"] = "income" if income else "expense" if amount < 0 else "refund"
+        try:
+            ids.append(apply_write(connection, "POST", "transactions", None, record, viewer)[1]["id"])
+        except ApiError as error:
+            raise ApiError(error.status, f"{number}. satır ({row.get('title')}): {error}") from None
+    return {"ids": ids}
+
+
+def remove_rows(connection: sqlite3.Connection, viewer: access.Viewer | None, payload: object) -> dict[str, object]:
+    """Son aktarmayı bütün olarak geri alır; bu arada silinmiş satır atlanır."""
+    ids = require_object(payload).get("ids")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_ROWS or any(isinstance(i, bool) or not isinstance(i, int) for i in ids):
+        raise ApiError(400, "Geri alınacak kayıt belirtilmedi")
+    removed = 0
+    for item in dict.fromkeys(ids):
+        if connection.execute("SELECT 1 FROM transactions WHERE id = ?", (item,)).fetchone():
+            apply_write(connection, "DELETE", "transactions", item, None, viewer)
+            removed += 1
+    return {"removed": removed}

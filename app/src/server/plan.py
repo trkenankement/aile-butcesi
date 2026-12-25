@@ -73,7 +73,7 @@ def monthly_bases(connection: sqlite3.Connection, years: list[int], today: str) 
     for row in connection.execute(
             "SELECT substr(t.transaction_date, 1, 7) AS month, t.member_id, COALESCE(c.is_regular, 0) AS regular, SUM(t.amount_minor) AS total"
             " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id WHERE t.transaction_type = 'income'"
-            " GROUP BY month, t.member_id, regular"):
+            " AND t.outside_budget = 0 GROUP BY month, t.member_id, regular"):
         recorded.setdefault(row["month"], {})[(row["member_id"], bool(row["regular"]))] = row["total"]
     members = connection.execute("SELECT id, active, monthly_income_minor FROM members").fetchall()
     history: dict[int, list[tuple[str, int]]] = {}
@@ -167,10 +167,11 @@ def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]
     start, end = f"{year:04d}-01-01", f"{year:04d}-12-31"
     closing = connection.execute("SELECT * FROM year_closings WHERE year = ?", (year,)).fetchone()
     frozen = {row["category_id"]: row["rate_bp"] for row in connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,))}
-    income = connection.execute(
-        "SELECT COALESCE(SUM(amount_minor), 0) FROM transactions WHERE transaction_type = 'income' AND transaction_date BETWEEN ? AND ?",
+    income, outside = connection.execute(
+        "SELECT COALESCE(SUM(amount_minor * (1 - outside_budget)), 0), COALESCE(SUM(amount_minor * outside_budget), 0)"
+        " FROM transactions WHERE transaction_type = 'income' AND transaction_date BETWEEN ? AND ?",
         (start, end),
-    ).fetchone()[0]
+    ).fetchone()
     spent_by = {row[0]: row[1] for row in connection.execute(
         "SELECT category_id, SUM(amount_minor) FROM transactions WHERE transaction_type = 'expense' AND transaction_date BETWEEN ? AND ? GROUP BY category_id",
         (start, end),
@@ -221,6 +222,7 @@ def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]
         "closed": closing is not None,
         "closed_at": closing["closed_at"] if closing else None,
         "income_minor": income,
+        "outside_minor": outside,
         "allocated_minor": allocated_total,
         "spent_minor": spent_total,
         "leftover_minor": leftover,
@@ -342,6 +344,7 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
             invested["fee_minor"] += amount
     income = sum(m["income_minor"] for m in months)
     expense = sum(m["expense_minor"] for m in months)
+    inflation = connection.execute("SELECT rate_bp FROM inflation_rates WHERE year = ?", (year,)).fetchone()
     years = sorted({int(row[0]) for row in connection.execute(
         "SELECT DISTINCT substr(transaction_date, 1, 4) FROM transactions WHERE transaction_date GLOB '[0-9][0-9][0-9][0-9]-*'")} | {clock.today().year})
     return {
@@ -359,6 +362,7 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
         "members": members,
         "top_expenses": top,
         "investments": invested,
+        "inflation_bp": inflation[0] if inflation else None,
     }
 
 
@@ -371,14 +375,19 @@ def report_csv(report: dict[str, object]) -> bytes:
         # Formül enjeksiyonuna karşı: hücre formül gibi başlıyorsa önüne kesme işareti konur.
         return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
+    # Enflasyon girildiyse önceki yılın tutarları bu yılın parasıyla da yazılır.
+    rate = report["inflation_bp"]
+
+    def real(previous: int) -> list[str]:
+        return [] if rate is None else [money(div_round(previous * (10000 + rate), 10000))]
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";", quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
-    writer.writerow(["Kategori", "Grup", *[m["month"] for m in report["months"]], "Toplam", "Plan", "Önceki yıl"])
-    writer.writerow(["Gelir", "", *[money(m["income_minor"]) for m in report["months"]], money(report["income_minor"]), "", money(report["previous_income_minor"])])
+    writer.writerow(["Kategori", "Grup", *[m["month"] for m in report["months"]], "Toplam", "Plan", "Önceki yıl", *([] if rate is None else ["Önceki yıl (bu yılın parasıyla)"])])
+    writer.writerow(["Gelir", "", *[money(m["income_minor"]) for m in report["months"]], money(report["income_minor"]), "", money(report["previous_income_minor"]), *real(report["previous_income_minor"])])
     for row in report["categories"]:
         writer.writerow([text(row["name"]), text(row["group"]), *[money(v) for v in row["months"]],
-                         money(row["spent_minor"]), money(row["planned_minor"]), money(row["previous_minor"])])
-    writer.writerow(["Gider toplamı", "", *[money(m["expense_minor"]) for m in report["months"]], money(report["expense_minor"]), "", money(report["previous_expense_minor"])])
+                         money(row["spent_minor"]), money(row["planned_minor"]), money(row["previous_minor"]), *real(row["previous_minor"])])
+    writer.writerow(["Gider toplamı", "", *[money(m["expense_minor"]) for m in report["months"]], money(report["expense_minor"]), "", money(report["previous_expense_minor"]), *real(report["previous_expense_minor"])])
     return ("\ufeff" + buffer.getvalue()).encode("utf-8")
 
 

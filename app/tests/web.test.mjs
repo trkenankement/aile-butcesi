@@ -35,6 +35,31 @@ test("ay yazımı", () => {
   for (const text of ["", "13/2026", "Kasım", "2026"]) assert.equal(run(`parseMonth(${JSON.stringify(text)})`), "", text);
 });
 
+// Mert'in geliri kesildi: senaryo tek başına da, maaşı ayrıca 0 yazılınca da aynı sonucu verir.
+test("senaryo ile maaş değişikliği iki kez sayılmaz", () => {
+  run(`members = [{ id: 1, name: "Elif", active: true }, { id: 2, name: "Mert", active: true }];
+    categories = [{ id: 5, name: "Harçlık", active: true, rate: 80, is_family: false }]; transactions = [];`);
+  const outcome = (rows, scenario) => run(`settings = { today: "2026-12-10", accounts: [], members: [], fixed_limits: { "2026-12": { 2: { 5: 300000 } } }, limits: {},
+    member_incomes: ${JSON.stringify(rows)}.map(([member_id, effective_month, tl]) => ({ member_id, effective_month, monthly_income_minor: tl * 100 })) };
+    (() => { const o = scenarioOutcome(${JSON.stringify({ member_id: 2, income_drop_bp: 10000, extra_income_minor: 0, ...scenario })}, { 5: 5000 });
+      return JSON.stringify([o.base, o.income, o.gap, fixedLimitWarnings(o).length]); })()`);
+  const normal = [[1, "2020-01", 60000], [2, "2020-01", 40000]];
+  assert.equal(outcome(normal, {}), "[100000,60000,20000,1]");
+  assert.equal(outcome([...normal, [2, "2026-12", 0]], {}), "[100000,60000,20000,1]");
+  assert.equal(outcome([...normal, [2, "2026-11", 0]], { active_since: "2026-11-15" }), "[100000,60000,20000,1]");
+  assert.equal(outcome([...normal, [2, "2026-12", 20000]], { active_since: "2026-12-01", income_drop_bp: 5000 }), "[100000,80000,40000,1]");
+  assert.equal(outcome([...normal, [2, "2026-12", 0]], { member_id: null, income_drop_bp: 3000, active_since: "2026-12-01" }), "[100000,42000,2000,1]");
+});
+
+test("bütçe dışı gelir dağıtılmaz; reel değişim", () => {
+  run(`settings = { today: "2026-12-10", member_incomes: [], members: [] }; members = [];
+    transactions = [{ type: "income", date: "2026-12-05", amount: 1000, memberId: 1 }, { type: "income", date: "2026-12-06", amount: 9000, memberId: 1, outsideBudget: true }];`);
+  assert.equal(run('budgetBase("2026-12").amount'), 1000);
+  run("reportData = { inflation_bp: 5000 }");
+  assert.equal(Math.round(run("realChange(165, 100)")), 10);
+  assert.equal(run("realChange(165, 0)"), null);
+});
+
 test("cümle sonu", () => {
   assert.equal(run('sentence("Kayıt silinemedi")'), "Kayıt silinemedi.");
   assert.equal(run('sentence("Olmadı!")'), "Olmadı!");

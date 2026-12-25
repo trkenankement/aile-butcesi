@@ -129,6 +129,16 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         else:
             family = category["is_family"]
 
+    # Tek seferlik gelir hesaba girer ama bütçeyle dağıtılmaz; maaş türü gelir her zaman bütçededir.
+    outside = payload.get("outside_budget")
+    if outside not in (None, True, False):
+        raise ApiError(400, "outside_budget true ya da false olmalıdır")
+    extra = transaction_type == "income" and not category["is_regular"]
+    if outside and not extra:
+        raise ApiError(400, "Yalnız maaş dışındaki gelir bütçe dışında tutulabilir")
+    if outside is None and extra and existing is not None:
+        outside = existing["outside_budget"]
+
     return {
         "title": title,
         "transaction_date": transaction_date,
@@ -142,6 +152,7 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         "category_id": category["id"] if category else None,
         "category": category["name"] if category else "Transfer",
         "is_family": family,
+        "outside_budget": int(bool(outside)),
     }
 
 

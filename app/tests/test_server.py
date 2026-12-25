@@ -776,9 +776,10 @@ class TransactionApiTests(unittest.TestCase):
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
-                      "goals", "goal_entries", "plan_years", "year_rates", "admin_account", "roles", "member_limits", "kasa_expectations"):
+                      "goals", "goal_entries", "plan_years", "year_rates", "admin_account", "roles", "member_limits", "kasa_expectations", "inflation_rates"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
+            row.pop("outside_budget")
             row.pop("split_group"), row.pop("refund_of")
             row.pop("installment_group"), row.pop("installment_no"), row.pop("installment_count")
         for table in ("transactions", "categories", "recurring"):

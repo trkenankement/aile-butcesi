@@ -21,11 +21,12 @@ function resetForm() {
 // ---- Oturum düşerse yazılanlar ----
 // Giriş ekranı sayfayı yeniden açar; yarım kalan işlem yalnız bu sekmede tutulur ve aynı kişi girince geri gelir.
 const DRAFT_FIELDS = ["amount", "date", "category", "member", "account", "target", "refund-of", "installments", "repeat", "description"];
+const regularChosen = () => regularIncome.has(Number(byId("transaction-category").value));
 
 function keepDraft() {
   if (!dialogDirty(byId("transaction-dialog"))) return;
   sessionStorage.setItem("draft", JSON.stringify({ viewer: viewerId(), id: editingId, type: byId("transaction-type").value,
-    fields: DRAFT_FIELDS.map((name) => byId(`transaction-${name}`).value), parts: splitActive ? splitParts() : null }));
+    fields: DRAFT_FIELDS.map((name) => byId(`transaction-${name}`).value), parts: splitActive ? splitParts() : null, outside: byId("transaction-outside").checked }));
 }
 
 function restoreDraft() {
@@ -37,6 +38,7 @@ function restoreDraft() {
   openDialog(original || { type: draft.type });
   if (draft.parts) setSplitMode(true, draft.parts.map((part) => ({ ...part, amount: part.amount || 0 })));
   DRAFT_FIELDS.forEach((name, index) => { byId(`transaction-${name}`).value = draft.fields[index]; });
+  byId("transaction-outside").checked = Boolean(draft.outside);
   toggleInstallments();
   byId("transaction-dialog").dataset.dirty = "1";
   showToast("Oturumunuz sona ermişti; yazdıklarınız duruyor.");
@@ -64,6 +66,7 @@ function openDialog(transaction) {
     byId("transaction-account").value = String(transaction.accountId ?? "");
     byId("transaction-target").value = String(transaction.targetAccountId ?? "");
     byId("transaction-description").value = transaction.title;
+    byId("transaction-outside").checked = transaction.outsideBudget;
     editingTransaction = transaction;
     toggleInstallments();
     if (transaction.installmentGroup) {
@@ -274,6 +277,8 @@ function describeEntry() {
   byId("transaction-type-help").textContent = TRANSACTION_TYPE_HELP[type] || "";
   const account = settings.accounts.find((a) => a.id === Number(byId("transaction-account").value));
   const category = categories.find((c) => c.id === Number(byId("transaction-category").value));
+  const oneOff = type === "income" && Boolean(byId("transaction-category").value) && !regularChosen();
+  byId("outside-field").hidden = !oneOff;
   let note = "";
   if ((type === "expense" || type === "refund") && !splitActive && category) {
     const member = members.find((m) => m.id === Number(byId("transaction-member").value));

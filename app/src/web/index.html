@@ -30,6 +30,7 @@
   <script src="js/me.js" defer></script>
   <script src="js/charts.js" defer></script>
   <script src="js/entry.js" defer></script>
+  <script src="js/ekstre.js" defer></script>
   <script src="js/settings.js" defer></script>
   <script src="js/preferences.js" defer></script>
   <script src="js/encryption.js" defer></script>
@@ -199,6 +200,7 @@
                 <p class="scenario-name" id="overview-scenario-name"></p>
                 <p class="scenario-answer" id="overview-scenario-result"></p>
                 <p class="card-muted" id="overview-scenario-detail"></p>
+                <div class="notice scenario-warnings" id="overview-scenario-warnings" hidden></div>
                 <p class="card-muted">Sınır, senaryodaki kesinti kararlarından sonra bu ay harcanabilecek tutardır. Bütçe oranlarınız ve kayıtlarınız değişmez; gelir normale dönünce senaryoyu devreden çıkarın.</p>
                 <button type="button" class="btn btn-sm" id="overview-scenario-off">Devreden çıkar</button>
               </div>
@@ -234,7 +236,7 @@
           </div>
         </div>
         <section class="card">
-          <div class="card-header"><h2 class="card-title" id="transactions-heading"></h2><span class="card-meta" id="transaction-data-source" aria-live="polite">Yükleniyor</span></div>
+          <div class="card-header"><h2 class="card-title" id="transactions-heading"></h2><div class="card-actions"><span class="card-meta" id="transaction-data-source" aria-live="polite">Yükleniyor</span><button type="button" class="btn btn-sm" id="statement-open"><span data-icon="upload" class="icon-start"></span>Ekstre aktar</button></div></div>
           <div class="table-wrap"><table class="ledger ledger-full">
             <thead><tr><th scope="col">İşlem</th><th scope="col">Üye</th><th scope="col">Hesap</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle ve sil</span></th></tr></thead>
             <tbody id="all-transactions"></tbody>
@@ -392,7 +394,7 @@
           <div class="card-header"><h2 class="card-title" id="year-close-title">Yıl sonu</h2><button type="button" class="btn btn-primary" id="year-close-button">Yılı kapat</button></div>
           <div class="card-body">
             <p class="card-muted" id="year-close-status"></p>
-            <div class="year-totals"><div><span>Gerçekleşen gelir</span><strong id="year-income">—</strong></div><div><span>Harcama ve bağış tahsisi</span><strong id="year-allocated">—</strong></div><div><span>Harcanan</span><strong id="year-spent">—</strong></div><div><span>Kalan</span><strong id="year-leftover">—</strong></div></div>
+            <div class="year-totals"><div><span>Gerçekleşen gelir</span><strong id="year-income">—</strong><small class="card-muted" id="year-outside"></small></div><div><span>Harcama ve bağış tahsisi</span><strong id="year-allocated">—</strong></div><div><span>Harcanan</span><strong id="year-spent">—</strong></div><div><span>Kalan</span><strong id="year-leftover">—</strong></div></div>
             <p class="card-muted" id="year-transfer-note"></p>
           </div>
           <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıl sonu"><table class="table table-vcenter year-table"><thead><tr><th scope="col">Kategori</th><th scope="col" class="align-right">Oran</th><th scope="col" class="align-right">Tahsis</th><th scope="col" class="align-right">Harcanan</th><th scope="col" class="align-right">Kalan</th></tr></thead><tbody id="year-close-rows"></tbody></table></div>
@@ -513,6 +515,7 @@
           <div class="card-header"><div><h2 class="card-title" id="scenario-title">—</h2><p class="card-muted" id="scenario-meta"></p></div><div class="card-actions"><span class="status-tag" id="scenario-dirty" hidden>Kaydedilmedi</span><span class="status-tag ok-tag" id="scenario-active-tag" hidden></span><button type="button" class="btn btn-sm" id="scenario-activate">Devreye al</button></div></div>
           <div class="scenario-result"><div><span>Normal aylık gelir</span><strong id="scenario-base">—</strong></div><div><span>Senaryo geliri</span><strong id="scenario-income">—</strong></div><div><span>Senaryo harcaması</span><strong id="scenario-allocation">—</strong></div><div><span>Gelir-gider farkı</span><strong id="scenario-saved">—</strong></div></div>
           <p class="scenario-runway" id="scenario-runway"></p>
+          <div class="notice scenario-warnings" id="scenario-warnings" role="status" hidden></div>
           <p class="scenario-runway card-muted" id="scenario-meaning"></p>
           <div class="scenario-head" aria-hidden="true"><span>Kategori</span><span>Karar</span><span>Kesinti %</span><span>Senaryoda</span></div>
           <div id="scenario-list" class="scenario-list"></div>
@@ -532,6 +535,14 @@
           <div class="stat"><div class="stat-label">Gelir-gider farkı</div><div class="stat-value" id="report-net">—</div><div class="stat-note" id="report-net-foot"></div></div>
           <div class="stat"><div class="stat-label">Yatırıma giden</div><div class="stat-value" id="report-invested">—</div><div class="stat-note" id="report-invested-foot"></div></div>
         </div>
+        <section class="card">
+          <form class="card-body inflation-form" id="report-inflation-form">
+            <label for="report-inflation" id="report-inflation-label">Yılın ortalama enflasyonu (%)</label>
+            <input class="form-control" id="report-inflation" inputmode="decimal" autocomplete="off" placeholder="Örn. 32,5">
+            <button type="submit" class="btn" id="report-inflation-save">Kaydet</button>
+            <p class="card-muted">Girerseniz önceki yıl bu yılın parasına çevrilir ve gerçek artış da görünür. TÜİK'in "on iki aylık ortalamalara göre" TÜFE değişimini yazın.</p>
+          </form>
+        </section>
         <section class="card report-chart-card">
           <div class="card-header"><h2 class="card-title">Aylara göre gelir ve gider</h2><div class="chart-legend" aria-hidden="true"><span><i class="swatch income"></i>Gelir</span><span><i class="swatch expense"></i>Gider</span></div></div>
           <div class="card-body">
@@ -541,7 +552,7 @@
         </section>
         <section class="card">
           <div class="card-header"><h2 class="card-title">Kategoriler</h2><span class="card-meta">Plan: yılın geliri × kategori oranı. İadeler düşülmüş.</span></div>
-          <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıllık rapor"><table class="table table-vcenter report-table"><thead><tr><th scope="col">Kategori</th><th scope="col" class="align-right">Plan</th><th scope="col" class="align-right">Gerçekleşen</th><th scope="col" class="align-right">Fark</th><th scope="col" class="align-right">Önceki yıl</th><th scope="col" class="align-right">Değişim</th></tr></thead><tbody id="report-categories"></tbody></table></div>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Kategori bazında yıllık rapor"><table class="table table-vcenter report-table"><thead><tr><th scope="col">Kategori</th><th scope="col" class="align-right">Plan</th><th scope="col" class="align-right">Gerçekleşen</th><th scope="col" class="align-right">Fark</th><th scope="col" class="align-right">Önceki yıl</th><th scope="col" class="align-right">Değişim</th><th scope="col" class="align-right" id="report-real-head" hidden>Reel değişim</th></tr></thead><tbody id="report-categories"></tbody></table></div>
         </section>
         <div class="report-grid">
           <section class="card">
@@ -577,6 +588,10 @@
         <button type="button" class="btn btn-link btn-sm split-toggle" id="split-toggle">Kategorilere böl</button>
         <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
         <p class="field-help" id="family-note" aria-live="polite"></p>
+        <div id="outside-field" hidden>
+          <label class="checkbox-label"><input type="checkbox" class="form-check-input" id="transaction-outside">Bütçeye katma</label>
+          <p class="field-help">İkramiye, miras ya da satış gibi büyük ve tek seferlik para için işaretleyin: hesaba girer, aylık sınırları büyütmez. Biriktirmek için ayrıca "Birikime / yatırıma ayır" girin.</p>
+        </div>
         <p class="field-help" id="pay-note" aria-live="polite"></p>
         <div id="installment-field" hidden>
           <label>Taksit<select id="transaction-installments"><option value="1">Tek çekim</option><option value="2">2 taksit</option><option value="3">3 taksit</option><option value="4">4 taksit</option><option value="5">5 taksit</option><option value="6">6 taksit</option><option value="8">8 taksit</option><option value="9">9 taksit</option><option value="10">10 taksit</option><option value="12">12 taksit</option><option value="18">18 taksit</option><option value="24">24 taksit</option><option value="36">36 taksit</option></select></label>
@@ -901,6 +916,30 @@
         <p class="notice danger" id="setup-error" hidden role="alert"></p>
       </div>
       <div class="dialog-actions"><button type="button" class="btn" id="setup-skip">Sonra</button><span class="spacer"></span><button type="button" class="btn" id="setup-back">Geri</button><button type="submit" class="btn btn-primary" id="setup-next">İleri</button></div>
+    </form>
+  </dialog>
+  <dialog id="statement-dialog" class="app-dialog statement-dialog" aria-labelledby="statement-title">
+    <form id="statement-form">
+      <div class="dialog-heading"><h2 id="statement-title">Ekstre aktar</h2><button type="button" class="btn-close" id="statement-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <div id="statement-setup">
+          <p class="dialog-note">Bankanızın internet şubesinden hesap ya da kart hareketlerini CSV veya Excel (.xlsx) olarak indirip buradan seçin. Onaylayana kadar hiçbir şey kaydedilmez.</p>
+          <div class="form-row"><label>Ekstrenin hesabı ya da kartı<select id="statement-account" required></select></label><label>Üye<select id="statement-member" required></select></label></div>
+          <label>Dosya<input type="file" id="statement-file" accept=".csv,.txt,.xlsx,.xls"></label>
+        </div>
+        <p class="notice danger" id="statement-error" role="alert" hidden></p>
+        <div id="statement-review" hidden>
+          <details class="statement-settings"><summary>Sütunlar yanlışsa düzeltin</summary>
+            <div class="form-row" id="statement-columns"></div>
+            <label class="checkbox-label" id="statement-flip-field"><input type="checkbox" class="form-check-input" id="statement-flip">Dosyada harcamalar artı yazılmış</label>
+          </details>
+          <p id="statement-note" role="status"></p>
+          <label>Toplu seçim<select id="statement-bulk"></select></label>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Ekstredeki işlemler"><table class="table table-vcenter statement-table"><thead><tr><th scope="col"><span class="visually-hidden">Aktar</span></th><th scope="col">Tarih</th><th scope="col">Açıklama</th><th scope="col" class="align-right">Tutar</th><th scope="col">Kategori</th></tr></thead><tbody id="statement-rows"></tbody></table></div>
+        </div>
+        <div class="notice notice-action" id="statement-done" role="status" hidden><span id="statement-done-text"></span><button type="button" class="btn btn-sm" id="statement-undo">Aktarmayı geri al</button></div>
+      </div>
+      <div class="dialog-actions"><span class="over-text" id="statement-missing" aria-live="polite"></span><span class="spacer"></span><button type="button" class="btn" id="statement-cancel">Kapat</button><button type="submit" class="btn btn-primary" id="statement-save" disabled>Aktar</button></div>
     </form>
   </dialog>
   <div id="toast" class="app-toast" role="status" aria-live="polite"></div>

@@ -37,6 +37,7 @@ function renderYearClose(summary) {
   else status = "Bu yıl kapatılmadı. Kapatırken harcanmayan ve ayrılmamış para bu yılın birikimlerine aktarılır; sonraki yıla tutar geçmez.";
   byId("year-close-status").textContent = status;
   byId("year-income").textContent = formatMoney(summary.income_minor / 100);
+  byId("year-outside").textContent = summary.outside_minor ? `${formatMoney(summary.outside_minor / 100)} bütçe dışı gelir hariç` : "";
   byId("year-allocated").textContent = formatMoney(summary.allocated_minor / 100);
   byId("year-spent").textContent = formatMoney(summary.spent_minor / 100);
   const leftover = byId("year-leftover");

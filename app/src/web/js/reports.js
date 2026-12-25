@@ -6,11 +6,41 @@ let reportData = null;
 const MONTH_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
 const reportPageActive = () => byId("page-reports").classList.contains("active");
 
+// Enflasyon girildiyse önceki yıl bu yılın parasına çevrilip karşılaştırılır.
+const realRate = () => reportData?.inflation_bp ?? null;
+function realChange(current, previous) {
+  const adjusted = previous * (1 + realRate() / 10000);
+  return realRate() === null || !previous ? null : (current - adjusted) / Math.abs(adjusted) * 100;
+}
+function signedPercent(change, digits) {
+  const rounded = Number(change.toFixed(digits));
+  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}%${Math.abs(rounded).toLocaleString("tr-TR", { maximumFractionDigits: digits })}`;
+}
+
+async function saveInflation(event) {
+  event.preventDefault();
+  const raw = byId("report-inflation").value.trim().replace("%", "").replace(",", ".");
+  const rate = raw === "" ? null : Math.round(Number(raw) * 100);
+  if (rate !== null && !(rate >= -5000 && rate <= 100000)) {
+    showToast("Enflasyonu yüzde olarak yazın: 32,5 gibi.");
+    return;
+  }
+  try {
+    await sessionRequest("PUT", "api/inflation", { year: reportData.year, rate_bp: rate });
+    await loadReport();
+    showToast(rate === null ? "Enflasyon silindi." : "Enflasyon kaydedildi; karşılaştırma yenilendi.");
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+document.getElementById("report-inflation-form").addEventListener("submit", saveInflation);
+
 function changeText(current, previous, hasPrevious) {
   if (!hasPrevious) return "Önceki yıl kaydı yok";
   if (!previous) return `Önceki yıl net ${formatMoney(0)}`;
   const change = (current - previous) / Math.abs(previous) * 100;
-  return `Önceki yıla göre ${change >= 0 ? "+" : "−"}%${Math.abs(change).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`;
+  const real = realChange(current, previous);
+  return `Önceki yıla göre ${signedPercent(change, 1)}${real === null ? "" : `; enflasyondan arındırılmış ${signedPercent(real, 1)}`}`;
 }
 
 let reportRequest = 0;
@@ -54,6 +84,11 @@ function renderReport() {
   byId("report-invested").closest(".stat").hidden = !sees("investments") && !(inv.buy_minor || inv.sell_minor || inv.income_minor);
   byId("report-invested").textContent = formatMoneySigned((inv.buy_minor - inv.sell_minor) / 100);
   byId("report-invested-foot").textContent = `Alım ${money(inv.buy_minor)}, satış ${money(inv.sell_minor)}, temettü ${money(inv.income_minor)}`;
+  byId("report-inflation-label").textContent = `${report.year} yılının ortalama enflasyonu (%)`;
+  byId("report-inflation").value = realRate() === null ? "" : String(realRate() / 100).replace(".", ",");
+  byId("report-inflation").disabled = !canManage();
+  byId("report-inflation-save").hidden = !canManage();
+  byId("report-real-head").hidden = realRate() === null;
   renderReportChart(report);
   const monthsBody = byId("report-months");
   monthsBody.replaceChildren(...report.months.map((month, index) => {
@@ -69,7 +104,7 @@ function renderReport() {
   categoryBody.replaceChildren();
   if (!report.categories.length) {
     const row = document.createElement("tr");
-    addCell(row, "Bu yıl gider kaydı yok.", "muted-cell").colSpan = 6;
+    addCell(row, "Bu yıl gider kaydı yok.", "muted-cell").colSpan = 7;
     categoryBody.appendChild(row);
   }
   report.categories.forEach((category) => {
@@ -84,7 +119,11 @@ function renderReport() {
     addCell(row, category.planned_minor ? formatMoneySigned(diff / 100) : "—", `align-right ${category.planned_minor && diff < 0 ? "over-text" : ""}`);
     addCell(row, category.has_previous ? money(category.previous_minor) : "—", "align-right");
     const change = category.has_previous && category.previous_minor ? (category.spent_minor - category.previous_minor) / Math.abs(category.previous_minor) * 100 : null;
-    addCell(row, change === null ? "—" : `${change >= 0 ? "+" : "−"}%${Math.abs(change).toLocaleString("tr-TR", { maximumFractionDigits: 0 })}`, "align-right");
+    addCell(row, change === null ? "—" : signedPercent(change, 0), "align-right");
+    if (realRate() !== null) {
+      const real = change === null ? null : realChange(category.spent_minor, category.previous_minor);
+      addCell(row, real === null ? "—" : signedPercent(real, 0), "align-right");
+    }
     categoryBody.appendChild(row);
   });
   const memberBody = byId("report-members");

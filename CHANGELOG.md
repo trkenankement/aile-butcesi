@@ -1,5 +1,9 @@
 # Değişiklik geçmişi
 
+## 1.18.1 (25 Aralık 2026)
+
+- **Aylık gelirler:** aylar alt alta. Excel'den kopyalanan net maaş sütunu (ya da satırı) tek seferde yapıştırılır; ay adları varsa tutarlar kendi ayına yerleşir. Enter ve ok tuşları aylar arasında gezdirir.
+
 ## 1.18.0 (25 Aralık 2026)
 
 - **Aylara göre gelir:** net maaşı aydan aya değişen üyenin her ayı ayrı yazılır ("Aylık gelirler"). Gelir kesilince başlangıç ayı, varsa işsizlik ödeneğinin tutarı ve süresi girilir; süre bitince gelir 0 olur. Bütçe, sınırlar, yıllık plan ve senaryolar her ay kendi tutarını kullanır.

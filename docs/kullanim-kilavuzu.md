@@ -121,7 +121,7 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 |---|---|
 | Her ay aynı | Üyeyi düzenleyip "Düzenli aylık gelir" yazın |
 | Zam geldi | Aynı yerde yeni tutarı ve geçerli olduğu ayı yazın |
-| Net maaş aydan aya değişiyor | "Aylık gelirler" ile 12 ayı ayrı ayrı yazın |
+| Net maaş aydan aya değişiyor | "Aylık gelirler" ile 12 ayı ayrı ayrı yazın ya da Excel'deki net sütununu kopyalayıp Ocak kutusuna yapıştırın |
 | İşsiz kaldınız, ödenek alıyorsunuz | "Aylık gelirler"de başlangıç ayını, ödenek tutarını ve kaç ay süreceğini yazın; sonrası 0 olur |
 | Gelir tamamen kesildi | Aynı yerde yalnız ayı seçin, tutarı boş bırakın |
 

@@ -612,20 +612,32 @@
     <form id="incomes-form">
       <div class="dialog-heading"><h2 id="incomes-title">Aylara göre gelir</h2><button type="button" class="btn-close" id="incomes-close" aria-label="Kapat"></button></div>
       <div class="dialog-body">
-        <p class="dialog-note">Her ayın elinize geçen net tutarını yazın. Boş bıraktığınız ay bir önceki ayla aynı sayılır; Aralık tutarı değiştirilene kadar sonraki yılda da sürer.</p>
-        <label>Yıl<select id="income-year"></select></label>
-        <ul class="income-months" id="income-months"></ul>
-        <p class="income-total" id="income-total" role="status"></p>
+        <p class="dialog-note">Her ayın elinize geçen net tutarını yazın ya da Excel'deki sütunu kopyalayıp ilk ayın kutusuna yapıştırın.</p>
+        <div class="income-columns">
+        <div>
+        <label class="income-year">Yıl<select id="income-year"></select></label>
+        <table class="income-table" id="income-table">
+          <thead><tr><th scope="col">Ay</th><th scope="col">Net gelir (TL)</th><th scope="col" class="income-came">Hesaba gelen</th></tr></thead>
+          <tbody id="income-months"></tbody>
+          <tfoot><tr><th scope="row">Toplam</th><td id="income-total"></td><td class="income-came"></td></tr><tr><th scope="row">Ortalama</th><td id="income-average"></td><td class="income-came"></td></tr></tfoot>
+        </table>
+        </div>
+        <div>
         <fieldset class="income-change">
           <legend>Gelir kesildi ya da değişti</legend>
-          <div class="form-row"><label>Hangi aydan başlayarak<select id="income-change-month"></select></label><label>Yeni aylık tutar (TL)<input id="income-change-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Boşsa 0"></label><label>Kaç ay sürecek<input id="income-change-count" type="text" inputmode="numeric" autocomplete="off" placeholder="Boşsa sürekli"></label></div>
+          <div><label>Hangi aydan başlayarak<select id="income-change-month"></select></label><label>Yeni aylık tutar (TL)<input id="income-change-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Boşsa 0"></label><label>Kaç ay sürecek<input id="income-change-count" type="text" inputmode="numeric" autocomplete="off" placeholder="Boşsa sürekli"></label></div>
           <button type="button" class="btn btn-sm" id="income-change-apply">Aylara yaz</button>
-          <p class="field-help" id="income-change-done" role="status">İşsiz kaldıysanız ödeneğin aylık tutarını ve kaç ay ödeneceğini yazın; süre bitince gelir 0 olur. Ödenek yoksa tutarı boş bırakın.</p>
+          <p class="field-help" id="income-change-done" role="status"></p>
         </fieldset>
-        <p class="dialog-note">Bunlar beklenen tutarlardır. Para hesabınıza gelince ayrıca gelir olarak girin; o ayın bütçesi gelen tutarla hesaplanır.</p>
-        <p class="notice danger" id="income-error" role="alert" hidden></p>
+        <ul class="income-notes">
+          <li>Boş bıraktığınız ay bir önceki ayla aynı sayılır.</li>
+          <li>Aralık tutarı, değiştirilene kadar sonraki yılda da sürer.</li>
+          <li>Bunlar beklenen tutarlardır. Para gelince ayrıca gelir olarak girin; o ayın bütçesi gelen tutarla hesaplanır.</li>
+        </ul>
+        </div>
+        </div>
       </div>
-      <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="incomes-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
+      <div class="dialog-actions"><p class="income-message" id="income-pasted" role="status"></p><p class="income-message over-text" id="income-error" role="alert" hidden></p><span class="spacer"></span><button type="button" class="btn" id="incomes-cancel">Vazgeç</button><button type="submit" class="btn btn-primary" id="incomes-save">Kaydet</button></div>
     </form>
   </dialog>
 

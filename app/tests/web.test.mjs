@@ -70,6 +70,24 @@ test("vadesi gelen maaş o ayın geliriyle gelir", () => {
   assert.equal(due([["2000-01", 97250]], ', { id: 2, active: 1, transaction_type: "income", member_id: 1, category_id: 9, frequency: "monthly", next_date: "2026-05-28", amount_minor: 1 }'), 10000000);
 });
 
+test("Excel'den aylık gelir yapıştırma", () => {
+  const amount = (text) => run(`pastedAmount(${JSON.stringify(text)})`);
+  for (const [text, value] of [["98.450,50", 98450.5], ["98,450.50", 98450.5], ["₺98.450,50 ", 98450.5], ["98450,5034", 98450.5], ["98450.567", 98450.57], ["98,450", 98450], ["1.098.450", 1098450],
+    ["1,098,450.25", 1098450.25], ["98450", 98450], ["0", 0], ["-", 0], ["98.450,00 TL", 98450]]) assert.equal(amount(text), value, text);
+  for (const text of ["-500", "abc", "1.23,45", "#YOK", ""]) assert.ok(Number.isNaN(amount(text)), text);
+  const paste = (text, start = 0) => JSON.parse(run(`JSON.stringify(readPasted(${JSON.stringify(text)}, ${start}))`));
+  assert.deepEqual(paste("100\r\n200\r\n\r\n300\r\n", 4), { cells: [[4, 100], [5, 200], [6, null], [7, 300]], extra: 0 });
+  assert.deepEqual(paste("Net\n100\n200\n"), { cells: [[0, 100], [1, 200]], extra: 0 });
+  assert.deepEqual(paste("100\t200\t300\n"), { cells: [[0, 100], [1, 200], [2, 300]], extra: 0 });  // yan yana satır
+  assert.deepEqual(paste("Ocak\tŞubat\n100\t200"), { cells: [[0, 100], [1, 200]], extra: 0 });
+  assert.deepEqual(paste("Mayıs\t500\nAğu.26\t800\nToplam\t1300", 0), { cells: [[4, 500], [7, 800]], extra: 1 });
+  assert.deepEqual(paste("Ay\tBrüt\tNet maaş\nOcak\t150\t100\nŞubat\t150\t90"), { cells: [[0, 100], [1, 90]], extra: 0 });
+  assert.deepEqual(paste("1\t100\n2\t90", 6), { cells: [[0, 100], [1, 90]], extra: 0 });
+  assert.equal(paste("1\n2\n3", 10).extra, 1);
+  assert.match(paste("150\t100\n150\t90").error, /Birden çok/);
+  assert.match(paste("100\n#YOK\n90").error, /#YOK/);
+});
+
 test("cümle sonu", () => {
   assert.equal(run('sentence("Kayıt silinemedi")'), "Kayıt silinemedi.");
   assert.equal(run('sentence("Olmadı!")'), "Olmadı!");

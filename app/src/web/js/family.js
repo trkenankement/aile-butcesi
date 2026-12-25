@@ -52,7 +52,7 @@ function renderMembers() {
     heading.appendChild(identity);
     const income = makeElement("div", "member-income");
     income.hidden = !sees("budget");
-    income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
+    income.appendChild(makeElement("span", "", "Bu ay beklenen gelir"));
     income.appendChild(makeElement("strong", "", member.income_hidden ? "Gizli" : formatMoney(member.income)));
     const thisMonth = (settings.today || currentDateValue()).slice(0, 7);
     const upcoming = (settings.member_incomes || []).find((row) => row.member_id === member.id && row.effective_month > thisMonth);

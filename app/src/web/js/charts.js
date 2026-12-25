@@ -145,7 +145,8 @@ function renderSpendChart() {
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", summary.textContent);
+  // Ekrandaki cümleye bağlanır: kopyası alınsaydı çevrilmemiş (Türkçe) hâli etikete yapışırdı.
+  svg.setAttribute("aria-labelledby", summary.id);
   const el = (tag, attrs, text) => {
     const node = document.createElementNS(ns, tag);
     Object.entries(attrs).forEach(([name, value]) => node.setAttribute(name, value));

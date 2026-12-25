@@ -65,7 +65,8 @@ function applyGoldKind() {
   if (!kind) return;
   [["asset-name", 0], ["asset-symbol", 1]].forEach(([id, index]) => {
     const value = byId(id).value.trim();
-    if (!value || Object.values(GOLD_KINDS).some((known) => known[index] === value)) byId(id).value = kind[index];
+    const written = (known) => (index ? known[index] : inLanguage(known[index]));
+    if (!value || Object.values(GOLD_KINDS).some((known) => written(known) === value)) byId(id).value = written(kind);
   });
   byId("asset-currency").value = familyCurrency;
   byId("asset-price-source").value = "elle";
@@ -369,7 +370,7 @@ function keepAsCash() {
   openInvestDialog("asset");
   byId("asset-type").value = "nakit";
   applyAssetType();
-  byId("asset-name").value = "Nakit";
+  byId("asset-name").value = inLanguage("Nakit");
   byId("asset-account").value = String(account.id);
   byId("first-quantity").value = amount;
   updateAssetNotes();
@@ -433,8 +434,8 @@ function renderTrades() {
     const actions = document.createElement("td");
     // Kapalı yıldaki kayıt değişmez; İşlemler listesindeki gibi düğme yerine bu yazılır.
     if ((settings.closings || []).some((closing) => closing.year === Number(trade.trade_date.slice(0, 4)))) actions.append(makeElement("span", "year-lock", "Kapalı yıl"));
-    else if (editsOwner(assetOwner(asset))) actions.append(actionButton("Düzenle", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını düzenle`, () => openInvestDialog("trade", trade)),
-      actionButton("Sil", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını sil`, () => deleteTrade(trade, asset)));
+    else if (editsOwner(assetOwner(asset))) actions.append(actionButton("Düzenle", `${formatDate(trade.trade_date)}, ${asset.name}, ${TRADE_LABELS[trade.trade_type]} kaydını düzenle`, () => openInvestDialog("trade", trade)),
+      actionButton("Sil", `${formatDate(trade.trade_date)}, ${asset.name}, ${TRADE_LABELS[trade.trade_type]} kaydını sil`, () => deleteTrade(trade, asset)));
     row.appendChild(actions);
     body.appendChild(row);
   });
@@ -442,7 +443,7 @@ function renderTrades() {
 
 
 async function deleteTrade(trade, asset) {
-  if (!window.confirm(`${formatDate(trade.trade_date)} tarihli ${asset.name} ${TRADE_LABELS[trade.trade_type].toLocaleLowerCase("tr-TR")} kaydı silinsin mi?${trade.moved_to_account_id ? " Birlikte girilen para aktarması da silinir." : ""}`)) return;
+  if (!window.confirm(`${formatDate(trade.trade_date)} tarihli ${asset.name}: ${TRADE_LABELS[trade.trade_type].toLocaleLowerCase("tr-TR")} kaydı silinsin mi?${trade.moved_to_account_id ? " Birlikte girilen para aktarması da silinir." : ""}`)) return;
   try {
     await sendSettings("DELETE", "trades", trade.id);
     await refreshAfterSettingsChange();

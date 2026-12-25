@@ -29,7 +29,7 @@ function addContribution(member, given) {
   const source = own.find((a) => a.kind === "banka") || own[0];
   const missing = expectedKasa(member, selectedMonth) - given;
   openDialog({ type: "transfer", memberId: member.id, accountId: source && source.id, targetAccountId: target && target.id,
-    amount: missing > 0 ? missing / 100 : 0, title: "Kasaya katkı", date: selectedMonth === today.slice(0, 7) ? today : `${selectedMonth}-01` });
+    amount: missing > 0 ? missing / 100 : 0, title: inLanguage("Kasaya katkı"), date: selectedMonth === today.slice(0, 7) ? today : `${selectedMonth}-01` });
 }
 
 function renderKasaMembers(ids, entry, yearEntries) {

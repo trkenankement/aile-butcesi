@@ -6,6 +6,8 @@ const DATE_LOCALE = LANG === "en" ? "en-GB" : "tr-TR";
 const localNumber = (raw) => (LANG === "en" ? String(raw).replace(/[.,]/g, (mark) => (mark === "." ? "," : ".")) : String(raw));
 // Kullanıcının yazdığı adlar; kalıba benzese de çevrilmez ("Ortak ev hesabı").
 const userNames = new Set();
+// Kayda yazılacak hazır metin, seçili dilde: inLanguage("{0} iadesi", ad).
+const inLanguage = (text, ...values) => ((LANG === "en" && window.EN_TEXT[text]) || text).replace(/\{(\d+)\}/g, (whole, index) => values[index] ?? "");
 
 document.querySelectorAll(".lang-select").forEach((select) => {
   select.value = LANG;
@@ -68,11 +70,14 @@ if (LANG === "en") {
     if (result === undefined) {
       let core = body.replace(/\s+/g, " ");
       const held = [];
-      if (depth === 0 && !exact.has(core)) {
-        [...userNames].filter((name) => core.includes(name)).sort((a, b) => b.length - a.length).forEach((name) => {
-          core = core.split(name).join(`\u0002${held.push(name) - 1}\u0002`);
+      // Ad yalnız tam sözcükken korunur ("Maaş" adlı kayıt "Maaşın" sözcüğünü bölmez); sözlükte aynen bulunan cümleye dokunulmaz.
+      const protect = (piece) => {
+        [...userNames].filter((name) => piece.includes(name)).sort((a, b) => b.length - a.length).forEach((name) => {
+          piece = piece.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, "gu"), () => `\u0002${held.push(name) - 1}\u0002`);
         });
-      }
+        return piece;
+      };
+      if (depth === 0 && !exact.has(core)) core = core.split(/((?<=[.!?]) )/).map((piece) => (exact.has(piece) ? piece : protect(piece))).join("");
       const original = core;
       result = (find(core, depth) ?? core).replace(/%(\d+(?:[.,]\d+)?)/g, "$1%");
       result = result === original ? body : result.replace(/\u0002(\d+)\u0002/g, (whole, index) => held[index] ?? whole);
@@ -111,9 +116,11 @@ if (LANG === "en") {
   })).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
   // Sunucudan gelen adlar ekrana yazılmadan önce öğrenilir.
   const NAME_KEYS = new Set(["name", "title", "member", "account", "targetAccount", "owner_name", "note"]);
+  // Uygulamanın kendi yazdığı açıklamalar ad sayılmaz; yoksa İngilizce ekranda Türkçe kalırlardı.
+  const GENERATED = / (birikimi|iadesi|için birikim|için ayrılan|borç ödemesi)$/;
   const learn = (value, key) => {
     if (typeof value === "string") {
-      if (NAME_KEYS.has(key) && value.length > 2 && !exact.has(value) && !userNames.has(value)) {
+      if (NAME_KEYS.has(key) && value.length > 2 && !exact.has(value) && !userNames.has(value) && !GENERATED.test(value)) {
         userNames.add(value);
         cache.clear();
       }

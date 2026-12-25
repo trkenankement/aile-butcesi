@@ -151,3 +151,23 @@ test("cümle sonu", () => {
   assert.equal(run('sentence("Kayıt silinemedi")'), "Kayıt silinemedi.");
   assert.equal(run('sentence("Olmadı!")'), "Olmadı!");
 });
+
+// Kullanıcının yazdığı ad çevrilmez, ama bir arayüz cümlesini de bozmaz.
+test("İngilizce çeviri: kayıt adı sözcüğün ortasından korunmaz", async () => {
+  const shown = [];
+  const window = new Proxy({ confirm: (message) => shown.push(message), alert() {}, prompt() {},
+    fetch: async () => ({ ok: true, status: 200, clone: () => ({ json: async () => ({ transactions: [{ title: "Maaş" }, { title: "Ortak" }, { title: "Market" }, { title: "Mutfak birikimi" }] }) }) }) },
+    { get: (target, key) => (key in target ? target[key] : stub()) });
+  const english = vm.createContext({ document: emptyDocument, NodeFilter: stub(), Node: stub(), navigator: { language: "en" }, window,
+    localStorage: { getItem: () => null, setItem() {} }, MutationObserver: class { observe() {} } });
+  for (const file of ["en.js", "i18n.js"]) vm.runInContext(readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8"), english, { filename: file });
+  await window.fetch("api/transactions");
+  window.confirm(`Maaşın yattığı, faturaların ödendiği banka hesabı. Sahibi "Ortak" olan hesap ailenindir.`);
+  window.confirm("Maaş kaydını sil");
+  // Uygulamanın yazdığı açıklama ad sayılmaz; hazır metin seçili dilde doldurulur.
+  window.confirm("Market iadesi");
+  window.confirm("Mutfak birikimi");
+  assert.deepEqual(shown, ['The bank account receiving salary and paying bills. An account owned by "Shared" belongs to the family.', "Delete the Maaş entry", "Refund: Market", "Groceries savings"]);
+  assert.equal(vm.runInContext('inLanguage("{0} iadesi", "Market")', english), "Refund: Market");
+  assert.equal(run('inLanguage("{0} iadesi", "Market")'), "Market iadesi");
+});

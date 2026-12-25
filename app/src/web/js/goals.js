@@ -32,7 +32,7 @@ function transferToGoal(goal) {
     ? accounts.find((a) => a.owner_member_id === goal.member_id && a.kind === "banka") || accounts.find((a) => a.owner_member_id === goal.member_id)
     : accounts.find((a) => a.kind === "ortak");
   openDialog({ type: "transfer", memberId: goal.member_id, accountId: source && source.id, targetAccountId: goal.account_id,
-    amount: (goal.monthly_needed_minor || 0) / 100, title: `${goal.name} için birikim`.slice(0, 80), date: settings.today || currentDateValue() });
+    amount: (goal.monthly_needed_minor || 0) / 100, title: inLanguage("{0} için birikim", goal.name).slice(0, 80), date: settings.today || currentDateValue() });
 }
 
 async function completeGoal(goal) {

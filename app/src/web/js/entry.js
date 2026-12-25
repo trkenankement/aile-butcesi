@@ -399,7 +399,7 @@ function applyRefundOriginal() {
   if (original.memberId) byId("transaction-member").value = String(original.memberId);
   if (original.accountId && controlsAccount(original.accountId)) byId("transaction-account").value = String(original.accountId);
   describeEntry();
-  if (!byId("transaction-description").value.trim()) byId("transaction-description").value = `${original.title} iadesi`.slice(0, 80);
+  if (!byId("transaction-description").value.trim()) byId("transaction-description").value = inLanguage("{0} iadesi", original.title).slice(0, 80);
   const left = purchaseTotal(original) + transactions.filter((t) => t.refundOf === original.id && t.id !== editingId).reduce((sum, t) => sum + t.amount, 0);
   if (!byId("transaction-amount").value.trim() && left > 0) byId("transaction-amount").value = formatSigned(left);
 }

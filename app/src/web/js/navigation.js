@@ -102,7 +102,7 @@ byId("refund-from").addEventListener("click", () => {
   if (!original) return;
   closeDialog();
   openDialog({ type: "refund", refundOf: original.installmentGroup || original.id, categoryId: original.categoryId, memberId: original.memberId,
-    accountId: original.accountId, title: `${original.title} iadesi`.slice(0, 80), date: currentDateValue() });
+    accountId: original.accountId, title: inLanguage("{0} iadesi", original.title).slice(0, 80), date: currentDateValue() });
   applyRefundOriginal();
 });
 

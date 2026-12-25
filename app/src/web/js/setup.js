@@ -186,8 +186,8 @@ function showSetupStep(step) {
       select.value = value;
     });
     if (!byId("setup-accounts").children.length && !activeAccounts.length) {
-      addSetupAccount("Ortak banka hesabı", "ortak");
-      addSetupAccount("Nakit", "nakit");
+      addSetupAccount(inLanguage("Ortak banka hesabı"), "ortak");
+      addSetupAccount(inLanguage("Nakit"), "nakit");
     }
   }
   if (step === 4) {
@@ -207,7 +207,8 @@ function showSetupStep(step) {
 function openSetup(mode) {
   setupMode = mode;
   const household = settings.household || {};
-  byId("setup-family").value = household.name || "";
+  // Hazır gelen aile adı seçili dilde gösterilir; kullanıcının yazdığı ad olduğu gibi kalır.
+  byId("setup-family").value = household.name === "Bizim Aile" ? inLanguage("Bizim Aile") : household.name || "";
   byId("setup-currency").value = familyCurrency;
   byId("setup-owner").value = household.owner_name || (settings.members || []).find((member) => member.id === viewerId())?.name || "";
   byId("setup-members").replaceChildren();

@@ -51,6 +51,19 @@ test("senaryo ile maaş değişikliği iki kez sayılmaz", () => {
   assert.equal(outcome([...normal, [2, "2026-12", 0]], { member_id: null, income_drop_bp: 3000, active_since: "2026-12-01" }), "[100000,42000,2000,1]");
 });
 
+// Aynı örnekler sunucuda test_rules.py ile denetlenir.
+test("aylık bütçe sunucudakiyle aynıdır", () => {
+  const { today, cases } = JSON.parse(readFileSync(new URL("butce_ornekleri.json", import.meta.url), "utf8"));
+  run("regularIncome = new Set([1])");
+  cases.forEach((example, number) => {
+    run(`members = ${JSON.stringify(example.members)};
+      settings = { today: "${today}", member_incomes: ${JSON.stringify(example.history)}.map(([member_id, effective_month, monthly_income_minor]) => ({ member_id, effective_month, monthly_income_minor })) };
+      transactions = ${JSON.stringify(example.income)}.map(([date, memberId, regular, outsideBudget, minor]) => ({ type: "income", date, memberId, categoryId: regular ? 1 : 2, outsideBudget, amount: minor / 100 }));`);
+    for (const [month, base] of Object.entries(example.base)) assert.equal(Math.round(run(`budgetBase("${month}").amount * 100`)), base, `örnek ${number}, ${month}`);
+  });
+  run("regularIncome = new Set()");
+});
+
 test("bütçe dışı gelir dağıtılmaz; reel değişim", () => {
   run(`settings = { today: "2026-12-10", member_incomes: [], members: [] }; members = [];
     transactions = [{ type: "income", date: "2026-12-05", amount: 1000, memberId: 1 }, { type: "income", date: "2026-12-06", amount: 9000, memberId: 1, outsideBudget: true }];`);

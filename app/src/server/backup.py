@@ -10,6 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import access
+import once
 import undo
 import vault
 from access import ApiError
@@ -278,6 +279,7 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None) -
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
             access.SESSIONS.clear()
             undo.forget_all()  # eski kayıtların silinenleri yeni kayıtlara karışmaz
+            once.forget_all()
             return result
         finally:
             work.close()

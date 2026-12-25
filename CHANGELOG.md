@@ -1,5 +1,13 @@
 # Değişiklik geçmişi
 
+## 1.18.2 (25 Aralık 2026)
+
+- **Düzeltme:** bağlantı tam kayıt sırasında kopunca ekran "Kaydedilemedi" diyor, yeniden Kaydet'e basılınca aynı kayıt iki kez yazılıyordu. Artık tek kayıt kalır.
+- **Gizlilik:** açıklama, not ve ad kutularında tarayıcı, aynı bilgisayarda başka üyenin yazdıklarını öneri olarak göstermez.
+- Dar ekranda "Ay ay yatırım" tablosu klavyeyle kaydırılabilir; açık pencere kaydırılırken arkadaki sayfa kaymaz.
+- Sunucu günlüğüne denetim karakteri yazılamaz.
+- Geliştirme: rastgele işlemlerle bütün toplamları denetleyen testler ve depoda iki denetim yönergesi (`.claude/skills`).
+
 ## 1.18.1 (25 Aralık 2026)
 
 - **Aylık gelirler:** aylar alt alta. Excel'den kopyalanan net maaş sütunu (ya da satırı) tek seferde yapıştırılır; ay adları varsa tutarlar kendi ayına yerleşir. Enter ve ok tuşları aylar arasında gezdirir.

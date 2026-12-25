@@ -9,6 +9,7 @@
 - Kayıt dosyası açılamazsa sunucu kapanmaz: `recovery.py` sorunu ve eldeki yedekleri gösteren bir sayfa sunar, seçilen yedeğe döner. Açılamayan dosya silinmez, `acilamayan-…` adıyla saklanır.
 - Veri klasöründeki dosyaları yalnız uygulamayı çalıştıran kullanıcı okuyabilir (Linux'ta `umask 077`).
 - Arayüz dosyaları özetleriyle (`ETag`) verilir ve sıkıştırılır. İşlem listesi de özetlidir: değişmediyse yeniden inmez. Liste ekranda parça parça çizilir; toplamlar tarayıcıda bütün kayıtlardan hesaplanır.
+- Yeni kayıt isteği `X-Request-Key` başlığı taşır. Yanıtı gelmeyen istek aynı anahtarla yeniden gelirse sunucu ilk yanıtı döner, ikinci kayıt yazmaz (`once.py`; anahtarlar 15 dakika yalnız bellekte durur).
 
 ## Kurulumlar
 
@@ -26,6 +27,7 @@ app/src/server/     API, finans kuralları, doğrulama, erişim denetimi
 app/src/web/        arayüz (js/ klasöründe sayfa sayfa betikler; ortak davranış forms.js)
 app/migrations/     sürümlü veritabanı şeması
 app/tests/          sunucu testleri (Python) ve arayüz hesaplarının testleri (web.test.mjs)
+.claude/skills/     yayından önceki kod, hesap ve ekran denetiminin adımları ve betikleri
 deployment/         Docker ve Windows paketi, Home Assistant belgesi (eklenti dosyaları depo kökünde)
 sample-data/        uydurma test girdileri
 local-data/         yerel kayıtlar; depoya girmez

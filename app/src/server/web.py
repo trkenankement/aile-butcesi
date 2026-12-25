@@ -20,6 +20,7 @@ import clock
 import config
 import demo_mode
 import encryption
+import once
 import recovery
 import statement
 import undo
@@ -86,7 +87,7 @@ def guarded(handler):
             raise
         except Exception as error:
             last = traceback.extract_tb(error.__traceback__)[-1]
-            print(f"Beklenmeyen hata: {self.command} {self.path.split('?')[0]}: "
+            print(f"Beklenmeyen hata: {self.command} {ascii(self.path.split('?')[0])[1:-1]}: "
                   f"{type(error).__name__} ({Path(last.filename).name}:{last.lineno})", file=sys.stderr)
             self.close_connection = True
             if isinstance(error, vault.OperationalError) and "locked" in str(error):
@@ -629,16 +630,27 @@ class RequestHandler(BaseHTTPRequestHandler):
             payload = self.read_json_body()
             if payload is None:
                 return
+        key = None
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                status, body = apply_write(connection, method, resource, item_id, payload, self.current_viewer(connection))
+                viewer = self.current_viewer(connection)
+                if item_id is None:
+                    key = once.key_of(viewer.id if viewer else None, resource, self.headers.get("X-Request-Key"))
+                saved = once.answer(key)
+                status, body = saved or apply_write(connection, method, resource, item_id, payload, viewer)
+                if saved is None:
+                    once.remember(key, status, body)
         except ApiError as error:
+            once.forget(key)
             self.send_json(error.status, {"error": str(error)})
             return
         except vault.IntegrityError:
             self.send_json(409, {"error": "Bu adla bir kayıt zaten var"})
             return
+        except Exception:
+            once.forget(key)  # yazma geri alındı; aynı istek yeniden denenebilmeli
+            raise
         self.send_json(status, body)
 
     def read_json_body(self, limit: int = MAX_REQUEST_BYTES) -> object | None:
@@ -1152,4 +1164,6 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         # Yalnız yöntem, yol ve durum kodu yazılır; tutar ve açıklama loglanmaz.
-        print(f"{self.address_string()} - {format % args}")
+        # Adresteki denetim karakterleri kaçışlı yazılır; günlüğe sahte satır ya da terminal komutu sokulamaz.
+        line = "".join(letter if letter.isprintable() else f"\\x{ord(letter):02x}" for letter in format % args)
+        print(f"{self.address_string()} - {line}")

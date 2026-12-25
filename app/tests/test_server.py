@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import re
+import socket
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, date, timedelta
 import sys
 import tempfile
@@ -103,6 +105,41 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         status, body = self.request("GET", "/api/transactions")
         self.assertEqual(json.loads(body), [])
+
+    def test_lost_answer_does_not_save_the_same_entry_twice(self) -> None:
+        """Yanıt yolda kaybolunca tarayıcı aynı isteği aynı anahtarla yollar; kayıt tek kalır."""
+        key = {"X-Request-Key": "0123456789abcdef0123456789abcdef"}
+        first = self.request("POST", "/api/transactions", self.valid_transaction(), key)
+        self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), key), first)
+        self.assertEqual(len(json.loads(self.request("GET", "/api/transactions")[1])), 1)
+        # Yeni anahtar ya da anahtarsız istek yeni kayıttır; geri çevrilen istek anahtarı harcamaz.
+        self.request("POST", "/api/transactions", self.valid_transaction(), {"X-Request-Key": "f" * 32})
+        self.request("POST", "/api/transactions", self.valid_transaction())
+        retry = {"X-Request-Key": "a" * 32}
+        self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(amount_minor=0), retry)[0], 400)
+        with mock.patch.object(web, "apply_write", side_effect=RuntimeError):
+            self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 500)
+        with mock.patch.object(web, "database", self.failing_commit):
+            self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 500)
+        self.assertEqual(len(json.loads(self.request("GET", "/api/transactions")[1])), 3)
+        self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 201)
+        self.assertEqual(len(json.loads(self.request("GET", "/api/transactions")[1])), 4)
+
+    @staticmethod
+    @contextmanager
+    def failing_commit():
+        """Kayıt yazıldıktan sonra diske işlenemeyen istek."""
+        with db.database() as connection:
+            yield connection
+            raise OSError("disk dolu")
+
+    def test_log_cannot_be_forged_with_control_characters(self) -> None:
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as output, socket.create_connection(("127.0.0.1", self.port)) as link:
+            link.sendall(b"GET /api/\x1b[2Jtemiz\x07 HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+            while link.recv(4096):
+                pass
+        self.assertIn(r"\x1b[2Jtemiz\x07", output.getvalue())
+        self.assertNotIn("\x1b", output.getvalue())
 
     def test_rejects_invalid_payloads(self) -> None:
         invalid_payloads = [

@@ -33,6 +33,7 @@ body { margin: 0; background: var(--page); color: var(--ink); font-family: var(-
 [hidden] { display: none !important; }
 h1, h2, p { margin: 0; }
 button { cursor: pointer; }
+:where(button, a, summary, select, input) { touch-action: manipulation; }
 button:disabled { cursor: default; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .skip-link { position: absolute; left: 8px; top: -60px; z-index: 30; padding: 8px 14px; border-radius: var(--radius); background: var(--surface); color: var(--blue); font-weight: 600; }
@@ -355,7 +356,7 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .ledger td { padding: 6px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 .ledger tbody tr:last-child td { border-bottom: 0; }
 .ledger tbody tr.tx-row:hover td { background: var(--hover); }
-.ledger .day-row th { padding: 6px 16px; background: #f9fafc; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; font-weight: 600; text-align: left; }
+.ledger .day-row :is(th, td) { padding: 6px 16px; background: #f9fafc; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; font-weight: 600; text-align: left; }
 .ledger .day-row th.day-total { text-align: right; }
 .tx-main { width: 100%; max-width: 0; }
 .tx-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -506,7 +507,7 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .app-footer { color: var(--muted); font-size: 12.5px; padding-top: 4px; }
 
 /* ---- Pencereler ---- */
-.app-dialog { width: min(500px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 18px 48px rgb(15 23 42 / .28); color: var(--ink); background: var(--surface); overflow: auto; }
+.app-dialog { overscroll-behavior: contain; width: min(500px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 18px 48px rgb(15 23 42 / .28); color: var(--ink); background: var(--surface); overflow: auto; }
 .app-dialog.statement-dialog { width: min(920px, calc(100vw - 24px)); }
 .app-dialog.incomes-dialog { width: min(820px, calc(100vw - 24px)); }
 .income-columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
@@ -680,7 +681,7 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .ledger tr.day-row { display: flex; justify-content: space-between; }
   .ledger .day-row th { white-space: nowrap; padding-left: 12px; padding-right: 12px; }
   .ledger .day-row th:first-child { flex: 1; }
-  .ledger .day-row th:empty { display: none; }
+  .ledger .day-row td { display: none; }
   .ledger tr.tx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--line); padding: 6px 12px; column-gap: 8px; }
   .ledger tr:not(.tx-row):not(.day-row) { display: block; }
   .ledger tr:not(.tx-row):not(.day-row) td { display: block; white-space: normal; }

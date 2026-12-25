@@ -5,6 +5,7 @@ sample-data
 docs
 deployment
 app/tests
+.claude
 **/__pycache__
 **/*.sqlite3
 # Geliştirici deneme başlatıcısı kurulu uygulamaya girmez (demo verisi girer).

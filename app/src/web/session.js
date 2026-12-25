@@ -4,9 +4,11 @@
 const plainFetch = window.fetch.bind(window);
 window.fetch = async (...request) => {
   const done = markSending();
+  const sent = withRequestKey(request);
   let response;
   try {
     response = await plainFetch(...request);
+    if (sent && response.status < 500) lostRequest = null;
   } catch {
     throw new Error("Sunucuya ulaşılamıyor; uygulamanın açık olduğunu denetleyin.");
   } finally {
@@ -18,6 +20,20 @@ window.fetch = async (...request) => {
   }
   return response;
 };
+
+// Yanıtı gelmeyen kayıt yazılmış olabilir. Aynı form değişmeden yeniden gönderilince aynı anahtar gider; sunucu ikinci
+// kez yazmaz. Pencere kapanınca unutulur (forms.js): sonradan girilen aynı tutar yeni bir kayıttır.
+let lostRequest = null;
+function withRequestKey(request) {
+  const [url, options] = request;
+  if (options?.method !== "POST" || typeof options.body !== "string") return false;
+  if (lostRequest?.url !== url || lostRequest.body !== options.body) {
+    const key = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    lostRequest = { url, body: options.body, key };
+  }
+  request[1] = { ...options, headers: { ...options.headers, "X-Request-Key": lostRequest.key } };
+  return true;
+}
 
 let session = { locked: false, member_id: null, members: [], family: "" };
 

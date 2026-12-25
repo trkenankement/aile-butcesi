@@ -61,7 +61,7 @@ document.addEventListener("input", (event) => {
   const dialog = event.target.closest("dialog");
   if (dialog) dialog.dataset.dirty = "1";
 }, true);
-document.addEventListener("close", (event) => { delete event.target.dataset.dirty; }, true);
+document.addEventListener("close", (event) => { delete event.target.dataset.dirty; lostRequest = null; }, true);
 document.addEventListener("cancel", (event) => {
   if (event.target.tagName !== "DIALOG" || mayDiscard(event.target)) return;
   event.preventDefault();

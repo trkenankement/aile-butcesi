@@ -24,6 +24,8 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | | Tek seferlik geliri bütçe dışında tutma | 1.16.0 |
 | | Raporlarda enflasyondan arındırılmış karşılaştırma | 1.16.0. Oran elle girilir |
 | | Senaryo ve maaş değişikliğinin iki kez sayılması; sabit sınır uyarısı | 1.16.0 |
+| | Baştan denetim: rastgele işlem testleri, bozuk istek denemesi, ekran taraması; iki denetim skill'i depoda | 1.18.2. Kopan bağlantıda çift kayıt düzeltildi |
+| | Sunucu ve ekrandaki aylık bütçe hesabının otomatik karşılaştırması | 1.18.2 (`butce_ornekleri.json`) |
 | | Silinen işlemi geri alma | 10 dakika içinde; uygulama yeniden başlarsa geri alınamaz |
 
 ## Sahibinde
@@ -39,9 +41,8 @@ Beş kişilik (2 Yönetici, 1 gizlilik kapalı Üye, 1 Sınırlı üye, 1 Tam ye
 | Öncelik | Rol | İhtiyaç / Bulgu |
 |---|---|---|
 | Orta | Yatırımcı | Yatırım satarken parayı seçilen hesaba aynı adımda aktarma (bugün iki adım) |
-| Düşük | Yönetici | `plan.py` (`monthly_bases`) ve `core.js` (`budgetBase`) aynı kuralı iki yerde hesaplıyor; 84 karşılaştırmada fark çıkmadı, otomatik karşılaştırma testi eklenebilir |
 | Orta | Yönetici | Giriş kodu için tek tıkla kopyalama / QR kodu |
-| Düşük | Sınırlı üye / Mobil | Karanlık tema ve telefon ekranlarında erişilebilirlik (kontrast, klavye) taraması |
+| Düşük | Sınırlı üye / Mobil | Karanlık tema |
 | Düşük | Aile | Ödeme takvimi (fatura, abonelik, kart kesim/ödeme ve taksitler tek aylık görünümde) |
 | Düşük | Yatırımcı | Net varlık grafiği, portföy dağılım grafiği ve altın için otomatik fiyat kaynağı |
 

@@ -198,9 +198,9 @@ function dayRow(date, net, allowDelete) {
   const label = makeElement("th", "", `${formatDate(date)} ${weekday.format(new Date(year, month - 1, day))}`);
   label.colSpan = 3;
   label.scope = "rowgroup";
-  const total = makeElement("th", "day-total", Math.abs(net) < 0.005 ? "" : `${net > 0 ? "+" : "−"}${formatMoney(Math.abs(net))}`);
-  row.append(label, total);
-  if (allowDelete) row.appendChild(document.createElement("th"));
+  const flat = Math.abs(net) < 0.005;
+  row.append(label, makeElement(flat ? "td" : "th", "day-total", flat ? "" : `${net > 0 ? "+" : "−"}${formatMoney(Math.abs(net))}`));
+  if (allowDelete) row.appendChild(document.createElement("td"));
   return row;
 }
 

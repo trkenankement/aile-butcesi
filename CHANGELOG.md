@@ -1,6 +1,6 @@
 # Değişiklik geçmişi
 
-## 1.15.0 (24 Aralık 2026)
+## 1.15.0 (25 Aralık 2026)
 
 - **Windows paketi:** bilgisayara Python kurmadan çalışır. Kurulum programı (.exe) ya da kurulumsuz klasör (.zip); telefondan erişim, bilgisayar açılınca başlama ve yönetici şifresi sıfırlama seçenekleri. Kayıtlar `%LOCALAPPDATA%\AileButcesi` klasöründedir; güncelleme ve kaldırma onlara dokunmaz.
 - Home Assistant, Docker ve Windows aynı sürüm numarasını kullanır.

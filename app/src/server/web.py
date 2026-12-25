@@ -96,7 +96,8 @@ def guarded(handler):
             if isinstance(error, vault.OperationalError) and "locked" in str(error):
                 self.send_json(503, {"error": "Uygulama meşgul; birkaç saniye sonra yeniden deneyin. Kayıt değişmedi."})
                 return
-            wrong_shape = isinstance(error, (TypeError, OverflowError))
+            wrong_shape = isinstance(error, (TypeError, OverflowError)) \
+                or (isinstance(error, vault.BindingError) and "binding parameter" in str(error))
             self.send_json(400 if wrong_shape else 500,
                            {"error": "İstek beklenen biçimde değil" if wrong_shape else "İstek işlenemedi; kayıt değişmedi"})
     return wrapper

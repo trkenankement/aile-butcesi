@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import socket
@@ -9,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -127,6 +130,69 @@ class SignedOutTests(unittest.TestCase):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/session", timeout=10) as response:
             self.assertNotIn("Python", response.headers["Server"])
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
+
+class HiddenAccountTests(unittest.TestCase):
+    """Paylaşmayan üyenin kartıyla yapılan aile harcaması görünür, kartın adı görünmez."""
+
+    setUp, tearDown = SignedOutTests.setUp, SignedOutTests.tearDown
+
+    def test_reports_and_lists_do_not_name_a_private_card(self) -> None:
+        with db.database() as connection:
+            connection.execute("INSERT INTO members (id, name, role_id, sharing) VALUES (2, 'Mert', ?, 0), (3, 'Ali', ?, 0)",
+                               (access.DEFAULT_ROLE_ID, access.DEFAULT_ROLE_ID))
+            access.store_secret(connection, 3, access.hash_pin("5555"))
+            connection.execute("INSERT INTO accounts (id, name, kind, owner_member_id) VALUES (2, 'Mert Gizli Kart', 'kredi_karti', 2)")
+            category = connection.execute("SELECT id, name FROM categories WHERE behavior = 'expense' LIMIT 1").fetchone()
+            connection.execute(
+                "INSERT INTO transactions (title, transaction_date, amount_minor, transaction_type, member_name, account_name,"
+                " category, member_id, account_id, category_id, is_family)"
+                " VALUES ('Tatil', '2026-02-01', 500000, 'expense', 'Mert', 'Mert Gizli Kart', ?, 2, 2, ?, 1)",
+                (category["name"], category["id"]))
+        session = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/session", json.dumps({"member_id": 3, "pin": "5555"}).encode(),
+                                         {"Content-Type": "application/json"})
+        with urllib.request.urlopen(session, timeout=10) as response:
+            cookie = response.headers["Set-Cookie"].split(";")[0]
+        for path in ("/api/reports/2026", "/api/transactions", "/api/settings"):
+            request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", headers={"Cookie": cookie})
+            with self.subTest(path=path), urllib.request.urlopen(request, timeout=10) as response:
+                body = response.read().decode("utf-8")
+                self.assertNotIn("Mert Gizli Kart", body)
+                if path != "/api/settings":
+                    self.assertIn("Tatil", body)
+
+
+class OddShapeTests(unittest.TestCase):
+    """Kimlik yerine liste ya da nesne gönderilince sunucu hatası değil "istek biçimi" yanıtı döner, kayıt değişmez."""
+
+    setUp, tearDown, state = SignedOutTests.setUp, SignedOutTests.tearDown, SignedOutTests.state
+
+    def test_list_instead_of_id(self) -> None:
+        with db.database() as connection:
+            role = connection.execute("SELECT id FROM roles WHERE name = 'Sınırlı üye'").fetchone()[0]
+            connection.execute("INSERT INTO members (id, name, role_id) VALUES (2, 'Ali', ?)", (role,))
+            access.store_secret(connection, 2, access.hash_pin("5555"))
+
+        def call(path: str, payload: dict, cookie: str = "") -> tuple[int, str]:
+            request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", json.dumps(payload).encode(),
+                                             {"Content-Type": "application/json", "Cookie": cookie})
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return response.status, response.headers.get("Set-Cookie", "").split(";")[0]
+            except urllib.error.HTTPError as error:
+                error.close()
+                return error.code, ""
+
+        admin = call("/api/session", {"member_id": 1, "pin": PASSWORD})[1]
+        limited = call("/api/session", {"member_id": 2, "pin": "5555"})[1]
+        before = self.state()
+        with contextlib.redirect_stderr(io.StringIO()):
+            for path, payload, cookie in (
+                    ("/api/goal_entries", {"goal_id": [1], "amount_minor": 100, "entry_date": "2026-01-05"}, limited),
+                    ("/api/statement/import", {"account_id": [1], "rows": [{}]}, admin),
+                    ("/api/statement/import", {"account_id": {"a": 1}, "rows": [{}]}, admin)):
+                with self.subTest(path=path, payload=payload):
+                    self.assertEqual(call(path, payload, cookie)[0], 400)
+        self.assertEqual(self.state(), before)
 
 
 if __name__ == "__main__":

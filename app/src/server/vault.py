@@ -35,6 +35,9 @@ AnyError = (sqlite3.Error, sqlcipher.Error) if sqlcipher else (sqlite3.Error,)
 DatabaseError = (sqlite3.DatabaseError, sqlcipher.DatabaseError) if sqlcipher else (sqlite3.DatabaseError,)
 OperationalError = (sqlite3.OperationalError, sqlcipher.OperationalError) if sqlcipher else (sqlite3.OperationalError,)
 IntegrityError = (sqlite3.IntegrityError, sqlcipher.IntegrityError) if sqlcipher else (sqlite3.IntegrityError,)
+# Sorguya bağlanamayan değerin (liste, nesne) hatası; Python sürümüne ve kitaplığa göre türü değişir.
+BindingError = (sqlite3.ProgrammingError, sqlite3.InterfaceError)
+BindingError += (sqlcipher.ProgrammingError, sqlcipher.InterfaceError) if sqlcipher else ()
 
 SQLITE_HEADER = b"SQLite format 3\x00"
 BACKUP_HEADER = b"AILE-YEDEK-1\n"

@@ -312,6 +312,7 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
     # Taksitli alışveriş, o yıla düşen taksitlerinin toplamıyla tek satırdır.
     # Tekrar eden ödemenin (kira gibi) o yılki kayıtları da tek satırda toplanır.
     grouped: dict[object, dict] = {}
+    hidden = viewer.hidden_accounts() if viewer is not None else {}
     for row in connection.execute(
             "SELECT * FROM (" + TRANSACTION_QUERY.replace("t.refund_of", "t.refund_of, COALESCE((SELECT SUM(p.amount_minor) FROM transactions p"
             " WHERE p.installment_group = t.installment_group AND p.transaction_date BETWEEN :start AND :end), t.amount_minor) + COALESCE("
@@ -326,7 +327,7 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
             item["net_minor"] += row["net_minor"]
             item["refund_minor"] += row["refund_minor"]
             item["times"] += 1
-    top = sorted(grouped.values(), key=lambda item: -item["net_minor"])[:5]
+    top = [access.mask_accounts(item, hidden) for item in sorted(grouped.values(), key=lambda item: -item["net_minor"])[:5]]
     invested = {"buy_minor": 0, "sell_minor": 0, "income_minor": 0, "fee_minor": 0}
     for trade in connection.execute("SELECT * FROM investment_trades WHERE trade_date BETWEEN ? AND ?", (start, end)):
         if viewer is not None and not viewer.sees_asset(trade["asset_id"]):

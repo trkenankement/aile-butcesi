@@ -679,6 +679,14 @@ def filter_prices(connection: sqlite3.Connection, viewer: Viewer | None, result:
     return shown
 
 
+def mask_accounts(row: dict, hidden: dict[int, str]) -> dict:
+    """Satır görülebilse de (aile harcaması) paylaşmayan üyenin hesabı adıyla anılmaz."""
+    for key in ("account", "target_account"):
+        if row[f"{key}_id"] in hidden:
+            row[f"{key}_name"] = hidden[row[f"{key}_id"]]
+    return row
+
+
 def hidden_totals(viewer: Viewer, rows: list[dict]) -> tuple[list[dict], list[dict], dict[str, int]]:
     """(görünen satırlar, gizli harcamaların ay-üye-kategori toplamları, gizli harcamaların günlük toplamı).
 
@@ -690,10 +698,7 @@ def hidden_totals(viewer: Viewer, rows: list[dict]) -> tuple[list[dict], list[di
     daily: dict[str, int] = {}
     for row in rows:
         if viewer.sees_movement(row):
-            for key in ("account", "target_account"):
-                if row[f"{key}_id"] in hidden:
-                    row[f"{key}_name"] = hidden[row[f"{key}_id"]]
-            shown.append(row)
+            shown.append(mask_accounts(row, hidden))
             continue
         if row["transaction_type"] != "expense" or not viewer.sees_budget:
             continue

@@ -28,6 +28,8 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | | Sunucu ve ekrandaki aylık bütçe hesabının otomatik karşılaştırması | 1.18.2 (`butce_ornekleri.json`) |
 | | Yatırım satışında paranın seçilen hesaba geçmesi, giriş kodu için kopyalama ve karekod, ödeme takvimi, net varlık grafiği, koyu görünüm | 1.19.0. Karekod gerçek telefonda denenmedi |
 | | Silinen işlemi geri alma | 10 dakika içinde; uygulama yeniden başlarsa geri alınamaz |
+| | İngilizce arayüz ve aile para birimi | 2.0.0. Ay seçme kutusundaki ay adı tarayıcının dilinde kalır |
+| | Güvenlik ve gizlilik denetimi: girişsiz istek ve sızma denemeleri, bozuk girdi, eşzamanlı yazma, rastgele para senaryoları | 2.0.0. Girişsiz yazma ve Windows ağ paylaşımı açıkları kapatıldı; yalnız yerel kurulumda denendi |
 
 ## Sahibinde
 

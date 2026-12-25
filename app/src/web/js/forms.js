@@ -97,7 +97,9 @@ function readAddress() {
 function writeAddress() {
   if (!addressPage) return;
   const page = activePage();
-  const hash = `#${PAGE_SLUGS[page]}${byId(`page-${page}`).hasAttribute("data-months") ? `/${selectedMonth}` : ""}`;
+  // İçinde bulunulan ay adrese yazılmaz; açık kalan sekme sonraki ay yenilenince yeni ayı gösterir.
+  const past = byId(`page-${page}`).hasAttribute("data-months") && selectedMonth !== currentDateValue().slice(0, 7);
+  const hash = `#${PAGE_SLUGS[page]}${past ? `/${selectedMonth}` : ""}`;
   if (page !== addressPage) history.pushState(null, "", hash);
   else if (hash !== location.hash) history.replaceState(null, "", hash);
   addressPage = page;
@@ -106,6 +108,7 @@ function writeAddress() {
 function openAddress() {
   const { page, month } = readAddress();
   if (month) selectedMonth = month;
+  else if (addressPage && page && byId(`page-${page}`).hasAttribute("data-months")) selectedMonth = currentDateValue().slice(0, 7);
   if (page && !pageHidden(page) && !document.querySelector(`.nav-link[data-page="${page}"]`).hidden) {
     addressPage = page;
     showPage(page);

@@ -8,7 +8,6 @@ import re
 import sqlite3
 import sys
 import traceback
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -18,13 +17,14 @@ import clock
 import config
 import demo_mode
 import encryption
+import recovery
 import vault
 from access import ApiError
-from backup import export_data, restore_from
+from backup import export_data, restore_from, without_logins
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
 from db import backup_dir, backup_files, create_backup, database, demo_active, is_manual
-from family import (approve_join_request, create_first_admin, create_join_request, load_settings, save_household,
+from family import (approve_join_request, check_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
 from investments import portfolio, upsert_fx, upsert_price
@@ -56,6 +56,9 @@ def guarded(handler):
     Günlüğe yalnız hatanın türü ve satırı yazılır; kayıt içeriği yazılmaz."""
     def wrapper(self) -> None:
         try:
+            if recovery.problem is not None:
+                self.recovery_action()
+                return
             if vault.locked() and self.locked_action():
                 return
             handler(self)
@@ -66,6 +69,9 @@ def guarded(handler):
             print(f"Beklenmeyen hata: {self.command} {urlparse(self.path).path}: "
                   f"{type(error).__name__} ({Path(last.filename).name}:{last.lineno})", file=sys.stderr)
             self.close_connection = True
+            if isinstance(error, vault.OperationalError) and "locked" in str(error):
+                self.send_json(503, {"error": "Uygulama meşgul; birkaç saniye sonra yeniden deneyin. Kayıt değişmedi."})
+                return
             wrong_shape = isinstance(error, (TypeError, OverflowError))
             self.send_json(400 if wrong_shape else 500,
                            {"error": "İstek beklenen biçimde değil" if wrong_shape else "İstek işlenemedi; kayıt değişmedi"})
@@ -80,7 +86,38 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.send_error(403)
             return False
+        access.client.address = self.client_address[0]
         return True
+
+    def recovery_action(self) -> None:
+        """Kayıt dosyası açılamadıysa yalnız durumu anlatan sayfa ve yedekten dönüş çalışır."""
+        path = urlparse(self.path).path
+        self.close_connection = True
+        if not self.host_allowed() or (self.command != "GET" and not self.same_origin()):
+            return
+        error = ""
+        if (self.command, path) == ("POST", "/yedekten-don"):
+            length = self.headers.get("Content-Length") or "0"
+            form = parse_qs(self.rfile.read(int(length)).decode("utf-8", "replace")) if length.isdecimal() and int(length) < 1000 else {}
+            try:
+                recovery.return_to(form.get("yedek", [""])[0])
+                self.send_response(303)
+                self.send_header("Location", "./")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            except ApiError as problem:
+                error = str(problem)
+        elif path.startswith("/api/"):
+            self.send_json(503, {"error": recovery.problem})
+            return
+        body = recovery.page(error)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def locked_action(self) -> bool:
         """Kayıtlar şifreli ve kilitliyken yalnız sayfa dosyaları ve kilidi açma isteği çalışır."""
@@ -110,6 +147,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if member_id is None:
             self.send_json(200, {"member_id": None})
+        elif isinstance(member_id, list):
+            self.send_json(200, {"member_id": None, "codes": dict(member_id)})
         else:
             self.start_session(200, member_id)
 
@@ -153,11 +192,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def session_token(self) -> str | None:
-        try:
-            cookie = SimpleCookie(self.headers.get("Cookie") or "").get(f"ab_oturum_{PORT}")
-        except CookieError:
-            return None
-        return cookie.value if cookie else None
+        # Aynı adresteki başka uygulamaların çerezleri de gelir; biçimleri bozuk olsa da bizimki bulunmalı.
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == f"ab_oturum_{PORT}" and value:
+                return value
+        return None
 
     def current_viewer(self, connection: sqlite3.Connection) -> access.Viewer | None:
         row = connection.execute("SELECT session_minutes FROM household WHERE id = 1").fetchone()
@@ -240,36 +280,42 @@ class RequestHandler(BaseHTTPRequestHandler):
             if isinstance(member_id, bool) or not isinstance(member_id, int):
                 raise ApiError(400, "Üye bulunamadı")
             with database() as connection:
-                connection.execute("BEGIN IMMEDIATE")
                 account = access.admin_account(connection)
-                if member_id == access.ADMIN_ID:
-                    if account is None:
-                        raise ApiError(400, "Yönetici hesabı kurulmamış")
-                    access.SESSIONS.require_pin(member_id, data.get("password"), account["password_hash"], "Şifre yanlış")
-                    login = (account["password_hash"], data["password"])
-                else:
-                    row = connection.execute("SELECT id, pin_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
-                    if row is None:
-                        raise ApiError(400, "Üye bulunamadı")
-                    admin = access.is_admin_member(connection, member_id)
-                    if row["pin_hash"] is not None:
-                        access.SESSIONS.require_pin(row["id"], data.get("pin"), row["pin_hash"], "Şifre yanlış" if admin else "PIN yanlış")
-                        if admin and data.get("pin"):
-                            login = (row["pin_hash"], data["pin"])
-                    elif access.has_admin(connection):
-                        # İlk giriş: üye, yöneticinin verdiği kodla kendi PIN'ini (yönetici ise şifresini) belirler.
-                        if data.get("new_pin") is None:
-                            raise ApiError(409, "Önce kendinize bir şifre belirleyin" if admin else "Önce kendinize bir PIN belirleyin")
-                        secret_hash = access.hash_secret(data["new_pin"], admin)
-                        if access.needs_login_code(connection, member_id):
-                            code = connection.execute("SELECT login_code_hash FROM members WHERE id = ?", (member_id,)).fetchone()[0]
-                            if code is None:
-                                raise ApiError(403, "İlk giriş için yöneticiden giriş kodu isteyin (Aile ve Hesaplar sayfasında verilir)")
-                            access.SESSIONS.require_pin(member_id, data.get("code"), code, "Giriş kodu yanlış")
-                        access.store_secret(connection, member_id, secret_hash, password=admin)
-                    elif config.network_access() and not access.is_locked(connection):
-                        # Ağa açık boş kurulumda kimse girişsiz oturum açamaz; önce yönetici kurulur.
-                        raise ApiError(403, "Önce yönetici hesabı kurulmalı")
+                row = connection.execute("SELECT id, pin_hash, login_code_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
+                admin = access.is_admin_member(connection, member_id)
+                has_admin, locked = access.has_admin(connection), access.is_locked(connection)
+                needs_code = row is not None and access.needs_login_code(connection, member_id)
+            # Şifre özeti bilerek yavaştır; veritabanı açık tutulmadan hesaplanır ki öteki üyelerin kaydı beklemesin.
+            if member_id == access.ADMIN_ID:
+                if account is None:
+                    raise ApiError(400, "Yönetici hesabı kurulmamış")
+                access.SESSIONS.require_pin(member_id, data.get("password"), account["password_hash"], "Şifre yanlış")
+                login = (account["password_hash"], data["password"])
+            elif row is None:
+                raise ApiError(400, "Üye bulunamadı")
+            elif row["pin_hash"] is not None:
+                access.SESSIONS.require_pin(member_id, data.get("pin"), row["pin_hash"], "Şifre yanlış" if admin else "PIN yanlış")
+                if admin and data.get("pin"):
+                    login = (row["pin_hash"], data["pin"])
+            elif has_admin:
+                # İlk giriş: üye, yöneticinin verdiği kodla kendi PIN'ini (yönetici ise şifresini) belirler.
+                if data.get("new_pin") is None:
+                    raise ApiError(409, "Önce kendinize bir şifre belirleyin" if admin else "Önce kendinize bir PIN belirleyin")
+                secret_hash = access.hash_secret(data["new_pin"], admin)
+                if needs_code:
+                    if row["login_code_hash"] is None:
+                        raise ApiError(403, "İlk giriş için yöneticiden giriş kodu isteyin (Aile ve Hesaplar sayfasında verilir)")
+                    access.SESSIONS.require_pin(member_id, data.get("code"), row["login_code_hash"], "Giriş kodu yanlış")
+                with database() as connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    same = connection.execute("SELECT 1 FROM members WHERE id = ? AND active = 1 AND pin_hash IS NULL AND login_code_hash IS ?",
+                                              (member_id, row["login_code_hash"])).fetchone()
+                    if same is None or access.is_admin_member(connection, member_id) != admin:
+                        raise ApiError(409, "Bu üyenin girişi az önce değişti; sayfayı yenileyip yeniden deneyin")
+                    access.store_secret(connection, member_id, secret_hash, password=admin)
+            elif config.network_access() and not locked:
+                # Ağa açık boş kurulumda kimse girişsiz oturum açamaz; önce yönetici kurulur.
+                raise ApiError(403, "Önce yönetici hesabı kurulmalı")
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
@@ -344,10 +390,15 @@ class RequestHandler(BaseHTTPRequestHandler):
         else:
             self.close_connection = True
         try:
+            pin_hash = ""
+            if request_id is None:
+                with database() as connection:
+                    check_join_request(connection, payload)
+                pin_hash = access.hash_pin(payload.get("pin"))  # yavaş hesap yazma kilidinden önce yapılır
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 if request_id is None:
-                    status, body = 201, create_join_request(connection, payload)
+                    status, body = 201, create_join_request(connection, payload, pin_hash)
                 else:
                     viewer = self.current_viewer(connection)
                     if viewer is None or not viewer.is_admin:
@@ -629,7 +680,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not BACKUP_NAME.match(name) or not target.is_file():
                 self.send_json(404, {"error": "Yedek bulunamadı"})
                 return
-            self.send_download(target.read_bytes(), "application/octet-stream" if target.suffix == vault.BACKUP_SUFFIX else "application/vnd.sqlite3", name)
+            if target.suffix == vault.BACKUP_SUFFIX:
+                self.send_download(target.read_bytes(), "application/octet-stream", name)
+            else:
+                try:
+                    self.send_download(without_logins(target), "application/vnd.sqlite3", name)
+                except ApiError as error:
+                    self.send_json(error.status, {"error": str(error)})
             return
 
         if path == "/":

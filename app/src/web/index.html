@@ -332,7 +332,7 @@
                   <input class="form-check-input" type="checkbox" role="switch" id="sharing">
                   <span class="form-check-label">Kayıtlarımı ailemle paylaşıyorum</span>
                 </label>
-                <p class="card-muted">Açıkken harcama satırlarınızı, hesap ve kartlarınızı, birikim ve hedeflerinizi, rolü aile bilgilerini görmeye izin veren üyeler görür. Kapalıyken yalnız ay içinde hangi kategoride ne kadar harcadığınız görünür.</p>
+                <p class="card-muted">Açıkken harcama satırlarınızı, hesap ve kartlarınızı, birikim ve hedeflerinizi, rolü aile bilgilerini görmeye izin veren üyeler görür. Kapalıyken yalnız ay içinde hangi kategoride toplam ne kadar harcadığınız görünür; o ay o kategoride tek harcamanız varsa bu toplam onun tutarıdır.</p>
                 <p class="card-muted">Kişisel yatırımlarınız bu seçimden bağımsızdır: onları yalnız siz ve yönetici görür.</p>
                 <p class="card-muted">Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; kimin göreceğini yönetici rollerle belirler.</p>
                 <p class="card-muted" id="share-admin-note" hidden></p>
@@ -488,6 +488,7 @@
           <div class="card-header"><h2 class="card-title">Veri ve yedek</h2></div>
           <div class="card-body">
             <p class="card-muted">Kayıtlar yalnız uygulamanın çalıştığı cihazda durur. Dışa aktarma dosyasında PIN ve şifre bulunmaz ama bütün kayıtlar okunur biçimdedir; güvenli bir yerde saklayın. Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır; yedeği ayrı bir diske de kopyalayın.</p>
+            <div id="backup-problem"></div>
             <p class="notice" id="data-demo-note" hidden>Demo verisi açıkken yedek, dışa aktarma ve geri yükleme kapalıdır.</p>
             <div class="data-actions"><a class="btn" id="export-json" href="api/export" download><span data-icon="download" class="icon-start"></span>Dışa aktar (JSON)</a><button type="button" class="btn" id="backup-now">Şimdi yedek al</button><input type="file" id="restore-file" accept=".json,.sqlite3,.sqlite,.db,.aile-yedek" class="visually-hidden"><label class="btn file-button" for="restore-file"><span data-icon="upload" class="icon-start"></span>Dosyadan geri yükle</label></div>
           </div>

@@ -15,6 +15,7 @@ import access
 import config
 import demo_mode
 import encryption
+import recovery
 import vault
 from config import HOST, PORT
 from db import backup_dir, daily_backup, database, demo_active, initialize_database, using
@@ -31,10 +32,8 @@ for _stream in (sys.stdout, sys.stderr):
 def keep_daily_backups(stop: threading.Event) -> None:
     """Uygulama günlerce açık kalırsa (ev sunucusu) her günün yedeği yine alınır."""
     while not stop.wait(BACKUP_CHECK_SECONDS):
-        try:
+        if recovery.problem is None:
             daily_backup()
-        except (OSError, *vault.AnyError) as error:
-            print(f"Günlük yedek alınamadı: {type(error).__name__}", file=sys.stderr)
 
 
 def apply_addon_options() -> None:
@@ -67,13 +66,20 @@ def prepare() -> None:
     daily_backup()
 
 
-def run() -> None:
-    encryption.after_unlock = prepare
+def open_or_wait() -> None:
     vault.open_from_device()
     if vault.locked():
         print("Kayıtlar şifreli ve kilitli: uygulamayı açıp yönetici şifresini ya da kurtarma anahtarını yazın.")
     else:
         prepare()
+
+
+def run() -> None:
+    if os.name != "nt":
+        os.umask(0o077)  # kayıt ve yedek dosyalarını aynı bilgisayardaki başka kullanıcılar okuyamaz
+    encryption.after_unlock = prepare
+    recovery.restart = lambda: recovery.open_records(open_or_wait)
+    recovery.restart()
     stop = threading.Event()
     threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True).start()
     server = Server((HOST, PORT), RequestHandler)
@@ -109,8 +115,13 @@ def reset_pin(name: str) -> None:
     demo_mode.close_demo()
     initialize_database()
     with database() as connection:
-        changed = connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0 WHERE name = ?", (name,)).rowcount
-    print(f"{name} adlı üyenin PIN'i kaldırıldı." if changed else f"{name} adlı üye bulunamadı.")
+        row = connection.execute("SELECT id FROM members WHERE name = ? AND active = 1", (name,)).fetchone()
+        code = None
+        if row is not None:
+            access.store_secret(connection, row["id"], None)
+            if access.has_admin(connection):
+                code = access.new_login_code(connection, row["id"])
+    print(f"{name} adlı üye bulunamadı." if row is None else f"{name} adlı üyenin PIN'i kaldırıldı." + (f" Yeni girişte istenecek kod: {code}" if code else ""))
 
 
 def reset_admin() -> None:
@@ -121,9 +132,11 @@ def reset_admin() -> None:
     demo_mode.close_demo()
     initialize_database()
     with database() as connection:
-        access.clear_admin_secrets(connection)
-    print("Yönetici şifresi sıfırlandı. Yönetici giriş ekranında adına dokunup yeni şifre belirler; "
-          "yönetici üye yoksa kurulum ekranı gelir.")
+        codes = access.clear_admin_secrets(connection)
+    print("Yönetici şifresi sıfırlandı. Yönetici giriş ekranında adına dokunur, aşağıdaki kodu yazar ve yeni şifre belirler."
+          if codes else "Yönetici şifresi sıfırlandı; yönetici üye olmadığı için kurulum ekranı gelir.")
+    for name, code in codes:
+        print(f"  {name}: {code}")
 
 
 if __name__ == "__main__":

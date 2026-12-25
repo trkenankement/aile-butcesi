@@ -41,6 +41,10 @@ RESOURCES = {
 }
 
 
+# Formu açan kişi, kaydın o andaki sürümünü geri gönderir; arada başkası değiştirdiyse onun düzeltmesi silinmez.
+CHANGED = "Bu kayıt siz açtıktan sonra değiştirilmiş. Sayfayı yenileyip yeniden deneyin."
+
+
 def apply_write(connection: sqlite3.Connection, method: str, resource: str, item_id: int | None, payload: object,
                 viewer: access.Viewer | None = None) -> tuple[int, dict]:
     if resource.startswith("recurring/"):
@@ -54,6 +58,11 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         current = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (item_id,)).fetchone()
         if current is None:
             raise ApiError(404, "Kayıt bulunamadı")
+        if viewer is not None and not viewer.sees_record(connection, resource, current):
+            raise ApiError(404, "Kayıt bulunamadı")
+        opened = payload.get("version") if isinstance(payload, dict) else None
+        if opened is not None and "version" in current.keys() and opened != current["version"]:
+            raise ApiError(409, CHANGED)
         if resource == "transactions":
             ensure_year_open(connection, current["transaction_date"])
     access.check_write(connection, viewer, method, resource, current, payload)
@@ -67,12 +76,12 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if grouped and installments is None:
             raise ApiError(400, "Taksitli alışveriş bütün olarak düzenlenir (installments)")
         if grouped or installments not in (None, 1):
-            return save_installments(connection, payload, current)
+            return next_version(connection, save_installments(connection, payload, current), current)
     if resource == "transactions" and method != "DELETE" and (
             (isinstance(payload, dict) and "splits" in payload) or (current is not None and current["split_group"] is not None)):
         if not (isinstance(payload, dict) and "splits" in payload):
             raise ApiError(400, "Bölünmüş işlem parçalarıyla birlikte düzenlenir (splits)")
-        return save_split(connection, payload, current)
+        return next_version(connection, save_split(connection, payload, current), current)
     if method == "DELETE" and resource == "transactions" and current["installment_group"] is not None:
         rows = installment_rows(connection, current)
         for row in rows:
@@ -162,6 +171,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             save_rate(cursor.lastrowid)
         return 201, result
     extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
+    if "version" in current.keys():
+        extra += ", version = version + 1"
     connection.execute(
         f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}
     )
@@ -175,7 +186,15 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
     if resource == "categories":
         save_rate(item_id)
         keep_regular_income(connection, current)
-    return 200, {"id": item_id}
+    return 200, {"id": item_id, **({"version": current["version"] + 1} if "version" in current.keys() else {})}
+
+
+def next_version(connection: sqlite3.Connection, result: tuple[int, dict], current: sqlite3.Row | None) -> tuple[int, dict]:
+    """Bölünmüş ya da taksitli kaydın bütün parçaları aynı sürümü taşır."""
+    if current is not None:
+        ids = result[1]["ids"]
+        connection.execute(f"UPDATE transactions SET version = ? WHERE id IN ({', '.join('?' * len(ids))})", (current["version"] + 1, *ids))
+    return result
 
 
 def keep_regular_income(connection: sqlite3.Connection, before: sqlite3.Row) -> None:

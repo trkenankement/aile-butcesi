@@ -59,7 +59,8 @@ function renderMembers() {
     const owned = settings.accounts.filter((account) => account.owner_member_id === member.id && account.active);
     const accounts = makeElement("div", "account-tags");
     if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
-    owned.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
+    else if (owned.some((account) => account.name_hidden)) accounts.appendChild(makeElement("span", "account-tag", "Hesapları gizli"));
+    owned.filter((account) => !account.name_hidden).forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
     const actions = makeElement("div", "card-actions");
     if (settings.has_admin && isAdmin() && member.active && !member.has_pin) actions.appendChild(actionButton("Giriş kodu ver", `${member.name} için ilk giriş kodu ver`, () => giveLoginCode(member), "btn btn-sm"));
     if (settings.has_admin && seesAll() && member.active && member.has_pin && !isAdminMember(member)) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));

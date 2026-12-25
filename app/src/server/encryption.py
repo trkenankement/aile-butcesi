@@ -151,9 +151,9 @@ def change(data: dict[str, object]) -> dict[str, object]:
     raise ApiError(400, "Yapılacak değişiklik belirtilmedi")
 
 
-def unlock(secret: object, reset_admin: bool) -> int | None:
+def unlock(secret: object, reset_admin: bool) -> int | None | list[tuple[str, str]]:
     """Yeniden başlatmadan sonra kayıtları açar. Şifresiyle açan yöneticinin kimliğini döner; o doğrudan girer.
-    `reset_admin`: şifresini unutan yönetici kurtarma anahtarıyla açarken şifresini de sıfırlar."""
+    `reset_admin`: şifresini unutan yönetici kurtarma anahtarıyla açarken şifresini de sıfırlar; giriş kodları döner."""
     if vault.sqlcipher is None:
         raise ApiError(409, vault.UNAVAILABLE)
     keys = vault.read_keys()
@@ -178,8 +178,7 @@ def unlock(secret: object, reset_admin: bool) -> int | None:
             vault.set_key(key)
     with db.using(config.DATABASE_PATH), db.database() as connection:
         if reset_admin:
-            access.clear_admin_secrets(connection)
-            return None
+            return access.clear_admin_secrets(connection)
         for row in access.admin_members(connection):
             if row["pin_hash"] and vault.fingerprint(row["pin_hash"]) == slot["for"]:
                 return row["id"] if not db.demo_active() else None

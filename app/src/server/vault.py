@@ -33,6 +33,7 @@ except ImportError:  # kaynak koddan, ek kitaplıklar kurulmadan çalıştırma
 
 AnyError = (sqlite3.Error, sqlcipher.Error) if sqlcipher else (sqlite3.Error,)
 DatabaseError = (sqlite3.DatabaseError, sqlcipher.DatabaseError) if sqlcipher else (sqlite3.DatabaseError,)
+OperationalError = (sqlite3.OperationalError, sqlcipher.OperationalError) if sqlcipher else (sqlite3.OperationalError,)
 IntegrityError = (sqlite3.IntegrityError, sqlcipher.IntegrityError) if sqlcipher else (sqlite3.IntegrityError,)
 
 SQLITE_HEADER = b"SQLite format 3\x00"

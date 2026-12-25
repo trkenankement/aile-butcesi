@@ -6,17 +6,22 @@ import json
 import re
 import sqlite3
 import tempfile
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import access
 import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
-from db import apply_migrations, create_backup, database, has_data_tables, latest_version
-from fields import FIRST_MONTH, require_object, turkish_fold
+from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version
+from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, require_object, turkish_fold
+
+# Bu tablolar eski dışa aktarma dosyalarında bulunmayabilir; öteki eksik tablo dosyanın yarım olduğunu gösterir.
+OPTIONAL_TABLES = {"member_incomes", "member_shares"}
 
 def export_data(connection: sqlite3.Connection) -> dict[str, object]:
+    if not connection.in_transaction:
+        connection.execute("BEGIN")  # bütün tablolar aynı andan okunur; arada giren kayıt dosyayı tutarsız yapmaz
     tables = {}
     for table in DATA_TABLES:
         tables[table] = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid")]
@@ -39,12 +44,35 @@ def counts(connection: sqlite3.Connection) -> dict[str, int]:
 
 
 def check_restored(connection: sqlite3.Connection) -> None:
-    if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+    if not healthy(connection):
         raise ApiError(400, "Dosya bozuk görünüyor (bütünlük kontrolü geçmedi)")
     if connection.execute("PRAGMA foreign_key_check").fetchall():
         raise ApiError(400, "Dosyada birbirine bağlanamayan kayıtlar var (üye, hesap ya da kategori eksik)")
     if connection.execute("PRAGMA user_version").fetchone()[0] != latest_version():
         raise ApiError(400, "Dosya bu uygulamanın sürümüne taşınamadı")
+    for table in DATA_TABLES:
+        for column in [row[1] for row in connection.execute(f"PRAGMA table_info({table})")]:
+            if column.endswith(("_date", "_month")) and not all(
+                    valid_day(row[0], column.endswith("_month")) for row in connection.execute(f"SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL")):
+                raise ApiError(400, f"{table} tablosunda geçersiz tarih var ({column})")
+    if connection.execute("SELECT 1 FROM member_incomes WHERE monthly_income_minor < 0").fetchone():
+        raise ApiError(400, "Dosyada eksi tutarlı gelir var")
+
+
+def valid_day(value: object, month: bool) -> bool:
+    text = f"{value}-01" if month else value
+    try:
+        day = date.fromisoformat(text) if isinstance(text, str) else None
+    except ValueError:
+        return False
+    return day is not None and day.isoformat() == text and MIN_DATE <= day <= MAX_DATE
+
+
+def refuse_rules(work: sqlite3.Connection) -> None:
+    """Uygulama tetikleyici ya da görünüm kullanmaz; dosyada varsa biri dosyayı değiştirmiştir ve o kural sonraki
+    kayıtlarda sessizce çalışırdı."""
+    if work.execute("SELECT 1 FROM sqlite_master WHERE type NOT IN ('table', 'index') OR sql LIKE 'CREATE VIRTUAL%'").fetchone():
+        raise ApiError(400, "Dosyada uygulamanın koymadığı gizli kurallar var; güvenli olmadığı için yüklenmedi")
 
 
 def build_from_export(payload: object, work: sqlite3.Connection) -> None:
@@ -65,6 +93,8 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
     present = [t for t in IMPORT_TABLES if work.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (t,)).fetchone()[0]]
     if set(tables) - set(present):
         raise ApiError(400, "Dosyadaki tablo listesi şema sürümüyle uyuşmuyor")
+    if set(present) - set(tables) - OPTIONAL_TABLES:
+        raise ApiError(400, "Dosya eksik: " + ", ".join(sorted(set(present) - set(tables) - OPTIONAL_TABLES)) + " bölümü yok")
     # Göçlerin eklediği varsayılan kategoriler dosyadakiyle değiştirilir.
     for table in reversed(present):
         work.execute(f"DELETE FROM {table}")
@@ -145,6 +175,7 @@ def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = No
                 raise ApiError(400, "Bu yedek uygulamanın daha yeni bir sürümüyle alınmış")
             if not has_data_tables(work):
                 raise ApiError(400, "Bu veritabanında Aile Bütçesi kayıtları yok")
+            refuse_rules(work)
             apply_migrations(work)
         # Aile satırı olmayan (elle düzenlenmiş) dosyada varsayılan satır kurulur; kurulum tamamlanmış sayılır.
         work.execute("INSERT OR IGNORE INTO household (id, name, setup_completed) VALUES (1, 'Bizim Aile', 1)")
@@ -194,18 +225,54 @@ def keep_admins(connection: sqlite3.Connection, work: sqlite3.Connection) -> Non
     work.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, ?, ?)", (keep["name"], keep["password_hash"]))
 
 
+def without_logins(path: Path) -> bytes:
+    """İndirilen şifresiz yedek elden ele dolaşabilir: PIN ve şifre özetleri çıkarılır. Geri yüklerken o cihazdaki
+    girişler korunur; klasördeki yedek değişmez."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / "indirilen.sqlite3"
+        copy.write_bytes(path.read_bytes())
+        connection = sqlite3.connect(copy, isolation_level=None)
+        try:
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(members)")}
+            for column, empty in (("pin_hash", "NULL"), ("has_password", "0"), ("login_code_hash", "NULL")):
+                if column in columns:
+                    connection.execute(f"UPDATE members SET {column} = {empty}")
+            for table in {"admin_account", "join_requests"} & tables:
+                connection.execute(f"DELETE FROM {table}")
+            connection.execute("VACUUM")  # silinen özetler dosyanın boş sayfalarında da kalmasın
+        except sqlite3.DatabaseError:
+            raise ApiError(409, "Bu yedek bozuk; başka bir yedek seçin") from None
+        finally:
+            connection.close()
+        return copy.read_bytes()
+
+
+def keep_join_requests(connection: sqlite3.Connection, work: sqlite3.Connection) -> None:
+    """Dışa aktarma dosyasında bekleyen katılma istekleri bulunmaz; bu cihazdakiler kalır."""
+    known = {turkish_fold(row[0]) for row in work.execute("SELECT name FROM members")}
+    for row in connection.execute("SELECT name, pin_hash, created_at FROM join_requests ORDER BY id").fetchall():
+        if turkish_fold(row[0]) not in known:
+            work.execute("INSERT INTO join_requests (name, pin_hash, created_at) VALUES (?, ?, ?)", tuple(row))
+
+
 def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None) -> dict[str, object]:
     with tempfile.TemporaryDirectory() as folder:
         work = prepare_restore(kind, body, Path(folder) / "geri-yukleme.sqlite3", secret)
         try:
             result: dict[str, object] = {"counts": counts(work)}
             if dry_run:
+                with database() as connection:
+                    result["current"] = counts(connection)
                 return result
-            result["backup"] = create_backup("geri-yukleme-oncesi").name
-            with database() as connection:
-                keep_admins(connection, work)
-                work.backup(connection)
-                vault.sync(connection)
+            with exclusive():  # güvenlik yedeği ile değişim arasında kimse kayıt giremez
+                result["backup"] = create_backup("geri-yukleme-oncesi", damaged_ok=True).name
+                with database() as connection:
+                    keep_admins(connection, work)
+                    if kind == "json":
+                        keep_join_requests(connection, work)
+                    work.backup(connection)
+                    vault.sync(connection)
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
             access.SESSIONS.clear()
             return result

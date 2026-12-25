@@ -94,6 +94,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result["demo"] = db.demo_active()
     if viewer is None or viewer.is_admin:
         result["encryption"] = encryption.status()
+        result["backup_problem"] = db.backup_problem
     result["today"] = today
     result["app_version"] = APP_VERSION
     result["viewer_id"] = viewer.id if viewer else None
@@ -158,19 +159,22 @@ def create_first_admin(connection: sqlite3.Connection, viewer: access.Viewer | N
     return member_id
 
 
-def create_join_request(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
-    """Giriş ekranından "yeni kullanıcı": yönetici onaylayana kadar üye sayılmaz."""
+def check_join_request(connection: sqlite3.Connection, payload: object) -> str:
+    """Giriş ekranından "yeni kullanıcı": yönetici onaylayana kadar üye sayılmaz. İsteğin adını döner."""
     payload = require_object(payload)
     if not access.has_admin(connection):
         raise ApiError(409, "Önce yönetici hesabı kurulmalı")
     name = clean_name(payload.get("name"), "Ad")
-    pin_hash = access.hash_pin(payload.get("pin"))
     taken = [row[0] for row in connection.execute("SELECT name FROM members UNION ALL SELECT name FROM join_requests")]
     if turkish_fold(name) in {turkish_fold(other) for other in taken}:
         raise ApiError(409, "Bu adda bir üye ya da bekleyen istek var; giriş ekranında adınıza tıklayın")
     if connection.execute("SELECT COUNT(*) FROM join_requests").fetchone()[0] >= MAX_JOIN_REQUESTS:
         raise ApiError(429, "Bekleyen istek sayısı dolu; yöneticinin onaylamasını bekleyin")
-    cursor = connection.execute("INSERT INTO join_requests (name, pin_hash) VALUES (?, ?)", (name, pin_hash))
+    return name
+
+
+def create_join_request(connection: sqlite3.Connection, payload: object, pin_hash: str) -> dict[str, object]:
+    cursor = connection.execute("INSERT INTO join_requests (name, pin_hash) VALUES (?, ?)", (check_join_request(connection, payload), pin_hash))
     return {"id": cursor.lastrowid}
 
 

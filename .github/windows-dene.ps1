@@ -51,7 +51,7 @@ if ($Kip -eq 'zip') {
     Start-Process "$kok\Aile Butcesi - telefondan da ac.cmd" -ArgumentList '--tarayicisiz' -WindowStyle Minimized
     $ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
     Dene "http://$($ip):8765" --oku
-    Dene "http://$($env:COMPUTERNAME.ToLower()):8765" --oku
+    Dene "http://$($env:COMPUTERNAME.ToLower()):8765" --oku --acik
     Durdur
 
     & $python -I -B -X utf8 "$kok\baslat.py" --yonetici-sifirla

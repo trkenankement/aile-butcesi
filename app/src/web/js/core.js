@@ -112,6 +112,12 @@ function formatDate(value) {
   return `${day}/${month}/${year}`;
 }
 
+// Sunucunun UTC damgasının ("2026-12-24 22:19:00") buradaki günü: gece yarısından sonra bir önceki gün yazılmasın.
+function stampDate(value) {
+  const local = new Date(`${value.replace(" ", "T")}Z`);
+  return `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, "0")}-${String(local.getDate()).padStart(2, "0")}`;
+}
+
 function formatMonth(value) {
   const [year, month] = value.split("-").map(Number);
   return new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
@@ -194,6 +200,7 @@ async function loadPersistedTransactions() {
     const saved = await response.json();
     transactions = saved.map((transaction) => ({
       id: transaction.id,
+      version: transaction.version,
       title: transaction.title,
       category: transaction.category,
       categoryId: transaction.category_id,

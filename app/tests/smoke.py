@@ -102,10 +102,13 @@ def first_run(base: str) -> None:
     check(call(base, "POST", "/api/backups", cookie=cookie)[0] == 201, "şifreli yedek alınıyor")
 
 
-def read_back(base: str) -> None:
+def unlock(base: str) -> None:
     check(json.loads(call(base, "GET", "/api/session")[1]).get("sealed"), "yeniden başlayınca kayıtlar kilitli")
     check(call(base, "GET", "/api/transactions")[0] == 401, "kilitliyken veri verilmiyor")
     check(call(base, "POST", "/api/unlock", {"secret": PASSWORD})[0] == 200, "yönetici şifresi kilidi açıyor")
+
+
+def read_back(base: str) -> None:
     session = json.loads(call(base, "GET", "/api/session")[1])
     member = next((m for m in session["members"] if m["name"] == NAME), None)
     check(member, "yönetici üye duruyor")
@@ -124,6 +127,8 @@ def main(arguments: list[str]) -> None:
         return
     wait_for(base)
     check_pages(base)
+    if "--oku" in arguments and "--acik" not in arguments:  # --acik: aynı çalışma ikinci bir adresten okunuyor
+        unlock(base)
     (read_back if "--oku" in arguments else first_run)(base)
     print("Bütün adımlar geçti.")
 

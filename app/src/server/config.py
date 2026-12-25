@@ -22,8 +22,9 @@ DATA_DIR = Path(os.environ.get("AILE_BUTCESI_DATA_DIR") or PROJECT_ROOT / "local
 DATABASE_PATH = DATA_DIR / "aile-butcesi.sqlite3"
 
 
-# Otomatik yedeklerden en yeni bu kadarı tutulur; elle alınan yedeklere dokunulmaz.
-AUTO_BACKUP_KEEP = 30
+# Her türden en yeni bu kadar otomatik yedek tutulur; elle alınan yedeklere dokunulmaz. Sınır tür başınadır:
+# arka arkaya geri yükleme ya da güncelleme denemeleri günlük yedekleri silmez.
+AUTO_BACKUP_KEEP = {"gunluk": 30, "goc-oncesi": 5, "geri-yukleme-oncesi": 10}
 
 
 BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.(?:sqlite3|aile-yedek)$")

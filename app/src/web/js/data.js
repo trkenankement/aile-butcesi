@@ -31,7 +31,7 @@ function renderYearClose(summary) {
   const today = settings.today || currentDateValue();
   const thisYear = Number(today.slice(0, 4));
   let status;
-  if (summary.closed) status = `Kapatıldı (${formatDate(summary.closed_at.slice(0, 10))}). Oranlar donduruldu; bu yıla kayıt eklenemez.`;
+  if (summary.closed) status = `Kapatıldı (${formatDate(stampDate(summary.closed_at))}). Oranlar donduruldu; bu yıla kayıt eklenemez.`;
   else if (year > thisYear) status = "Bu yıl henüz başlamadı.";
   else if (year === thisYear && today < summary.closable_from) status = "Yıl henüz bitmedi; 31 Aralık'tan itibaren kapatılabilir. Aşağıdaki rakamlar bugüne kadarki kayıtlardan.";
   else status = "Bu yıl kapatılmadı. Kapatınca kalan tutar sonraki yılın yatırım tahsisine eklenir.";
@@ -111,6 +111,11 @@ function formatSize(bytes) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
 }
 
+// Bugünün yedeği alınamadıysa yönetici Genel Bakış'ta ve Ayarlar'da görür.
+function backupNotice() {
+  return settings.backup_problem ? makeElement("div", "notice", settings.backup_problem) : null;
+}
+
 async function loadBackups() {
   const body = byId("backup-rows");
   try {
@@ -146,9 +151,18 @@ async function loadBackups() {
   }
 }
 
+const RESTORE_COUNTS = [["members", "üye"], ["accounts", "hesap"], ["categories", "kategori"], ["transactions", "işlem"], ["recurring", "tekrar eden kural"],
+  ["goals", "hedef"], ["assets", "yatırım varlığı"], ["investment_trades", "yatırım işlemi"], ["scenarios", "senaryo"]];
+
+// Bugün kaydı olup dosyada hiç olmayan türler ayrıca söylenir: geri yükleyince silinirler.
+function missingText(counts, current) {
+  const gone = RESTORE_COUNTS.filter(([key]) => current?.[key] && !counts[key]).map(([key, label]) => `${current[key]} ${label}`);
+  return gone.length ? `\n\nDikkat: şu an kayıtlı olan ${gone.join(", ")} bu dosyada yok; geri yükleyince silinir.` : "";
+}
+
 function countsText(counts) {
   const closed = counts.year_closings ? `, ${counts.year_closings} kapatılmış yıl` : ", kapatılmış yıl yok";
-  return `${counts.members} üye, ${counts.accounts} hesap, ${counts.categories} kategori, ${counts.transactions} işlem, ${counts.recurring} tekrar eden kural${closed}`;
+  return `${RESTORE_COUNTS.map(([key, label]) => `${counts[key] || 0} ${label}`).join(", ")}${closed}`;
 }
 
 async function restoreData(url, body, contentType, label, key = "") {
@@ -163,7 +177,7 @@ async function restoreData(url, body, contentType, label, key = "") {
       return;
     }
     if (!preview.ok) throw new Error(previewResult.error || "Dosya okunamadı.");
-    const question = `${label} içinde ${countsText(previewResult.counts)} var.\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
+    const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
     if (!window.confirm(question)) return;
     const response = await fetch(url, options);
     const result = await response.json().catch(() => ({}));

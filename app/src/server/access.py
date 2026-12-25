@@ -36,6 +36,7 @@ PIN_PATTERN = re.compile(r"[0-9]{4,8}")
 PASSWORD_MIN, PASSWORD_MAX = 6, 64
 PIN_ITERATIONS = 210_000
 MAX_PIN_FAILURES = 5
+MAX_TOTAL_FAILURES = 20
 # Her 5 yanlış denemede bekleme uzar: 1 dakika, 5 dakika, 15 dakika, sonra hep 1 saat.
 LOCKOUT_SECONDS = (60, 300, 900, 3600)
 SESSION_MAX_SECONDS = 30 * 24 * 60 * 60
@@ -58,9 +59,20 @@ class ApiError(Exception):
         self.status = status
 
 
+# Özet bilerek yavaştır; ağdan gelen çok sayıda deneme bütün işlemcileri tutmasın.
+_hashing = threading.BoundedSemaphore(2)
+# İsteğin geldiği cihaz (web.py yazar); yanlış denemeler cihaz başına sayılır.
+client = threading.local()
+
+
+def _digest(secret: str, salt: bytes, iterations: int) -> bytes:
+    with _hashing:
+        return hashlib.pbkdf2_hmac("sha512", secret.encode("utf-8"), salt, iterations)
+
+
 def _hash(secret: str) -> str:
     salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha512", secret.encode("utf-8"), salt, PIN_ITERATIONS)
+    digest = _digest(secret, salt, PIN_ITERATIONS)
     return f"pbkdf2-sha512${PIN_ITERATIONS}${salt.hex()}${digest.hex()}"
 
 
@@ -87,7 +99,7 @@ def secret_matches(secret: object, stored: str) -> bool:
         return False
     try:
         _, iterations, salt, digest = stored.split("$")
-        actual = hashlib.pbkdf2_hmac("sha512", secret.encode("utf-8"), bytes.fromhex(salt), int(iterations))
+        actual = _digest(secret, bytes.fromhex(salt), int(iterations))
         return hmac.compare_digest(actual.hex(), digest)
     except ValueError:
         return False
@@ -100,7 +112,8 @@ class SessionStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._tokens: dict[str, tuple[int, float, float]] = {}  # üye, açılış, son kullanım
-        self._failures: dict[int, tuple[int, float]] = {}
+        self._failures: dict[tuple[str | None, int], tuple[int, float]] = {}  # (cihaz, üye): deneme, bekleme sonu
+        self._known: set[tuple[str, int]] = set()  # üyenin doğru şifreyle girdiği cihazlar
 
     def create(self, member_id: int) -> str:
         token = secrets.token_urlsafe(32)
@@ -141,24 +154,32 @@ class SessionStore:
         self.require(member_id, lambda: secret_matches(pin, stored), wrong)
 
     def require(self, member_id: int, check, wrong: str) -> None:
-        """Yanlış PIN ya da şifre denemeleri sayılır; her 5 yanlışta bekleme süresi uzar. Doğru giriş sayacı sıfırlar."""
+        """Yanlış denemeler cihaz başına sayılır; her 5 yanlışta o cihazın bekleme süresi uzar. Cihaz değiştirerek
+        denemeyi sürdürmek de engellenir: toplam 20 yanlışta, üyenin daha önce girdiği cihazlar dışındakiler bekler.
+        Deneme, denetimden önce sayılır; aynı anda gelen istekler sınırı aşamaz."""
+        device = getattr(client, "address", "")
+        own, total = (device, member_id), (None, member_id)
         with self._lock:
-            count, until = self._failures.get(member_id, (0, 0.0))
-            remaining = until - time.monotonic()
-        if remaining > 0:
-            minutes = int(remaining // 60) + (remaining % 60 > 0)
-            raise ApiError(429, f"Çok fazla yanlış deneme. {minutes} dakika sonra yeniden deneyin.")
-        if check():
-            with self._lock:
-                self._failures.pop(member_id, None)
-            return
+            now = time.monotonic()
+            blocks = [(own, MAX_PIN_FAILURES)] + ([] if own in self._known else [(total, MAX_TOTAL_FAILURES)])
+            remaining = max(self._failures.get(key, (0, 0.0))[1] for key, _ in blocks) - now
+            if remaining > 0:
+                minutes = int(remaining // 60) + (remaining % 60 > 0)
+                raise ApiError(429, f"Çok fazla yanlış deneme. {minutes} dakika sonra yeniden deneyin.")
+            if len(self._failures) > 5000:
+                self._failures = {key: value for key, value in self._failures.items() if key[0] is None or value[1] > now}
+            for key, limit in blocks:
+                count = self._failures.get(key, (0, 0.0))[0] + 1
+                wait = LOCKOUT_SECONDS[min(count // limit, len(LOCKOUT_SECONDS)) - 1] if count % limit == 0 else 0
+                self._failures[key] = (count, now + wait if wait else 0.0)
+        if not check():
+            raise ApiError(401, wrong)
         with self._lock:
-            count = self._failures.get(member_id, (0, 0.0))[0] + 1
-            wait = 0
-            if count % MAX_PIN_FAILURES == 0:
-                wait = LOCKOUT_SECONDS[min(count // MAX_PIN_FAILURES, len(LOCKOUT_SECONDS)) - 1]
-            self._failures[member_id] = (count, time.monotonic() + wait if wait else 0.0)
-        raise ApiError(401, wrong)
+            mine = self._failures.pop(own, (0, 0.0))[0]
+            if own not in self._known and total in self._failures:
+                count, until = self._failures[total]
+                self._failures[total] = (max(0, count - mine), until)
+            self._known.add(own)
 
 
 SESSIONS = SessionStore()
@@ -196,11 +217,13 @@ def store_secret(connection: sqlite3.Connection, member_id: int, secret_hash: st
                        (secret_hash, int(password and secret_hash is not None), member_id))
 
 
-def clear_admin_secrets(connection: sqlite3.Connection) -> None:
-    """Unutulan yönetici şifresini kaldırır; yönetici giriş ekranında yenisini belirler. Kayıtlara dokunulmaz."""
+def clear_admin_secrets(connection: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Unutulan yönetici şifresini kaldırır; yönetici giriş ekranında yenisini belirler. Ağdaki başka biri ondan önce
+    davranamasın diye yöneticilerin tek kullanımlık giriş kodlarını (ad, kod) döner. Kayıtlara dokunulmaz."""
     connection.execute("DELETE FROM admin_account")
     connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0"
                        " WHERE role_id IN (SELECT id FROM roles WHERE is_admin = 1)")
+    return [(row["name"], new_login_code(connection, row["id"])) for row in admin_members(connection)]
 
 
 def admin_can_sign_in(connection: sqlite3.Connection) -> bool:
@@ -209,8 +232,9 @@ def admin_can_sign_in(connection: sqlite3.Connection) -> bool:
 
 def needs_login_code(connection: sqlite3.Connection, member_id: int) -> bool:
     """Girişi olmayan üyenin adına dokunan herkes PIN belirleyemesin diye ilk giriş, yöneticinin verdiği kodu ister.
-    Şifresi sıfırlanmış tek yöneticiye kod verecek kimse yoktur; o kodsuz belirler."""
-    return admin_can_sign_in(connection) or (has_admin(connection) and not is_admin_member(connection, member_id))
+    Şifresi sıfırlanan yönetici kodu sıfırlama komutundan ya da kilit ekranından alır."""
+    waiting = connection.execute("SELECT 1 FROM members WHERE id = ? AND login_code_hash IS NOT NULL", (member_id,)).fetchone()
+    return waiting is not None or admin_can_sign_in(connection) or (has_admin(connection) and not is_admin_member(connection, member_id))
 
 
 def new_login_code(connection: sqlite3.Connection, member_id: int) -> str:
@@ -258,6 +282,7 @@ class Viewer:
         self.sees_budget = allows["see_budget"]
         self.sees_kasa = allows["see_kasa"]
         self.sees_investments = allows["see_investments"]
+        self.names = {row["id"]: row["name"] for row in connection.execute("SELECT id, name FROM members")}
         self.sharing = {row["id"] for row in connection.execute("SELECT id FROM members WHERE sharing = 1")}
         self.accounts = {row["id"]: (row["owner_member_id"], bool(row["is_kasa"]))
                          for row in connection.execute("SELECT id, owner_member_id, is_kasa FROM accounts")}
@@ -286,6 +311,28 @@ class Viewer:
         if account_id in self.investment_accounts:
             return self.sees_investment(owner)
         return self.open_to(owner, self.sees_kasa if owner is None else self.sees_budget)
+
+    def hidden_accounts(self) -> dict[int, str]:
+        """Paylaşmayan üyenin hesaplarında adın yerine geçen metin; ad ve tür de kişiseldir."""
+        hidden: dict[int, str] = {}
+        counts: dict[int, int] = {}
+        for account_id, (owner, kasa) in sorted(self.accounts.items()):
+            if owner is not None and not kasa and not self.sees_account(account_id):
+                counts[owner] = counts.get(owner, 0) + 1
+                hidden[account_id] = f"{self.names.get(owner, 'Üye')}, gizli hesap {counts[owner]}"
+        return hidden
+
+    def sees_record(self, connection: sqlite3.Connection, resource: str, row) -> bool:
+        """Üye bu kaydın var olduğunu bilebilir mi; bilemiyorsa yanıt "bulunamadı" olur."""
+        if resource in ("transactions", "recurring"):
+            return self.sees_movement(row)
+        if resource in ("assets", "trades"):
+            return self.sees_asset(row["id" if resource == "assets" else "asset_id"])
+        if resource == "goals":
+            return self.sees_goal(row["member_id"])
+        if resource == "goal_entries":
+            return self.sees_goal(connection.execute("SELECT member_id FROM goals WHERE id = ?", (row["goal_id"],)).fetchone()[0])
+        return True
 
     def sees_goal(self, member_id: int | None) -> bool:
         return self.open_to(member_id, self.sees_kasa if member_id is None else self.sees_budget)
@@ -503,7 +550,9 @@ def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method
             require_own(current["owner_member_id"])
         if method != "DELETE":
             require_own(data.get("owner_member_id", current["owner_member_id"] if current is not None else None))
-            if data.get("is_kasa") is True or data.get("saving_category_id") is not None:
+            # Türü "ortak" olan yeni hesap, işaret gönderilmese de kasa sayılır.
+            kasa = data.get("is_kasa", bool(current["is_kasa"]) if current is not None else data.get("kind") == "ortak")
+            if (kasa and not (current is not None and current["is_kasa"])) or data.get("saving_category_id") is not None:
                 raise ApiError(403, NOT_ALLOWED)
     if resource == "assets":
         if current is not None:
@@ -548,7 +597,10 @@ def own_kasa(viewer: Viewer, months: list[dict]) -> list[dict]:
 
 def filter_settings(viewer: Viewer, result: dict) -> None:
     """Ayar yanıtından başkasına ait, paylaşılmayan bilgileri çıkarır."""
+    hidden = viewer.hidden_accounts()
     for account in result["accounts"]:
+        if account["id"] in hidden:
+            account.update(name=hidden[account["id"]], kind=None, name_hidden=True, created_on=None)
         if not viewer.sees_account(account["id"]):
             account.update(private=True, balance_minor=None, track_balance=False, opening_balance_minor=0, opening_date=None,
                            credit_limit_minor=None, statement_day=None, payment_day=None, used=True)
@@ -605,10 +657,14 @@ def hidden_totals(viewer: Viewer, rows: list[dict]) -> tuple[list[dict], list[di
     Toplam satırları `private` işaretlidir; bütçe ve kategori hesapları doğru kalsın diye bütçeyi gören
     üyeye verilir ama tek tek işlem, açıklama ve hesap içermez. Bütçeyi görmeyene toplam da verilmez."""
     shown: list[dict] = []
+    hidden = viewer.hidden_accounts()
     groups: dict[tuple, dict] = {}
     daily: dict[str, int] = {}
     for row in rows:
         if viewer.sees_movement(row):
+            for key in ("account", "target_account"):
+                if row[f"{key}_id"] in hidden:
+                    row[f"{key}_name"] = hidden[row[f"{key}_id"]]
             shown.append(row)
             continue
         if row["transaction_type"] != "expense" or not viewer.sees_budget:

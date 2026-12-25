@@ -103,6 +103,13 @@ function addAccountOptions(select, keepId, allowed = () => true) {
     group.append(...options);
     select.appendChild(group);
   });
+  // Paylaşmayan üyelerin hesapları: adı ve türü bilinmez ama onlara para gönderilebilir.
+  const hidden = settings.accounts.filter((account) => account.name_hidden && (allowed(account.id) || account.id === keepId));
+  if (!hidden.length) return;
+  const others = document.createElement("optgroup");
+  others.label = "Diğer üyeler";
+  others.append(...optionsFor(hidden, keepId, (account) => account.name));
+  if (others.children.length) select.appendChild(others);
 }
 
 function applyTypeToForm(type, selectedCategoryId, transaction) {

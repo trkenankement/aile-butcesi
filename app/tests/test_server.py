@@ -448,11 +448,15 @@ class TransactionApiTests(unittest.TestCase):
         db.initialize_database()
         self.assertEqual(len(db.backup_files()), 1, "güncel şemada tekrar yedek alınmaz")
         db.create_backup("elle")
-        for _ in range(config.AUTO_BACKUP_KEEP + 3):
+        for _ in range(3):
             db.create_backup("gunluk")
+        with mock.patch.dict(config.AUTO_BACKUP_KEEP, {"gunluk": 2}):
+            for _ in range(3):
+                db.create_backup("gunluk")
         files = db.backup_files()
         self.assertEqual(sum(1 for p in files if p.name.endswith("-elle.sqlite3")), 1)
-        self.assertEqual(sum(1 for p in files if not p.name.endswith("-elle.sqlite3")), config.AUTO_BACKUP_KEEP)
+        self.assertEqual(sum(1 for p in files if p.name.endswith("-gunluk.sqlite3")), 2)
+        self.assertEqual(sum(1 for p in files if "goc-oncesi" in p.name), 1, "sınır tür başınadır")
 
     def test_year_close_transfers_leftover_freezes_rates_and_locks_year(self) -> None:
         def add(kind: str, category: str, amount: int, day: str, title: str = "Kayıt") -> int:
@@ -778,6 +782,9 @@ class TransactionApiTests(unittest.TestCase):
         for row in data["tables"]["members"]:
             row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("login_code_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
             row.pop("has_password")
+        for rows in data["tables"].values():
+            for row in rows:
+                row.pop("version", None)
         status, body = self.request("POST", "/api/restore", data)
         self.assertEqual(status, 200, body)
         # Eski dosyada senaryo yoktu; göç örnek senaryoyu dosyadaki kategorilerle kurar.
@@ -2166,7 +2173,9 @@ class PrivacyTests(unittest.TestCase):
         # Grafiğe giden günlük tutarlar gerçek günleri göstermez: ayın geçen günlerine eşit dağıtılır.
         self.assertEqual(sum(day["amount_minor"] for day in settings["hidden_daily"]), 70_000)
         self.assertEqual(len(settings["hidden_daily"]), date.today().day)
-        account = next(a for a in settings["accounts"] if a["name"] == "Elif vadesiz")
+        account = next(a for a in settings["accounts"] if a["id"] == 2)
+        self.assertEqual((account["name"], account["kind"]), ("Elif, gizli hesap 1", None))
+        self.assertEqual(next(t for t in rows if t["title"] == "Pazar")["account_name"], "Elif, gizli hesap 1")
         self.assertTrue(account["private"])
         self.assertIsNone(account["balance_minor"])
         top = self.call("GET", f"/api/reports/{date.today().year}", cookie=self.mert_cookie)[1]["top_expenses"]
@@ -2179,7 +2188,7 @@ class PrivacyTests(unittest.TestCase):
         def seen():
             rows = self.call("GET", "/api/transactions", cookie=self.mert_cookie)[1]
             settings = self.call("GET", "/api/settings", cookie=self.mert_cookie)[1]
-            account = next(a for a in settings["accounts"] if a["name"] == "Elif vadesiz")
+            account = next(a for a in settings["accounts"] if a["id"] == 2)
             return [t["title"] for t in rows], account["balance_minor"], [g["name"] for g in settings["goals"]]
 
         closed = (["Ayrıntısı gizli harcamalar"], None, [])
@@ -2216,8 +2225,8 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(status, 201, created)
         payload = {"title": "x", "transaction_date": date.today().isoformat(), "amount_minor": 1, "transaction_type": "expense",
                    "member_id": 2, "account_id": 1, "category_id": self.personal}
-        self.assertEqual(self.call("PUT", f"/api/transactions/{created['id']}", payload, self.mert_cookie)[0], 403)
-        self.assertEqual(self.call("DELETE", f"/api/transactions/{created['id']}", cookie=self.mert_cookie)[0], 403)
+        self.assertEqual(self.call("PUT", f"/api/transactions/{created['id']}", payload, self.mert_cookie)[0], 404)
+        self.assertEqual(self.call("DELETE", f"/api/transactions/{created['id']}", cookie=self.mert_cookie)[0], 404)
         self.assertEqual(self.add(self.mert_cookie, category_id=self.personal, member_id=2, account_id=2)[0], 403)
         self.assertEqual(self.call("PUT", "/api/accounts/2", {"owner_member_id": 2}, self.mert_cookie)[0], 403)
         goal = {"name": "Tatil", "member_id": 1, "target_minor": 100_000}

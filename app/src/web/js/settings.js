@@ -258,7 +258,7 @@ function renderJoinRequests() {
     const item = document.createElement("li");
     const who = document.createElement("div");
     who.appendChild(makeElement("strong", "", request.name));
-    who.appendChild(makeElement("small", "card-muted", ` ${formatDate(request.created_at.slice(0, 10))} tarihinde istek gönderdi`));
+    who.appendChild(makeElement("small", "card-muted", ` ${formatDate(stampDate(request.created_at))} tarihinde istek gönderdi`));
     const actions = makeElement("div", "card-actions");
     const role = document.createElement("select");
     role.className = "form-select form-select-sm join-role";
@@ -329,6 +329,9 @@ async function refreshAfterSettingsChange() {
 }
 
 async function sendSettings(method, kind, id, body) {
+  // Kaydın okunduğu andaki sürümü geri gider; arada başkası değiştirdiyse sunucu onun düzeltmesini ezmez.
+  const row = method === "PUT" && id ? (settings[kind] || []).find((item) => item.id === id) : null;
+  if (row?.version) body = { ...body, version: row.version };
   const response = await fetch(id ? `api/${kind}/${id}` : `api/${kind}`, {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
@@ -336,6 +339,7 @@ async function sendSettings(method, kind, id, body) {
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || "Kaydedilemedi.");
+  if (row && result.version) row.version = result.version;
   return result;
 }
 

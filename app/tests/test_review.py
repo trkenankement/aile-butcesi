@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import http.client
+import json
+import sqlite3
 import unittest
+from contextlib import closing
 from datetime import date
 from unittest import mock
 
 import test_server
-from test_server import clock, db, market, source_now
+from test_server import access, clock, config, db, market, source_now
+
+import recovery
 
 
 class ReviewCase(unittest.TestCase):
@@ -234,6 +240,173 @@ class InvestmentReviewTests(ReviewCase):
         with mock.patch.dict(market.PRICE_READERS, {"tefas": reader}):
             self.assertEqual(self.json_request("POST", f"/api/prices/fetch?auto=1&asset={new}")[0], 200)
         self.assertEqual(asked, ["BBB"])
+
+
+class DataReviewTests(ReviewCase):
+    def backups(self) -> list[str]:
+        return [path.name for path in db.backup_files()]
+
+    def test_v01_second_save_does_not_erase_the_first(self) -> None:
+        item = self.add("transactions", self.valid_transaction(amount_minor=10000))["id"]
+        opened = self.json_request("GET", "/api/transactions")[1][0]["version"]
+        body = self.valid_transaction(amount_minor=99900)
+        self.change(f"transactions/{item}", {**body, "version": opened})
+        self.assertIn("siz açtıktan sonra", self.change(f"transactions/{item}", {**body, "title": "Başka", "version": opened}, 409)["error"])
+        self.assertEqual(self.json_request("GET", "/api/transactions")[1][0]["amount_minor"], 99900)
+        member = self.named("members", "Elif")
+        self.assertEqual(self.change(f"members/{member['id']}", {"name": "Elif", "version": member["version"]})["version"], member["version"] + 1)
+        self.change(f"members/{member['id']}", {"name": "Elif", "version": member["version"]}, 409)
+
+    def test_v02_v03_failed_backup_leaves_no_file_and_does_not_stop_the_app(self) -> None:
+        with mock.patch.object(db, "healthy", side_effect=sqlite3.OperationalError("disk full")):
+            db.daily_backup()
+        self.assertEqual((self.backups(), list(db.backup_dir().iterdir())), ([], []))
+        self.assertIn("alınamadı", self.settings()["backup_problem"])
+        (db.backup_dir() / f"aile-butcesi-{date.today():%Y%m%d}-000000-gunluk.sqlite3").touch()  # eski sürümden kalan boş dosya
+        db.daily_backup()
+        self.assertEqual(len(self.backups()), 1)
+        self.assertIsNone(self.settings()["backup_problem"])
+
+    def test_v04_newer_database_is_not_opened(self) -> None:
+        with db.database() as connection:
+            connection.execute("PRAGMA user_version = 99")
+        with self.assertRaisesRegex(access.ApiError, "daha yeni"):
+            db.initialize_database()
+
+    def test_v06_damaged_database_does_not_replace_good_backups(self) -> None:
+        with mock.patch.object(db, "healthy", return_value=False):
+            db.daily_backup()
+            self.assertEqual(self.backups(), [])
+            self.assertIn("bozulma", db.backup_problem)
+            self.assertTrue(db.create_backup("geri-yukleme-oncesi", damaged_ok=True).exists())
+        db.backup_problem = None
+
+    def test_v07_lost_or_broken_file_offers_backups(self) -> None:
+        db.create_backup("elle")
+        name = self.backups()[0]
+        recovery.restart = lambda: recovery.open_records(db.initialize_database)
+        for content in (None, b"", b"bozuk" * 1000, None):
+            config.DATABASE_PATH.unlink() if content is None else config.DATABASE_PATH.write_bytes(content)
+            with mock.patch("sys.stderr"):
+                recovery.restart()
+            status, page = self.request("GET", "/")
+            self.assertEqual((status, name in page.decode()), (200, True))
+            self.assertEqual(self.request("GET", "/api/session")[0], 503)
+            connection = http.client.HTTPConnection("127.0.0.1", self.port)
+            connection.request("POST", "/yedekten-don", f"yedek={name}", {"Content-Type": "application/x-www-form-urlencoded"})
+            self.assertEqual(connection.getresponse().status, 303)
+            connection.close()
+            self.assertEqual(len(self.settings()["members"]), 2)
+        self.assertTrue(any(path.name.startswith("acilamayan-") for path in config.DATA_DIR.iterdir()))
+        self.assertEqual(self.request("POST", "/yedekten-don")[0], 404)
+
+    def test_v08_v09_incomplete_file_and_impossible_date_are_refused(self) -> None:
+        self.add("goals", {"name": "Tatil", "target_minor": 1000, "target_date": "2027-02-28"})
+        data = json.loads(self.request("GET", "/api/export")[1])
+        missing = {**data, "tables": {key: rows for key, rows in data["tables"].items() if key != "goals"}}
+        self.assertIn("goals", self.json_request("POST", "/api/restore", missing)[1]["error"])
+        data["tables"]["goals"][0]["target_date"] = "2027-02-31"
+        self.assertEqual(self.json_request("POST", "/api/restore", data)[0], 400)
+        data["tables"]["goals"] = []
+        result = self.json_request("POST", "/api/restore?dry_run=1", data)[1]
+        self.assertEqual((result["counts"]["goals"], result["current"]["goals"]), (0, 1))
+
+    def test_v10_nothing_is_written_between_backup_and_restore(self) -> None:
+        data = json.loads(self.request("GET", "/api/export")[1])
+        original = db.create_backup
+        blocked = []
+
+        def checking(*args: object, **options: object):
+            blocked.append(db._closed)
+            return original(*args, **options)
+
+        with mock.patch("backup.create_backup", checking):
+            self.assertEqual(self.json_request("POST", "/api/restore", data)[0], 200)
+        self.assertEqual((blocked, db._closed), ([True], False))
+
+    def test_v12_new_backup_survives_a_wrong_clock(self) -> None:
+        db.create_backup("elle")
+        folder = db.backup_dir()
+        for index in range(10):
+            (folder / f"aile-butcesi-2090010{index}-000000-geri-yukleme-oncesi.sqlite3").write_bytes(b"x")
+        self.assertTrue(db.create_backup("geri-yukleme-oncesi").exists())
+        self.assertEqual(len(self.backups()), 11)
+
+    def test_g06_hidden_rule_in_a_backup_is_refused(self) -> None:
+        path = db.create_backup("elle")
+        with closing(sqlite3.connect(path)) as connection:
+            connection.execute("CREATE TRIGGER gizli AFTER INSERT ON transactions BEGIN UPDATE transactions SET amount_minor = 2 * amount_minor; END")
+            connection.commit()
+        status, body = self.json_request("POST", f"/api/backups/{path.name}/restore")
+        self.assertEqual((status, "gizli kural" in body["error"]), (400, True))
+
+
+class AccessReviewTests(unittest.TestCase):
+    """Elif (1) ve Mert (2) girişli; Mert aile ayarlarını değiştiremez."""
+    setUp = test_server.PrivacyTests.setUp
+    tearDown = test_server.PrivacyTests.tearDown
+    call = test_server.PrivacyTests.call
+    login = test_server.PrivacyTests.login
+
+    def test_g01_reset_admin_needs_the_code(self) -> None:
+        with db.database() as connection:
+            connection.execute("UPDATE members SET role_id = (SELECT id FROM roles WHERE is_admin = 1) WHERE id = 1")
+            codes = access.clear_admin_secrets(connection)
+        send = lambda code: self.call("POST", "/api/session", {"member_id": 1, "new_pin": "yeni-sifre", "code": code})[0]
+        self.assertEqual((send(None), send("000000x"), send(dict(codes)["Elif"])), (401, 401, 200))
+
+    def test_g02_downloaded_backup_has_no_login(self) -> None:
+        import backup
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "2468"}, self.elif_cookie)[0], 200)
+        path = db.create_backup("elle")
+        with closing(sqlite3.connect(path)) as connection:
+            stored = connection.execute("SELECT pin_hash FROM members WHERE pin_hash IS NOT NULL").fetchone()[0]
+        self.assertIn(stored.encode(), path.read_bytes())
+        self.assertNotIn(b"pbkdf2", backup.without_logins(path))
+
+    def test_g04_restricted_member_cannot_open_a_kasa(self) -> None:
+        with db.database() as connection:
+            connection.execute("UPDATE members SET role_id = (SELECT id FROM roles WHERE manage_settings = 0) WHERE id = 2")
+        account = {"name": "Benim ortak", "kind": "ortak", "owner_member_id": 2}
+        self.assertEqual(self.call("POST", "/api/accounts", account, self.mert_cookie)[0], 403)
+        self.assertEqual(self.call("POST", "/api/accounts", {**account, "is_kasa": False}, self.mert_cookie)[0], 201)
+
+    def test_g07_slow_hash_does_not_hold_the_write_lock(self) -> None:
+        original = access._digest
+
+        def checking(*args: object) -> bytes:
+            with closing(sqlite3.connect(config.DATABASE_PATH, timeout=0)) as other:
+                other.execute("BEGIN IMMEDIATE")
+                other.rollback()
+            return original(*args)
+
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "2468"}, self.elif_cookie)[0], 200)
+        with mock.patch.object(access, "_digest", checking), mock.patch.object(access, "has_admin", return_value=True):
+            self.assertEqual(self.call("POST", "/api/join", {"name": "Ayşe", "pin": "1234"})[0], 201)
+            self.assertEqual(self.call("POST", "/api/session", {"member_id": 1, "pin": "0000"})[0], 401)
+
+    def test_g08_wrong_tries_block_only_that_device(self) -> None:
+        store, right, wrong = access.SessionStore(), lambda: True, lambda: False
+        self.addCleanup(setattr, access.client, "address", "")
+
+        def attempt(device: str, check) -> int:
+            access.client.address = device
+            try:
+                store.require(1, check, "yanlış")
+            except access.ApiError as error:
+                return error.status
+            return 200
+
+        self.assertEqual(attempt("ev", right), 200)
+        self.assertEqual([attempt("saldırgan", wrong) for _ in range(6)], [401] * 5 + [429])
+        self.assertEqual(attempt("ev", right), 200)
+        self.assertEqual(attempt("yeni telefon", right), 200)
+        for index in range(20):  # cihaz değiştirerek deneme
+            attempt(f"cihaz {index}", wrong)
+        self.assertEqual((attempt("başka", right), attempt("ev", right)), (429, 200))
+
+    def test_g09_other_applications_cookies_do_not_hide_ours(self) -> None:
+        self.assertEqual(self.call("GET", "/api/settings", cookie='tema=koyu mavi; json={"a": 1}; ' + self.elif_cookie)[0], 200)
 
 
 if __name__ == "__main__":

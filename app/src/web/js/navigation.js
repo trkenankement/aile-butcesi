@@ -150,6 +150,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   saveButton.disabled = true;
   try {
     const editing = editingId;
+    if (editing && editingTransaction) body.version = editingTransaction.version;
     const response = await fetch(editing ? `api/transactions/${editing}` : "api/transactions", {
       method: editing ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },

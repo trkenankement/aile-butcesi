@@ -41,7 +41,7 @@ const canChangeRecord = (memberId, accountId, type) => controlsAccount(accountId
 // Sahipsiz ya da kasa olan, birikim kutusu olmayan hesap: aile adına harcama buradan yazılabilir.
 const isSharedSpending = (id) => {
   const account = settings.accounts.find((item) => item.id === id);
-  return Boolean(account) && !account.owner_member_id && !account.saving_category_id;
+  return Boolean(account) && (!account.owner_member_id || account.is_kasa) && !account.saving_category_id;
 };
 // Yeni kayıtta seçilebilecek hesap: yetkisiz üye ortak hesaba yalnız harcama yazar, oradan para aktaramaz.
 const mayRecordFrom = (accountId, type) => controlsAccount(accountId)
@@ -126,8 +126,9 @@ function showLogin(mode) {
       });
       el("setpin-code-field").hidden = !member.needs_code;
       el("setpin-code").required = Boolean(member.needs_code);
+      el("setpin-code").value = JSON.parse(sessionStorage.getItem("reset-codes") || "{}")[member.name] || "";
       show("login-setpin", `${member.name}, ${word} belirleyin`, member.needs_code
-        ? `İlk girişiniz. Yöneticiden aldığınız 6 haneli kodu yazın; bundan sonra belirlediğiniz ${word} ile girersiniz.`
+        ? `${member.admin ? "Size verilen (şifre sıfırlandıysa sıfırlama adımında yazan)" : "İlk girişiniz. Yöneticiden aldığınız"} 6 haneli kodu yazın; bundan sonra belirlediğiniz ${word} ile girersiniz.`
         : `İlk girişiniz. Bundan sonra bu ${word} ile gireceksiniz.`);
     } else {
       enter({ member_id: member.id }).catch(fail);
@@ -204,6 +205,7 @@ function showLogin(mode) {
   submitting("login-unlock", async () => {
     const result = await sessionRequest("POST", "api/unlock", { secret: el("unlock-secret").value, reset_admin: el("unlock-reset").checked });
     if (result.member_id === null) sessionStorage.setItem("unlocked", "1");
+    if (result.codes) sessionStorage.setItem("reset-codes", JSON.stringify(result.codes));
     location.reload();
   });
   submitting("login-join-form", async () => {

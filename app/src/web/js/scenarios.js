@@ -343,7 +343,7 @@ function renderSummary() {
   byId("month-select").value = selectedMonth;
   byId("portfolio-total").textContent = formatMoney(totalInvestments());
   byId("cost-total").textContent = formatMoney(totalCost());
-  byId("overview-notices").replaceChildren(...[missingYearNotice(monthYear()), investmentNotice(false)].filter(Boolean));
+  byId("overview-notices").replaceChildren(...[backupNotice(), missingYearNotice(monthYear()), investmentNotice(false)].filter(Boolean));
   renderWhoSpent();
   renderBudget();
   renderTransactions("recent-transactions", 5);

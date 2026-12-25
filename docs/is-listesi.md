@@ -23,7 +23,7 @@ Numaralar sabittir. **Kol A:** `claude/admiring-babbage-f1v7u9` dalı; göç ist
 | 14 | ✔ Yatırım hesabından borç ve kira ödemesi anlaşılır olsun | |
 | 18 | ✔ İlk kurulumda demo verisi sorulsun; sonradan silinebilsin | |
 | 19 | ✔ Oturum ve güvenlik sertleştirmesi | |
-| 21 | İşlem listesi parça parça yüklensin | Tarayıcıdaki toplamlar bozulmamalı |
+| 21 | ✔ Uzun yıllarda işlem listesi hızlı açılsın | Ekranda parça parça çizilir; veri sıkıştırılmış iner, değişmediyse hiç inmez. Toplamlar bütün kayıtlardan hesaplanır |
 | 25 | İş listesi depoda (`docs/is-listesi.md`) | Bu dosya |
 | 29 | ✔ "Aile harcaması" kutusu | Kaldırıldı; kategori belirler |
 | 30 | ✔ Tüm veriler şifreli | Onaylandı; yedekler de şifreli (Bitwarden düzeni) |
@@ -45,7 +45,7 @@ Numaralar sabittir. **Kol A:** `claude/admiring-babbage-f1v7u9` dalı; göç ist
 - Dosyalar CRLF satır sonludur; tek istisna `docs/yol-haritasi.md`.
 - Test: `python3 -m unittest discover -s app/tests`
 - Yeni göç (`app/migrations`) ekleme. Sürüm numaralarını değiştirme.
-- Arayüz ve belgeler Türkçe ve her aileye uygun. Depo herkese açık: gerçek veri yazma; tutar ve açıklama loglama.
+- Arayüz ve belgeler Türkçe ve her aileye uygun. Depo gizli ya da açık olabilir: gerçek veri yazma; tutar ve açıklama loglama.
 - Yalnız kendi dalını gönder. Ana dala ya da Kol A dalına gönderme, birleştirme yapma.
 
 ## Kol B maddeleri

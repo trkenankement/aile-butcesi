@@ -153,6 +153,8 @@ def main(arguments: list[str]) -> int:
         log_path = folder / "gunluk.log"
         say(TITLE, "", *addresses(port, lan), f"Kayıtlarınız:  {folder}")
         # Sunucunun istek satırları pencereyi doldurmasın; hata ayıklamak için dosyaya yazılır.
+        if log_path.exists():  # çökmeden önceki günlük, sorunu anlamak için saklanır
+            os.replace(log_path, folder / "gunluk-onceki.log")
         log = open(log_path, "w", encoding="utf-8", errors="replace", buffering=1)
         sys.stdout = sys.stderr = log
         import server

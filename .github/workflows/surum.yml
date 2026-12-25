@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# Aynı dala yeni gönderim gelince eski deneme durur; yayın denemesi durdurulmaz.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
 defaults:
   run:
     shell: bash
@@ -20,6 +25,8 @@ defaults:
 jobs:
   testler:
     name: Testler (${{ matrix.os }}, Python ${{ matrix.python }})
+    # claude/ dalları gönderimde zaten denenir; aynı değişiklik PR için ikinci kez çalışmaz.
+    if: ${{ !startsWith(github.head_ref, 'claude/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -38,12 +45,18 @@ jobs:
           python -m pip install --only-binary=:all: --require-hashes -r app/requirements.txt
       - name: Birim, API ve paket testleri
         run: python -m unittest discover -s app/tests -v 2>&1 | tee test.log
+      - name: Arayüz betikleri
+        if: matrix.python == '3.13'
+        run: |
+          for dosya in app/src/web/*.js app/src/web/js/*.js; do node --check "$dosya"; done
+          node --test app/tests/web.test.mjs
       - name: Hata özeti
         if: failure()
         run: python .github/hata_ozeti.py test.log
 
   docker:
     name: Linux (Docker servisi)
+    if: ${{ !startsWith(github.head_ref, 'claude/') }}
     runs-on: ubuntu-24.04
     env:
       COMPOSE_FILE: deployment/docker/compose.yaml
@@ -63,6 +76,7 @@ jobs:
 
   home-assistant:
     name: Home Assistant imajı (${{ matrix.arch }})
+    if: ${{ !startsWith(github.head_ref, 'claude/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +107,7 @@ jobs:
 
   windows:
     name: Windows paketi ve kurulum programı
+    if: ${{ !startsWith(github.head_ref, 'claude/') }}
     runs-on: windows-2025
     env:
       PYTHONUTF8: "1"
@@ -125,6 +140,7 @@ jobs:
             dist/*.exe
             dist/*.zip
           if-no-files-found: error
+          retention-days: 7
 
   surume-ekle:
     name: Paketleri sürüme ekle
@@ -133,16 +149,15 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: paketler
-          path: dist
+      # Depoya yazabilen bu işte dışarıdan eylem kullanılmaz.
       - name: Yükle
         env:
           GH_TOKEN: ${{ github.token }}
           ETIKET: ${{ github.event.release.tag_name }}
         run: |
+          gh run download "$GITHUB_RUN_ID" --name paketler --dir dist --repo "$GITHUB_REPOSITORY"
           if [ ! -f "dist/aile-butcesi-${ETIKET#v}-windows-kurulum.exe" ]; then
             echo "::error::Sürüm etiketi ($ETIKET) uygulama sürümüyle uyuşmuyor; paket eklenmedi"
             exit 1

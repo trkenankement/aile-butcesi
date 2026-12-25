@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import sqlite3
+import time
 import unittest
 from contextlib import closing
 from datetime import date
@@ -13,6 +14,7 @@ from unittest import mock
 import test_server
 from test_server import access, clock, config, db, market, source_now
 
+import balances
 import recovery
 
 
@@ -286,7 +288,12 @@ class DataReviewTests(ReviewCase):
         name = self.backups()[0]
         recovery.restart = lambda: recovery.open_records(db.initialize_database)
         for content in (None, b"", b"bozuk" * 1000, None):
-            config.DATABASE_PATH.unlink() if content is None else config.DATABASE_PATH.write_bytes(content)
+            for attempt in range(40):  # Windows: önceki isteğin iş parçacığı dosyayı az sonra bırakır
+                try:
+                    config.DATABASE_PATH.unlink() if content is None else config.DATABASE_PATH.write_bytes(content)
+                    break
+                except PermissionError:
+                    time.sleep(0.05)
             with mock.patch("sys.stderr"):
                 recovery.restart()
             status, page = self.request("GET", "/")
@@ -420,6 +427,92 @@ class ScreenReviewTests(ReviewCase):
         with db.database() as connection:
             member = connection.execute("SELECT id FROM members WHERE name = 'Ömer'").fetchone()[0]
         self.assertEqual(self.json_request("PUT", f"/api/members/{member}", {"name": "ömer"})[0], 200)
+
+
+class RobustnessTests(ReviewCase):
+    def raw(self, method: str, path: str, body: bytes = b"", **headers: str) -> tuple[int, dict, bytes]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        connection.request(method, path, body or None, {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in headers.items()}})
+        response = connection.getresponse()
+        result = response.status, dict(response.getheaders()), response.read()
+        connection.close()
+        return result
+
+    def test_k02_later_installment_cannot_enter_a_closed_year(self) -> None:
+        card = self.add("accounts", {"name": "Kart", "kind": "kredi_karti"})
+        with db.database() as connection:
+            connection.execute("INSERT INTO year_closings (year, income_minor, allocated_minor, spent_minor, leftover_minor, transfer_minor)"
+                               " VALUES (2027, 0, 0, 0, 0, 0)")
+        body = {**self.valid_transaction(), "account_id": card["id"], "amount_minor": 30000, "transaction_date": "2026-12-10", "installments": 3}
+        body.pop("account_name", None)
+        self.assertEqual(self.json_request("POST", "/api/transactions", body)[0], 409)
+        self.assertEqual(self.json_request("GET", "/api/transactions")[1], [])
+
+    def test_k02_payment_on_statement_day_belongs_to_the_closed_statement(self) -> None:
+        with db.database() as connection:
+            card = connection.execute("INSERT INTO accounts (name, kind, statement_day, track_balance) VALUES ('Kart', 'kredi_karti', 10, 0)").lastrowid
+            bank = connection.execute("SELECT id FROM accounts WHERE kind = 'banka'").fetchone()[0]
+            member = connection.execute("SELECT id FROM members").fetchone()[0]
+            add = ("INSERT INTO transactions (title, transaction_date, amount_minor, transaction_type, member_name, member_id, account_name,"
+                   " account_id, target_account_id, category) VALUES ('x', ?, ?, ?, '', ?, '', ?, ?, '')")
+            connection.execute(add, ("2026-05-05", 1000, "expense", member, card, None))
+            connection.execute(add, ("2026-05-10", 400, "transfer", member, bank, card))
+            row = dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (card,)).fetchone())
+            self.assertEqual(balances.card_summary(connection, row, date(2026, 5, 20))["paid_minor"], 0)
+            connection.execute(add, ("2026-05-11", 300, "transfer", member, bank, card))
+            self.assertEqual(balances.card_summary(connection, row, date(2026, 5, 20))["paid_minor"], 300)
+
+    def test_k02_hidden_spending_is_split_by_month(self) -> None:
+        viewer = mock.Mock(sees_budget=True)
+        viewer.sees_movement.return_value = False
+        viewer.hidden_accounts.return_value = {}
+        row = {"transaction_type": "expense", "member_id": 1, "category_id": 2, "category": "Mutfak", "member_name": "Mert", "account_id": 1, "target_account_id": None}
+        rows = [{**row, "transaction_date": day, "amount_minor": amount} for day, amount in (("2026-01-05", 100), ("2026-01-20", 50), ("2026-02-01", 7))]
+        _, totals, _ = access.hidden_totals(viewer, rows)
+        self.assertEqual({t["transaction_date"]: t["amount_minor"] for t in totals}, {"2026-01-01": 150, "2026-02-01": 7})
+
+    def test_k02_restore_signs_everyone_out(self) -> None:
+        data = self.request("GET", "/api/export")[1]
+        with mock.patch.object(access.SESSIONS, "clear") as clear:
+            self.assertEqual(self.json_request("POST", "/api/restore", json.loads(data))[0], 200)
+        clear.assert_called_once()
+
+    def test_k03_running_kasa_balance_equals_full_sum(self) -> None:
+        import seed_demo_data
+        config.DATABASE_PATH = config.DATA_DIR / "aile.sqlite3"
+        seed_demo_data.seed_family_demo()
+        today = clock.today().isoformat()
+        with db.database() as connection:
+            kasa = [dict(row) for row in connection.execute("SELECT * FROM accounts WHERE is_kasa = 1 AND track_balance = 1")]
+            checked = 0
+            for entry in balances.kasa_summary(connection, today):
+                if "balance_minor" not in entry or entry["balance_minor"] is None:
+                    continue
+                year, month = map(int, entry["month"].split("-"))
+                end = min(balances.day_of_month(year, month, 31).isoformat(), today)
+                self.assertEqual(entry["balance_minor"], sum(balances.account_balance(connection, a, end) for a in kasa if (a["opening_date"] or "") <= end))
+                checked += 1
+            self.assertGreater(checked, 12)
+
+    def test_k04_files_and_lists_are_compressed_and_not_sent_twice(self) -> None:
+        status, headers, body = self.raw("GET", "/tabler/tabler.min.css" if (config.WEB_ROOT / "tabler").is_dir() else "/styles.css", Accept_Encoding="gzip")
+        self.assertEqual((status, headers["Content-Encoding"]), (200, "gzip"))
+        self.assertEqual(self.raw("GET", "/styles.css")[2], (config.WEB_ROOT / "styles.css").read_bytes())
+        tag = self.raw("GET", "/styles.css")[1]["ETag"]
+        self.assertEqual(self.raw("GET", "/styles.css", If_None_Match=tag)[0::2], (304, b""))
+        tag = self.raw("GET", "/api/transactions")[1]["ETag"]
+        self.assertEqual(self.raw("GET", "/api/transactions", If_None_Match=tag)[0], 304)
+        self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction())[0], 201)
+        self.assertEqual(self.raw("GET", "/api/transactions", If_None_Match=tag)[0], 200)
+
+    def test_k05_broken_requests_get_a_plain_answer(self) -> None:
+        for body in (b'{"name": ' + b"9" * 5000 + b"}", b"[" * 16000, b'{"name": "\\ud800"}', b"{"):
+            self.assertEqual(self.raw("POST", "/api/members", body)[0], 400, body[:20])
+        self.assertEqual(self.raw("POST", "/api/members", b"{}", Content_Length="iki")[0], 400)
+        for name in ("a\x00b", "\u200b", "\u3164", "\u200d \u200b"):
+            self.assertEqual(self.json_request("POST", "/api/members", {"name": name})[0], 400, ascii(name))
+        self.add("members", {"name": " Ada\n Naz "})
+        self.assertTrue(self.named("members", "Ada Naz"))
 
 
 if __name__ == "__main__":

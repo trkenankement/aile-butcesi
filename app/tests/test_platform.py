@@ -155,5 +155,18 @@ class LauncherTests(unittest.TestCase):
             thread.join()
 
 
+class PackageContentTests(unittest.TestCase):
+    def test_developer_demo_launcher_stays_out_of_every_package(self) -> None:
+        self.assertIn("app/src/server/demo.py", text(".dockerignore"))
+        self.assertIn("app/src/server/demo.py", text("deployment/docker/Dockerfile.dockerignore"))
+        self.assertIn("demo.py", text("deployment/windows/paketle.py"))
+
+    def test_documented_limits_match_the_code(self) -> None:
+        import config
+        self.assertIn(f"en çok {config.MAX_JOIN_REQUESTS} bekleyen", text("docs/mimari-ve-veri-modeli.md"))
+        latest = max(int(path.name[:3]) for path in (ROOT / "app" / "migrations").glob("[0-9]*.sql"))
+        self.assertIn(f"şema sürümü {latest}", text("docs/mimari-ve-veri-modeli.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

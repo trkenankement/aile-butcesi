@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 import re
 import sqlite3
+import unicodedata
 from datetime import date, timedelta
 
 import clock
@@ -66,10 +67,17 @@ def turkish_fold(value: str) -> str:
     return value.replace("İ", "i").replace("I", "ı").lower()
 
 
+BLANK_LETTERS = "\u115f\u1160\u3164\uffa0"  # harf sayılan boş karakterler
+
+
 def clean_name(value: object, field: str, limit: int = NAME_LIMIT) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+    text = " ".join(value.split()) if isinstance(value, str) else ""  # yapıştırılan satır sonu ve sekme boşluk olur
+    if not 1 <= len(text) <= limit:
         raise ApiError(400, f"{field} 1-{limit} karakter olmalıdır")
-    return value.strip()
+    kinds = [unicodedata.category(letter) for letter in text]
+    if "Cc" in kinds or all(kind in ("Cf", "Zs", "Mn") or letter in BLANK_LETTERS for kind, letter in zip(kinds, text)):
+        raise ApiError(400, f"{field} görünmez karakterden oluşamaz")
+    return text
 
 
 def clean_new_name(connection: sqlite3.Connection, table: str, value: object, field: str, current: sqlite3.Row | None) -> str:

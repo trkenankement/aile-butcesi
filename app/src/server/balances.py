@@ -10,7 +10,7 @@ from fields import next_month
 from investments import investment_cash
 
 BALANCE_SQL = """
-    SELECT COALESCE(SUM(CASE
+    SELECT substr(transaction_date, 1, 7), COALESCE(SUM(CASE
         WHEN transaction_type = 'income' AND account_id = :id THEN amount_minor
         WHEN transaction_type IN ('expense', 'transfer') AND account_id = :id THEN -amount_minor
         WHEN transaction_type = 'transfer' AND target_account_id = :id THEN amount_minor
@@ -18,16 +18,24 @@ BALANCE_SQL = """
     FROM transactions
     WHERE (account_id = :id OR target_account_id = :id)
       AND transaction_date >= :start AND transaction_date <= :today
+    GROUP BY 1
 """
+
+
+def account_movements(connection: sqlite3.Connection, account: dict, today: str) -> dict[str, int]:
+    """Açılış tarihinden bugüne hesaptaki net hareket, ay ay."""
+    start = account["opening_date"] or "0000-00-00"
+    months = dict(tuple(row) for row in connection.execute(BALANCE_SQL, {"id": account["id"], "start": start, "today": today}))
+    for month, amount in investment_cash(connection, account["id"], start, today).items():
+        months[month] = months.get(month, 0) + amount
+    return months
 
 
 def account_balance(connection: sqlite3.Connection, account: dict, today: str) -> int | None:
     """Açılış bakiyesi + açılış tarihinden bugüne kadarki hareketler. Kredi kartında eksi değer borçtur."""
     if not account["track_balance"]:
         return None
-    start = account["opening_date"] or "0000-00-00"
-    movement = connection.execute(BALANCE_SQL, {"id": account["id"], "start": start, "today": today}).fetchone()[0]
-    return account["opening_balance_minor"] + movement + investment_cash(connection, account["id"], start, today)
+    return account["opening_balance_minor"] + sum(account_movements(connection, account, today).values())
 
 
 def day_of_month(year: int, month: int, day: int) -> date:
@@ -183,14 +191,19 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
             (today,)):
         add(month_entry(row["transaction_date"][:7])["family_paid"], str(row["payer"] or 0), row["amount_minor"])
 
+    # Ay sonu bakiyeleri her ay baştan toplanmaz; aylık hareketler sırayla eklenir.
+    movements = {a["id"]: account_movements(connection, a, today) for a in kasa if a["track_balance"]}
     month = min(months, default=today[:7])
+    running = {key: sum(amount for past, amount in rows.items() if past < month) for key, rows in movements.items()}
     while month <= today[:7]:
         entry = month_entry(month)
         year, number = int(month[:4]), int(month[5:])
         end = min(day_of_month(year, number, 31).isoformat(), today)
+        for key, rows in movements.items():
+            running[key] += rows.get(month, 0)
         tracked = [a for a in kasa if a["track_balance"] and (a["opening_date"] or "") <= end]
         if tracked:
-            entry["balance_minor"] = sum(account_balance(connection, a, end) for a in tracked)
+            entry["balance_minor"] = sum(a["opening_balance_minor"] + running[a["id"]] for a in tracked)
         month = next_month(month)
     return [months[month] for month in sorted(months)]
 
@@ -219,12 +232,16 @@ def investment_flow(connection: sqlite3.Connection, today: str) -> list[dict[str
     year, number = int(last[:4]), int(last[5:]) - FLOW_MONTHS + 1
     month = max(first, day_of_month(year, number, 1).isoformat()[:7])
     months = []
+    traded = {box["id"]: investment_cash(connection, box["id"], since[box["id"]], today) for box in boxes}
+    movements = {box["id"]: account_movements(connection, box, today) for box in boxes}
     while month <= last:
-        start, end = f"{month}-01", min(day_of_month(int(month[:4]), int(month[5:]), 31).isoformat(), today)
+        end = min(day_of_month(int(month[:4]), int(month[5:]), 31).isoformat(), today)
         months.append({
             "month": month, "allocated_minor": moved.get(month, 0),
-            "invested_minor": -sum(investment_cash(connection, box["id"], max(start, since[box["id"]]), end) for box in boxes),
-            "waiting_minor": sum(account_balance(connection, box, end) for box in boxes if since[box["id"]] <= end)})
+            "invested_minor": -sum(rows.get(month, 0) for rows in traded.values()),
+            "waiting_minor": sum(
+                box["opening_balance_minor"] + sum(amount for past, amount in movements[box["id"]].items() if past <= month)
+                for box in boxes if since[box["id"]] <= end)})
         month = next_month(month)
     return months
 

@@ -65,9 +65,9 @@ $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 $acilis = Join-Path $menu 'Startup\Aile Bütçesi.lnk'
 $masaustu = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Aile Bütçesi.lnk'
 
-function Kur {
+function Kur([string]$gorevler = 'masaustu,acilista') {
     $islem = Start-Process $kurulum -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
-        '/TASKS="masaustu,acilista"', "/LOG=`"$env:RUNNER_TEMP\kurulum.log`""
+        "/TASKS=`"$gorevler`"", "/LOG=`"$env:RUNNER_TEMP\kurulum.log`""
     Sart ($islem.ExitCode -eq 0) "kurulum tamamlandı (çıkış kodu $($islem.ExitCode))"
 }
 
@@ -79,6 +79,9 @@ Dene $adres
 Kur   # uygulama açıkken güncelleme
 Start-Process $acilis
 Dene $adres --oku
+Durdur
+Kur ''   # seçenekler kaldırılınca kısayolları da gider
+foreach ($kisayol in @($acilis, $masaustu)) { Sart (-not (Test-Path $kisayol)) "kaldırılan seçenek: $kisayol" }
 
 $islem = Start-Process "$kok\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 Sart ($islem.ExitCode -eq 0) 'kaldırma programı çalıştı'

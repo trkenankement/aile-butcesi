@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import ipaddress
 import json
 import re
@@ -43,6 +45,20 @@ SECURITY_HEADERS = {
 }
 
 
+_static: dict[Path, tuple[int, str, bytes, bytes | None]] = {}
+
+
+def static_file(path: Path) -> tuple[str, bytes, bytes | None]:
+    """Arayüz dosyasının özeti, içeriği ve sıkıştırılmış hâli; dosya değişmedikçe bellekten verilir."""
+    stamp = path.stat().st_mtime_ns
+    kept = _static.get(path)
+    if kept is None or kept[0] != stamp:
+        body = path.read_bytes()
+        packed = None if path.suffix in (".woff2", ".png") else gzip.compress(body, 6)
+        kept = _static[path] = (stamp, f'"{hashlib.sha256(body).hexdigest()[:32]}"', body, packed)
+    return kept[1:]
+
+
 def is_ip_address(name: str) -> bool:
     try:
         ipaddress.ip_address(name.strip("[]"))
@@ -62,11 +78,12 @@ def guarded(handler):
             if vault.locked() and self.locked_action():
                 return
             handler(self)
-        except ConnectionError:
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
             raise
         except Exception as error:
             last = traceback.extract_tb(error.__traceback__)[-1]
-            print(f"Beklenmeyen hata: {self.command} {urlparse(self.path).path}: "
+            print(f"Beklenmeyen hata: {self.command} {self.path.split('?')[0]}: "
                   f"{type(error).__name__} ({Path(last.filename).name}:{last.lineno})", file=sys.stderr)
             self.close_connection = True
             if isinstance(error, vault.OperationalError) and "locked" in str(error):
@@ -79,6 +96,8 @@ def guarded(handler):
 
 
 class RequestHandler(BaseHTTPRequestHandler):
+    timeout = 30  # saniye; yarım kalan bağlantı sunucuda beklemesin (süre her okumada yeniden başlar)
+
     def parse_request(self) -> bool:
         if not super().parse_request():
             return False
@@ -97,8 +116,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         error = ""
         if (self.command, path) == ("POST", "/yedekten-don"):
-            length = self.headers.get("Content-Length") or "0"
-            form = parse_qs(self.rfile.read(int(length)).decode("utf-8", "replace")) if length.isdecimal() and int(length) < 1000 else {}
+            length = self.body_length()
+            form = parse_qs(self.rfile.read(length).decode("utf-8", "replace")) if 0 <= length < 1000 else {}
             try:
                 recovery.return_to(form.get("yedek", [""])[0])
                 self.send_response(303)
@@ -383,7 +402,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         payload = None
         # Onayda gövde isteğe bağlıdır (verilecek rol); reddetmede kullanılmaz.
-        if request_id is None or (method == "POST" and int(self.headers.get("Content-Length") or 0) > 0):
+        if request_id is None or (method == "POST" and self.body_length() != 0):
             payload = self.read_json_body()
             if payload is None:
                 return
@@ -495,10 +514,33 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.send_json(200, {})
 
-    def send_json(self, status: int, payload: object, headers: dict[str, str] | None = None) -> None:
+    def body_length(self) -> int:
+        """İstek gövdesinin bayt sayısı; başlık bozuksa -1."""
+        length = self.headers.get("Content-Length") or "0"
+        return int(length) if length.isascii() and length.isdecimal() and len(length) < 16 else -1
+
+    def accepts_gzip(self) -> bool:
+        return "gzip" in (self.headers.get("Accept-Encoding") or "")
+
+    def send_list(self, payload: object) -> None:
+        """Uzun liste: tarayıcı elindekinin özetini gönderir, değişmediyse liste yeniden inmez."""
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        tag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+        if tag in (self.headers.get("If-None-Match") or ""):
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        self.send_json(200, body, {"ETag": tag})
+
+    def send_json(self, status: int, payload: object, headers: dict[str, str] | None = None) -> None:
+        body = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if len(body) > 2048 and self.accepts_gzip():
+            body = gzip.compress(body, 1)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         for name, value in (headers or {}).items():
@@ -569,7 +611,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(405, {"error": "Bu yöntem bu adreste kullanılamaz"})
             return
         payload = None
-        if is_action and int(self.headers.get("Content-Length") or 0) == 0:
+        if is_action and self.body_length() == 0:
             payload = {}
         elif method != "DELETE":
             payload = self.read_json_body()
@@ -592,13 +634,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.send_json(415, {"error": "Content-Type application/json olmalıdır"})
             return None
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
+        length = self.body_length()
+        if length < 0:
             self.close_connection = True
             self.send_json(400, {"error": "Content-Length geçersiz"})
             return None
-        if length <= 0:
+        if length == 0:
             self.send_json(400, {"error": "İstek gövdesi boş olamaz"})
             return None
         if length > MAX_REQUEST_BYTES:
@@ -607,7 +648,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return None
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+            json.dumps(body, ensure_ascii=False).encode("utf-8")  # yarım kalmış vekil karakter saklanamaz
+        except (ValueError, RecursionError):  # bozuk yazım, aşırı uzun sayı, aşırı iç içe dizi
             self.send_json(400, {"error": "Geçersiz JSON"})
             return None
         if body is None:  # "null": yanıtsız kalmasın
@@ -631,11 +673,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             if viewer is not None:
                 shown, totals, _ = access.hidden_totals(viewer, rows)
                 rows = shown + totals
-            self.send_json(200, rows)
+            self.send_list(rows)
             return
         if path == "/api/settings":
             with database() as connection:
-                self.send_json(200, load_settings(connection, self.current_viewer(connection)))
+                body = load_settings(connection, self.current_viewer(connection))
+            self.send_json(200, body)
             return
         year = self.year_route(path)
         if year is not None:
@@ -703,8 +746,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             ".woff2": "font/woff2",
             ".txt": "text/plain; charset=utf-8",
         }
-        body = requested.read_bytes()
+        tag, body, packed = static_file(requested)
+        if tag in (self.headers.get("If-None-Match") or ""):
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
         self.send_response(200)
+        self.send_header("ETag", tag)
+        self.send_header("Vary", "Accept-Encoding")
+        if packed and self.accepts_gzip():
+            body = packed
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Type", content_types.get(requested.suffix, "application/octet-stream"))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
@@ -866,10 +920,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     self.send_json(415, {"error": "Dosya .json, .sqlite3 ya da .aile-yedek olmalıdır"})
                     return
-                try:
-                    length = int(self.headers.get("Content-Length", "0"))
-                except ValueError:
-                    length = -1
+                length = self.body_length()
                 if length <= 0 or length > MAX_RESTORE_BYTES:
                     self.close_connection = True
                     self.send_json(413 if length > 0 else 400, {"error": "Dosya boş ya da 50 MB'tan büyük"})
@@ -988,6 +1039,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.year_action(year, "DELETE")
             return
         self.write("DELETE")
+
+    def log_request(self, code: object = "-", size: object = "-") -> None:
+        # Kabın 30 saniyede bir yaptığı sağlık denetimi günlüğü doldurmasın.
+        if (self.command, self.path, code, self.client_address[0]) != ("GET", "/api/session", 200, "127.0.0.1"):
+            super().log_request(code, size)
 
     def log_message(self, format: str, *args: object) -> None:
         # Yalnız yöntem, yol ve durum kodu yazılır; tutar ve açıklama loglanmaz.

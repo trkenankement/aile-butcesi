@@ -318,11 +318,12 @@ def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
     }
 
 
-def investment_cash(connection: sqlite3.Connection, account_id: int, start: str, today: str) -> int:
-    """Hesaba bağlı varlıkların alım, satım, temettü ve masraflarının hesaptaki TL etkisi."""
-    total = 0
+def investment_cash(connection: sqlite3.Connection, account_id: int, start: str, today: str) -> dict[str, int]:
+    """Hesaba bağlı varlıkların alım, satım, temettü ve masraflarının hesaptaki TL etkisi, ay ay."""
+    months: dict[str, int] = {}
     for trade in connection.execute(
             "SELECT t.* FROM investment_trades t JOIN assets a ON a.id = t.asset_id"
             " WHERE a.account_id = ? AND t.trade_date >= ? AND t.trade_date <= ?", (account_id, start, today)):
-        total += to_try(trade_cash_minor(trade), trade["fx_rate_micro"])
-    return total
+        month = trade["trade_date"][:7]
+        months[month] = months.get(month, 0) + to_try(trade_cash_minor(trade), trade["fx_rate_micro"])
+    return months

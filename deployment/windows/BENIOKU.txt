@@ -3,6 +3,7 @@
 Bilgisayara Python ya da başka bir şey kurmanız gerekmez.
 
 AÇMAK
+  Zip indirdiyseniz önce tamamını bir klasöre çıkarın; zip penceresinin içinden çalışmaz.
   "Aile Butcesi" dosyasına çift tıklayın. Siyah bir pencere açılır ve uygulama tarayıcıda görünür.
   Pencere açık kaldığı sürece uygulama çalışır; kapatmak için pencereyi kapatın.
 
@@ -19,9 +20,15 @@ KAYITLARINIZ
   (bu yazıyı Dosya Gezgini'nin adres çubuğuna yapıştırın).
   Her gün oraya otomatik yedek alınır. Bu klasörü ara sıra başka bir diske ya da USB belleğe kopyalayın.
 
+ESKİ KAYITLARI TAŞIMAK
+  Uygulamayı daha önce kaynak koddan ya da başka bir cihazda kullandıysanız paket ilk açılışta boş görünür;
+  eski kayıtlarınız silinmez. Eski uygulamada Ayarlar > "Dışa aktar (JSON)" deyin ve onu kapatın.
+  Burada ilk kurulumdan sonra Ayarlar > "Dosyadan geri yükle" ile o dosyayı seçin.
+
 GÜNCELLEMEK
   Uygulamayı kapatın, yeni sürümü indirip eskisinin yerine açın (ya da yeni kurulum programını çalıştırın).
   Kayıtlarınız olduğu yerde kalır; veritabanı yeni sürüme taşınmadan önce yedeklenir.
 
 ŞİFRE UNUTULURSA
-  "Yonetici sifresini sifirla" dosyasını çalıştırın. Kayıtlar silinmez.
+  "Yonetici sifresini sifirla" dosyasını çalıştırın; pencerede 6 haneli bir kod yazar. Uygulamayı yeniden açın,
+  giriş ekranında yönetici adına dokunup kodu yazın ve yeni şifre belirleyin. Kayıtlar silinmez.

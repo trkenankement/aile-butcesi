@@ -41,7 +41,8 @@ olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra o do
 ## Yönetici şifresi unutulursa
 
 1. Eklentinin **Yapılandırma** sekmesinde "Yönetici hesabını sıfırla"yı açın ve eklentiyi yeniden başlatın.
-2. Giriş ekranında yönetici olan üye adına dokunup yeni şifresini belirlesin. Bunu hemen yapın.
+2. Eklentinin **Günlük (Log)** sekmesinde yönetici üyenin adı ve 6 haneli bir kod yazar.
+   Giriş ekranında yönetici adına dokunup bu kodu yazsın ve yeni şifresini belirlesin.
 3. Ayarı kapatın. Kayıtlar silinmez.
 
 PIN'ini unutan üyenin PIN'ini yönetici uygulamanın içinden sıfırlar.

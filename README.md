@@ -7,6 +7,9 @@ Tüm işlemler elle girilir; internet yalnız döviz kuru ve fiyat almak için k
 
 ## Kurulum
 
+> Bu depo GitHub'da gizliyse aşağıdaki adresler yalnız depoya erişimi olanlarda açılır. O durumda Home Assistant'ta
+> [dosya kopyalayarak kurulum](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/home-assistant-addon/README.md), Windows'ta indirilen paketi elden vermek kullanılır.
+
 ### Home Assistant
 
 Home Assistant OS üzerinde, 64 bit ARM ya da x86-64 cihazda çalışır (Raspberry Pi, Home Assistant Green ve Yellow,
@@ -78,7 +81,7 @@ Herkes aile üyesidir ve kendi adıyla girer. **Yönetici** ayrı bir hesap değ
 
 - **İlk yönetici:** uygulamayı ilk açan kişi adını ve 6-64 karakterli şifresini yazar; o adla aile üyesi olur ve yönetici rolünü alır.
 - **İkinci yönetici:** yönetici, "Aile ve Hesaplar" sayfasında üyeyi düzenleyip "Yönetici" rolünü seçer ve o kişiye bir şifre belirler. Rolü yalnız yöneticiler verip alabilir; en az bir yönetici kalır.
-- **Yöneticinin yetkisi:** paylaşım seçiminden bağımsız bütün kayıtları görür ve değiştirir; rolleri belirler, katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yedek alır, dışa aktarır ve geri yükler. İki yönetici birbirinin kayıtlarını da görür.
+- **Yöneticinin yetkisi:** paylaşım seçiminden bağımsız bütün kayıtları görür; kendi girişi olan üyenin hesap ve kart tanımını değiştirmez; rolleri belirler, katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yedek alır, dışa aktarır ve geri yükler. İki yönetici birbirinin kayıtlarını da görür.
 - **Diğer üyeler:** 4-8 rakamlı PIN ile girer. PIN'i olmayan üye ilk girişte, yöneticinin Aile ve Hesaplar sayfasındaki "Giriş kodu ver" düğmesiyle verdiği 6 haneli kodu yazıp PIN'ini belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici rolünü seçip onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
 
 1.13 ve öncesinden güncelleyenlerde aile üyesi olmayan eski yönetici hesabı çalışmaya devam eder. O hesapla girip kendinize "Yönetici" rolünü verin, sonra "Ayarlar > Ayrı yönetici hesabı" bölümünden eskisini kaldırın.
@@ -109,7 +112,7 @@ Ayarları yönetemeyen üye yalnız kendi adına kayıt girer ve kendi adına ya
 
 Her üye ayrıca tek bir seçim yapar: **paylaşıyorum** ya da **paylaşmıyorum**. Paylaşmayanın harcama satırları, hesapları, kartları, birikim, yatırım ve hedefleri diğer üyelere görünmez; bütçeyi görenler yalnız ay içinde kategori başına ne kadar harcadığını görür. Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; onları rol belirler.
 
-Yönetici şifresi unutulursa: Windows paketinde **Yönetici şifresini sıfırla**, Docker ve Home Assistant'ta kendi belgelerindeki adım, kaynak koddan çalıştırırken `python app/src/server/server.py --yonetici-sifirla`. Kayıtlar silinmez; yönetici üyeler giriş ekranında adlarına dokunup yeni şifre belirler (bunu hemen yapın). Üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
+Yönetici şifresi unutulursa: Windows paketinde **Yönetici şifresini sıfırla**, Docker ve Home Assistant'ta kendi belgelerindeki adım, kaynak koddan çalıştırırken `python app/src/server/server.py --yonetici-sifirla`. Kayıtlar silinmez; ekrana (Home Assistant'ta eklenti günlüğüne) 6 haneli bir kod yazılır, yönetici giriş ekranında adına dokunup bu kodla yeni şifre belirler. Üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
 
 Bu gizlilik uygulama içindir: şifreleme kapalıyken bilgisayardaki veritabanını ve yedekleri açabilen kişi her şeyi okuyabilir.
 
@@ -157,7 +160,7 @@ Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyası
 
 ## Bilgisayarda çalıştırma ve test
 
-Python 3.11 ya da üstü kuruluysa proje kökünde `python app/src/server/server.py` (Windows'ta `.\run-local.ps1`)
+Python 3.11 ya da üstü kuruluysa proje kökünde `python app/src/server/server.py` (Windows'ta `powershell -ExecutionPolicy Bypass -File run-local.ps1`)
 çalıştırın ve `http://127.0.0.1:8765` adresini açın. Port `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş
 veritabanında ilk açılışta yönetici adını ve şifresini yazar, ardından 4 adımlı kurulum gelir: aile adı, üyeler ve
 aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
@@ -208,3 +211,5 @@ Aile Bütçesi/
 ## Sonraki aşamalar
 
 Eksikler ve yapılacaklar [yol haritasındadır](https://github.com/trkenankement/aile-butcesi/blob/main/docs/yol-haritasi.md).
+
+Kaynak koddan çalıştırınca kayıtlar proje klasöründeki `local-data` içindedir. Proje Masaüstü ya da Belgeler'deyse ve OneDrive bu klasörleri eşitliyorsa kayıtlar buluta da gider; projeyi başka bir klasöre koyun ya da `AILE_BUTCESI_DATA_DIR` ortam değişkeniyle kayıtlara başka bir yer gösterin.

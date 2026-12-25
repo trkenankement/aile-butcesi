@@ -1,38 +1,34 @@
-# Mimari ve veri modeli taslağı
+# Mimari ve veri modeli
 
-## Şu an: masaüstünde yerel uygulama
+## Uygulama
 
-- Uygulama kodu bu masaüstü klasöründe geliştirilir.
-- İlk sürüm bilgisayarda yerel web uygulaması olarak çalışır; arayüz tarayıcıda `localhost` üzerinden açılır.
-- Arayüz masaüstü ve telefon ekranlarına uyumlu tasarlanır. İlk testte uygulama aynı bilgisayarda denenir; ağdan telefon erişimi ayrıca kararlaştırılır.
-- Yerel geliştirme sırasında Docker, Home Assistant OS, Ingress veya HA add-on kullanılmaz.
-- Tek aile ve düşük eşzamanlı kullanım için SQLite yeterlidir.
-- Veritabanı yolu `AILE_BUTCESI_DATA_DIR` ortam değişkeniyle seçilir; verilmezse `local-data/` kullanılır. İleride HA add-on'da `/data` verilir. Port `AILE_BUTCESI_PORT` ile değiştirilebilir (varsayılan 8765).
-- Şema `app/migrations/NNN_*.sql` dosyalarıyla sürümlenir. Sunucu açılışta sırası gelmemiş dosyaları uygular ve sürümü SQLite `PRAGMA user_version` alanında tutar. Var olan yerel veritabanı silinmeden yeni sürüme taşınır.
-- Sunucu yalnız `127.0.0.1` adresini dinler ve `Host` başlığı yerel ad değilse isteği 421 ile reddeder (DNS rebinding koruması). Telefondan erişim kararlaştırılırsa ek adlar `AILE_BUTCESI_ALLOWED_HOSTS` ile verilir.
-- İlk veriler sentetik olur. Gerçek kayıtlar kod dizininden ayrı tutulur.
+- Tek süreç: Python standart kitaplığıyla yazılmış HTTP sunucusu (`app/src/server`) ve tarayıcıda çalışan arayüz (`app/src/web`). Derleme adımı ve dış JavaScript bağımlılığı yoktur; Tabler dosyaları depodadır.
+- Veri tek bir SQLite dosyasındadır; bir ailenin düşük eşzamanlı kullanımı için yeterlidir. Klasör `AILE_BUTCESI_DATA_DIR`, port `AILE_BUTCESI_PORT` ile değişir (hazır değer 8765).
+- Şema `app/migrations/NNN_*.sql` dosyalarıyla sürümlenir. Sunucu açılışta sırası gelmemiş dosyaları uygular ve sürümü `PRAGMA user_version` alanında tutar; önce yedek alınır. Daha yeni sürümün dosyası açılmaz.
+- `Host` başlığı tanınmayan istek 421 ile reddedilir (DNS rebinding koruması); ek adlar `AILE_BUTCESI_ALLOWED_HOSTS` ile verilir.
+- Kayıt dosyası açılamazsa sunucu kapanmaz: `recovery.py` sorunu ve eldeki yedekleri gösteren bir sayfa sunar, seçilen yedeğe döner. Açılamayan dosya silinmez, `acilamayan-…` adıyla saklanır.
+- Veri klasöründeki dosyaları yalnız uygulamayı çalıştıran kullanıcı okuyabilir (Linux'ta `umask 077`).
+- Arayüz dosyaları özetleriyle (`ETag`) verilir ve sıkıştırılır. İşlem listesi de özetlidir: değişmediyse yeniden inmez. Liste ekranda parça parça çizilir; toplamlar tarayıcıda bütün kayıtlardan hesaplanır.
 
-Bu yaklaşım, finans kurallarını HA bağımlılığı olmadan denemeyi sağlar. Sonradan dağıtım biçimi değişse de domain/hesaplama kodunun yeniden yazılması gerekmez.
+## Kurulumlar
 
-## Daha sonra: Home Assistant dağıtımı
+| Kurulum | Kayıtlar | Erişim |
+|---|---|---|
+| Home Assistant eklentisi | `/data` | Yalnız Home Assistant'ın ara sunucusu (Ingress) |
+| Docker servisi | `aile-veri` diski (`/data`) | Ev ağı, düz HTTP |
+| Windows paketi | `%LOCALAPPDATA%\AileButcesi` | Yalnız o bilgisayar; `--ag` ile ev ağı |
+| Kaynak koddan | proje içinde `local-data/` | Yalnız o bilgisayar |
 
-Gereksinimler ve yerel prototip doğrulanırsa uygulama HA OS için ARM64 uyumlu container/add-on olarak paketlenebilir. HA Ingress, kalıcı `/data`, yedekleme ve Supervisor davranışları o aşamada ayrıca test edilir. Bu klasör yalnızca gelecekteki dağıtım yeridir; şu an kullanılmaz.
-
-## Hedef klasörler
+## Klasörler
 
 ```text
-Aile Bütçesi/
-├── docs/
-├── app/
-│   ├── src/domain/       # Finans kuralları ve hesaplamalar
-│   ├── src/server/       # API, doğrulama, erişim kontrolü
-│   ├── src/web/          # Mobil uyumlu kullanıcı arayüzü
-│   ├── migrations/       # Sürümlü veritabanı şeması
-│   └── tests/            # Hesaplama ve API testleri
-├── local-data/           # Yerel SQLite ve geliştirme yedekleri
-├── sample-data/          # Sentetik test girdileri
-└── deployment/
-    └── home-assistant-addon/  # Home Assistant kurulum belgesi ve paketleme (eklenti dosyaları depo kökünde)
+app/src/server/     API, finans kuralları, doğrulama, erişim denetimi
+app/src/web/        arayüz (js/ klasöründe sayfa sayfa betikler; ortak davranış forms.js)
+app/migrations/     sürümlü veritabanı şeması
+app/tests/          sunucu testleri (Python) ve arayüz hesaplarının testleri (web.test.mjs)
+deployment/         Docker ve Windows paketi, Home Assistant belgesi (eklenti dosyaları depo kökünde)
+sample-data/        uydurma test girdileri
+local-data/         yerel kayıtlar; depoya girmez
 ```
 
 ## Giriş ve görünürlük
@@ -45,15 +41,15 @@ Aile Bütçesi/
 
 ## Yönetici, katılma isteği ve roller (şema sürümü 22, 24 ve 25)
 
-- Yönetici bir roldür: `roles.is_admin = 1` olan "Yönetici" rolü (göç 025 ekler). Bu roldeki üye bütün kayıtları görür ve değiştirir (`Viewer.sees_all`). Rol silinmez ve değiştirilmez; en az bir yönetici kalır. Rolü yalnız bütün kayıtları gören biri verir; verirken `new_password` zorunludur. Kimse kendi şifresini bu yolla değiştirmez (`PUT /api/me`).
+- Yönetici bir roldür: `roles.is_admin = 1` olan "Yönetici" rolü (göç 025 ekler). Bu roldeki üye bütün kayıtları görür (`Viewer.sees_all`); kendi girişi olan başka üyenin hesap ve kart tanımını değiştiremez. Rol silinmez ve değiştirilmez; en az bir yönetici kalır. Rolü yalnız bütün kayıtları gören biri verir; verirken `new_password` zorunludur. Kimse kendi şifresini bu yolla değiştirmez (`PUT /api/me`).
 - Yönetici şifresi 6-64 karakterdir ve `members.pin_hash` içinde durur. `members.has_password` giriş kutusunun şifre mi PIN mi isteyeceğini söyler; rolü alınan eski yönetici şifresiyle girmeyi sürdürür.
 - `POST /api/admin` yalnız yönetici yokken çalışır: yazılan ad etkin bir üyeyle eşleşirse o üye, yoksa yeni bir üye yönetici olur. Kilitli eski kurulumda yalnız PIN'li ilk üye kurabilir.
 - `admin_account` eski sürümlerden kalan, aile üyesi olmayan hesaptır (oturum kimliği 0); yeni kurulumda oluşturulmaz. `PUT /api/admin` adını ve şifresini değiştirir, `DELETE /api/admin` şifreli bir yönetici üye varsa kaldırır.
-- Yönetici varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `code` (yöneticinin `POST /api/members/{id}/code` ile aldığı tek kullanımlık kod) ve `new_pin` ile belirler. Tek yöneticinin şifresi sıfırlandıysa kod istenmez.
+- Yönetici varken her veri isteği oturum ister ve her üye PIN'le girer; PIN'i olmayan üye ilk girişte `code` (yöneticinin `POST /api/members/{id}/code` ile aldığı tek kullanımlık kod) ve `new_pin` ile belirler. Yönetici şifresi sıfırlandıysa kod komutun çıktısına (Home Assistant'ta eklenti günlüğüne) yazılır; kodsuz yeni şifre belirlenemez.
 - Oturum `household.session_minutes` kadar kullanılmazsa, her durumda 30 günde kapanır; `?auto=1` istekleri süreyi uzatmaz.
 - Şifreleme isteğe bağlıdır (`vault.py`, `encryption.py`): dosyanın başlığı `SQLite format 3` değilse SQLCipher'la açılır. `sifre-anahtarlari.json` veri anahtarının Argon2id + AES-GCM ile sarılmış kopyalarını tutar; yönetici ya da şifresi değişince `database()` çıkışında güncellenir. `.aile-yedek` = başlık + anahtar kopyaları + şifreli veritabanı.
 - Demo (`POST` ve `DELETE /api/demo`) `demo/demo.sqlite3` dosyasında ayrı bir veritabanıdır; `demo/acik` dosyası varken uygulama onunla çalışır, günlük yedek yine ailenin veritabanından alınır.
-- `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 20 bekleyen istek), yöneticinin onayı `POST /api/join/{id}` (isteğe bağlı `role_id`, yoksa "Üye"; yönetici rolü bu yolla verilmez), reddi `DELETE /api/join/{id}`.
+- `join_requests` (ad, PIN özeti): giriş ekranından `POST /api/join` (en çok 10 bekleyen istek), ad ve PIN özetinden başka bilgi tutulmaz; geri yüklemede bekleyen istekler korunur ve dışa aktarmaya girmez, yöneticinin onayı `POST /api/join/{id}` (isteğe bağlı `role_id`, yoksa "Üye"; yönetici rolü bu yolla verilmez), reddi `DELETE /api/join/{id}`.
 - `roles` (`name`, `see_budget`, `see_kasa`, `see_investments`, `manage_settings`, `is_admin`) ve `members.role_id`. Hazır roller: 1 Tam yetkili, 2 Üye (yeni üyenin rolü), 3 Sınırlı üye ve Yönetici. `manage_settings` diğer üç izni gerektirir (tablo kısıtı). `POST/PUT/DELETE /api/roles` yalnız yöneticiye açıktır; "Üye", "Yönetici" ve kullanılan rol silinmez. Göç 024: `can_manage` açık olan üye 1, kapalı olan 2 numaralı role taşınır.
 - Görme izinleri sunucuda uygulanır: bütçe yoksa başkalarının geliri, oranlar, senaryolar ve kapanış tutarları yanıttan çıkar, rapor ve yıl özeti 403 döner; kasa yoksa kasa dökümünden yalnız kendi katkısı kalır ve ortak hesapların bakiyesi gizlenir; yatırım yoksa aileye ait ve başkasının varlıkları (fiyat alma yanıtındaki adları dahil) dönmez.
 - `manage_settings` yoksa üye kategorilere, senaryolara, yıl kapanışına, döviz kuruna, kendi gelirine ve ortak ya da başkasına ait tanımlara yazamaz (`check_family_settings`).
@@ -75,12 +71,12 @@ Aile Bütçesi/
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 13)
+## Uygulanan veri modeli (şema sürümü 31)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
-| `household` | tek satır: aile adı, kurulumu yapan kişinin adı, ilk kurulum bitti mi | Kaydı olan veritabanında göç kurulumu tamamlanmış sayar. Boş veritabanında ilk açılışta 4 adımlı kurulum (aile, üyeler, hesaplar, oranlar) açılır; "Sonra" o oturum için kapatır. `PUT /api/household` |
-| `members` | ad, düzenli aylık gelir (kuruş), etkin | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
+| `household` | tek satır: aile adı, kurulumu yapan kişinin adı, ilk kurulum bitti mi, `auto_fx` (kur ve fiyat kendiliğinden alınsın), oturum süresi, menüden kaldırılan sayfalar | Kaydı olan veritabanında göç kurulumu tamamlanmış sayar. Boş veritabanında ilk açılışta 4 adımlı kurulum (aile, üyeler, hesaplar, oranlar) açılır; "Sonra" o oturum için kapatır. `PUT /api/household` |
+| `members` | ad, düzenli aylık gelir (kuruş), etkin, `role_id`, `sharing`, `pin_hash`, `has_password`, `kasa_expected_minor`, `kasa_expected_from` | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
 | `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
 | `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart hesap kesim günü, son ödeme günü ve limiti, aile kasası işareti, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |
 | `categories` | ad, grup, davranış (expense, donation, reserve, investment_allocation, personal_goal, income), oran (baz puan), sıra, etkin | Gider/bağış dışındaki tahsisler kalan bütçeye girmez; etkin oranların toplamı %100'ü aşamaz |
@@ -90,7 +86,7 @@ Aile Bütçesi/
 | `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
 | `assets` | ad, sembol, tür (hisse, fon, etf, altin, doviz, kripto, tahvil, diger), para birimi (TRY, USD, EUR, GBP), sahibi, bağlı hesap, etkin | İşlemi ya da fiyatı olan varlığın para birimi, işlemi olan varlığın hesabı değiştirilemez. Kredi kartına bağlanamaz |
 | `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |
-| `asset_prices`, `fx_rates` | varlık ya da para birimi, tarih, fiyat ya da kur, kaynak | Elle girilir, ileri tarih olamaz; aynı güne ikinci giriş öncekini günceller |
+| `asset_prices`, `fx_rates` | varlık ya da para birimi, tarih, fiyat ya da kur, kaynak | Elle girilir ya da TCMB, TEFAS, Yahoo Finance ve CoinGecko'dan alınır (aşağıda), ileri tarih olamaz; aynı güne ikinci giriş öncekini günceller |
 | `scenarios` | ad, gelir düşüşü (baz puan), ek aylık gelir, not, `member_id`, `active_since` | Ad Türkçe büyük/küçük harf farkı gözetmeden tekildir. Göç, eski örnek senaryoyu "İşsizlik" adıyla kurar. `member_id` doluysa düşüş yalnız o üyenin gelirine uygulanır. `active_since` doluysa senaryo devrededir; aynı anda en çok bir senaryo devrede olur (`PUT` gövdesinde `is_active`) |
 | `scenario_rules` | senaryo, kategori, kesinti (baz puan, 1-10000) | Kural yoksa kategori korunur; 10000 durdurulur. Senaryo ya da kategori silinince, kategori gelire çevrilince kural gider |
 
@@ -116,7 +112,7 @@ Bölünmüş işlem ve iade: `POST /api/transactions` gövdesinde `splits: [{cat
 
 Yıllık rapor: `GET /api/reports/{yıl}` aylara göre gelir ve gider (iadeler düşülmüş, transferler hariç), kategori bazında plan (yılın gerçekleşen geliri × oran, kapalı yılda dondurulmuş oran), gerçekleşen ve önceki yıl, üyeler, iade sonrası net tutara göre en büyük 5 harcama ve yatırım alım/satım/temettü toplamlarını döner. Kategorisiz eski kayıtlar ve sonradan gider dışına çevrilen kategoriler "Diğer / kategorisiz" satırında toplanır; satırlar toplamı gider toplamına eşittir. `GET /api/reports/{yıl}.csv` aynı tabloyu Excel'in Türkçe ayarına uygun (noktalı virgül, virgüllü ondalık, UTF-8 BOM) indirir; formül gibi başlayan hücrelerin önüne kesme işareti konur.
 
-Varlık fiyatları: `assets.price_source` (elle, tefas, yahoo, coingecko) ve `assets.price_code` (TEFAS fon kodu, Yahoo Finance sembolü, CoinGecko kimliği). `POST /api/prices/fetch` kaynağı seçilmiş etkin varlıkların son fiyatını alır: TEFAS'ta önce yatırım (YAT), sonra emeklilik (EMK) fonları aranır; Yahoo Finance'te fiyatın para birimi varlıkla aynı olmalıdır; CoinGecko fiyatı varlığın para biriminde ister. Fiyat `asset_prices.price_e10` sütununda birim × 10^10 olarak saklanır (fonlarda 6, ucuz kriptoda daha çok ondalık); `price_minor` kuruşa yuvarlanmış kopyadır. Bir varlıktaki hata diğerlerini durdurmaz, hatalar varlık adıyla döner. Aynı gün elle girilen fiyat korunur. Kendiliğinden alım kurlarla aynı `household.auto_fx` ayarına ve zamanlamaya uyar; yalnızca hiçbir fiyat alınamadıysa 15 dakikada bir yeniden denenir. Uygulama kendini `aile-butcesi/<sürüm>` olarak tanıtır; bir kaynak isteği geri çevirirse o varlık için hata gösterilir. `AILE_BUTCESI_TEFAS_URL`, `AILE_BUTCESI_YAHOO_URL` ve `AILE_BUTCESI_COINGECKO_URL` test için başka adres verir (`{code}`, `{currency}` yer tutucularıyla).
+Varlık fiyatları: `assets.price_source` (elle, tefas, yahoo, coingecko) ve `assets.price_code` (TEFAS fon kodu, Yahoo Finance sembolü, CoinGecko kimliği). `POST /api/prices/fetch` kaynağı seçilmiş etkin varlıkların son fiyatını alır: TEFAS'ta yatırım ve emeklilik fonları tek adresten aranır; Yahoo Finance'te fiyatın para birimi varlıkla aynı olmalıdır; CoinGecko fiyatı varlığın para biriminde ister. Fiyat `asset_prices.price_e10` sütununda birim × 10^10 olarak saklanır (fonlarda 6, ucuz kriptoda daha çok ondalık); `price_minor` kuruşa yuvarlanmış kopyadır. Bir varlıktaki hata diğerlerini durdurmaz, hatalar varlık adıyla döner. Aynı gün elle girilen fiyat korunur. Kendiliğinden alım kurlarla aynı `household.auto_fx` ayarına ve zamanlamaya uyar; yalnızca hiçbir fiyat alınamadıysa 15 dakikada bir yeniden denenir. Uygulama kendini `aile-butcesi/<sürüm>` olarak tanıtır; bir kaynak isteği geri çevirirse o varlık için hata gösterilir. `AILE_BUTCESI_TEFAS_URL`, `AILE_BUTCESI_YAHOO_URL` ve `AILE_BUTCESI_COINGECKO_URL` test için başka adres verir (`{code}`, `{currency}` yer tutucularıyla).
 
 Döviz kurları: `POST /api/fx/tcmb` Merkez Bankası'nın `today.xml` dosyasından USD, EUR ve GBP döviz alış kurunu alır ve bültenin tarihiyle `fx_rates` tablosuna `TCMB` kaynağıyla yazar; aynı gün için elle girilmiş kur korunur. Sayfa açılınca ve açık kaldıkça saatte bir `?auto=1` ile istenir; sunucu başarılı alımdan sonra 3 saat, hatadan sonra 15 dakika içinde yeniden denemez, `household.auto_fx` kapalıysa hiç denemez. Bağlantı yoksa son kur kalır ve uyarı gösterilir. Dosya 512 KB ile sınırlıdır, varlık (entity) tanımı içeren XML reddedilir. `AILE_BUTCESI_TCMB_URL` ortam değişkeni test için başka bir adres verir.
 
@@ -124,34 +120,15 @@ Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `
 
 ## Yedek ve geri yükleme
 
-- Yedekler veri dizinindeki `yedekler/` klasörüne SQLite'ın yedekleme API'siyle alınır: her gün ilk açılışta (`gunluk`), şema güncellemesinden önce (`goc-oncesi-vN`), geri yüklemeden önce (`geri-yukleme-oncesi`) ve elle (`elle`). En yeni 30 otomatik yedek tutulur; elle alınanlar silinmez.
-- `GET /api/export` tüm tabloları tek JSON dosyası olarak indirir (`app`, `format`, `schema_version`, `exported_at`, `tables`).
+- Yedekler veri dizinindeki `yedekler/` klasörüne SQLite'ın yedekleme API'siyle alınır: açılışta ve açık kaldıkça saatte bir bakılarak günde bir kez (`gunluk`), şema güncellemesinden önce (`goc-oncesi-vN`), geri yüklemeden önce (`geri-yukleme-oncesi`) ve elle (`elle`). En yeni 30 otomatik yedek tutulur; elle alınanlar silinmez.
+- `GET /api/export` tabloları (bekleyen katılma istekleri ve giriş bilgileri dışında) tek JSON dosyası olarak indirir (`app`, `format`, `schema_version`, `exported_at`, `tables`).
 - `POST /api/restore` JSON ya da `.sqlite3` dosyası alır; `POST /api/backups/{ad}/restore` listedeki yedeği geri yükler. `?dry_run=1` yalnız dosyadaki kayıt sayılarını döndürür.
 - Geri yükleme önce geçici bir veritabanında yapılır: JSON için dosyanın şema sürümüne kadar göç, kayıtlar, sonra kalan göçler; ardından tür, tarih, CHECK, yabancı anahtar ve bütünlük kontrolleri. Dosya geçmezse asıl veriye dokunulmaz ve yedek de alınmaz.
 - `GET /api/backups` listeyi, `GET /api/backups/{ad}` dosyayı verir; ad deseni dışındaki yollar 404 döner.
 
-## Kavramsal veri modeli
+## Piyasa verisi
 
-```text
-Household
-├── Member
-│   ├── IncomeRule / IncomeEntry
-│   ├── Account / Card
-│   └── VisibilityPreference
-├── CategoryGroup
-│   └── Category (owner, type, percentage, scenario behavior)
-├── AnnualPlan (year, expected income, status/version)
-│   ├── CategoryAllocation (annual target, monthly baseline)
-│   └── Scenario (income change + category adjustments)
-├── Transaction (income, expense, transfer, investment)
-├── Valuation (price, currency, provider, quoted_at, fetched_at, freshness)
-├── FXRate (base/quote currency, rate, provider, quoted_at, fetched_at)
-└── YearEndClose (unused category budget → investment allocation)
-```
-
-Piyasa verisi için sunucu tarafında sağlayıcı adaptörü kullanılır; arayüz sağlayıcının API'sini doğrudan çağırmaz. Normalleştirilmiş kotasyon kaydı sağlayıcı sembolünü, borsa/işlem çiftini, fiyat para birimini, kaynak fiyat zamanını ve çekilme zamanını taşır. İlk değerleme hedefi hisse piyasalarında günlük kapanış, kriptoda seçilen kotasyon kaynağının son fiyatıdır. Eski fiyatlar silinmez veya yeni fiyat gibi gösterilmez; son başarılı değer eski olarak etiketlenir. USD/EUR varlıkların TRY karşılığı ayrı FX kotasyonuyla hesaplanır.
-
-Sağlayıcı kararı, gerçek portföy sembollerinin ABD, Avrupa, XIST/BIST ve kripto kapsamı; fiyat gecikmesi; kişisel kullanım/görüntüleme lisansı; çağrı kotası ve ücret doğrulandıktan sonra verilir. İlk aday Twelve Data'dır: yayınlanan listesi Borsa İstanbul'u XIST koduyla EOD olarak gösteriyor; Avrupa pazarlarının gecikme ve plan koşulları borsaya göre değişiyor. Bu liste her sembol için veri erişimini veya lisans uygunluğunu garanti etmez.
+Sağlayıcılara yalnız sunucu bağlanır; arayüz onları doğrudan çağırmaz. Seçilen dört kaynak anahtar istemez: Merkez Bankası (kur), TEFAS (fon), Yahoo Finance (hisse, ETF) ve CoinGecko (kripto). Saklanan bilgi varlık ya da para birimi, tarih, fiyat ve kaynaktır; çekilme saati ve gecikme durumu saklanmaz. Eski fiyat silinmez ve yeniymiş gibi gösterilmez.
 
 ## Doğruluk kuralları
 
@@ -165,9 +142,7 @@ Sağlayıcı kararı, gerçek portföy sembollerinin ABD, Avrupa, XIST/BIST ve k
 
 ## Veri güvenliği
 
-- İlk aşamada uygulama yalnızca masaüstü bilgisayarda yerel çalışır.
-- Yerel veritabanı `local-data/` altında; bu klasör `.gitignore` ile dışarıda tutulur.
-- Loglara finansal tutar ve açıklama yazılmaz.
-- Piyasa verisi API anahtarları sunucu tarafındaki gizli ayarlarda tutulur; loglara anahtar veya tam sağlayıcı yanıtı yazılmaz.
-- CSV dışa aktarımı kullanıcı tarafından başlatılır.
-- İleride HA'ya geçerken veritabanı taşınması ve yedekleme ayrıca tasarlanır.
+- Kayıtlar kurulumun kendi diskindedir; `local-data/` ve `*.sqlite3` depoya girmez.
+- Günlüğe tutar, açıklama, anahtar ya da sağlayıcı yanıtı yazılmaz; yalnız istek yolu, durum kodu ve hatanın türü yazılır.
+- Dışa aktarma (JSON, CSV) yalnız kullanıcı isteğiyle yapılır ve şifrelenmez.
+- Geri yüklenen veritabanında uygulamaya ait olmayan tetikleyici ya da görünüm varsa dosya reddedilir.

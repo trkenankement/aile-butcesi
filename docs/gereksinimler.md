@@ -2,7 +2,7 @@
 
 ## Hedef
 
-İlk aşamada masaüstü bilgisayarda yerel çalışan, tarayıcıdan açılan ve telefon ekranına da uyumlu aile finans uygulaması. Home Assistant dağıtımı daha sonraki aşamadır; şimdi HA OS üzerinde kurulmayacak. Gelir, gider, tasarruf ve portföy işlemleri elle kaydedilir. ABD, Avrupa, BIST ve kripto varlıklarının değerlemesi için güvenilir piyasa verisi kaynaklarından fiyat alınır; banka bağlantısı ve otomatik alım-satım yoktur.
+Ailenin kendi cihazında (Home Assistant, Docker ya da Windows) çalışan, tarayıcıdan açılan ve telefon ekranına da uyumlu aile finans uygulaması. Gelir, gider, tasarruf ve portföy işlemleri elle kaydedilir. ABD, Avrupa, BIST ve kripto varlıklarının değerlemesi için güvenilir piyasa verisi kaynaklarından fiyat alınır; banka bağlantısı ve otomatik alım-satım yoktur.
 
 ## Kesinleşmiş kurallar
 
@@ -67,14 +67,14 @@ Gerçek ortak banka hesabı ayrıca tanımlanabilir. Hesaplar arası transfer ge
 - Üyeye ait yatırım hesabı/portföy.
 - Elle girilen alım, satım, temettü, ücret ve güncel fiyat.
 - ABD, Avrupa ve BIST varlıkları ile kripto için seçilmiş sağlayıcıdan fiyat çekilebilir; borsa kapsamı ve veri kullanım lisansı kullanımdan önce doğrulanır.
-- Her kotasyonda varlık, borsa veya kripto işlem çifti, fiyat, para birimi, sağlayıcı, kaynak fiyat zamanı, uygulamanın çekme zamanı ve EOD/gecikme durumu saklanır.
+- Her kotasyonda varlık, borsa veya kripto işlem çifti, fiyat, para birimi, sağlayıcı, fiyatın tarihi ve kaynağı saklanır. (Çekme zamanı ve gecikme durumu uygulanmadı.)
 - İlk sürümde hisseler için günlük kapanış (EOD) ve kullanıcı isteğiyle yenileme yeterlidir; kripto yenileme sıklığı sağlayıcı kotasına göre belirlenir.
 - USD/EUR cinsinden varlıkların TRY karşılığı, ayrı ve zaman damgalı bir kur kotasyonuyla hesaplanır; kur kaynağı ve zamanı gösterilir.
 - Sağlayıcı yanıt vermezse son başarılı fiyat korunur ve eski olduğu açıkça gösterilir; sıfır veya yeniymiş gibi sunulan fiyat yazılmaz.
 - API anahtarları sunucu tarafında ve yerel gizli ayarda tutulur; kaynak koduna, tarayıcıya veya test verisine konmaz. Sağlayıcının kişisel kullanım ve görüntüleme koşulları izlenir.
 - Varlık türü/sembolü, adet, alış fiyatı, masraf, para birimi ve fiyat tarihi.
 - Portföy değeri ve maliyet farkı hesaplanır; eski fiyat tarihi görünür.
-- Aylık/yıllık gelir-gider, kişi/kategori bazında plan-gerçekleşen, senaryo, yatırım dağılımı ve net varlık raporları.
+- Aylık/yıllık gelir-gider, kişi/kategori bazında plan-gerçekleşen, senaryo raporları. (Yatırım dağılımı ve net varlık raporu yol haritasındadır.)
 - Otomatik fiyat akışı yalnız portföy değerlemesi içindir; yatırım tavsiyesi ve otomatik işlem kapsam dışıdır.
 
 ## Görünürlük ve veri güvenliği

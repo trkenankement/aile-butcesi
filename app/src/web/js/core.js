@@ -185,6 +185,7 @@ function monthlyIncome() {
 // Geç gelen eski yanıt yenisinin üstüne yazılmaz.
 let settingsRequest = 0;
 let transactionsRequest = 0;
+let transactionsTag = ""; // elimizdeki listenin özeti; değişmediyse sunucu listeyi yeniden göndermez
 
 async function loadSettings() {
   const request = ++settingsRequest;
@@ -203,10 +204,15 @@ async function loadSettings() {
 async function loadPersistedTransactions() {
   const request = ++transactionsRequest;
   try {
-    const response = await fetch("api/transactions");
+    const response = await fetch("api/transactions", { headers: transactionsLoaded && transactionsTag ? { "If-None-Match": transactionsTag } : {} });
+    if (response.status === 304) {
+      if (request === transactionsRequest) renderSummary();
+      return;
+    }
     if (!response.ok) throw new Error("Kayıtlar yüklenemedi");
     const saved = await response.json();
     if (request !== transactionsRequest) return;
+    transactionsTag = response.headers.get("ETag") || "";
     transactions = saved.map((transaction) => ({
       id: transaction.id,
       version: transaction.version,

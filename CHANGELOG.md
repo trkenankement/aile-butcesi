@@ -25,7 +25,18 @@
 - **Demo verisi** kurulumun ilk adımından ya da Ayarlar'dan açılır ve silinir. Ayrı bir veritabanındadır; kendi kayıtlarınıza dokunmaz. Örnek üyelere yöneticinin kendi şifresiyle girilir.
 - **Şifreleme** (Ayarlar'dan açılır, kurulumda kapalıdır): kayıtlar ve yedekler AES-256 ile şifrelenir; yönetici şifresi ya da kurtarma anahtarıyla açılır. İkisi de kaybolursa kayıtlar geri gelmez.
 - **Güvenlik:** kullanılmayan oturum kapanır (başlangıçta 12 saat); PIN'i olmayan üye ilk girişte yöneticinin verdiği 6 haneli kodu yazar; JSON dışa aktarmada PIN ve şifre özetleri yoktur; tarayıcıya güvenlik başlıkları gönderilir.
-- Şema sürümü 27.
+- **Kapsamlı inceleme (132 bulgu) düzeltmeleri:**
+  - Hesaplar: iade, taksit, kart ekstresi, yıl kapanışı, yatırım nakdi ve bölünmüş harcamalardaki tutarsızlıklar giderildi.
+  - Yatırımlar: yabancı para, bölünme/bedelsiz, eski fiyat uyarısı ve kur alma hataları düzeltildi.
+  - Yedek: bozuk dosya sağlam yedeklerin yerine geçmez; kayıt dosyası açılamazsa uygulama yedekleri listeleyen bir sayfa açar.
+  - Güvenlik: şifre sıfırlama tek kullanımlık kodla yapılır; kayıt dosyalarını başka bilgisayar kullanıcıları okuyamaz.
+  - Ekranlar: çift basınca iki kayıt oluşmaz; yarım kalan form kapatılırken sorulur, oturum düşerse yazılanlar geri gelir; kategori seçilmeden kaydedilmez; sayfa ve ay adres çubuğunda durur, geri tuşu çalışır.
+  - Vadesi gelen ödemede bu seferki tutar onaylamadan önce değiştirilebilir.
+  - Telefon ve erişilebilirlik: tablolar ekrana sığar, kontrast ve klavye kullanımı iyileşti, raporlar yazdırılabilir.
+  - Hız: işlem listesi sıkıştırılmış iner ve değişmediyse yeniden inmez; uzun geçmişte bakiyeler daha hızlı hesaplanır.
+  - Aynı ad, büyük/küçük harf farkıyla ikinci kez eklenemez.
+  - Docker ayarları `.env` dosyasına taşındı (`deployment/docker/README.md`).
+- Şema sürümü 31.
 
 ## 1.14.0 (24 Aralık 2026)
 

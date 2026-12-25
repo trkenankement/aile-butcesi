@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -33,7 +35,30 @@ def has_demo_login() -> bool:
                for name in seed_demo_data.DEMO_ADMINS)
 
 
+def already_running() -> bool:
+    """Deneme adresinde Aile Bütçesi yanıt veriyor mu? İstek bu bilgisayardan çıkmaz."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"http://127.0.0.1:{config.PORT}/api/session", timeout=2) as response:
+            return b'"has_admin"' in response.read(65536)
+    except (OSError, ValueError):
+        return False
+
+
+def open_when_ready() -> None:
+    for _ in range(100):
+        if already_running():
+            webbrowser.open(f"http://127.0.0.1:{config.PORT}")
+            return
+        time.sleep(0.2)
+
+
 def main() -> None:
+    if already_running():
+        print(f"Deneme zaten açık: http://127.0.0.1:{config.PORT}")
+        if "--ac" in sys.argv[1:]:
+            webbrowser.open(f"http://127.0.0.1:{config.PORT}")
+        return
     if "--yenile" in sys.argv[1:]:
         try:
             config.DATABASE_PATH.unlink(missing_ok=True)
@@ -51,9 +76,11 @@ def main() -> None:
     else:
         print("Bu klasördeki veri eski bir deneme. Üç yıllık yeni örnek aile için --yenile ekleyin.")
     if "--ac" in sys.argv[1:]:
-        # Sunucu dinlemeye başlayana kadar kısa bir pay bırakılır.
-        threading.Timer(1.5, webbrowser.open, [f"http://{config.HOST}:{config.PORT}"]).start()
-    server.run()
+        threading.Thread(target=open_when_ready, daemon=True).start()
+    try:
+        server.run()
+    except OSError as error:
+        raise SystemExit(f"Deneme açılamadı: {config.PORT} numaralı kapıyı başka bir program kullanıyor olabilir. ({type(error).__name__})") from None
 
 
 if __name__ == "__main__":

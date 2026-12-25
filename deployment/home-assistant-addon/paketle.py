@@ -41,5 +41,6 @@ def build(target: Path) -> int:
 
 
 if __name__ == "__main__":
-    output = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "aile-butcesi-home-assistant.zip"
+    output = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist" / "aile-butcesi-home-assistant.zip"
+    output.parent.mkdir(parents=True, exist_ok=True)
     print(f"{build(output)} dosya: {output}")

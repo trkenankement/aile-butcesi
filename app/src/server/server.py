@@ -51,6 +51,16 @@ def apply_addon_options() -> None:
 
 
 class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request: object, client_address: object) -> None:
+        # Karşı tarafın kopardığı bağlantı bir uygulama hatası değildir; dökümü yazılmaz.
+        error = sys.exc_info()[1]
+        if isinstance(error, (ConnectionError, TimeoutError)):
+            print(f"Bağlantı koptu: {type(error).__name__}")
+        else:
+            super().handle_error(request, client_address)
+
     # Windows'ta SO_REUSEADDR ikinci bir kopyanın aynı porta bağlanmasına izin verir; orada kapalıdır.
     allow_reuse_address = os.name != "nt"
 

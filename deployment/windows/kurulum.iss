@@ -45,6 +45,9 @@ Name: "acilista"; Description: "Bilgisayar açılınca kendiliğinden başlasın
 ; Güncellemede eski sürümün dosyaları kalmasın.
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\python"
+; İşareti kaldırılan seçeneğin eski kısayolu da kalmasın; seçilenler [Icons] ile yeniden kurulur.
+Type: files; Name: "{userstartup}\Aile Bütçesi.lnk"
+Type: files; Name: "{autodesktop}\Aile Bütçesi.lnk"
 
 [Files]
 Source: "{#Kaynak}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

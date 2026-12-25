@@ -571,7 +571,11 @@ byId("settings-form").addEventListener("submit", async (event) => {
     const salary = kind === "members" && id && body.monthly_income_minor
       ? (settings.recurring || []).find((r) => r.active && r.transaction_type === "income" && r.member_id === id && r.amount_minor !== body.monthly_income_minor
         && settings.categories.find((c) => c.id === r.category_id)?.is_regular) : null;
-    showToast(salary ? `Kaydedildi. Tekrar eden “${salary.title}” kaydı hâlâ ${formatMoney(salary.amount_minor / 100)}; İşlemler sayfasından güncelleyebilirsiniz.`
+    // Ayları tek tek yazılmış üyede yeni tutar yalnız bir sonraki kayda kadar geçerlidir.
+    const later = kind === "members" && id && body.income_from
+      ? (settings.member_incomes || []).find((row) => row.member_id === id && row.effective_month > body.income_from && row.monthly_income_minor !== body.monthly_income_minor) : null;
+    showToast(later ? `Kaydedildi. ${formatMonth(later.effective_month)} ayından sonrası ayrıca yazılmış tutarla sürüyor; “Aylık gelirler”den değiştirebilirsiniz.`
+      : salary ? `Kaydedildi. Tekrar eden “${salary.title}” kaydı hâlâ ${formatMoney(salary.amount_minor / 100)}; İşlemler sayfasından güncelleyebilirsiniz.`
       : id ? "Değişiklik kaydedildi." : "Kayıt eklendi.");
   } catch (error) {
     showToast(`Kaydedilemedi: ${error.message}`);

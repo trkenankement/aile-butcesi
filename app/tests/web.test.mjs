@@ -81,7 +81,7 @@ test("Excel'den aylık gelir yapıştırma", () => {
   assert.deepEqual(paste("100\t200\t300\n"), { cells: [[0, 100], [1, 200], [2, 300]], extra: 0 });  // yan yana satır
   assert.deepEqual(paste("Ocak\tŞubat\n100\t200"), { cells: [[0, 100], [1, 200]], extra: 0 });
   assert.deepEqual(paste("Mayıs\t500\nAğu.26\t800\nToplam\t1300", 0), { cells: [[4, 500], [7, 800]], extra: 1 });
-  assert.deepEqual(paste("Ay\tBrüt\tNet maaş\nOcak\t150\t100\nŞubat\t150\t90"), { cells: [[0, 100], [1, 90]], extra: 0 });
+  assert.deepEqual(paste("Ay\tMaaş\nOcak\t100\nŞubat\t90"), { cells: [[0, 100], [1, 90]], extra: 0 });
   assert.deepEqual(paste("1\t100\n2\t90", 6), { cells: [[0, 100], [1, 90]], extra: 0 });
   assert.equal(paste("1\n2\n3", 10).extra, 1);
   assert.match(paste("150\t100\n150\t90").error, /Birden çok/);

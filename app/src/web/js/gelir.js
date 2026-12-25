@@ -37,7 +37,8 @@ function openIncomes(memberId) {
   byId("incomes-title").textContent = `${incomeMember.name}: aylara göre gelir`;
   byId("income-year").replaceChildren(...years.map((year) => new Option(String(year), String(year))));
   byId("income-change-month").replaceChildren(...years.filter((year) => year >= now).flatMap((year) => MONTH_NAMES.map((name, index) => new Option(`${name} ${year}`, incomeMonth(year, index)))));
-  byId("income-change-month").value = (settings.today || currentDateValue()).slice(0, 7);
+  const today = (settings.today || currentDateValue()).slice(0, 7);
+  if (!yearClosed(now)) byId("income-change-month").value = today;  // yıl kapandıysa ilk açık ay seçili gelir
   byId("income-change-amount").value = byId("income-change-count").value = "";
   byId("income-change-done").textContent = INCOME_CHANGE_HELP;
   drawIncomes();
@@ -111,15 +112,13 @@ function readPasted(text, start) {
   const sideways = rows[0].filter((cell) => pastedMonth(cell) >= 0).length > 1 || (rows.length === 1 && rows[0].length > 1 && pastedMonth(rows[0][0]) < 0);
   if (sideways) rows = rows[0].map((_, column) => rows.map((row) => row[column] ?? ""));
   const isHeader = (row) => row.some(Boolean) && row.every((cell) => pastedMonth(cell) < 0 && Number.isNaN(pastedAmount(cell)));
-  let header = [];
-  if (rows.length > 1 && (isHeader(rows[0]) || (rows[0].length === 1 && /^20\d\d$/.test(rows[0][0])))) header = rows.shift();
+  if (rows.length > 1 && (isHeader(rows[0]) || (rows[0].length === 1 && /^20\d\d$/.test(rows[0][0])))) rows.shift();
   const width = Math.max(...rows.map((row) => row.length));
   let columns = Array.from({ length: width }, (_, column) => column).filter((column) => rows.some((row) => row[column]));
   const named = columns.find((column) => rows.some((row) => pastedMonth(row[column] ?? "") >= 0));
   const counted = named === undefined && columns.length > 1 && rows.length > 1 && rows.every((row, index) => row[columns[0]] === String(index + 1)) ? columns[0] : undefined;
   columns = columns.filter((column) => column !== named && column !== counted);
-  if (columns.length > 1) columns = columns.filter((column) => /(^|[^\p{L}])net([^\p{L}]|$)/iu.test(header[column] || ""));
-  if (columns.length !== 1) return { error: "Birden çok tutar sütunu kopyalandı. Yalnız net maaş sütununu kopyalayıp yeniden yapıştırın." };
+  if (columns.length !== 1) return { error: "Birden çok tutar sütunu kopyalandı. Tek sütun kopyalayıp yeniden yapıştırın." };
   const cells = [];
   let extra = 0;
   for (const [index, row] of rows.entries()) {

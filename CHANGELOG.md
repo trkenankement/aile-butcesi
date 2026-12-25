@@ -3,6 +3,8 @@
 ## 1.18.1 (25 Aralık 2026)
 
 - **Aylık gelirler:** aylar alt alta. Excel'den kopyalanan net maaş sütunu (ya da satırı) tek seferde yapıştırılır; ay adları varsa tutarlar kendi ayına yerleşir. Enter ve ok tuşları aylar arasında gezdirir.
+- **Düzeltme:** bu yılın Aralık geliri sonradan değişince gelecek yıl için girilen tutarlar kaymaz; yıl kapatıldıysa gelir değişikliği ilk açık aydan başlar.
+- Ayları tek tek yazılmış üyeye zam girilince, sonraki ayların ayrıca yazılmış tutarla sürdüğü bildirilir.
 
 ## 1.18.0 (25 Aralık 2026)
 

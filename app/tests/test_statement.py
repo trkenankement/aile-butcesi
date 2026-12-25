@@ -221,6 +221,9 @@ class OutsideBudgetTests(ReviewCase):
         limits = self.settings()["limits"]
         key = next(iter(limits[f"{year}-12"]))
         self.assertNotEqual(limits[f"{year}-12"][key], limits.get(f"{year + 1}-03", {}).get(key))
+        # Aralık sonradan değişince gelecek yıl için girilenler kaymaz.
+        self.change(f"members/{member}", {"incomes": {str(year): this[:11] + [3_000_000]}})
+        self.assertEqual([at(f"{year}-12"), at(f"{year + 1}-01"), at(f"{year + 1}-02")], [3_000_000, 2_000_000, 2_000_000])
         # Geçmiş yılı düzeltmek bugünü değiştirmez.
         self.change(f"members/{member}", {"incomes": {str(year - 1): [1_000_000] * 12}})
         self.assertEqual((at(f"{year - 1}-12"), at(f"{year}-01")), (1_000_000, 9_800_000))

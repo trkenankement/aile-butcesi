@@ -95,7 +95,8 @@ def save_year_incomes(connection: sqlite3.Connection, member_id: int, year: int,
         month = f"{year}-{number:02d}"
         if month != FIRST_MONTH:
             connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month = ?", (member_id, month))
-        if month == FIRST_MONTH or income_at(connection, member_id, month) != amount:
+        # Ocak her zaman yazılır: önceki yılın Aralık'ı sonradan değişirse bu yıl girilen tutarlar kaymaz.
+        if number == 1 or income_at(connection, member_id, month) != amount:
             connection.execute("INSERT OR REPLACE INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)", (member_id, month, amount))
 
 

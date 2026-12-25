@@ -12,10 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # Eklenti dosyaları depo kökündedir (depo adresiyle kurulum için); uygulamadan yalnız çalışması gerekenler alınır.
-ADDON_FILES = ("config.yaml", "Dockerfile", "DOCS.md", "CHANGELOG.md", "icon.png")
+ADDON_FILES = ("config.yaml", "Dockerfile", "DOCS.md", "CHANGELOG.md", "icon.png", "app/requirements.txt")
 FOLDERS = ("translations", "app/src", "app/migrations")
-LEFT_OUT = {"demo.py", "seed_demo_data.py"}
-TEXT_SUFFIXES = {".py", ".js", ".css", ".html", ".sql", ".yaml", ".yml", ".md", ".json", ""}
+LEFT_OUT = {"demo.py"}
+TEXT_SUFFIXES = {".py", ".js", ".css", ".html", ".sql", ".yaml", ".yml", ".md", ".json", ".txt", ""}
 
 
 def package_files():
@@ -41,5 +41,6 @@ def build(target: Path) -> int:
 
 
 if __name__ == "__main__":
-    output = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "aile-butcesi-home-assistant.zip"
+    output = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist" / "aile-butcesi-home-assistant.zip"
+    output.parent.mkdir(parents=True, exist_ok=True)
     print(f"{build(output)} dosya: {output}")

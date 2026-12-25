@@ -1,11 +1,11 @@
-# İş akışları — yerel masaüstü denemesi
+# İş akışları
 
-İlk geliştirme ve deneme bilgisayarda yapılır. Home Assistant, Docker ve GitHub bu aşamanın parçası değildir. Uygulama yerel web sunucusunda çalışır; kullanıcı bilgisayar tarayıcısından açar.
+Uygulama Home Assistant eklentisi, Docker servisi ya da Windows programı olarak çalışır; kullanıcı bilgisayarın ya da telefonun tarayıcısından açar.
 
 ## İlk kurulum
 
-1. Geliştirme uygulaması bilgisayarda başlatılır.
-2. Aile adı ve temel para birimi belirlenir.
+1. Uygulama kurulur ve açılır; ilk açan kişi yönetici olur.
+2. Aile adı yazılır. Ana para birimi TL'dir.
 3. Üyeler eklenir.
 4. Kategori grupları ve varsayılan kategoriler oluşturulur.
 5. Her kategoriye tip, sahiplik, oran ve senaryo davranışı atanır.

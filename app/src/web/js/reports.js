@@ -105,8 +105,8 @@ function renderReport() {
   top.replaceChildren(...report.top_expenses.map((item) => {
     const li = document.createElement("li");
     const label = makeElement("span", "", item.title);
-    label.appendChild(makeElement("small", "", `${formatDate(item.transaction_date)}, ${item.category}`));
-    if (item.net_minor !== item.amount_minor) label.querySelector("small").textContent += `, iade sonrası (ilk tutar ${money(item.amount_minor)})`;
+    label.appendChild(makeElement("small", "", `${item.times > 1 ? `${item.times} kez` : formatDate(item.transaction_date)}, ${item.category}`));
+    if (item.refund_minor) label.querySelector("small").textContent += `, iade sonrası (ilk tutar ${money(item.net_minor - item.refund_minor)})`;
     li.append(label, makeElement("strong", "", money(item.net_minor)));
     return li;
   }));
@@ -121,7 +121,11 @@ function renderReportChart(report) {
   const width = Math.max(300, Math.min(1200, Math.round(box.clientWidth || 720)));
   const height = width < 500 ? 200 : 230, left = width < 500 ? 52 : 64, right = 6, top = 12, bottom = 28;
   const plotW = width - left - right, plotH = height - top - bottom;
-  const max = Math.max(1, ...report.months.flatMap((m) => [m.income_minor, Math.max(0, m.expense_minor)]));
+  const max = Math.max(0, ...report.months.flatMap((m) => [m.income_minor, m.expense_minor]));
+  if (!max) {
+    box.replaceChildren(makeElement("p", "card-muted", `${report.year} yılında gelir ya da gider kaydı yok.`));
+    return;
+  }
   const step = niceStep(max / 4);
   const ceiling = Math.ceil(max / step) * step;
   const y = (value) => top + plotH - Math.max(0, value) / ceiling * plotH;
@@ -136,7 +140,7 @@ function renderReportChart(report) {
     svg.appendChild(node);
     return node;
   };
-  for (let value = 0; value <= ceiling + 1; value += step) {
+  for (let value = 0; value <= ceiling + step / 2; value += step) {
     el("line", { x1: left, x2: width - right, y1: y(value), y2: y(value), class: value === 0 ? "chart-axis" : "chart-grid" });
     el("text", { x: left - 8, y: y(value) + 4, "text-anchor": "end", class: "chart-label" }, compactMoney(value));
   }

@@ -12,12 +12,13 @@ const money = new Intl.NumberFormat("tr-TR", {
 let settings = { members: [], accounts: [], categories: [] };
 let members = [];
 let categories = [];
+let regularIncome = new Set();  // beklenen maaşla karşılaştırılan gelir türleri
 
 const BEHAVIOR_LABELS = {
   expense: "Harcama",
-  donation: "Bağış / gider",
-  reserve: "Tasarruf rezervi",
-  investment_allocation: "Yatırım tahsisi",
+  donation: "Bağış",
+  reserve: "Birikim",
+  investment_allocation: "Yatırım payı",
   personal_goal: "Kişisel hedef",
   income: "Gelir"
 };
@@ -32,15 +33,16 @@ const ACCOUNT_KIND_LABELS = {
 
 let portfolioData = { assets: [], value_minor: 0, cost_minor: 0, unrealized_minor: 0, realized_minor: 0, income_minor: 0, fees_minor: 0, missing_price: [], latest_price_date: null };
 
-// Harcama ve bağış kategorileri "harcanabilir" bütçeyi oluşturur; rezerv, yatırım ve
-// kişisel hedef tahsisleri ayrılır ve kalan bütçeye dahil edilmez.
-const SPENDING_BEHAVIORS = new Set(["expense", "donation"]);
+// Harcama, bağış ve kişisel hedef kategorileri "harcanabilir" bütçeyi oluşturur; sağlık ve yatırım
+// payları ayrılır, kalan bütçeye katılmaz.
+const SPENDING_BEHAVIORS = new Set(["expense", "donation", "personal_goal"]);
 const isSpending = (category) => SPENDING_BEHAVIORS.has(category.behavior);
 
 function applySettings(data) {
   settings = data;
   renderHousehold();
   members = data.members.map((member) => ({ ...member, income: member.monthly_income_minor / 100 }));
+  regularIncome = new Set(data.categories.filter((category) => category.is_regular).map((category) => category.id));
   categories = data.categories
     .filter((category) => category.behavior !== "income")
     .map((category) => ({ ...category, group: category.group_name, type: BEHAVIOR_LABELS[category.behavior], rate: category.rate_bp / 100 }));
@@ -106,8 +108,14 @@ function normalizeDate(value) {
 function formatDate(value) {
   const normalized = normalizeDate(value);
   if (!normalized) return String(value);
-  const [year, month, day] = normalized.split("-").map(Number);
-  return new Intl.DateTimeFormat("tr-TR", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(year, month - 1, day));
+  const [year, month, day] = normalized.split("-");
+  return `${day}/${month}/${year}`;
+}
+
+// Sunucunun UTC damgasının ("2026-12-24 22:19:00") buradaki günü: gece yarısından sonra bir önceki gün yazılmasın.
+function stampDate(value) {
+  const local = new Date(`${value.replace(" ", "T")}Z`);
+  return `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, "0")}-${String(local.getDate()).padStart(2, "0")}`;
 }
 
 function formatMonth(value) {
@@ -137,7 +145,7 @@ function expectedIncomeFor(member, month) {
 const expectedIncome = (month = selectedMonth) => members.reduce((sum, member) => sum + expectedIncomeFor(member, month), 0);
 // İade, eksi tutarlı gider olarak saklanır; kategori harcamasından düşer.
 const isRefund = (transaction) => transaction.type === "expense" && transaction.amount < 0;
-const isRegular = (transaction) => transaction.category === "Düzenli gelir";
+const isRegular = (transaction) => regularIncome.has(transaction.categoryId);
 const recordedRegular = () => transactionsForSelectedMonth().filter((t) => t.type === "income" && isRegular(t)).reduce((sum, t) => sum + t.amount, 0);
 const yearMonths = (year) => Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, "0")}`);
 const expectedAnnualIncome = (year = monthYear()) => yearMonths(year).reduce((sum, month) => sum + expectedIncome(month), 0);
@@ -145,14 +153,14 @@ const expectedAnnualIncome = (year = monthYear()) => yearMonths(year).reduce((su
 
 // Aylık tahsis gerçekleşen gelire göre yapılır; ay içinde hiç gelir girilmediyse beklenen gelir kullanılır.
 // İçinde bulunulan ve gelecek aylarda her üye için: maaşı girildiyse girilen, girilmediyse beklenen tutar.
-// Geçmiş aylarda gelir girildiyse yalnız girilenler sayılır; hiç girilmediyse beklenen gelir kullanılır.
+// Geçmiş aylarda maaş girildiyse yalnız girilenler sayılır; hiç maaş girilmediyse beklenen gelir kullanılır.
 // Ek gelirler her durumda üstüne eklenir.
 function budgetBase(month = selectedMonth) {
   const income = transactions.filter((t) => t.type === "income" && normalizeDate(t.date).slice(0, 7) === month);
   const pastMonth = month < (settings.today || currentDateValue()).slice(0, 7);
   if (pastMonth) {
     const actual = income.reduce((sum, t) => sum + t.amount, 0);
-    return actual > 0 ? { amount: actual, planned: false } : { amount: expectedIncome(month), planned: true };
+    return income.some((t) => isRegular(t) && t.amount > 0) ? { amount: actual, planned: false } : { amount: actual + expectedIncome(month), planned: true };
   }
   let amount = income.filter((t) => !isRegular(t)).reduce((sum, t) => sum + t.amount, 0);
   let planned = false;
@@ -174,24 +182,40 @@ function monthlyIncome() {
     .reduce((sum, transaction) => sum + transaction.amount, 0);
 }
 
+// Geç gelen eski yanıt yenisinin üstüne yazılmaz.
+let settingsRequest = 0;
+let transactionsRequest = 0;
+let transactionsTag = ""; // elimizdeki listenin özeti; değişmediyse sunucu listeyi yeniden göndermez
+
 async function loadSettings() {
+  const request = ++settingsRequest;
   const response = await fetch("api/settings");
-  if (response.status === 401) location.reload();
+  if (response.status === 401) reloadPage();
   if (!response.ok) throw new Error("Ayarlar yüklenemedi");
   const data = await response.json();
   // Sunucu yeniden başladıysa oturum düşmüştür; giriş ekranı yeniden açılır.
-  if (session.member_id !== null && session.member_id !== undefined && data.viewer_id !== session.member_id) location.reload();
+  if (session.member_id !== null && session.member_id !== undefined && data.viewer_id !== session.member_id) reloadPage();
+  if (request !== settingsRequest) return;
   applySettings(data);
-  populateFormOptions();
+  // Açık işlem penceresinde seçilenler değişmesin; pencere kapanınca liste zaten yeniden kurulur.
+  if (!byId("transaction-dialog").open) populateFormOptions();
 }
 
 async function loadPersistedTransactions() {
+  const request = ++transactionsRequest;
   try {
-    const response = await fetch("api/transactions");
+    const response = await fetch("api/transactions", { headers: transactionsLoaded && transactionsTag ? { "If-None-Match": transactionsTag } : {} });
+    if (response.status === 304) {
+      if (request === transactionsRequest) renderSummary();
+      return;
+    }
     if (!response.ok) throw new Error("Kayıtlar yüklenemedi");
     const saved = await response.json();
+    if (request !== transactionsRequest) return;
+    transactionsTag = response.headers.get("ETag") || "";
     transactions = saved.map((transaction) => ({
       id: transaction.id,
+      version: transaction.version,
       title: transaction.title,
       category: transaction.category,
       categoryId: transaction.category_id,
@@ -218,6 +242,7 @@ async function loadPersistedTransactions() {
     renderSummary();
   } catch (error) {
     transactionsLoaded = false;
+    refreshFailed = true;
     byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";
     console.error("Kalıcı işlem kayıtları yüklenemedi.", error);
   }

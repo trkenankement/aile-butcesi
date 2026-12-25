@@ -7,6 +7,5 @@ deployment
 app/tests
 **/__pycache__
 **/*.sqlite3
-# Deneme verisi üreticisi kurulu uygulamaya girmez.
+# Geliştirici deneme başlatıcısı kurulu uygulamaya girmez (demo verisi girer).
 app/src/server/demo.py
-app/src/server/seed_demo_data.py

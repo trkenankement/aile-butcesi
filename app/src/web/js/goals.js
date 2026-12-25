@@ -119,49 +119,32 @@ function goalItem(goal) {
   return item;
 }
 
-// Bütçedeki "Özel Hedefler" payı ile hedeflerin bu ay istediği tutarı yan yana gösterir.
+// Kişisel hedef kategorisindeki pay kişiye özeldir: ocaktan beri biriken payı, harcadığı ve hedeflerinin istediği.
 function renderGoalShare() {
-  const category = savingCategories().find((c) => c.behavior === "personal_goal");
-  byId("goal-share").hidden = !category || !sees("budget");
-  if (!category) return;
+  const member = settings.members.find((m) => m.id === viewerId()) || currentMember();
   const month = (settings.today || currentDateValue()).slice(0, 7);
-  const rate = rateFor(category, Number(month.slice(0, 4)));
-  const share = budgetBase(month).amount * rate / 100;
-  // Sağlık ya da yatırım birikiminde tutulan hedef o paydan karşılanır; burada sayılmaz.
-  const boxOf = (goal) => (settings.accounts.find((a) => a.id === goal.account_id) || {}).saving_category_id || category.id;
-  const active = (settings.goals || []).filter((g) => g.active);
-  const goals = active.filter((g) => boxOf(g) === category.id);
-  const needed = (list) => list.reduce((sum, g) => sum + (g.monthly_needed_minor || 0), 0) / 100;
-  const family = needed(goals.filter((g) => !g.member_id));
-  const personal = needed(goals.filter((g) => g.member_id));
-  const total = family + personal;
-  const onlyMine = goals.every((g) => !g.member_id || g.member_id === viewerId());
-
+  const rows = member ? personalLimits(member, month).filter((row) => row.yearly) : [];
+  byId("goal-share").hidden = !rows.length;
+  if (!rows.length) return;
+  const names = rows.map((row) => row.category.name).join(", ");
+  const total = (key) => rows.reduce((sum, row) => sum + row[key], 0);
+  const monthly = rows.reduce((sum, row) => sum + settings.limits[month][row.category.id], 0) / 100;
   const line = makeElement("p", "goal-share-line");
-  line.append(makeElement("strong", "", formatMoney(share)), ` ${monthWord(month)} ayında ${category.name} payı (gelirin %${formatRate(rate)} kadarı). `,
-    total ? `Tarihi olan hedefler bu ay ${formatMoney(total)} istiyor: aile ${formatMoney(family)}, ${onlyMine ? "sizin" : "kişisel"} ${formatMoney(personal)}.`
-      : "Tarih girilen hedeflerin ayda ne istediği burada karşılaştırılır.");
+  line.append(makeElement("strong", "", formatMoneySigned(total("left"))), ` ${names} payınızdan kalan. `,
+    `Ayda ${formatMoney(monthly)} ayrılıyor; ocak ayından beri ${formatMoney(total("limit"))} birikti, ${formatMoney(total("spent"))} harcandı.`);
   const track = makeElement("div", "bar-track");
+  const used = total("limit") > 0 ? Math.max(0, Math.min(100, total("spent") / total("limit") * 100)) : 0;
   track.setAttribute("role", "progressbar");
-  track.setAttribute("aria-label", "Hedeflerin istediği tutarın paya oranı");
-  const used = share > 0 ? Math.min(100, total / share * 100) : total > 0 ? 100 : 0;
+  track.setAttribute("aria-label", "Payın harcanan kısmı");
   track.setAttribute("aria-valuenow", String(Math.round(used)));
-  const fill = makeElement("div", `bar-fill${total > share + 0.005 ? " over" : ""}`);
+  const fill = makeElement("div", `bar-fill${total("left") < 0 ? " over" : ""}`);
   fill.style.width = `${used}%`;
   track.appendChild(fill);
-
-  const notes = [];
-  if (total > share + 0.005) notes.push(`Pay ${formatMoney(total - share)} yetmiyor: tarihi erteleyebilir, tutarı düşürebilir ya da Yıllık Plan'da payı artırabilirsiniz.`);
-  else if (total) notes.push(`Pay yetiyor, ${formatMoney(share - total)} artıyor.`);
-  active.filter((g) => boxOf(g) !== category.id).forEach((goal) => {
-    const other = categories.find((c) => c.id === boxOf(goal));
-    if (other) notes.push(`“${goal.name}” ${other.name} birikiminde tutulduğu için burada sayılmadı.`);
-  });
-  const accounts = boxAccounts(category).filter((a) => a.track_balance);
-  notes.push(accounts.length
-    ? `${category.name} birikiminde ${formatMoneySigned(accounts.reduce((sum, a) => sum + a.balance_minor, 0) / 100)} var; ${monthWord(month)} ayında ${formatMoney(savedIn(category, month))} ayrıldı.`
-    : "Bu pay için henüz birikim hesabı seçilmemiş; Aile Kasası sayfasından ekleyebilirsiniz.");
-  byId("goal-share-body").replaceChildren(line, track, makeElement("p", "card-muted", notes.join(" ")));
+  const needed = (settings.goals || []).filter((g) => g.active && g.member_id === member.id).reduce((sum, g) => sum + (g.monthly_needed_minor || 0), 0) / 100;
+  const note = !needed ? "Kendiniz için yaptığınız harcamayı İşlemler'den bu kategoriyle girin; payınızdan düşer."
+    : needed > monthly + 0.005 ? `Tarihli kişisel hedefleriniz bu ay ${formatMoney(needed)} istiyor; aylık payınızdan ${formatMoney(needed - monthly)} fazla.`
+      : `Tarihli kişisel hedefleriniz bu ay ${formatMoney(needed)} istiyor; aylık payınız yetiyor.`;
+  byId("goal-share-body").replaceChildren(line, track, makeElement("p", "card-muted", note));
 }
 
 function renderGoals() {

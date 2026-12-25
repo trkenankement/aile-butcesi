@@ -1,5 +1,24 @@
 // Giriş, paylaşım tercihi ve "kim nereye harcadı" tablosu.
 // app.js'ten önce yüklenir; oradaki yardımcıları (byId, makeElement...) yalnız işlevleri çağrıldığında kullanır.
+// Oturum süresi dolmuşsa hangi istek olursa olsun giriş ekranı açılır.
+const plainFetch = window.fetch.bind(window);
+window.fetch = async (...request) => {
+  const done = markSending();
+  let response;
+  try {
+    response = await plainFetch(...request);
+  } catch {
+    throw new Error("Sunucuya ulaşılamıyor; uygulamanın açık olduğunu denetleyin.");
+  } finally {
+    done();
+  }
+  if (response.status === 401 && (await response.clone().json().catch(() => ({}))).login) {
+    keepDraft();
+    reloadPage();
+  }
+  return response;
+};
+
 let session = { locked: false, member_id: null, members: [], family: "" };
 
 const viewerId = () => session.member_id;
@@ -17,6 +36,10 @@ const sees = (area) => settings.permissions?.[area] !== false;
 const controlsOwner = (owner) => seesAll() || !owner || owner === viewerId();
 // Tanımı (hesap, hedef, varlık) düzenlemek: aileye ait olan için yetki gerekir.
 const editsOwner = (owner) => (owner ? controlsOwner(owner) : canManage());
+// Kendi girişi olan üyenin kartı ve hesabı yalnız kendisinindir (sunucu da aynısını uygular).
+const hasOwnLogin = (owner) => Boolean(owner) && owner !== viewerId()
+  && (settings.members || []).some((m) => m.id === owner && m.active && m.has_pin);
+const editsAccount = (account) => !hasOwnLogin(account.owner_member_id) && editsOwner(account.owner_member_id);
 function controlsAccount(id) {
   const account = settings.accounts.find((item) => item.id === id);
   return !account || Boolean(account.is_kasa) || controlsOwner(account.owner_member_id);
@@ -29,7 +52,7 @@ const canChangeRecord = (memberId, accountId, type) => controlsAccount(accountId
 // Sahipsiz ya da kasa olan, birikim kutusu olmayan hesap: aile adına harcama buradan yazılabilir.
 const isSharedSpending = (id) => {
   const account = settings.accounts.find((item) => item.id === id);
-  return Boolean(account) && !account.owner_member_id && !account.saving_category_id;
+  return Boolean(account) && (!account.owner_member_id || account.is_kasa) && !account.saving_category_id;
 };
 // Yeni kayıtta seçilebilecek hesap: yetkisiz üye ortak hesaba yalnız harcama yazar, oradan para aktaramaz.
 const mayRecordFrom = (accountId, type) => controlsAccount(accountId)
@@ -47,14 +70,23 @@ async function sessionRequest(method, path, body) {
   return result;
 }
 
+// Aynı tarayıcının öteki sekmelerine haber verir; saklama kapalıysa sekmeler yalnız kendini izler.
+function shareTab(name, value) {
+  try {
+    localStorage.setItem(`aile-butcesi-${name}`, value);
+  } catch { /* gizli pencere */ }
+}
+
 async function enter(body) {
-  await sessionRequest("POST", "api/session", body);
-  location.reload();
+  const entered = await sessionRequest("POST", "api/session", body);
+  shareTab("giren", String(entered.member_id));
+  reloadPage();
 }
 
 async function leaveSession() {
+  if (!confirmDiscardScenario()) return;
   await sessionRequest("DELETE", "api/session");
-  location.reload();
+  reloadPage();
 }
 
 const PIN_RULE = /^[0-9]{4,8}$/;
@@ -65,7 +97,7 @@ function showLogin(mode) {
   const screen = el("login");
   const list = el("login-members");
   const error = el("login-error");
-  const panels = ["login-members", "login-form", "login-setpin", "login-join-form", "login-admin-form", "login-done"];
+  const panels = ["login-members", "login-unlock", "login-form", "login-setpin", "login-join-form", "login-admin-form", "login-done"];
   let chosen = null;
   const fail = (problem) => {
     error.textContent = problem.message;
@@ -81,8 +113,10 @@ function showLogin(mode) {
     el(panel).querySelector("input, button")?.focus();
   };
   const home = () => show("login-members", "Kim kullanıyor?",
-    session.members.length ? "" : "Henüz aile üyesi yok. Yönetici olarak girip üyeleri ekleyin.");
+    session.demo ? "Demo verisi açık; buradaki kişiler örnektir. Ailenizin kayıtları duruyor, bir yönetici demoyu silince geri gelir."
+      : session.members.length ? "" : "Henüz aile üyesi yok. Yönetici olarak girip üyeleri ekleyin.");
   // kind: "member" (PIN), "password" (yöneticiyken şifre belirlemiş üye), "admin" ya da "account" (ayrı yönetici hesabı).
+  const resetHelp = "uygulamanın kurulu olduğu yerden sıfırlayın: Windows'ta \"Yönetici şifresini sıfırla\" kısayolu, Home Assistant'ta eklentinin Yapılandırma sekmesi, Docker'da kurulum belgesindeki komut. Kayıtlarınız silinmez.";
   const askSecret = (title, kind) => {
     const field = el("login-pin");
     const password = kind !== "member";
@@ -93,8 +127,8 @@ function showLogin(mode) {
     el("login-forgot").textContent = {
       member: "PIN'inizi unuttuysanız yönetici sıfırlayabilir.",
       password: "Şifrenizi unuttuysanız yönetici sıfırlayabilir.",
-      admin: "Şifreyi unuttuysanız diğer yönetici yenisini verebilir. Tek yönetici sizseniz README'deki sıfırlama adımını uygulayın.",
-      account: "Şifreyi unuttuysanız README'deki sıfırlama adımını uygulayın."
+      admin: "Şifreyi unuttuysanız diğer yönetici yenisini verebilir. Tek yönetici sizseniz " + resetHelp,
+      account: "Şifreyi unuttuysanız " + resetHelp
     }[kind];
     show("login-form", title);
   };
@@ -112,7 +146,12 @@ function showLogin(mode) {
         el(id).maxLength = member.admin ? 64 : 8;
         el(id).inputMode = member.admin ? "text" : "numeric";
       });
-      show("login-setpin", `${member.name}, ${word} belirleyin`, `İlk girişiniz. Bundan sonra bu ${word} ile gireceksiniz.`);
+      el("setpin-code-field").hidden = !member.needs_code;
+      el("setpin-code").required = Boolean(member.needs_code);
+      el("setpin-code").value = JSON.parse(sessionStorage.getItem("reset-codes") || "{}")[member.name] || "";
+      show("login-setpin", `${member.name}, ${word} belirleyin`, member.needs_code
+        ? `${member.admin ? "Size verilen (şifre sıfırlandıysa sıfırlama adımında yazan)" : "İlk girişiniz. Yöneticiden aldığınız"} 6 haneli kodu yazın; bundan sonra belirlediğiniz ${word} ile girersiniz.`
+        : `İlk girişiniz. Bundan sonra bu ${word} ile gireceksiniz.`);
     } else {
       enter({ member_id: member.id }).catch(fail);
     }
@@ -181,9 +220,16 @@ function showLogin(mode) {
   const passwordRule = (v) => v.length >= 6;
   submitting("login-setpin", () => enter({
     member_id: chosen.id,
+    code: el("setpin-code").value.trim(),
     new_pin: checked(el("setpin-new").value, el("setpin-again").value,
       chosen.admin ? passwordRule : (v) => PIN_RULE.test(v), chosen.admin ? passwordMessage : pinMessage)
   }));
+  submitting("login-unlock", async () => {
+    const result = await sessionRequest("POST", "api/unlock", { secret: el("unlock-secret").value, reset_admin: el("unlock-reset").checked });
+    if (result.member_id === null) sessionStorage.setItem("unlocked", "1");
+    if (result.codes) sessionStorage.setItem("reset-codes", JSON.stringify(result.codes));
+    reloadPage();
+  });
   submitting("login-join-form", async () => {
     const pin = checked(el("join-pin").value, el("join-again").value, (v) => PIN_RULE.test(v), pinMessage);
     await sessionRequest("POST", "api/join", { name: el("join-name").value.trim(), pin });
@@ -192,12 +238,14 @@ function showLogin(mode) {
   submitting("login-admin-form", async () => {
     const password = checked(el("admin-password").value, el("admin-again").value, passwordRule, passwordMessage);
     await sessionRequest("POST", "api/admin", { name: el("admin-name").value.trim(), password });
-    location.reload();
+    reloadPage();
   });
 
   document.querySelector(".app-shell").inert = true;
   screen.hidden = false;
-  if (mode === "setup") {
+  if (mode === "sealed") {
+    show("login-unlock", "Kayıtlar kilitli", "Kayıtlarınız şifreli. Uygulama yeniden başladığı için bir yöneticinin kilidi açması gerekiyor; bir kez açılınca herkes girebilir.");
+  } else if (mode === "setup") {
     // PIN kullanan eski kurulumda yönetici, giriş yapmış olan üyenin kendisidir.
     const me = session.members.find((member) => member.id === session.member_id);
     el("admin-names").replaceChildren(...session.members.map((member) => new Option(member.name)));
@@ -214,7 +262,8 @@ function showLogin(mode) {
 async function startSession() {
   session = await sessionRequest("GET", "api/session");
   const signedIn = session.member_id !== null && session.member_id !== undefined;
-  if (!session.has_admin && session.can_create_admin) showLogin("setup");
+  if (session.sealed) showLogin("sealed");
+  else if (!session.has_admin && session.can_create_admin) showLogin("setup");
   else if (!signedIn && (session.has_admin || session.members.length)) showLogin("choose");
   else return;
   await new Promise(() => {}); // Girişten sonra sayfa yeniden yüklenir.

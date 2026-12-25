@@ -15,25 +15,34 @@ Ailenin gelir, harcama, birikim ve yatırım kayıtları. Kayıtlar yalnız bu H
 
 ## Bilgisayardaki kayıtları taşımak
 
-Bilgisayardaki uygulamada yönetici olarak **Aile ve Hesaplar** sayfasından **Dışa aktar (JSON)** deyin. Burada yönetici
+Bilgisayardaki uygulamada yönetici olarak **Ayarlar** sayfasından **Dışa aktar (JSON)** deyin. Burada yönetici
 olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra o dosyadaki yönetici adı ve şifresiyle girersiniz.
+
+## Kayıtlar nerede
+
+- Kayıtlar Home Assistant cihazının diskinde, yalnız bu uygulamaya ayrılmış `/data` klasöründedir
+  (`aile-butcesi.sqlite3` dosyası ve `yedekler` klasörü). Bu klasör Samba paylaşımında görünmez.
+- **Uygulamayı kaldırırsanız Home Assistant bu klasörü, içindeki yedeklerle birlikte siler.** Kaldırmadan önce
+  **Ayarlar** sayfasından **Dışa aktar (JSON)** deyin ya da Home Assistant yedeği alın. Güncellemek ve
+  yeniden başlatmak kayıtları silmez.
 
 ## Yedek
 
-- Veri `/data` klasöründedir ve Home Assistant yedeklerine girer.
-- Uygulama ayrıca her gün kendi yedeğini alır; **Aile ve Hesaplar** sayfasında listelenir.
+- `/data` klasörü Home Assistant yedeklerine girer (**Ayarlar → Sistem → Yedekler**).
+- Uygulama ayrıca her gün kendi yedeğini alır; **Ayarlar** sayfasında listelenir.
 
 ## Güvenlik
 
 - Uygulamaya yalnız Home Assistant üzerinden ulaşılır; ağda ayrı bir kapı açılmaz.
 - Home Assistant'a girebilen herkes giriş ekranını görür; kayıtlar için ayrıca uygulamanın PIN'i ya da şifresi gerekir.
 - Yanlış PIN denemeleri sayılır: 5 yanlışta 1 dakika, sonra 5 dakika, 15 dakika ve 1 saat beklenir.
-- Home Assistant'ı yöneten kişi cihazdaki dosyaları okuyabilir; uygulama içi gizlilik ona karşı korumaz.
+- Home Assistant'ı yöneten kişi cihazdaki dosyaları okuyabilir. **Ayarlar > Şifreleme** açılırsa kayıtlar ve yedekler yönetici şifresi ya da kurtarma anahtarı olmadan okunamaz; eklenti her yeniden başladığında bir yöneticinin kilidi açması gerekir. İkisi de kaybolursa kayıtlar geri gelmez.
 
 ## Yönetici şifresi unutulursa
 
 1. Eklentinin **Yapılandırma** sekmesinde "Yönetici hesabını sıfırla"yı açın ve eklentiyi yeniden başlatın.
-2. Giriş ekranında yönetici olan üye adına dokunup yeni şifresini belirlesin. Bunu hemen yapın.
+2. Eklentinin **Günlük (Log)** sekmesinde yönetici üyenin adı ve 6 haneli bir kod yazar.
+   Giriş ekranında yönetici adına dokunup bu kodu yazsın ve yeni şifresini belirlesin.
 3. Ayarı kapatın. Kayıtlar silinmez.
 
 PIN'ini unutan üyenin PIN'ini yönetici uygulamanın içinden sıfırlar.

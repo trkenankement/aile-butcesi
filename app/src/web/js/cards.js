@@ -3,10 +3,9 @@
 // ---- Kartlar ----
 // Her kartta grafikten seçilen dönem (kesim tarihi); seçilmemişse açık dönem.
 const selectedCardPeriod = new Map();
-const shortDay = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" });
 const shortMonth = new Intl.DateTimeFormat("tr-TR", { month: "short" });
 const asDate = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
-const periodLabel = (period) => `${shortDay.format(asDate(period.start))} – ${shortDay.format(asDate(period.end))}`;
+const periodLabel = (period) => `${formatDate(period.start)} – ${formatDate(period.end)}`;
 
 function cardFigure(label, value, note, extra) {
   const box = makeElement("div", "card-figure");
@@ -21,13 +20,14 @@ function statementFigure(account) {
   let tag;
   if (!card.statement_minor) tag = ["Borç yok", "status-tag muted-tag"];
   else if (!card.remaining_minor) tag = ["Ödendi", "status-tag ok-tag"];
-  else if (card.due_date && card.due_date < (settings.today || currentDateValue())) tag = ["Gecikti", "status-tag"];
-  else tag = ["Ödenmedi", "status-tag muted-tag"];
+  else if (card.due_date && (card.overdue_minor || card.due_date < (settings.today || currentDateValue()))) tag = ["Gecikti", "status-tag"];
+  else tag = [card.paid_minor > 0 ? "Kısmen ödendi" : "Ödenmedi", "status-tag muted-tag"];
   const parts = [`Kesim ${formatDate(card.statement_date)}`];
   if (card.remaining_minor && card.due_date) parts.push(`son ödeme ${formatDate(card.due_date)}`);
+  if (card.overdue_minor) parts.push(`${formatMoney(card.overdue_minor / 100)} önceki ekstreden gecikmiş`);
   if (card.paid_minor && card.remaining_minor) parts.push(`${formatMoney(card.paid_minor / 100)} ödendi`);
   const actions = makeElement("div", "card-figure-actions");
-  if (card.remaining_minor) actions.appendChild(actionButton("Ödemeyi gir", `${account.name} ekstre ödemesini gir`, () => payCard({ card: account, debt: card.remaining_minor / 100 }), "btn btn-primary btn-sm"));
+  if (card.remaining_minor) actions.appendChild(actionButton("Ödemeyi gir", account.name, () => payCard({ card: account, debt: card.remaining_minor / 100 }), "btn btn-primary btn-sm"));
   const box = cardFigure("Son ekstre", formatMoney(amount), parts.join(", "), card.remaining_minor ? actions : null);
   box.querySelector(".stat-label").appendChild(makeElement("span", tag[1], tag[0]));
   return box;
@@ -37,7 +37,7 @@ function limitFigure(account) {
   const card = account.card;
   if (card.available_minor === null) {
     const actions = makeElement("div", "card-figure-actions");
-    actions.appendChild(actionButton("Limit ekle", `${account.name} için limit ekle`, () => openSettingsDialog("accounts", account)));
+    if (editsAccount(account)) actions.appendChild(actionButton("Limit ekle", account.name, () => openSettingsDialog("accounts", account)));
     return cardFigure("Kullanılan", formatMoney(card.used_minor / 100), "Limit girilmemiş", actions);
   }
   const share = account.credit_limit_minor ? Math.min(100, card.used_minor / account.credit_limit_minor * 100) : 100;
@@ -164,8 +164,8 @@ function cardPanel(account) {
   if (account.payment_day) about.push(`son ödeme ayın ${account.payment_day}. günü`);
   title.appendChild(makeElement("span", "card-meta", about.join(", ")));
   const actions = makeElement("div", "card-actions");
-  actions.appendChild(actionButton("İşlemleri gör", `${account.name} işlemlerini gör`, () => showTransactions({ account: String(account.id), scope: "all" })));
-  actions.appendChild(actionButton("Kartı düzenle", `${account.name} kartını düzenle`, () => openSettingsDialog("accounts", account), "btn btn-sm"));
+  actions.appendChild(actionButton("İşlemleri gör", account.name, () => showTransactions({ account: String(account.id), scope: "all" })));
+  if (editsAccount(account)) actions.appendChild(actionButton("Kartı düzenle", account.name, () => openSettingsDialog("accounts", account), "btn btn-sm"));
   header.append(title, actions);
 
   const figures = makeElement("div", "card-figures");

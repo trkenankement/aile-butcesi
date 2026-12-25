@@ -11,18 +11,26 @@ function showPage(name) {
       item.removeAttribute("aria-current");
     }
   });
+  // Düğmesi gizlenen sayfadan gelindiyse odak yeni sayfanın başlığına geçer.
+  const inPage = Boolean(document.activeElement?.closest(".page"));
   document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${name}`));
   // Telefonda menüde görünmeyen bir sayfadayken "Diğer" seçili durur.
   byId("nav-more").classList.toggle("active", !document.querySelector(`.nav-link[data-page="${name}"]`)?.hasAttribute("data-primary"));
   byId("month-nav").hidden = !byId(`page-${name}`).hasAttribute("data-months");
   closeMoreMenu();
   if (name === "reports") loadReport();
+  showTitle();
+  writeAddress();
   window.scrollTo({ top: 0 });
+  if (inPage) byId("page-title").focus({ preventScroll: true });
 }
 
 // Rolün açmadığı sayfalar menüde ve bağlantılarda görünmez.
 function applyPermissions() {
-  document.querySelectorAll("[data-needs]").forEach((item) => { item.hidden = !sees(item.dataset.needs); });
+  document.querySelectorAll("[data-needs], [data-page], [data-go], [data-admin]").forEach((item) => {
+    const { needs, page, go } = item.dataset;
+    item.hidden = Boolean((needs && !sees(needs)) || pageHidden(page || go) || ("admin" in item.dataset && !isAdmin()));
+  });
   // Genel Bakış yoksa telefonun alt çubuğunda yerini Benim Sayfam alır.
   document.querySelector('.nav-link[data-page="me"]').toggleAttribute("data-primary", !sees("budget"));
   if (document.querySelector(".nav-link.active")?.hidden) showPage("me");
@@ -66,6 +74,7 @@ byId("transaction-type").addEventListener("change", (event) => {
 byId("transaction-amount").addEventListener("input", (event) => {
   event.target.setCustomValidity("");
   updateInstallmentHint();
+  describeEntry();
   if (splitActive) updateSplitRemaining();
 });
 byId("split-toggle").addEventListener("click", () => {
@@ -81,8 +90,7 @@ byId("split-add").addEventListener("click", () => {
 });
 byId("transaction-refund-of").addEventListener("change", applyRefundOriginal);
 byId("transaction-account").addEventListener("change", toggleInstallments);
-byId("transaction-category").addEventListener("change", syncFamily);
-byId("transaction-family").addEventListener("change", () => { familyTouched = true; });
+["transaction-category", "transaction-member", "transaction-date"].forEach((id) => byId(id).addEventListener("change", describeEntry));
 byId("transaction-installments").addEventListener("change", updateInstallmentHint);
 byId("refund-from").addEventListener("click", () => {
   const original = editingTransaction;
@@ -93,15 +101,26 @@ byId("refund-from").addEventListener("click", () => {
   applyRefundOriginal();
 });
 
+// Birikmiş fişleri art arda girmek için: tür, tarih ve hesap aynı kalır.
+let saveAgain = false;
+byId("save-again").addEventListener("click", () => {
+  saveAgain = true;
+  byId("transaction-form").requestSubmit();
+  saveAgain = false;
+});
+
 byId("transaction-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const formElement = event.currentTarget;
   const form = new FormData(formElement);
-  const type = form.get("type");
+  const again = saveAgain;
+  // "Birikime / yatırıma ayır", kutunun hesabına yapılan aktarmadır.
+  const saving = form.get("type") === "saving";
+  const type = saving ? "transfer" : form.get("type");
   const amountInput = byId("transaction-amount");
   const amount = parseAmount(form.get("amount"));
   if (!(amount > 0)) {
-    amountInput.setCustomValidity("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+    amountInput.setCustomValidity("Tutarı yalnız rakamla, 1.500 ya da 1.234,56 biçiminde ve sıfırdan büyük girin.");
     amountInput.reportValidity();
     return;
   }
@@ -111,7 +130,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   const categoryName = type === "transfer" ? "" : (categoryOption ? categoryOption.textContent.split(" · ")[0] : "");
   const numberOrNull = (value) => (value ? Number(value) : null);
   const body = {
-    title: description || (type === "transfer" ? "Hesap transferi" : categoryName || "İşlem"),
+    title: description || (saving ? `${byId("transaction-target").selectedOptions[0].textContent.replace(/ \(.*$/, "")} için ayrılan` : type === "transfer" ? "Hesap transferi" : categoryName || "İşlem"),
     member_id: numberOrNull(form.get("member")),
     account_id: numberOrNull(form.get("account")),
     target_account_id: type === "transfer" ? numberOrNull(form.get("target_account")) : null,
@@ -124,7 +143,6 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   if (installments > 1 || (editingTransaction && editingTransaction.installmentGroup)) body.installments = installments;
   if (!editingId && type !== "refund" && !splitActive && installments === 1 && form.get("repeat") && form.get("repeat") !== "none") body.repeat = form.get("repeat");
   if (type === "refund") body.refund_of = numberOrNull(byId("transaction-refund-of").value);
-  if (!byId("family-field").hidden) body.is_family = byId("transaction-family").checked;
   if (splitActive) {
     const parts = splitParts();
     if (parts.some((part) => !part.categoryId || !(part.amount > 0))) {
@@ -146,6 +164,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   saveButton.disabled = true;
   try {
     const editing = editingId;
+    if (editing && editingTransaction) body.version = editingTransaction.version;
     const response = await fetch(editing ? `api/transactions/${editing}` : "api/transactions", {
       method: editing ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
@@ -155,16 +174,20 @@ byId("transaction-form").addEventListener("submit", async (event) => {
       const problem = await response.json().catch(() => ({}));
       throw new Error(problem.error || "İşlem kaydedilemedi.");
     }
-    selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
+    // Eski bir kaydı düzeltmek bakılan ayı değiştirmez; sonraki kasa işlemi eski aya yazılmasın.
+    if (!editing) selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
+    const accountName = settings.accounts.find((account) => account.id === body.account_id)?.name || "";
+    const day = body.transaction_date === (settings.today || currentDateValue()) ? "" : `, ${formatDate(body.transaction_date)}`;
+    const where = `${formatMoney(amount)} ${categoryName}, ${accountName}${day}`;
     closeDialog();
-    await loadSettings();
-    await loadPersistedTransactions();
-    if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince Genel Bakış'ta onayınızı bekler.`);
+    await refreshAfterSettingsChange();
+    if (again) openDialog({ type: form.get("type"), date: body.transaction_date, accountId: body.account_id, memberId: body.member_id, targetAccountId: body.target_account_id });
+    if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince ${sees("budget") ? "Genel Bakış'ta" : "İşlemler sayfasında"} onayınızı bekler.`);
     else if (body.installments > 1) showToast(`${body.installments} taksit olarak kaydedildi.`);
-    else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? "Gelir kaydedildi." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
+    else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? `Gelir kaydedildi: ${where}.` : saving ? "Ayrılan tutar kaydedildi; bütçede o kalemde görünür." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : `Harcama kaydedildi: ${where}.`);
   } catch (error) {
     console.error(error);
-    showToast(`Kaydedilemedi: ${error.message} Bilgiler formda korundu.`);
+    showToast(`Kaydedilemedi: ${sentence(error.message)} Bilgiler formda korundu.`);
   } finally {
     saveButton.disabled = false;
   }
@@ -200,14 +223,15 @@ function renderIncomeHistory(member) {
 function renderIncomeCheck() {
   const body = byId("income-rows");
   body.replaceChildren();
+  byId("income-month").textContent = formatMonth(selectedMonth);
   const monthTransactions = transactionsForSelectedMonth().filter((transaction) => transaction.type === "income");
   const today = (settings.today || currentDateValue()).slice(0, 7);
   let shown = 0;
   members.forEach((member) => {
     const expected = expectedIncomeFor(member, selectedMonth);
     const own = monthTransactions.filter((transaction) => transaction.memberId === member.id);
-    const regular = own.filter((transaction) => transaction.category === "Düzenli gelir").reduce((sum, transaction) => sum + transaction.amount, 0);
-    const extra = own.filter((transaction) => transaction.category !== "Düzenli gelir").reduce((sum, transaction) => sum + transaction.amount, 0);
+    const regular = own.filter(isRegular).reduce((sum, transaction) => sum + transaction.amount, 0);
+    const extra = own.filter((transaction) => !isRegular(transaction)).reduce((sum, transaction) => sum + transaction.amount, 0);
     if (!member.active && !regular && !extra && !expected) return;
     shown += 1;
     const row = makeElement("div", "income-row");
@@ -215,14 +239,14 @@ function renderIncomeCheck() {
     const name = makeElement("strong", "", member.name);
     info.appendChild(name);
     const parts = [`Beklenen ${formatMoney(expected)}`];
-    if (extra) parts.push(`ek gelir ${formatMoney(extra)}`);
+    if (extra) parts.push(`düzenli ${formatMoney(regular)}`, `ek gelir ${formatMoney(extra)}`);
     info.appendChild(makeElement("small", "", parts.join(", ")));
     let tag;
     if (!expected && !regular) tag = ["Gelir yok", "status-tag muted-tag"];
     else if (!regular) tag = selectedMonth > today ? ["Bekleniyor", "status-tag muted-tag"] : ["Girilmedi", "status-tag"];
     else if (Math.abs(regular - expected) < 0.005) tag = ["Tam", "status-tag ok-tag"];
     else tag = [regular > expected ? `${formatMoney(regular - expected)} fazla` : `${formatMoney(expected - regular)} eksik`, regular > expected ? "status-tag ok-tag" : "status-tag"];
-    const amount = makeElement("strong", "amount-in", formatMoney(regular));
+    const amount = makeElement("strong", "amount-in", formatMoney(regular + extra));
     name.appendChild(makeElement("span", tag[1], tag[0]));
     row.append(info, amount);
     body.appendChild(row);

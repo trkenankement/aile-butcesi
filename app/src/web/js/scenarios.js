@@ -48,8 +48,9 @@ function scenarioBase() {
 
 function scenarioOutcome(scenario, rules) {
   const base = scenarioBase();
-  const rows = categories.filter((category) => category.active && rateFor(category) > 0).map((category) => {
-    const normal = base * rateFor(category) / 100;
+  const year = Number(scenarioMonth().slice(0, 4));
+  const rows = categories.filter((category) => category.active && rateFor(category, year) > 0).map((category) => {
+    const normal = base * rateFor(category, year) / 100;
     const cut = rules[String(category.id)] || 0;
     return { category, normal, cut, kept: normal * (10000 - cut) / 10000 };
   });
@@ -71,6 +72,7 @@ function liquidSavings() {
 }
 
 function runwayText(gap) {
+  if (!budgetBase().amount) return "Hesap için önce Aile ve Hesaplar'da üyelerin aylık gelirini girin.";
   if (gap >= 0) return `Senaryo geliri harcamayı karşılıyor; her ay ${formatMoney(gap)} artar.`;
   const deficit = formatMoney(-gap);
   const liquid = liquidSavings();
@@ -78,7 +80,9 @@ function runwayText(gap) {
   if (liquid <= 0) return `Her ay ${deficit} açık var ve izlenen hesaplarda kullanılabilir birikim yok.`;
   const months = Math.floor(liquid / -gap);
   const span = months >= 120 ? "10 yıldan uzun" : months < 1 ? "bir aydan kısa" : `yaklaşık ${months} ay`;
-  return `Her ay ${deficit} açık var. İzlenen hesaplardaki ${formatMoney(liquid)} (kart borcu düşülmüş, yatırımlar hariç) ${span} yeter.`;
+  // Başkalarının paylaşmadığı hesaplar görünmez; sayı kişiye göre değişir.
+  const partial = settings.accounts.some((account) => account.name_hidden) ? " Paylaşılmayan hesaplar bu hesaba girmez; birikim daha uzun yetebilir." : "";
+  return `Her ay ${deficit} açık var. İzlenen hesaplardaki ${formatMoney(liquid)} (kart borcu düşülmüş, yatırımlar hariç) ${span} yeter.${partial}`;
 }
 
 const cutLabel = (cut) => (cut === 0 ? "keep" : cut === 10000 ? "stop" : "cut");
@@ -103,6 +107,9 @@ function renderScenario() {
   tag.hidden = !scenario.active_since;
   tag.textContent = scenario.active_since ? `Devrede, ${formatDate(scenario.active_since)} tarihinden beri` : "";
   byId("scenario-activate").textContent = scenario.active_since ? "Devreden çıkar" : "Devreye al";
+  byId("scenario-meaning").textContent = scenario.active_since
+    ? "Bu senaryo devrede: Genel Bakış'ta bu ayın harcaması senaryo sınırıyla karşılaştırılır, sınırı aşan kategori aşağıda işaretlenir. Bütçe oranlarınız ve kayıtlarınız değişmez."
+    : "Bu senaryo yalnız bir hesaplamadır. Gelir gerçekten düşerse devreye alın: Genel Bakış'ta bu ayın harcaması senaryo sınırıyla karşılaştırılır. Bütçe oranlarınız ve kayıtlarınız değişmez.";
   const list = byId("scenario-list");
   list.replaceChildren();
   const outcome = scenarioOutcome(scenario, scenarioDraft.rules);
@@ -190,21 +197,15 @@ function refreshScenarioNumbers() {
 }
 
 function renderScenarioOverview() {
-  const active = activeScenario();
-  const scenario = active || currentScenario();
-  byId("overview-scenario-title").textContent = active ? "Devredeki senaryo" : "Gelir düşerse";
-  if (!scenario) {
-    byId("overview-scenario-name").textContent = "Senaryo yok";
-    byId("overview-scenario-result").textContent = "Henüz senaryo yok";
-    byId("overview-scenario-detail").textContent = "Gelir düşerse hangi kategorilerin kısılacağını planlayın";
-    return;
-  }
+  // Kutu yalnız bir senaryo devredeyken görünür.
+  const scenario = activeScenario();
+  byId("overview-scenario").hidden = !scenario;
+  if (!scenario) return;
   const outcome = scenarioOutcome(scenario, scenario.rules);
+  byId("overview-scenario-off").hidden = !canManage();
   byId("overview-scenario-name").textContent = `${scenario.name}: ${scenarioDropText(scenario)}`;
   const limit = outcome.rows.filter((row) => isSpending(row.category)).reduce((sum, row) => sum + row.kept, 0);
-  byId("overview-scenario-result").textContent = active
-    ? `Bu ay ${formatMoney(spentThisMonth())} harcandı, sınır ${formatMoney(limit)}`
-    : outcome.gap < 0 ? `Aylık ${formatMoney(-outcome.gap)} açık` : "Senaryo geliri harcamayı karşılıyor";
+  byId("overview-scenario-result").textContent = `Bu ay ${formatMoney(spentThisMonth())} harcandı, sınır ${formatMoney(limit)}`;
   const stopped = outcome.rows.filter((row) => row.cut === 10000).length;
   const cut = outcome.rows.filter((row) => row.cut > 0 && row.cut < 10000).length;
   const decisions = [stopped ? `${stopped} kategori durdurulur` : "", cut ? `${cut} kategori kısılır` : ""].filter(Boolean).join(", ");
@@ -309,6 +310,11 @@ async function deleteScenario() {
 }
 
 function renderSummary() {
+  keepFocus(drawSummary);
+  writeAddress();
+}
+
+function drawSummary() {
   const monthTransactions = transactionsForSelectedMonth();
   const spent = totalSpent();
   const allocated = spendableAllocated();
@@ -325,7 +331,9 @@ function renderSummary() {
       ? `Beklenen düzenli gelir ${formatMoney(expected)}`
       : `Düzenli gelir beklenenden ${formatMoney(Math.abs(difference))} ${difference > 0 ? "fazla" : "eksik"}`;
   const basis = budgetBase();
-  byId("budget-note").textContent = basis.planned
+  byId("budget-note").textContent = !basis.amount
+    ? "Bu ay ne girilmiş ne de beklenen gelir var; bütçe, gelir girilince hesaplanır. Aşağıda yalnız harcananlar görünür."
+    : basis.planned
     ? (monthlyIncome() > 0
       ? `Bazı maaşlar henüz girilmedi; hedefler girilenler ve beklenenlerle ${formatMoney(basis.amount)} gelire göre planlandı.`
       : `Bu ay henüz gelir girilmedi; hedefler beklenen ${formatMoney(basis.amount)} gelire göre planlandı.`)
@@ -333,7 +341,7 @@ function renderSummary() {
   byId("budget-list").classList.toggle("is-planned", basis.planned);
   renderIncomeCheck();
   byId("expense-value").textContent = formatMoney(spent);
-  byId("spent-percent").textContent = `%${allocated ? Math.round(spent / allocated * 100) : 0}`;
+  byId("spent-note").textContent = allocated ? `Harcama bütçesinin %${Math.round(spent / allocated * 100)} kadarı` : "Bu ay gelir olmadığı için bütçe hesaplanamadı";
   byId("remaining-value").textContent = formatMoney(remaining);
   // Ailenin yatırımları gizliyse ve kendi varlığı da yoksa "₺0, varlık yok" demek yanlış olur.
   byId("investment-value").closest(".stat").hidden = !sees("investments") && !portfolioData.assets.length;
@@ -343,9 +351,10 @@ function renderSummary() {
   byId("remaining-value").classList.toggle("negative", remaining < 0);
   byId("pool-remaining").textContent = formatMoney(remaining);
   byId("pool-progress").style.width = `${allocated ? Math.max(0, Math.min(100, spent / allocated * 100)) : 0}%`;
-  byId("month-select").value = selectedMonth;
+  writeMonth(byId("month-select"), selectedMonth);
   byId("portfolio-total").textContent = formatMoney(totalInvestments());
   byId("cost-total").textContent = formatMoney(totalCost());
+  byId("overview-notices").replaceChildren(...[backupNotice(), missingYearNotice(monthYear()), openYearNotice(), investmentNotice(false)].filter(Boolean));
   renderWhoSpent();
   renderBudget();
   renderTransactions("recent-transactions", 5);

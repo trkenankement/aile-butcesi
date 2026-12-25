@@ -111,10 +111,11 @@ function renderKasa() {
   const entry = kasaMonth(month);
   const yearEntries = (settings.kasa || []).filter((e) => e.month.startsWith(year));
 
-  const tracked = accounts.filter((a) => a.track_balance);
+  const open = accounts.filter((a) => a.active);
+  const tracked = open.filter((a) => a.track_balance);
   byId("kasa-balance").textContent = tracked.length ? formatMoneySigned(tracked.reduce((sum, a) => sum + a.balance_minor, 0) / 100) : "—";
   byId("kasa-balance-note").textContent = !tracked.length ? "Kasa hesaplarında bakiye izlenmiyor"
-    : tracked.length === accounts.length ? `${accounts.length} hesapta, bugün itibarıyla` : `Bakiyesi izlenen ${tracked.length} hesapta`;
+    : tracked.length === open.length ? `${open.length} hesapta, bugün itibarıyla` : `Bakiyesi izlenen ${tracked.length} hesapta`;
   const expected = settings.members.filter((m) => m.active).reduce((sum, m) => sum + expectedKasa(m, month), 0);
   byId("kasa-in-label").textContent = `${monthWord(month)} ayında yatırılan`;
   byId("kasa-in").textContent = formatMoney(sumValues(entry.contributions) / 100);
@@ -145,17 +146,16 @@ function renderKasa() {
     name.append(makeElement("strong", "", account.name), makeElement("small", "card-muted", `${ACCOUNT_KIND_LABELS[account.kind]}${account.active ? "" : ", pasif"}`));
     const balance = balanceText(account);
     item.append(name, makeElement("span", `kasa-amount ${balance.className}`, balance.text));
-    if (editsOwner(account.owner_member_id)) item.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    if (editsAccount(account)) item.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     list.appendChild(item);
   });
 }
 
-// ---- Birikim kutuları: sağlık, yatırım ve hedef payları ----
-const SAVING_BEHAVIORS = ["reserve", "investment_allocation", "personal_goal"];
+// ---- Birikim kutuları: sağlık / acil durum ve yatırım payları ----
+const SAVING_BEHAVIORS = ["reserve", "investment_allocation"];
 const savingCategories = () => categories.filter((category) => category.active && SAVING_BEHAVIORS.includes(category.behavior));
 const boxAccounts = (category) => settings.accounts.filter((account) => account.saving_category_id === category.id);
 const savedIn = (category, month) => (((settings.savings || {})[month] || {})[category.id] || 0) / 100;
-const monthPlan = (category) => budgetBase().amount * rateFor(category) / 100;
 
 // Aileye ait yatırımlar: kutunun hesabındakiler; bir kutuda olmayanlar yatırım kutusunda görünür.
 function boxAssets(category) {
@@ -177,7 +177,7 @@ function savingBox(category) {
   const assets = boxAssets(category);
   const assetTotal = assets.reduce((sum, asset) => sum + asset.value_minor, 0);
   const saved = savedIn(category, month);
-  const plan = monthPlan(category);
+  const plan = monthTarget(category);
 
   const box = makeElement("div", "saving-box");
   const head = makeElement("div", "saving-head");
@@ -224,10 +224,11 @@ function renderSavings() {
   byId("savings-boxes").replaceChildren(...boxes.map(savingBox));
 }
 
-// Dağıtım seçili aya yazılır: içinde bulunulan ayda bugün, geçmiş ayda ayın son günü.
+// Dağıtım seçili aya yazılır: içinde bulunulan ayda bugün, gelecek ayda ayın ilk, geçmiş ayda ayın son günü.
 function distributeDate() {
   const today = settings.today || currentDateValue();
-  if (selectedMonth >= today.slice(0, 7)) return today;
+  if (selectedMonth === today.slice(0, 7)) return today;
+  if (selectedMonth > today.slice(0, 7)) return `${selectedMonth}-01`;
   const [year, month] = selectedMonth.split("-").map(Number);
   return `${selectedMonth}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
 }
@@ -266,21 +267,35 @@ function updateDistributeSummary() {
   summary.classList.toggle("negative", known && left < 0);
 }
 
-function openDistribute() {
+async function openDistribute() {
+  // Başka bir yönetici az önce dağıtmış olabilir; pencere güncel tutarlarla açılır.
+  await refreshAfterSettingsChange();
   const sources = settings.accounts.filter((a) => a.active && a.is_kasa && a.kind !== "kredi_karti");
   if (!sources.length) return;
   const preferred = sources.find((a) => a.kind === "ortak" && !a.saving_category_id) || sources.find((a) => !a.saving_category_id) || sources[0];
   byId("distribute-source").replaceChildren(...sources.map((a) => new Option(a.name, String(a.id))));
   byId("distribute-source").value = String(preferred.id);
   byId("distribute-date").value = distributeDate();
+  renderDistributeRows();
+  const dialog = byId("distribute-dialog");
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+// Plan ve ayrılan tutarlar, dağıtımın yazılacağı ayındır; tarih değişince yenilenir.
+function renderDistributeRows() {
+  const month = (byId("distribute-date").value || distributeDate()).slice(0, 7);
+  const current = (settings.today || currentDateValue()).slice(0, 7);
+  byId("distribute-month").textContent = month === current ? "" : `Dikkat: para ${formatMonth(month)} ayına yazılacak, bu aya değil.`;
   byId("distribute-rows").replaceChildren(...savingCategories().map((category) => {
-    const plan = monthPlan(category);
-    const saved = savedIn(category, selectedMonth);
+    const plan = monthTarget(category, month);
+    const saved = savedIn(category, month);
     const rest = Math.max(0, Math.round((plan - saved) * 100) / 100);
     const row = makeElement("fieldset", "distribute-row");
     row.dataset.category = String(category.id);
+    row.dataset.saved = String(Math.round(saved * 100));
     const legend = makeElement("legend", "", category.name);
-    const note = makeElement("p", "card-muted", `${monthWord(selectedMonth)} planı ${formatMoney(plan)}, ayrılan ${formatMoney(saved)}`);
+    const note = makeElement("p", "card-muted", `${monthWord(month)} planı ${formatMoney(plan)}, ayrılan ${formatMoney(saved)}`);
     const select = document.createElement("select");
     select.setAttribute("aria-label", `${category.name} hesabı`);
     const input = document.createElement("input");
@@ -297,9 +312,6 @@ function openDistribute() {
   }));
   fillDistributeAccounts();
   updateDistributeSummary();
-  const dialog = byId("distribute-dialog");
-  if (typeof dialog.showModal === "function") dialog.showModal();
-  else dialog.setAttribute("open", "");
 }
 
 function closeDistribute() {
@@ -325,7 +337,8 @@ async function submitDistribute(event) {
       problem[0].reportValidity();
       return;
     }
-    items.push({ category_id: Number(row.dataset.category), account_id: Number(select.value), amount_minor: Math.round(amount * 100) });
+    items.push({ category_id: Number(row.dataset.category), account_id: Number(select.value), amount_minor: Math.round(amount * 100),
+      saved_minor: Number(row.dataset.saved) });
   }
   if (!items.length) {
     showToast("Dağıtılacak bir tutar girin.");

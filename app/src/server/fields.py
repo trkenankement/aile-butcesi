@@ -5,6 +5,7 @@ from __future__ import annotations
 import calendar
 import re
 import sqlite3
+import unicodedata
 from datetime import date, timedelta
 
 import clock
@@ -34,10 +35,12 @@ KASA_KINDS = {"nakit", "banka", "ortak", "birikim"}  # aile kasası sayılabilen
 CATEGORY_BEHAVIORS = {"expense", "donation", "reserve", "investment_allocation", "personal_goal", "income"}
 
 
-EXPENSE_BEHAVIORS = {"expense", "donation"}
+# Kişisel hedef, kişinin kendisi için yaptığı harcamadır.
+EXPENSE_BEHAVIORS = {"expense", "donation", "personal_goal"}
 
 
-SAVING_BEHAVIORS = {"reserve", "investment_allocation", "personal_goal"}
+# Aile Kasası'nda kutusu olan birikimler: sağlık / acil durum ve yatırım.
+SAVING_BEHAVIORS = {"reserve", "investment_allocation"}
 
 
 MAX_AMOUNT_MINOR = 9_000_000_000_000_000
@@ -50,7 +53,7 @@ TRANSACTION_QUERY = """
         COALESCE(a.name, t.account_name) AS account_name, t.account_id,
         COALESCE(ta.name, t.target_account_name) AS target_account_name, t.target_account_id,
         t.transaction_date, t.amount_minor, t.transaction_type, t.recurring_id, t.split_group, t.refund_of,
-        t.installment_group, t.installment_no, t.installment_count, t.is_family
+        t.installment_group, t.installment_no, t.installment_count, t.is_family, t.version
     FROM transactions t
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN members m ON m.id = t.member_id
@@ -64,10 +67,27 @@ def turkish_fold(value: str) -> str:
     return value.replace("İ", "i").replace("I", "ı").lower()
 
 
+BLANK_LETTERS = "\u115f\u1160\u3164\uffa0"  # harf sayılan boş karakterler
+
+
 def clean_name(value: object, field: str, limit: int = NAME_LIMIT) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+    text = " ".join(value.split()) if isinstance(value, str) else ""  # yapıştırılan satır sonu ve sekme boşluk olur
+    if not 1 <= len(text) <= limit:
         raise ApiError(400, f"{field} 1-{limit} karakter olmalıdır")
-    return value.strip()
+    kinds = [unicodedata.category(letter) for letter in text]
+    if "Cc" in kinds or all(kind in ("Cf", "Zs", "Mn") or letter in BLANK_LETTERS for kind, letter in zip(kinds, text)):
+        raise ApiError(400, f"{field} görünmez karakterden oluşamaz")
+    return text
+
+
+def clean_new_name(connection: sqlite3.Connection, table: str, value: object, field: str, current: sqlite3.Row | None) -> str:
+    """Aynı ad, harf büyüklüğü farklı yazılsa da ("Ömer" ve "ömer") ikinci kez eklenmez. Değişmeyen ada dokunulmaz."""
+    name = clean_name(value, field)
+    if current is None or name != current["name"]:
+        for row in connection.execute(f"SELECT id, name, {'1 AS active' if table == 'roles' else 'active'} FROM {table}"):
+            if (current is None or row["id"] != current["id"]) and turkish_fold(row["name"]) == turkish_fold(name):
+                raise ApiError(409, "Bu adla bir kayıt zaten var" if row["active"] else "Bu adla pasif bir kayıt var; onu yeniden etkinleştirebilirsiniz")
+    return name
 
 
 def clean_int(value: object, field: str, minimum: int, maximum: int) -> int:

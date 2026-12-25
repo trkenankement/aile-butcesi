@@ -15,7 +15,7 @@
 | 4 Birikim hedefleri | Hazır |
 | 5 Benim sayfam | Hazır |
 | 7 Paylaşım tercihi ve girişin kendisi | Hazır (geri bildirim turu G1, G2) |
-| 6 Telefonlardan erişim | Geri bildirim turundan sonra |
+| 6 Telefonlardan erişim | Tamam: Home Assistant, Docker ve Windows (ev ağı seçeneği) |
 
 ## Geri bildirim turu 1 (23 Aralık 2026)
 
@@ -97,7 +97,7 @@ Boyut: **K** küçük, **O** orta, **B** büyük.
 - İstek (23 Aralık 2026): aile de olsa herkesin harcama detayının açık olması gerekmiyor; paylaşmak kişinin seçimi.
 - 6 olmadan uygulanamaz: bugün giriş yok, Benim Sayfam'da herkes istediği adı seçebiliyor ve İşlemler bütün kayıtları gösteriyor. Gizleme sunucuda, giriş yapan kişiye göre yapılmalı.
 - Öneri, onayınızı bekliyor: paylaşım başta kapalıdır. Kasadan yapılan harcamalar ve kasaya katkılar herkese açık kalır. Paylaşmayanın harcaması aile toplamlarında sayılır ama kalem kalem görünmez. Aynı tercih kişisel birikim, yatırım ve hedefleri de kapsar.
-- Sınırı: uygulamanın çalıştığı bilgisayardaki veritabanı ve yedek dosyalarına erişebilen kişi her şeyi okuyabilir.
+- Sınırı: Ayarlar > Şifreleme açılmadıkça, uygulamanın çalıştığı cihazdaki veritabanı ve yedek dosyalarına erişebilen kişi her şeyi okuyabilir.
 
 ### Paket 3: Günlük kullanım
 

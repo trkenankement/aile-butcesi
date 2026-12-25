@@ -5,6 +5,10 @@ FROM ghcr.io/home-assistant/base-python:3.13-alpine3.23
 ARG BUILD_ARCH
 ARG BUILD_VERSION
 
+# Yalnız Ayarlar'daki şifreleme için; sürüm ve özetler dosyada sabittir.
+COPY app/requirements.txt /opt/aile/app/requirements.txt
+RUN pip3 install --no-cache-dir --only-binary=:all: --require-hashes -r /opt/aile/app/requirements.txt
+
 COPY app/src /opt/aile/app/src
 COPY app/migrations /opt/aile/app/migrations
 

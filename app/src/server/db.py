@@ -2,29 +2,125 @@
 
 from __future__ import annotations
 
+import os
+import re
+import shutil
 import sqlite3
+import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 import config
-from config import AUTO_BACKUP_KEEP, BACKUP_NAME, MIGRATIONS_DIR
+import vault
+from access import ApiError
+from config import BACKUP_NAME, MIGRATIONS_DIR
+
+_forced = threading.local()
+_gate = threading.Condition()
+_open = 0
+_closed = False
+GATE_SECONDS = 20
+_backup_lock = threading.RLock()
+# Bugünün yedeği alınamadıysa nedeni; yöneticiye Ayarlar'da ve Genel Bakış'ta gösterilir.
+backup_problem: str | None = None
+DAMAGED = "Kayıt dosyasında bozulma bulundu; yedek alınmadı. Eski yedekleriniz duruyor: son sağlam yedeği geri yükleyin."
+
+
+@contextmanager
+def _entered() -> Iterator[None]:
+    """Açık bağlantılar sayılır; dosya değiştirilirken yeni bağlantı bekler. İç içe açılan bağlantı beklemez."""
+    global _open
+    depth = getattr(_forced, "depth", 0)
+    with _gate:
+        if depth == 0 and not _gate.wait_for(lambda: not _closed, GATE_SECONDS):
+            raise ApiError(503, "Kayıtlar şu anda dönüştürülüyor; birazdan yeniden deneyin")
+        _open += 1
+    _forced.depth = depth + 1
+    try:
+        yield
+    finally:
+        _forced.depth = depth
+        with _gate:
+            _open -= 1
+            _gate.notify_all()
+
+
+@contextmanager
+def exclusive() -> Iterator[None]:
+    """Veritabanı dosyası değiştirilirken başka hiçbir bağlantı açık olmaz; bu iş parçacığı bağlantı açabilir."""
+    global _closed
+    with _gate:
+        if _closed:
+            raise ApiError(409, "Bir dönüştürme zaten sürüyor")
+        _closed = True
+        if not _gate.wait_for(lambda: _open == 0, GATE_SECONDS):
+            _closed = False
+            _gate.notify_all()
+            raise ApiError(503, "Uygulama meşgul; birazdan yeniden deneyin")
+    depth = getattr(_forced, "depth", 0)
+    _forced.depth = depth + 1
+    try:
+        yield
+    finally:
+        _forced.depth = depth
+        with _gate:
+            _closed = False
+            _gate.notify_all()
+
+
+def demo_folder() -> Path:
+    return config.DATA_DIR / "demo"
+
+
+def demo_path() -> Path:
+    return demo_folder() / "demo.sqlite3"
+
+
+def demo_marker() -> Path:
+    return demo_folder() / "acik"
+
+
+def demo_active() -> bool:
+    """Ayarlar'dan demo verisi açıldıysa uygulama ayrı demo veritabanıyla çalışır."""
+    return demo_marker().exists()
+
+
+@contextmanager
+def using(path: Path) -> Iterator[None]:
+    """Bu iş parçacığında, demo açık olsa da olmasa da verilen veritabanı kullanılır."""
+    previous = getattr(_forced, "path", None)
+    _forced.path = path
+    try:
+        yield
+    finally:
+        _forced.path = previous
+
+
+def current_path() -> Path:
+    return getattr(_forced, "path", None) or (demo_path() if demo_active() else config.DATABASE_PATH)
+
 
 @contextmanager
 def database() -> Iterator[sqlite3.Connection]:
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(config.DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    try:
-        yield connection
-        connection.commit()
-    except Exception:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    with _entered():
+        path = current_path()
+        key = None if vault.is_plain(path) else vault.current_key()
+        connection = vault.connect(path, key)
+        try:
+            connection.execute("PRAGMA foreign_keys = ON")
+            yield connection
+            connection.commit()
+            if key and connection.total_changes:
+                vault.sync(connection)  # yönetici ya da şifresi değişmiş olabilir
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
 
 def migration_files() -> list[tuple[int, Path]]:
@@ -58,7 +154,9 @@ def initialize_database() -> None:
     """Şemayı günceller. Var olan veritabanı yeni sürüme taşınmadan önce otomatik yedeklenir."""
     with database() as connection:
         current = connection.execute("PRAGMA user_version").fetchone()[0]
-        if current < latest_version() and has_data_tables(connection):
+        if current > latest_version():
+            raise ApiError(409, "Bu kayıtlar uygulamanın daha yeni bir sürümüyle açılmış. Uygulamayı güncelleyin; kayıtlara dokunulmadı.")
+        if current < latest_version() and has_data_tables(connection) and current_path() != demo_path():
             create_backup(f"goc-oncesi-v{current}", connection)
         apply_migrations(connection)
 
@@ -72,43 +170,104 @@ def backup_files() -> list[Path]:
     folder = backup_dir()
     if not folder.is_dir():
         return []
-    return sorted((p for p in folder.iterdir() if p.is_file() and BACKUP_NAME.match(p.name)), key=lambda p: p.name, reverse=True)
+    # Eski sürümlerde yarıda kesilen yedekten kalmış boş dosya yedek sayılmaz.
+    return sorted((p for p in folder.iterdir() if p.is_file() and BACKUP_NAME.match(p.name) and p.stat().st_size), key=lambda p: p.name, reverse=True)
 
 
-def create_backup(reason: str, connection: sqlite3.Connection | None = None) -> Path:
-    """SQLite'ın yedekleme API'siyle tutarlı bir kopya alır (yazma sürerken bile)."""
-    folder = backup_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    target = folder / f"aile-butcesi-{stamp}-{reason}.sqlite3"
-    counter = 1
-    while target.exists():
-        counter += 1
-        target = folder / f"aile-butcesi-{stamp}-{counter}-{reason}.sqlite3"
-    destination = sqlite3.connect(target)
+def healthy(connection: sqlite3.Connection) -> bool:
     try:
-        if connection is None:
-            with database() as source:
-                source.backup(destination)
-        else:
-            connection.backup(destination)
-    finally:
-        destination.close()
-    prune_backups()
-    return target
+        return connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    except vault.OperationalError:
+        raise
+    except vault.DatabaseError:
+        return False
 
 
-def prune_backups() -> None:
-    automatic = [p for p in backup_files() if not p.name.endswith("-elle.sqlite3")]
-    for old in automatic[AUTO_BACKUP_KEEP:]:
-        old.unlink(missing_ok=True)
+def create_backup(reason: str, connection: sqlite3.Connection | None = None, damaged_ok: bool = False) -> Path:
+    """SQLite'ın yedekleme API'siyle tutarlı bir kopya alır (yazma sürerken bile). Kopya geçici adla yazılır ve
+    denetlenir; yarım ya da bozuk dosya yedek adını almaz. `damaged_ok`: geri yüklemeden önce bozuk veri de saklanır."""
+    with _backup_lock:
+        folder = backup_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        encrypted = vault.encrypted()
+        suffix = vault.BACKUP_SUFFIX if encrypted else ".sqlite3"
+        target = folder / f"aile-butcesi-{stamp}-{reason}{suffix}"
+        counter = 1
+        while target.exists():
+            counter += 1
+            target = folder / f"aile-butcesi-{stamp}-{counter}-{reason}{suffix}"
+        copy = folder / "hazirlanan-yedek.tmp"
+        copy.unlink(missing_ok=True)
+        try:
+            destination = vault.connect(copy, vault.current_key() if encrypted else None)
+            try:
+                if connection is None:
+                    with database() as source:
+                        source.backup(destination)
+                else:
+                    connection.backup(destination)
+                sound = healthy(destination)
+            except vault.OperationalError:
+                raise
+            except vault.DatabaseError:
+                sound = False
+                if damaged_ok:
+                    shutil.copyfile(current_path(), copy)
+            finally:
+                destination.close()
+            if not sound and not damaged_ok:
+                raise ApiError(500, DAMAGED)
+            if encrypted:
+                vault.pack_backup(copy, target, vault.read_keys())
+            else:
+                with open(copy, "rb+") as file:
+                    os.fsync(file.fileno())
+                os.replace(copy, target)
+        finally:
+            copy.unlink(missing_ok=True)
+        prune_backups(target)
+        return target
+
+
+def is_manual(path: Path) -> bool:
+    return path.stem.endswith("-elle")
+
+
+def prune_backups(newest: Path | None = None) -> None:
+    """Az önce alınan yedek, cihazın saati geri kalmış olsa da silinmez."""
+    for reason, keep in config.AUTO_BACKUP_KEEP.items():
+        files = [p for p in backup_files() if re.search(rf"-\d{{6}}(?:-\d+)?-{reason}(?:-v\d+)?$", p.stem) and p != newest]
+        monthly = {}
+        if reason == "gunluk":
+            for path in files:  # yeniden eskiye: her ayın son yazılanı o ayın ilk yedeğidir
+                monthly[path.name[len("aile-butcesi-"):][:6]] = path
+        kept = {monthly[month] for month in sorted(monthly, reverse=True)[:config.MONTHLY_BACKUP_KEEP]}
+        for old in files[keep - (newest is not None and f"-{reason}" in newest.stem):]:
+            if old not in kept:
+                old.unlink(missing_ok=True)
 
 
 def daily_backup() -> None:
-    """Uygulama açılırken o gün henüz yedek yoksa bir kopya alır."""
+    """Uygulama açılırken ve açıkken saatte bir: o gün henüz yedek yoksa bir kopya alır. Yedek alınamaması
+    uygulamayı durdurmaz; nedeni yöneticiye gösterilir."""
+    global backup_problem
+    try:
+        _daily_backup()
+        backup_problem = None
+    except ApiError as error:
+        backup_problem = str(error)
+    except (OSError, *vault.AnyError) as error:
+        backup_problem = "Bugünün yedeği alınamadı. Diskte yer kalmamış ya da yedek klasörüne yazılamıyor olabilir."
+        print(f"Günlük yedek alınamadı: {type(error).__name__}", file=sys.stderr)
+
+
+def _daily_backup() -> None:
+    if vault.locked() and vault._key is None:
+        return
     today = datetime.now().strftime("%Y%m%d")
     if not config.DATABASE_PATH.exists() or any(p.name.startswith(f"aile-butcesi-{today}-") for p in backup_files()):
         return
-    with database() as connection:
+    with using(config.DATABASE_PATH), database() as connection:
         if connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] or connection.execute("SELECT COUNT(*) FROM members").fetchone()[0]:
             create_backup("gunluk", connection)

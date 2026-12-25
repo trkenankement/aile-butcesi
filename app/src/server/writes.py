@@ -6,12 +6,14 @@ import sqlite3
 from datetime import date
 
 import access
+import clock
 from access import ApiError
-from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, require_object, shift_date
+from balances import savings_summary
+from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
 from investments import check_positions, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
-from plan import check_rate_totals
+from plan import check_rate_totals, set_year_rate
 from records import (save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
 
@@ -31,12 +33,17 @@ RESOURCES = {
     "recurring": ("recurring", validate_recurring,
                   "SELECT COUNT(*) FROM transactions WHERE recurring_id = :id"),
     "assets": ("assets", validate_asset,
-               "SELECT (SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id) + (SELECT COUNT(*) FROM asset_prices WHERE asset_id = :id)"),
+               # Yalnız fiyatı olan varlık kullanılmış sayılmaz; silinince fiyatları da gider.
+               "SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id"),
     "trades": ("investment_trades", validate_trade, "SELECT 0"),
     "scenarios": ("scenarios", validate_scenario, "SELECT 0"),
     "goals": ("goals", validate_goal, "SELECT COUNT(*) FROM goal_entries WHERE goal_id = :id"),
     "goal_entries": ("goal_entries", validate_goal_entry, "SELECT 0"),
 }
+
+
+# Formu açan kişi, kaydın o andaki sürümünü geri gönderir; arada başkası değiştirdiyse onun düzeltmesi silinmez.
+CHANGED = "Bu kayıt siz açtıktan sonra değiştirilmiş. Sayfayı yenileyip yeniden deneyin."
 
 
 def apply_write(connection: sqlite3.Connection, method: str, resource: str, item_id: int | None, payload: object,
@@ -52,6 +59,11 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         current = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (item_id,)).fetchone()
         if current is None:
             raise ApiError(404, "Kayıt bulunamadı")
+        if viewer is not None and not viewer.sees_record(connection, resource, current):
+            raise ApiError(404, "Kayıt bulunamadı")
+        opened = payload.get("version") if isinstance(payload, dict) else None
+        if opened is not None and "version" in current.keys() and opened != current["version"]:
+            raise ApiError(409, CHANGED)
         if resource == "transactions":
             ensure_year_open(connection, current["transaction_date"])
     access.check_write(connection, viewer, method, resource, current, payload)
@@ -65,12 +77,12 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if grouped and installments is None:
             raise ApiError(400, "Taksitli alışveriş bütün olarak düzenlenir (installments)")
         if grouped or installments not in (None, 1):
-            return save_installments(connection, payload, current)
+            return next_version(connection, save_installments(connection, payload, current), current)
     if resource == "transactions" and method != "DELETE" and (
             (isinstance(payload, dict) and "splits" in payload) or (current is not None and current["split_group"] is not None)):
         if not (isinstance(payload, dict) and "splits" in payload):
             raise ApiError(400, "Bölünmüş işlem parçalarıyla birlikte düzenlenir (splits)")
-        return save_split(connection, payload, current)
+        return next_version(connection, save_split(connection, payload, current), current)
     if method == "DELETE" and resource == "transactions" and current["installment_group"] is not None:
         rows = installment_rows(connection, current)
         for row in rows:
@@ -84,7 +96,12 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
     if method == "DELETE" and resource == "trades":
         ensure_year_open(connection, current["trade_date"])
         check_positions([dict(row) for row in connection.execute(
-            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))])
+            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))], removing=True)
+    if method == "DELETE" and resource == "goal_entries":
+        left = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id != ?",
+                                  (current["goal_id"], item_id)).fetchone()[0]
+        if left < 0:
+            raise ApiError(409, "Bu kayıt silinirse hedefteki birikim eksiye düşer; önce sonraki çekimi silin")
     if resource == "roles" and current is not None and current["is_admin"]:
         raise ApiError(409, "Yönetici rolü değiştirilemez ve silinemez")
     if method == "DELETE" and resource == "roles":
@@ -93,14 +110,22 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]:
             raise ApiError(409, "Bu rol kullanılıyor; önce o üyelere başka bir rol verin")
     if method == "DELETE":
-        if resource not in ("transactions", "roles"):
-            usage_sql = RESOURCES[resource][2]
-            if connection.execute(usage_sql, {"id": item_id}).fetchone()[0]:
-                # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
-                connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
-                return 200, {"id": item_id, "deactivated": True}
-        connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
-        return 200, {"deleted_id": item_id}
+        used = resource not in ("transactions", "roles") and connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]
+        if used:
+            # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
+            connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
+            if resource == "categories" and current["active"]:
+                connection.execute("UPDATE categories SET inactive_from = ? WHERE id = ?", (clock.today().year, item_id))
+            if resource == "members" and current["active"]:
+                connection.execute("UPDATE members SET inactive_from = ? WHERE id = ?",
+                                   (next_month(clock.today().strftime("%Y-%m")), item_id))
+                sync_member_income(connection, item_id, 0, "", False, was_active=True, active=False)
+                access.SESSIONS.drop_member(item_id)
+        else:
+            connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
+        if resource == "categories":
+            keep_regular_income(connection, current)
+        return 200, {"id": item_id, "deactivated": True} if used else {"deleted_id": item_id}
 
     if resource == "transactions":
         values = validate_transaction(connection, payload, current)
@@ -116,9 +141,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
 
     def save_rate(category_id: int) -> None:
         if year_rate is not None:
-            connection.execute(
-                "INSERT INTO year_rates (year, category_id, rate_bp) VALUES (?, ?, ?)"
-                " ON CONFLICT (year, category_id) DO UPDATE SET rate_bp = excluded.rate_bp", (year_rate[0], category_id, year_rate[1]))
+            set_year_rate(connection, year_rate[0], category_id, year_rate[1])
         check_rate_totals(connection, rate_year)
     if method == "POST":
         cursor = connection.execute(
@@ -146,7 +169,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
                 f"INSERT INTO investment_trades ({', '.join(trade)}) VALUES ({', '.join(':' + c for c in trade)})", trade)
             result["trade_id"] = trade_cursor.lastrowid
         if resource == "members":
-            sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True)
+            sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True)
             set_admin_secret(connection, cursor.lastrowid, secret)
         if rules is not None:
             save_scenario_rules(connection, cursor.lastrowid, rules)
@@ -154,6 +177,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             save_rate(cursor.lastrowid)
         return 201, result
     extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
+    if "version" in current.keys():
+        extra += ", version = version + 1"
     connection.execute(
         f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}
     )
@@ -161,12 +186,33 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
                            isinstance(payload, dict) and "monthly_income_minor" in payload,
                            remove_income_from, was_active, bool(values["active"]))
+        if was_active and not values["active"]:
+            access.SESSIONS.drop_member(item_id)
         set_admin_secret(connection, item_id, secret)
     if rules is not None:
         save_scenario_rules(connection, item_id, rules)
     if resource == "categories":
         save_rate(item_id)
-    return 200, {"id": item_id}
+        keep_regular_income(connection, current)
+        if current["is_family"] and not values["is_family"]:
+            # Kişiye çevrilen kategorinin tekrar eden ödemeleri de artık kişinindir; kasadan ödenen ailede kalır.
+            connection.execute("UPDATE recurring SET is_family = 0 WHERE category_id = ?"
+                               " AND account_id NOT IN (SELECT id FROM accounts WHERE is_kasa = 1)", (item_id,))
+    return 200, {"id": item_id, **({"version": current["version"] + 1} if "version" in current.keys() else {})}
+
+
+def next_version(connection: sqlite3.Connection, result: tuple[int, dict], current: sqlite3.Row | None) -> tuple[int, dict]:
+    """Bölünmüş ya da taksitli kaydın bütün parçaları aynı sürümü taşır."""
+    if current is not None:
+        ids = result[1]["ids"]
+        connection.execute(f"UPDATE transactions SET version = ? WHERE id IN ({', '.join('?' * len(ids))})", (current["version"] + 1, *ids))
+    return result
+
+
+def keep_regular_income(connection: sqlite3.Connection, before: sqlite3.Row) -> None:
+    """Beklenen maaş, düzenli gelir türüyle girilen gelirle karşılaştırılır; o tür tamamen kalkamaz."""
+    if before["is_regular"] and connection.execute("SELECT 1 FROM categories WHERE is_regular = 1 AND active = 1").fetchone() is None:
+        raise ApiError(409, "En az bir düzenli gelir türü kalmalıdır; önce başka bir gelir türünü düzenli gelir olarak işaretleyin")
 
 
 def check_admin_change(connection: sqlite3.Connection, viewer: access.Viewer | None, method: str,
@@ -223,6 +269,7 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
         raise ApiError(400, "Dağıtılacak en az bir tutar girin")
     # Aileden bağımsız yönetici hesabı üye değildir; kayıtlar ilk üyenin adına yazılır.
     member = viewer.id if viewer is not None and not viewer.account else access.first_member_id(connection)
+    saved = savings_summary(connection, clock.today().isoformat()).get(str(payload.get("date"))[:7], {})
     ids = []
     for item in items:
         item = require_object(item)
@@ -230,6 +277,9 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
         category = connection.execute("SELECT * FROM categories WHERE id = ? AND active = 1", (item["category_id"],)).fetchone()
         if category is None or category["behavior"] not in SAVING_BEHAVIORS:
             raise ApiError(400, "Birikim kutusu bulunamadı")
+        # İstemci o ay ayrılmış gördüğü tutarı gönderir; arada başka biri dağıttıysa para ikinci kez ayrılmaz.
+        if item.get("saved_minor") not in (None, saved.get(str(category["id"]), 0)):
+            raise ApiError(409, f"{category['name']} için az önce başka biri para ayırmış. Güncel tutarları görmek için pencereyi kapatıp yeniden açın.")
         account = account_of(item.get("account_id"), "Birikim hesabı")
         if account["id"] == source["id"] or account["owner_member_id"] is not None or account["kind"] == "kredi_karti":
             raise ApiError(400, "Birikim hesabı, kaynaktan farklı bir aile hesabı olmalıdır")

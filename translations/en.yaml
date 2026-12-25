@@ -2,5 +2,6 @@ configuration:
   yonetici_sifirla:
     name: Reset the administrator account
     description: >-
-      Turn on and restart the app if the administrator password is lost. When the first added member signs in
-      with their PIN, the app asks for a new administrator. Turn it off again afterwards. No records are deleted.
+      Turn on and restart the app if the administrator password is lost. The app's Log tab then shows a 6 digit
+      code. On the sign-in screen tap the administrator's name, enter the code and choose a new password.
+      Turn it off again afterwards. No records are deleted.

@@ -7,32 +7,36 @@ const SIDE_GROUPS = [
   ["Birikim ve yatırım", ["birikim", "yatirim"]]
 ];
 const wholeMoney = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
+const wholeSigned = (value) => `${value < 0 ? "−" : ""}${wholeMoney.format(Math.abs(value))}`;
 
 function sideAccount(name, value, title, onClick) {
   const button = makeElement("button", "side-account");
   button.type = "button";
   button.title = title;
-  button.append(makeElement("span", "", name), makeElement("span", value !== null && value < 0 ? "negative" : "", value === null ? "—" : wholeMoney.format(value)));
+  button.append(makeElement("span", "", name), makeElement("span", value !== null && value < 0 ? "negative" : "", value === null ? "—" : wholeSigned(value)));
   button.addEventListener("click", onClick);
   return button;
 }
 
-// Bakiyesi izlenen hesaplar ve portföyün güncel değeri; alttaki toplam kart borcunu düşer.
+// Giriş yapan kişinin kendi hesapları ve yatırımları (girişsiz kullanımda hepsi); alttaki toplam kart borcunu düşer.
 function renderSideAccounts() {
   const box = byId("side-accounts");
   box.replaceChildren();
+  const mine = (owner) => !viewerId() || owner === viewerId();
+  const portfolioValue = (portfolioData.assets || []).filter((asset) => mine(assetOwner(asset)))
+    .reduce((sum, asset) => sum + (asset.value_minor || 0), 0) / 100;
   let net = 0;
   let counted = false;
   SIDE_GROUPS.forEach(([title, kinds]) => {
-    const rows = settings.accounts.filter((account) => account.active && !account.private && kinds.includes(account.kind));
-    const portfolio = kinds.includes("yatirim") ? totalInvestments() : 0;
+    const rows = settings.accounts.filter((account) => account.active && !account.private && mine(account.owner_member_id) && kinds.includes(account.kind));
+    const portfolio = kinds.includes("yatirim") ? portfolioValue : 0;
     if (!rows.length && !portfolio) return;
     const tracked = rows.filter((account) => account.track_balance);
     const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100 + portfolio;
     const group = makeElement("div", "side-group");
     const head = makeElement("div", "side-group-head", title);
     if (tracked.length || portfolio) {
-      head.appendChild(makeElement("span", total < 0 ? "negative" : "", wholeMoney.format(total)));
+      head.appendChild(makeElement("span", total < 0 ? "negative" : "", wholeSigned(total)));
       net += total;
       counted = true;
     }
@@ -46,9 +50,9 @@ function renderSideAccounts() {
     box.appendChild(group);
   });
   if (!counted) return;
-  const total = makeElement("div", "side-total", "Net varlık");
-  if (settings.accounts.some((account) => account.private)) total.title = "Başkalarının paylaşmadığı hesaplar hariç";
-  total.appendChild(makeElement("span", net < 0 ? "negative" : "", wholeMoney.format(net)));
+  const total = makeElement("div", "side-total", viewerId() ? "Net varlığınız" : "Net varlık");
+  if (viewerId()) total.title = "Yalnız kendi hesaplarınız; ortak hesaplar Aile Kasası sayfasındadır";
+  total.appendChild(makeElement("span", net < 0 ? "negative" : "", wholeSigned(net)));
   box.appendChild(total);
 }
 
@@ -101,6 +105,7 @@ function renderSpendChart() {
     summary.textContent = "Bu ay ve önceki ay için harcama kaydı yok.";
     legend.replaceChildren();
     box.replaceChildren();
+    byId("spend-days").closest("details").hidden = true;
     return;
   }
   const total = now.length ? now[now.length - 1] : 0;
@@ -197,6 +202,19 @@ function renderSpendChart() {
     tip.style.top = `${Math.max(0, event.clientY - panel.top - 20)}px`;
   });
   box.replaceChildren(svg);
+  // Aynı rakamlar klavye ve ekran okuyucu için tabloda da durur.
+  byId("spend-days").closest("details").hidden = false;
+  byId("spend-days-head").replaceChildren(...["Gün", monthWord(month), monthWord(before)].map((label, index) => {
+    const cell = makeElement("th", index ? "align-right" : "", label);
+    cell.scope = "col";
+    return cell;
+  }));
+  byId("spend-days").replaceChildren(...Array.from({ length: span }, (_, index) => {
+    const row = document.createElement("tr");
+    addCell(row, String(index + 1));
+    [now, hasBefore ? previous : []].forEach((values) => addCell(row, values[index] === undefined ? "—" : formatMoney(values[index]), "align-right"));
+    return row;
+  }));
 }
 
 new ResizeObserver((entries) => {
@@ -205,9 +223,4 @@ new ResizeObserver((entries) => {
   renderSpendChart();
 }).observe(document.getElementById("spend-chart"));
 
-function showToast(message) {
-  const toast = byId("toast");
-  toast.textContent = message;
-  toast.classList.add("show");
-  window.setTimeout(() => toast.classList.remove("show"), 2600);
-}
+

@@ -46,7 +46,7 @@ function renderMembers() {
     identity.appendChild(makeElement("strong", "", member.name));
     const notes = [member.active ? roleOf(member.role_id)?.name || "Aile üyesi" : "Pasif üye"];
     if (member.active && settings.has_admin && !member.has_pin) {
-      notes.push(isAdminMember(member) ? "şifresini ilk girişte belirler" : "PIN'ini ilk girişte belirler");
+      notes.push(isAdminMember(member) ? "henüz şifresi yok" : "henüz PIN belirlemedi");
     }
     identity.appendChild(makeElement("small", "", notes.join(", ")));
     heading.appendChild(identity);
@@ -59,8 +59,10 @@ function renderMembers() {
     const owned = settings.accounts.filter((account) => account.owner_member_id === member.id && account.active);
     const accounts = makeElement("div", "account-tags");
     if (!owned.length) accounts.appendChild(makeElement("span", "account-tag", "Kişisel hesap yok"));
-    owned.forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
+    else if (owned.some((account) => account.name_hidden)) accounts.appendChild(makeElement("span", "account-tag", "Hesapları gizli"));
+    owned.filter((account) => !account.name_hidden).forEach((account) => accounts.appendChild(makeElement("span", "account-tag", account.name)));
     const actions = makeElement("div", "card-actions");
+    if (settings.has_admin && isAdmin() && member.active && !member.has_pin) actions.appendChild(actionButton("Giriş kodu ver", `${member.name} için ilk giriş kodu ver`, () => giveLoginCode(member), "btn btn-sm"));
     if (settings.has_admin && seesAll() && member.active && member.has_pin && !isAdminMember(member)) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
     if (isAdmin() || member.id === viewerId()) actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
     card.append(heading, income, accounts, actions);
@@ -93,7 +95,7 @@ function renderMembers() {
     const balance = balanceText(account);
     addCell(row, balance.text, `align-right ${balance.className}`);
     const actions = document.createElement("td");
-    if (editsOwner(account.owner_member_id)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
+    if (editsAccount(account)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     row.appendChild(actions);
     body.appendChild(row);
   };
@@ -135,7 +137,7 @@ function recurringDescription(rule) {
   const account = settings.accounts.find((a) => a.id === rule.account_id);
   const target = settings.accounts.find((a) => a.id === rule.target_account_id);
   const what = rule.transaction_type === "transfer" ? `${account ? account.name : "?"} → ${target ? target.name : "?"}` : `${category ? category.name : "?"}, ${account ? account.name : "?"}`;
-  const when = rule.frequency === "monthly" ? `Her ay ${rule.anchor_day}'inde` : FREQUENCY_LABELS[rule.frequency];
+  const when = rule.frequency === "monthly" ? `Her ayın ${rule.anchor_day}. günü` : FREQUENCY_LABELS[rule.frequency];
   return { what, when };
 }
 

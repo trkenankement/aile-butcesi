@@ -1,10 +1,14 @@
-# Aile Bütçesi 1.14
+# Aile Bütçesi 1.15
 
-Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama. Home Assistant eklentisi ya da Docker
-servisi olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır. Arayüz Türkçedir, ana para birimi TL'dir.
+Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama. Home Assistant eklentisi, Linux'ta
+Docker servisi ya da Windows programı olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır. Arayüz
+Türkçedir, ana para birimi TL'dir.
 Tüm işlemler elle girilir; internet yalnız döviz kuru ve fiyat almak için kullanılır.
 
 ## Kurulum
+
+> Bu depo GitHub'da gizliyse aşağıdaki adresler yalnız depoya erişimi olanlarda açılır. O durumda Home Assistant'ta
+> [dosya kopyalayarak kurulum](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/home-assistant-addon/README.md), Windows'ta indirilen paketi elden vermek kullanılır.
 
 ### Home Assistant
 
@@ -23,9 +27,9 @@ mini bilgisayar, sanal makine).
 Uygulama yan menüden açılır, kayıtlar cihazda kalır ve Home Assistant yedeklerine girer. İlk açan kişi yönetici olur.
 Ayrıntılar ve dosya kopyalayarak kurulum: [Home Assistant kurulum belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/home-assistant-addon/README.md).
 
-### Docker
+### Linux (Docker)
 
-Home Assistant kullanmayan bir sunucuda ya da NAS'ta, makine açılınca kendiliğinden başlayan servis olarak:
+Home Assistant kullanmayan bir Linux sunucusunda ya da NAS'ta, makine açılınca kendiliğinden başlayan servis olarak:
 
 ```bash
 git clone https://github.com/trkenankement/aile-butcesi.git
@@ -42,6 +46,17 @@ docker compose up -d --build
 Ev ağındaki cihazlardan `http://SUNUCUNUN-IP-ADRESI:8765` adresiyle açılır. Ayarlar, güncelleme ve yedek:
 [Docker belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/docker/README.md).
 
+### Windows
+
+Windows 10 ya da 11 (64 bit). Python ya da başka bir program kurmak gerekmez.
+
+1. [Sürümler sayfasından](https://github.com/trkenankement/aile-butcesi/releases) `aile-butcesi-…-windows-kurulum.exe` dosyasını indirip çalıştırın.
+   Kurmadan kullanmak isterseniz `…-windows.zip` dosyasını bir klasöre açıp **Aile Butcesi** dosyasına çift tıklayın.
+2. Windows "bilgisayarınızı korudu" derse **Ek bilgi → Yine de çalıştır** deyin (paket dijital olarak imzalı değil).
+3. Uygulama bir pencere açar ve tarayıcıda görünür. Pencereyi kapatmak uygulamayı kapatır.
+
+Telefondan erişim, kayıtların yeri ve güncelleme: [Windows belgesi](https://github.com/trkenankement/aile-butcesi/blob/main/deployment/windows/README.md).
+
 ## Neler var
 
 - **Genel Bakış:** ayın bütçesi, kalan tutar, harcama akışı grafiği (bu ay, geçen ay, bütçe), kim nereye harcadı tablosu, kategori çubukları, hesap bakiyeleri, vadesi gelen tekrar eden işlemler ve kart ödemeleri, gelir düşüşü senaryosunun özeti.
@@ -49,11 +64,12 @@ Ev ağındaki cihazlardan `http://SUNUCUNUN-IP-ADRESI:8765` adresiyle açılır.
 - **Kartlar:** kart başına hesap kesim dönemine göre harcama, son ekstrenin ödenme durumu, limit ve kullanılabilir tutar, altı dönemlik grafik, kategori ve kişi kırılımı, süren taksitler.
 - **Taksitli alışveriş:** toplam tutar ve taksit sayısı girilir; her ayın taksiti o ayın harcamasıdır, kalan taksitler kart limitinden düşer.
 - **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü. Sağlık, yatırım ve hedef birikimlerinin güncel tutarı, plana göre bu ay ayrılan ve "Kalanı dağıt" ile bu hesaplara aktarma.
-- **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden okunur ve her hedefte hangisi olduğu yazar. Bütçedeki "Özel Hedefler" payı hedeflerin bu ay istediği tutarla karşılaştırılır.
-- **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
-- **Yıllık Plan:** yıl seçip gelirin kategorilere yüzdelerle dağıtılması (oranlar yıla özel, önceki yıllar değişmez); beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
+- **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden (yatırım hesabında varlıkların değeriyle birlikte) okunur ve her hedefte hangisi olduğu yazar. Kişinin "Özel Hedefler" payı, harcadığı ve kişisel hedeflerinin bu ay istediği tutar birlikte gösterilir.
+- **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, kişisel kategorilerdeki harcama sınırı ve kalanı, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
+- **Yıllık Plan:** "Yıl ekle" ile yılın oranlarını ve kategorilerini birlikte girme (oranlar yalnız o yılındır), kategori ve grup düzenleme, kişi başına düşen pay; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
-- **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları, yedek ve geri yükleme.
+- **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları.
+- **Ayarlar** (yalnız yönetici): menüde görünen sayfalar, oturum süresi, günlük kur ve fiyat alma, demo verisi, yedek ve geri yükleme.
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
 - **Senaryolar:** ailenin ya da tek bir üyenin geliri düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği. Devreye alınan senaryoda bu ayın harcaması sınırla karşılaştırılır.
 
@@ -65,10 +81,10 @@ Herkes aile üyesidir ve kendi adıyla girer. **Yönetici** ayrı bir hesap değ
 
 - **İlk yönetici:** uygulamayı ilk açan kişi adını ve 6-64 karakterli şifresini yazar; o adla aile üyesi olur ve yönetici rolünü alır.
 - **İkinci yönetici:** yönetici, "Aile ve Hesaplar" sayfasında üyeyi düzenleyip "Yönetici" rolünü seçer ve o kişiye bir şifre belirler. Rolü yalnız yöneticiler verip alabilir; en az bir yönetici kalır.
-- **Yöneticinin yetkisi:** paylaşım seçiminden bağımsız bütün kayıtları görür ve değiştirir; rolleri belirler, katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yedek alır, dışa aktarır ve geri yükler. İki yönetici birbirinin kayıtlarını da görür.
-- **Diğer üyeler:** 4-8 rakamlı PIN ile girer. PIN'i olmayan üye ilk girişte belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici rolünü seçip onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
+- **Yöneticinin yetkisi:** paylaşım seçiminden bağımsız bütün kayıtları görür; kendi girişi olan üyenin hesap ve kart tanımını değiştirmez; rolleri belirler, katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yedek alır, dışa aktarır ve geri yükler. İki yönetici birbirinin kayıtlarını da görür.
+- **Diğer üyeler:** 4-8 rakamlı PIN ile girer. PIN'i olmayan üye ilk girişte, yöneticinin Aile ve Hesaplar sayfasındaki "Giriş kodu ver" düğmesiyle verdiği 6 haneli kodu yazıp PIN'ini belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici rolünü seçip onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
 
-1.13 ve öncesinden güncelleyenlerde aile üyesi olmayan eski yönetici hesabı çalışmaya devam eder. O hesapla girip kendinize "Yönetici" rolünü verin, sonra "Aile ve Hesaplar > Ayrı yönetici hesabı" bölümünden eskisini kaldırın.
+1.13 ve öncesinden güncelleyenlerde aile üyesi olmayan eski yönetici hesabı çalışmaya devam eder. O hesapla girip kendinize "Yönetici" rolünü verin, sonra "Ayarlar > Ayrı yönetici hesabı" bölümünden eskisini kaldırın.
 
 ### Roller
 
@@ -96,20 +112,31 @@ Ayarları yönetemeyen üye yalnız kendi adına kayıt girer ve kendi adına ya
 
 Her üye ayrıca tek bir seçim yapar: **paylaşıyorum** ya da **paylaşmıyorum**. Paylaşmayanın harcama satırları, hesapları, kartları, birikim, yatırım ve hedefleri diğer üyelere görünmez; bütçeyi görenler yalnız ay içinde kategori başına ne kadar harcadığını görür. Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; onları rol belirler.
 
-Yönetici şifresi unutulursa sunucunun çalıştığı bilgisayarda `python app/src/server/server.py --yonetici-sifirla` çalıştırın: kayıtlar silinmez; yönetici üyeler giriş ekranında adlarına dokunup yeni şifre belirler (bunu hemen yapın). Üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
+Yönetici şifresi unutulursa: Windows paketinde **Yönetici şifresini sıfırla**, Docker ve Home Assistant'ta kendi belgelerindeki adım, kaynak koddan çalıştırırken `python app/src/server/server.py --yonetici-sifirla`. Kayıtlar silinmez; ekrana (Home Assistant'ta eklenti günlüğüne) 6 haneli bir kod yazılır, yönetici giriş ekranında adına dokunup bu kodla yeni şifre belirler. Üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
 
-Bu gizlilik uygulama içindir: bilgisayardaki veritabanı, yedek ve dışa aktarılan dosyaları açabilen kişi her şeyi okuyabilir.
+Bu gizlilik uygulama içindir: şifreleme kapalıyken bilgisayardaki veritabanını ve yedekleri açabilen kişi her şeyi okuyabilir.
+
+### Şifreleme (isteğe bağlı)
+
+**Ayarlar > Şifreleme** kayıt dosyasını ve yedekleri AES-256 ile şifreler; kurulumda kapalıdır. Çalışma biçimi Bitwarden'daki gibidir: veriyi rastgele bir anahtar şifreler, o anahtarı da yönetici şifreleri ve bir kez gösterilen **kurtarma anahtarı** korur.
+
+- Uygulama yeniden başlayınca kayıtlar kilitlidir; bir yönetici şifresini yazınca herkese açılır. İstenirse "kendiliğinden açılsın" seçilir; o zaman anahtar cihazda durur ve cihazı ele geçiren kişi kayıtları okuyabilir.
+- **Bütün yönetici şifreleri ve kurtarma anahtarı kaybolursa kayıtları ve yedekleri kimse açamaz.** Kurtarma anahtarını cihazın dışında saklayın.
+- Yönetici şifresi unutulursa uygulamayı yeniden başlatın, kilit ekranında kurtarma anahtarını yazıp "Yönetici şifresini unuttum" kutusunu işaretleyin.
+- Şifreli yedek (`.aile-yedek`) tek dosyadır; başka kurulumda da alındığı günkü yönetici şifresi ya da kurtarma anahtarıyla geri yüklenir.
+- Dışa aktarılan JSON ve CSV dosyaları şifrelenmez. Şifrelemeden önce başka yere kopyaladığınız yedekler ve Home Assistant'ın eski yedekleri de şifresiz kalır.
+- Kaynak koddan çalıştırırken önce `python -m pip install --only-binary=:all: --require-hashes -r app/requirements.txt` gerekir; hazır paketlerde kitaplıklar vardır.
 
 ## Kayıtlar
 
-Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dosyasındadır. Bilgisayarda çalıştırınca
-`local-data/aile-butcesi.sqlite3` dosyasındadır. Uygulama açılışta, açık kaldığı sürece her gün ve şema
-güncellemesinden önce yedek alır (en yeni 30 otomatik yedek tutulur). "Aile ve Hesaplar > Veri ve yedek" bölümünden
+Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dosyasındadır; Windows paketinde
+`%LOCALAPPDATA%\AileButcesi` klasöründe; kaynak koddan çalıştırınca `local-data/aile-butcesi.sqlite3` dosyasında. Uygulama açılışta, açık kaldığı sürece her gün ve şema
+güncellemesinden önce yedek alır (en yeni 30 otomatik yedek tutulur). "Ayarlar > Veri ve yedek" bölümünden
 elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Yedeği ara sıra başka bir yere de kopyalayın.
 
 ## Güvenlik
 
-Bilgisayarda sunucu yalnız `127.0.0.1` üzerinde dinler (Home Assistant eklentisinde yalnız Home Assistant'ın ara sunucusunu kabul eder; Docker servisinde ev ağına açılır ve giriş yapmadan veri vermez), başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
+Bilgisayarda (Windows paketinde de) sunucu yalnız `127.0.0.1` üzerinde dinler; Windows'ta "telefondan da aç" seçilirse ev ağına açılır ve giriş yapmadan veri vermez (Home Assistant eklentisinde yalnız Home Assistant'ın ara sunucusunu kabul eder; Docker servisinde ev ağına açılır ve giriş yapmadan veri vermez), başka bir siteden gelen yazma isteklerini reddeder ve tutar ya da açıklama loglamaz. Gerçek finansal veri kaynak koduna ve test verisine eklenmez; `local-data/` ve `*.sqlite3` depoya alınmaz.
 
 ## Deneme: uydurma bir aileyle
 
@@ -133,12 +160,14 @@ Windows'ta komut yazmadan denemek için proje klasöründeki `DENE.bat` dosyası
 
 ## Bilgisayarda çalıştırma ve test
 
-Python 3.11 ya da üstü kuruluysa proje kökünde `python app/src/server/server.py` (Windows'ta `.\run-local.ps1`)
+Python 3.11 ya da üstü kuruluysa proje kökünde `python app/src/server/server.py` (Windows'ta `powershell -ExecutionPolicy Bypass -File run-local.ps1`)
 çalıştırın ve `http://127.0.0.1:8765` adresini açın. Port `AILE_BUTCESI_PORT` ortam değişkeniyle değiştirilir. Boş
 veritabanında ilk açılışta yönetici adını ve şifresini yazar, ardından 4 adımlı kurulum gelir: aile adı, üyeler ve
 aylık gelirleri, hesaplar ve kartlar, bütçe oranları.
 
-Testler: `python -m unittest discover -s app/tests`. Sonuçlar [QA test senaryoları](https://github.com/trkenankement/aile-butcesi/blob/main/docs/qa-test-senaryolari.md)
+Testler: `python -m unittest discover -s app/tests`. Her değişiklikte GitHub Actions bu testleri Linux ve Windows'ta
+çalıştırır, Windows kurulum programını kurup dener, Docker ve Home Assistant (64 bit ARM ve x86-64) imajlarını derleyip
+açar ([iş akışı](https://github.com/trkenankement/aile-butcesi/actions)). Elle yapılan test sonuçları [QA test senaryoları](https://github.com/trkenankement/aile-butcesi/blob/main/docs/qa-test-senaryolari.md)
 belgesinde, değişiklikler [CHANGELOG](https://github.com/trkenankement/aile-butcesi/blob/main/CHANGELOG.md) dosyasındadır.
 
 ## Arayüz bileşenleri
@@ -153,19 +182,21 @@ Aile Bütçesi/
 ├── CHANGELOG.md
 ├── repository.yaml, config.yaml, Dockerfile, DOCS.md, translations/, icon.png
 │                                 # Home Assistant eklentisi (depo kökünde olmak zorunda)
-├── run-local.ps1                 # Windows'ta başlatma betiği
+├── run-local.ps1                 # kaynak koddan Windows'ta başlatma betiği
+├── .github/workflows/            # her değişiklikte çalışan testler ve paketler
 ├── docs/                         # gereksinimler, mimari, iş akışları, kararlar, QA sonuçları
 ├── app/
 │   ├── src/server/               # server.py (giriş noktası), web.py (HTTP), access.py (giriş ve görünürlük),
 │   │                             # db, ledger, records, plan, investments, market ... (konu modülleri), demo.py
 │   ├── src/web/                  # index.html, js/ (sayfa sayfa), session.js, styles.css, icons.js, vendor/
-│   ├── migrations/               # 001-025 şema dosyaları
-│   └── tests/                    # birim ve API testleri
+│   ├── migrations/               # 001-027 şema dosyaları
+│   └── tests/                    # birim, API ve paket testleri; smoke.py çalışan kurulumu dener
 ├── local-data/                   # Yerel veritabanı ve yedekler; depoya alınmaz
 ├── sample-data/                  # Yalnız sentetik test verisi
 └── deployment/
     ├── home-assistant-addon/     # Home Assistant kurulum belgesi ve paketleme betiği
-    └── docker/                   # Dockerfile, compose.yaml ve kurulum belgesi
+    ├── docker/                   # Dockerfile, compose.yaml ve kurulum belgesi
+    └── windows/                  # başlatıcı, paketleme betiği ve kurulum programı tanımı
 ```
 
 ## Belgeler
@@ -179,5 +210,6 @@ Aile Bütçesi/
 
 ## Sonraki aşamalar
 
-1. Gerçek bir Home Assistant cihazında ve gerçek telefonda denemek.
-2. Ayrı bir mobil uygulama gerekip gerekmediğine karar vermek; şimdilik telefonda tarayıcıdan kullanılır.
+Eksikler ve yapılacaklar [yol haritasındadır](https://github.com/trkenankement/aile-butcesi/blob/main/docs/yol-haritasi.md).
+
+Kaynak koddan çalıştırınca kayıtlar proje klasöründeki `local-data` içindedir. Proje Masaüstü ya da Belgeler'deyse ve OneDrive bu klasörleri eşitliyorsa kayıtlar buluta da gider; projeyi başka bir klasöre koyun ya da `AILE_BUTCESI_DATA_DIR` ortam değişkeniyle kayıtlara başka bir yer gösterin.

@@ -9,19 +9,25 @@ import access
 import clock
 from access import ApiError
 from balances import account_balance
-from fields import (ACCOUNT_KINDS, CATEGORY_BEHAVIORS, EXPENSE_BEHAVIORS, FIRST_MONTH, KASA_KINDS, MAX_AMOUNT_MINOR,
-    MAX_DATE, MIN_DATE, SAVING_BEHAVIORS, clean_active, clean_date, clean_int, clean_month, clean_name, next_month,
+from investments import portfolio
+from fields import (ACCOUNT_KINDS, CATEGORY_BEHAVIORS, FIRST_MONTH, KASA_KINDS, MAX_AMOUNT_MINOR,
+    MAX_DATE, MIN_DATE, SAVING_BEHAVIORS, clean_active, clean_date, clean_int, clean_month, clean_name, clean_new_name, next_month,
     optional_ref, require_object, turkish_fold)
-from plan import effective_rates
+from plan import effective_rates, plan_years
 
 def validate_member(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
     values: dict[str, object] = {
-        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "name": clean_new_name(connection, "members", payload.get("name", current["name"] if current else None), "Ad", current),
         "monthly_income_minor": clean_int(payload.get("monthly_income_minor", current["monthly_income_minor"] if current else 0),
                                           "Aylık gelir", 0, MAX_AMOUNT_MINOR),
         "active": clean_active(payload, current["active"] if current else 1),
     }
+    # Ayrılan üye bu ay daha sayılır; geliri de sonraki aydan kalkar.
+    if values["active"]:
+        values["inactive_from"] = None
+    elif current is None or current["active"]:
+        values["inactive_from"] = next_month(clock.today().strftime("%Y-%m"))
     # Aile kasasına aylık beklenen katkı isteğe bağlıdır; boş ya da 0 "serbest" demektir.
     expected = payload.get("kasa_expected_minor", current["kasa_expected_minor"] if current else None)
     if expected is not None:
@@ -38,6 +44,10 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
     # Gelirin hangi aydan itibaren geçerli olduğu; yeni üyede varsayılan tüm geçmiş, düzenlemede bu ay.
     default_month = FIRST_MONTH if current is None else clock.today().strftime("%Y-%m")
     values["_income_from"] = clean_month(payload.get("income_from") or default_month, "Gelirin geçerli olduğu ay")
+    if payload.get("income_from") and "monthly_income_minor" in payload and values["_income_from"] != FIRST_MONTH:
+        closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
+        if closed is not None and values["_income_from"] <= f"{closed}-12":
+            raise ApiError(409, f"{closed} yılı kapatıldı; gelir en erken Ocak {closed + 1} için girilebilir")
     remove = payload.get("remove_income_from")
     values["_remove_income_from"] = clean_month(remove, "Silinecek gelir ayı") if remove is not None else None
     values["_was_active"] = bool(current["active"]) if current is not None else True
@@ -46,7 +56,7 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
 
 def validate_role(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
-    values: dict[str, object] = {"name": clean_name(payload.get("name", current["name"] if current else None), "Rol adı")}
+    values: dict[str, object] = {"name": clean_new_name(connection, "roles", payload.get("name", current["name"] if current else None), "Rol adı", current)}
     for key in access.ROLE_PERMISSIONS:
         value = payload.get(key, bool(current[key]) if current else False)
         if not isinstance(value, bool):
@@ -68,9 +78,12 @@ def validate_goal(connection: sqlite3.Connection, payload: object, current: sqli
     active = clean_active(payload, current["active"] if current else 1)
     if account is not None:
         clean_int(account, "Hesap", 1, 2**62)
-        row = connection.execute("SELECT kind, track_balance FROM accounts WHERE id = ?", (account,)).fetchone()
+        row = connection.execute("SELECT kind, track_balance, owner_member_id FROM accounts WHERE id = ?", (account,)).fetchone()
         if row is None or row["kind"] == "kredi_karti" or not row["track_balance"]:
             raise ApiError(400, "Hedefe yalnız bakiyesi izlenen, kredi kartı olmayan bir hesap bağlanabilir")
+        # Aile hedefinin birikeni herkese görünür; kişinin hesabı bağlanırsa bakiyesi de açılırdı.
+        if member is None and row["owner_member_id"] is not None and (current is None or current["account_id"] != account or current["member_id"] is not None):
+            raise ApiError(400, "Aile hedefine yalnız aileye ait bir hesap bağlanabilir")
         # Bir hesabın parası iki hedefte birden sayılmaz.
         other = connection.execute("SELECT name FROM goals WHERE account_id = ? AND active = 1 AND id IS NOT ?",
                                    (account, current["id"] if current else None)).fetchone()
@@ -115,6 +128,17 @@ def validate_goal_entry(connection: sqlite3.Connection, payload: object, current
     }
 
 
+def invested_value(connection: sqlite3.Connection, account: dict, today: str) -> int:
+    """Hesabın parasıyla alınmış varlıkların bugünkü değeri (fiyatı yoksa maliyeti). Hesaptan hisse almak birikimi
+    azaltmaz. Başka sahibi olan varlık sayılmaz; ortak hesaba bağlı kişisel yatırımın tutarı hedeften okunamaz."""
+    linked = {row[0] for row in connection.execute("SELECT id FROM assets WHERE account_id = ? AND owner_member_id IS ?",
+                                                   (account["id"], account["owner_member_id"]))}
+    if not linked:
+        return 0
+    return sum(row["cost_minor"] if row["value_minor"] is None else row["value_minor"]
+               for row in portfolio(connection, today)["assets"] if row["asset_id"] in linked)
+
+
 def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dict[str, object]:
     """Hedefte biriken, kalan ve hedef tarihine yetişmek için ayda ayrılması gereken tutar."""
     if goal["account_id"] is None:
@@ -123,6 +147,8 @@ def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dic
     else:
         account = dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (goal["account_id"],)).fetchone())
         saved = None if account["kind"] == "kredi_karti" else account_balance(connection, account, today.isoformat())
+        if saved is not None:
+            saved += invested_value(connection, account, today.isoformat())
     remaining = None if saved is None else max(0, goal["target_minor"] - saved)
     months_left = monthly = None
     overdue = False
@@ -138,7 +164,7 @@ def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dic
 
 
 def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: int, month: str, changed: bool,
-                       remove_month: str | None = None, was_active: bool = True, active: bool = True) -> None:
+                       remove_month: str | None = None, was_active: bool = True, active: bool = True, new: bool = False) -> None:
     """Gelir geçmişini günceller ve üyenin bugünkü gelirini geçmişten yeniden hesaplar.
     Pasifleştirilen üyenin geliri sonraki aydan 0 olur; böylece geçmiş ayların beklenen geliri korunur."""
     this_month = clock.today().strftime("%Y-%m")
@@ -146,7 +172,7 @@ def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: i
         # Geçmişi olmayan üye (eski kayıt ya da eksik geri yükleme): mevcut gelir başlangıç kabul edilir.
         current = connection.execute("SELECT monthly_income_minor FROM members WHERE id = ?", (member_id,)).fetchone()[0]
         connection.execute("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)",
-                           (member_id, FIRST_MONTH, amount if changed else current))
+                           (member_id, FIRST_MONTH, 0 if new and month > FIRST_MONTH else amount if changed else current))
     upsert = ("INSERT INTO member_incomes (member_id, effective_month, monthly_income_minor) VALUES (?, ?, ?)"
               " ON CONFLICT (member_id, effective_month) DO UPDATE SET monthly_income_minor = excluded.monthly_income_minor")
     if remove_month is not None:
@@ -158,10 +184,12 @@ def sync_member_income(connection: sqlite3.Connection, member_id: int, amount: i
         connection.execute(upsert, (member_id, month, amount))
     if was_active and not active:
         connection.execute(upsert, (member_id, next_month(this_month), 0))
+        # İleri tarihli zam, ayrılan üyenin gelirini geri getirmesin.
+        connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month > ?", (member_id, next_month(this_month)))
     elif active and not was_active:
         last = connection.execute(
-            "SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND monthly_income_minor > 0"
-            " ORDER BY effective_month DESC LIMIT 1", (member_id,)).fetchone()
+            "SELECT monthly_income_minor FROM member_incomes WHERE member_id = ? AND monthly_income_minor > 0 AND effective_month <= ?"
+            " ORDER BY effective_month DESC LIMIT 1", (member_id, this_month)).fetchone()
         if not changed and last:
             connection.execute(upsert, (member_id, this_month, last[0]))
         connection.execute("DELETE FROM member_incomes WHERE member_id = ? AND effective_month > ? AND monthly_income_minor = 0",
@@ -202,7 +230,7 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         clean_int(saving, "Birikim kutusu", 1, 2**62)
         box = connection.execute("SELECT behavior FROM categories WHERE id = ?", (saving,)).fetchone()
         if box is None or box["behavior"] not in SAVING_BEHAVIORS:
-            raise ApiError(400, "Birikim kutusu yalnız sağlık, yatırım ya da hedef kategorisi olabilir")
+            raise ApiError(400, "Birikim kutusu yalnız sağlık / acil durum ya da yatırım kategorisi olabilir")
     # Yeni ortak hesap kendiliğinden aile kasası sayılır.
     kasa = payload.get("is_kasa", bool(current["is_kasa"]) if current else kind == "ortak")
     if not isinstance(kasa, bool):
@@ -223,7 +251,7 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         if parsed is None or parsed.isoformat() != opening_date or not MIN_DATE <= parsed <= MAX_DATE:
             raise ApiError(400, "Açılış tarihi YYYY-MM-DD biçiminde, 2000-2100 aralığında olmalıdır")
     return {
-        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "name": clean_new_name(connection, "accounts", payload.get("name", current["name"] if current else None), "Ad", current),
         "kind": kind,
         "owner_member_id": owner,
         "saving_category_id": saving,
@@ -240,7 +268,7 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
 
 def validate_category(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
-    name = clean_name(payload.get("name", current["name"] if current else None), "Ad")
+    name = clean_new_name(connection, "categories", payload.get("name", current["name"] if current else None), "Ad", current)
     if turkish_fold(name) == "transfer":
         raise ApiError(400, "\"Transfer\" adı ayrılmıştır")
     behavior = payload.get("behavior", current["behavior"] if current else "expense")
@@ -248,11 +276,13 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
         raise ApiError(400, "Kategori davranışı geçersiz")
     rate = clean_int(payload.get("rate_bp", current["rate_bp"] if current else 0), "Oran", 0, 10000)
     active = clean_active(payload, current["active"] if current else 1)
-    # "year" gelirse oran o yıldan itibaren geçerlidir ve genel oran (önceki yıllar) değişmez.
+    # "year" gelirse oran o yılın planına yazılır; genel oran (önceki yıllar) ve eklenmiş sonraki yıllar değişmez.
     year = payload.get("year")
     year_rate = None
     if year is not None:
         clean_int(year, "Yıl", MIN_DATE.year, MAX_DATE.year)
+        if year not in plan_years(connection):
+            raise ApiError(400, f"Önce Yıllık Plan'da {year} yılını ekleyin")
     if behavior == "income":
         rate = 0
         if current is not None:
@@ -276,11 +306,19 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
     family = payload.get("is_family", bool(current["is_family"]) if current else False)
     if family not in (True, False):
         raise ApiError(400, "is_family alanı true/false olmalıdır")
+    # Sağlık ve yatırım payı ailenindir, kişisel hedef kişinindir; harcama ve bağışta kullanıcı seçer.
+    family = behavior in SAVING_BEHAVIORS or (bool(family) and behavior in ("expense", "donation"))
+    regular = payload.get("is_regular", bool(current["is_regular"]) if current else False)
+    if regular not in (True, False):
+        raise ApiError(400, "is_regular alanı true/false olmalıdır")
     return {
         "_year_rate": year_rate,
+        # Pasif kategorinin payı bu yıldan başlayarak düşer; geçen yılın kapatılmamış planı değişmez.
+        "inactive_from": None if active else current["inactive_from"] if current is not None and not current["active"] else clock.today().year,
         # Yeniden etkinleştirmede oran bütün yıllara döner; hepsi denetlenir.
         "_rate_year": None if current is not None and active and not current["active"] else year,
-        "is_family": int(bool(family) and behavior in EXPENSE_BEHAVIORS),
+        "is_family": int(family),
+        "is_regular": int(bool(regular) and behavior == "income"),
         "name": name,
         "group_name": clean_name(payload.get("group_name", current["group_name"] if current else None), "Grup"),
         "behavior": behavior,

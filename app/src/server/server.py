@@ -6,26 +6,34 @@ balances, writes (yetkili yazma), family (ayar ve oturum), web (HTTP), access (g
 from __future__ import annotations
 
 import json
-import sqlite3
+import os
 import sys
 import threading
 from http.server import ThreadingHTTPServer
 
+import access
 import config
+import demo_mode
+import encryption
+import recovery
+import vault
 from config import HOST, PORT
-from db import backup_dir, daily_backup, database, initialize_database
+from db import backup_dir, daily_backup, database, demo_active, initialize_database, using
 from web import RequestHandler
 
 BACKUP_CHECK_SECONDS = 60 * 60
+
+# Eski Windows konsolu Türkçe harfi yazamazsa program durmaz; yazılamayan harf "?" olur.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(errors="replace")
 
 
 def keep_daily_backups(stop: threading.Event) -> None:
     """Uygulama günlerce açık kalırsa (ev sunucusu) her günün yedeği yine alınır."""
     while not stop.wait(BACKUP_CHECK_SECONDS):
-        try:
+        if recovery.problem is None:
             daily_backup()
-        except (OSError, sqlite3.Error) as error:
-            print(f"Günlük yedek alınamadı: {type(error).__name__}", file=sys.stderr)
 
 
 def apply_addon_options() -> None:
@@ -42,14 +50,49 @@ def apply_addon_options() -> None:
         done.touch()
 
 
-def run() -> None:
-    initialize_database()
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request: object, client_address: object) -> None:
+        # Karşı tarafın kopardığı bağlantı bir uygulama hatası değildir; dökümü yazılmaz.
+        error = sys.exc_info()[1]
+        if isinstance(error, (ConnectionError, TimeoutError)):
+            print(f"Bağlantı koptu: {type(error).__name__}")
+        else:
+            super().handle_error(request, client_address)
+
+    # Windows'ta SO_REUSEADDR ikinci bir kopyanın aynı porta bağlanmasına izin verir; orada kapalıdır.
+    allow_reuse_address = os.name != "nt"
+
+
+def prepare() -> None:
+    """Kayıtlar okunabilir olunca (açılışta ya da kilit açılınca) bir kez çalışır."""
+    with using(config.DATABASE_PATH):
+        initialize_database()
+    if demo_active():
+        initialize_database()
     if config.INGRESS_PROXY:
         apply_addon_options()
     daily_backup()
+
+
+def open_or_wait() -> None:
+    vault.open_from_device()
+    if vault.locked():
+        print("Kayıtlar şifreli ve kilitli: uygulamayı açıp yönetici şifresini ya da kurtarma anahtarını yazın.")
+    else:
+        prepare()
+
+
+def run() -> None:
+    if os.name != "nt":
+        os.umask(0o077)  # kayıt ve yedek dosyalarını aynı bilgisayardaki başka kullanıcılar okuyamaz
+    encryption.after_unlock = prepare
+    recovery.restart = lambda: recovery.open_records(open_or_wait)
+    recovery.restart()
     stop = threading.Event()
     threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True).start()
-    server = ThreadingHTTPServer((HOST, PORT), RequestHandler)
+    server = Server((HOST, PORT), RequestHandler)
     note = f" (yalnız {config.INGRESS_PROXY} adresinden)" if config.INGRESS_PROXY else \
         " (ev ağına açık; tarayıcıya sunucunun IP adresini yazın)" if config.network_access() else ""
     print(f"Aile Bütçesi: http://{HOST}:{PORT}{note}")
@@ -64,24 +107,46 @@ def run() -> None:
         server.server_close()
 
 
+def still_locked() -> bool:
+    """Komut satırı ayrı bir süreçtir; şifreli kayıtları ancak anahtar bu cihazda saklanıyorsa açabilir."""
+    if vault._key is None:
+        vault.open_from_device()
+    if vault._key is not None or not vault.encrypted():
+        return False
+    print("Kayıtlar şifreli. Uygulamayı yeniden başlatın; kilit ekranında kurtarma anahtarını yazıp "
+          "\"Yönetici şifresini unuttum\" kutusunu işaretleyin.")
+    return True
+
+
 def reset_pin(name: str) -> None:
     """Yönetici PIN'ini unutursa: python app/src/server/server.py --pin-sifirla "Ad" """
+    if still_locked():
+        return
+    demo_mode.close_demo()
     initialize_database()
     with database() as connection:
-        changed = connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0 WHERE name = ?", (name,)).rowcount
-    print(f"{name} adlı üyenin PIN'i kaldırıldı." if changed else f"{name} adlı üye bulunamadı.")
+        row = connection.execute("SELECT id FROM members WHERE name = ? AND active = 1", (name,)).fetchone()
+        code = None
+        if row is not None:
+            access.store_secret(connection, row["id"], None)
+            if access.has_admin(connection):
+                code = access.new_login_code(connection, row["id"])
+    print(f"{name} adlı üye bulunamadı." if row is None else f"{name} adlı üyenin PIN'i kaldırıldı." + (f" Yeni girişte istenecek kod: {code}" if code else ""))
 
 
 def reset_admin() -> None:
     """Yönetici şifresi unutulursa: python app/src/server/server.py --yonetici-sifirla
     Yönetici üyelerin şifresi kaldırılır, eski ayrı yönetici hesabı silinir; kayıtlara dokunulmaz."""
+    if still_locked():
+        return
+    demo_mode.close_demo()
     initialize_database()
     with database() as connection:
-        connection.execute("DELETE FROM admin_account")
-        connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0"
-                           " WHERE role_id IN (SELECT id FROM roles WHERE is_admin = 1)")
-    print("Yönetici şifresi sıfırlandı. Yönetici giriş ekranında adına dokunup yeni şifre belirler; "
-          "yönetici üye yoksa kurulum ekranı gelir.")
+        codes = access.clear_admin_secrets(connection)
+    print("Yönetici şifresi sıfırlandı. Yönetici giriş ekranında adına dokunur, aşağıdaki kodu yazar ve yeni şifre belirler."
+          if codes else "Yönetici şifresi sıfırlandı; yönetici üye olmadığı için kurulum ekranı gelir.")
+    for name, code in codes:
+        print(f"  {name}: {code}")
 
 
 if __name__ == "__main__":

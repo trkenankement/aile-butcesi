@@ -1,5 +1,66 @@
 # Değişiklik geçmişi
 
+## 1.15.0 (25 Aralık 2026)
+
+- **Windows paketi:** bilgisayara Python kurmadan çalışır. Kurulum programı (.exe) ya da kurulumsuz klasör (.zip); telefondan erişim, bilgisayar açılınca başlama ve yönetici şifresi sıfırlama seçenekleri. Kayıtlar `%LOCALAPPDATA%\AileButcesi` klasöründedir; güncelleme ve kaldırma onlara dokunmaz.
+- Home Assistant, Docker ve Windows aynı sürüm numarasını kullanır.
+- Windows'ta iki kopyanın aynı porta birden bağlanması engellendi.
+- **Tarihler gün/ay/yıl:** tarayıcının dili ne olursa olsun tarihler 24/12/2026 biçiminde görünür ve öyle yazılır; takvim simgesinden de seçilebilir.
+- **Menü sırası** yenilendi: günlük kullanılan sayfalar üstte, planlama ve tanımlar altta.
+- Yan menüdeki hesap özeti yalnız giriş yapan kişinin kendi hesaplarını ve yatırımlarını gösterir.
+- Genel Bakış: senaryo kutusu yalnız bir senaryo devredeyken görünür ve ne anlama geldiğini yazar; gelir kontrolü hangi ayı gösterdiğini yazar ve ek geliri de toplar.
+- **Düzeltme:** kendi girişini yapan üyenin adına başkası (yönetici dahil) kart ya da kişisel hesap ekleyemez, değiştiremez, silemez. Henüz girişi olmayan üyeninkini yetkili tanımlar.
+- **Düzeltme:** Türkçe harf yazamayan Windows konsolunda şifre sıfırlama artık durmaz.
+- Her değişiklik Linux, Windows ve Home Assistant imajında (64 bit ARM ve x86-64) kendiliğinden denenir.
+- **Yıllar "Yıl ekle" ile açılır:** Yıllık Plan yalnız eklenen yılları gösterir. Yıl eklerken bütün oranlar ve isterseniz yeni kategoriler aynı pencerede girilir. Yıl eklenmediyse kayıt engellenmez; önceki yılın oranları geçici kullanılır ve ekranda yazar. Oran değişikliği yalnız o yılı etkiler.
+- **Kategoriler ve gruplar sizin:** hazır kategoriler başlangıç olarak gelir; kategori ve grup eklenir, adı ve sırası değişir, kaldırılır. Kaydı olan kategori silinmez, pasifleşir.
+- **Kişisel harcama sınırı:** her kategorinin bütçesi üyelere eşit bölünmüş gösterilir. Kişisel kategorilerde (Harçlık, Özel Hedefler gibi) herkes kendi sınırını, harcadığını ve kalanını Benim Sayfam'da görür. Özel Hedefler artık kişinin kendisi için yaptığı giderdir; payı yıl içinde birikir.
+- **"Aile harcaması" kutusu kalktı:** harcamanın aileye mi kişiye mi ait olduğunu kategori belirler. Aile kasasından ödenen harcama her zaman ailenindir.
+- **Aile Kasası'nda** yalnız sağlık/acil durum ve yatırım payı durur.
+- **Yatırım akışı:** "Birikime / yatırıma ayır" işlemi bütçede o kalemde görünür. Yatırımlar sayfası ay ay ayrılanı, varlığa döneni ve bekleyeni gösterir; işlenmeyen tutar Genel Bakış'ta da hatırlatılır. Hesapta duran para "Nakit" varlığı olarak işlenebilir.
+- **Kişisel yatırımlar** paylaşım açık olsa da yalnız sahibine ve yöneticiye görünür.
+- Yatırım ya da birikim hesabından ödeme girerken hesaptaki nakit ve önce satış girmek gerekip gerekmediği yazar.
+- "Kedi" kategorisi "Evcil Hayvan" oldu (kayıtlar korunur).
+- **Ayarlar sayfası** (yalnız yönetici): sayfaları menüden kaldırma, oturum süresi, günlük kur alma, demo verisi, yedek ve geri yükleme.
+- **Demo verisi** kurulumun ilk adımından ya da Ayarlar'dan açılır ve silinir. Ayrı bir veritabanındadır; kendi kayıtlarınıza dokunmaz. Örnek üyelere yöneticinin kendi şifresiyle girilir.
+- **Şifreleme** (Ayarlar'dan açılır, kurulumda kapalıdır): kayıtlar ve yedekler AES-256 ile şifrelenir; yönetici şifresi ya da kurtarma anahtarıyla açılır. İkisi de kaybolursa kayıtlar geri gelmez.
+- **Güvenlik:** kullanılmayan oturum kapanır (başlangıçta 12 saat); PIN'i olmayan üye ilk girişte yöneticinin verdiği 6 haneli kodu yazar; JSON dışa aktarmada PIN ve şifre özetleri yoktur; tarayıcıya güvenlik başlıkları gönderilir.
+- **Kapsamlı inceleme (132 bulgu) düzeltmeleri:**
+  - Hesaplar: iade, taksit, kart ekstresi, yıl kapanışı, yatırım nakdi ve bölünmüş harcamalardaki tutarsızlıklar giderildi.
+  - Yatırımlar: yabancı para, bölünme/bedelsiz, eski fiyat uyarısı ve kur alma hataları düzeltildi.
+  - Yedek: bozuk dosya sağlam yedeklerin yerine geçmez; kayıt dosyası açılamazsa uygulama yedekleri listeleyen bir sayfa açar.
+  - Güvenlik: şifre sıfırlama tek kullanımlık kodla yapılır; kayıt dosyalarını başka bilgisayar kullanıcıları okuyamaz.
+  - Ekranlar: çift basınca iki kayıt oluşmaz; yarım kalan form kapatılırken sorulur, oturum düşerse yazılanlar geri gelir; kategori seçilmeden kaydedilmez; sayfa ve ay adres çubuğunda durur, geri tuşu çalışır.
+  - Vadesi gelen ödemede bu seferki tutar onaylamadan önce değiştirilebilir.
+  - Telefon ve erişilebilirlik: tablolar ekrana sığar, kontrast ve klavye kullanımı iyileşti, raporlar yazdırılabilir.
+  - Hız: işlem listesi sıkıştırılmış iner ve değişmediyse yeniden inmez; uzun geçmişte bakiyeler daha hızlı hesaplanır.
+  - Aynı ad, büyük/küçük harf farkıyla ikinci kez eklenemez.
+  - Docker ayarları `.env` dosyasına taşındı (`deployment/docker/README.md`).
+- **İki yıllık kullanım denemelerinden çıkan düzeltmeler:**
+  - Kurulumda borcu boş bırakılan kart da izlenir; önceden kart borcu net varlığa girmiyordu.
+  - Aile ve Hesaplar sayfasındaki "Hesap ekle" düğmesinin yazısı kaybolmaz.
+  - Hesap bakiyesi tutmuyorsa hesap penceresinde bugünkü gerçek tutar yazılarak düzeltilir.
+  - "Kaydet ve yeni" ile fişler art arda girilir; uzak tarih ve hesabı eksiye düşürecek harcama kaydetmeden önce söylenir.
+  - Yatırım hesabına bağlı hedef, hesaptaki parayla birlikte o hesaptan alınmış varlıkların değerini de sayar.
+  - "Ay ay yatırım" tablosu hesaptan doğrudan ödenen kira ve borcu da gösterir. Satışta eldeki adet ve "Tümünü sat" görünür.
+  - Aileden ayrılan ya da sonradan katılan üye, geçmiş ayların kişisel sınırını değiştirmez.
+  - Yönetici PIN'i sıfırlayınca yanlış denemeden kalan bekleme süresi de biter. Şifreli yedeğin şifresi yazılırken ekranda görünmez.
+  - Gelirsiz ayda bütçe yüzdesi yerine açıklama yazar; arama sonuçsuz kalırsa bütün aylarda arama önerilir.
+- **Beş kişilik iki yıllık simülasyondan (55 bulgu) çıkan düzeltmeler:**
+  - Eski bir kaydı düzeltmek bakılan ayı değiştirmez; kasa penceresi başka aya yazacaksa söyler.
+  - "Pasifleştir" düğmesiyle ayrılan üyenin geliri de gelecek aydan itibaren bütçeden çıkar; açık oturumları kapanır.
+  - Tekrar eden kaydın hesabı değiştirilebilir. Kapatılan hesaba bağlı kayıt, hesabı değiştirilene kadar yazılmaz.
+  - İki kişi aynı anda "Kalanı dağıt" yaparsa ya da ödenmiş tekrar eden kaydı eski ekrandan düzenlerse ikinci kayıt oluşmaz.
+  - Yıllar sırayla kapatılır; kapatılmayan geçen yıl Genel Bakış'ta hatırlatılır. Kapalı yıla gelir girilemez.
+  - Kullanımdan kaldırılan kartın borcu ödenebilir ve toplamlarda durur. Borcuyla eklenen kartın ilk ödemesi zamanında hatırlatılır; önceki ekstreden kalan borç "gecikmiş" görünür.
+  - Yatırım: dolar ve euro işlemi düzenlenirken fiyat silinmez; hesaptaki paradan büyük alım uyarılır; borsadan çıkan hisse 0 fiyatla kapatılır; elde kalan pasif varlığın fiyatı güncellenir.
+  - Gizlilik: aile hedefine kişisel hesap bağlanamaz; kişisele çevrilen kategorinin tekrar eden kayıtları da gizlenir; bir kategoriyi aileye açmayı yalnız yönetici yapar.
+  - Unutulan sekme, kullanılan sekmenin oturumunu kapatmaz. Gün olarak seçilen oturum süresi tarayıcı kapanınca da sürer. Giriş kodu 7 gün geçerlidir.
+  - Açık kalan sayfa yeni aya kendiliğinden geçer. Kayıtlar okunamazsa boş rakam yerine uyarı ve yedekler gösterilir.
+  - Raporda "en büyük harcamalar" listesinde kira tek satırdır. Üyeden üyeye verilen harçlık Benim Sayfam'daki "Gelirden kalan"a katılır.
+  - Her ayın ilk yedeği 24 ay saklanır.
+- Şema sürümü 33.
+
 ## 1.14.0 (24 Aralık 2026)
 
 - **Yönetici bir aile üyesidir:** ilk kurulumda adınızı ve şifrenizi yazarsınız; o üye "Yönetici" rolünü alır. İki kişi (örneğin eşler) yönetici olabilir; en az bir yönetici kalır. Yönetici paylaşım seçiminden bağımsız bütün kayıtları görür. Yönetici rolünü yalnız bir yönetici verir ve verirken o kişiye şifre belirler.

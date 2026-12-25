@@ -372,12 +372,12 @@ Veri: Yalnizca `QA-` on ekli sentetik test kayitlari kullanildi. Test sonunda bu
 
 | ID | Senaryo | Durum |
 |---|---|---|
-| MKT-01 | Sağlayıcı adaptörünü mock yanıtlarla ABD, Avrupa, XIST/BIST ve kripto sembollerinde test et. | Uygulama yok |
-| MKT-02 | Kaynak zamanı, çekilme zamanı, para birimi, EOD/gecikme ve sağlayıcıyı her kotasyonda sakla/göster. | Uygulama yok |
-| MKT-03 | USD/EUR→TRY kurunu zaman damgasıyla uygula; kur kaynağı yok/eskimiş durumunu göster. | Uygulama yok |
-| MKT-04 | Kotasyon API'si hata, kota aşımı, eksik sembol veya eski veri döndürdüğünde son başarılı fiyatı eski olarak göster. | Uygulama yok |
+| MKT-01 | Sağlayıcı adaptörünü mock yanıtlarla ABD, Avrupa, XIST/BIST ve kripto sembollerinde test et. | Uygulandı; sunucu testleri var |
+| MKT-02 | Kaynak zamanı, çekilme zamanı, para birimi, EOD/gecikme ve sağlayıcıyı her kotasyonda sakla/göster. | Uygulandı; sunucu testleri var |
+| MKT-03 | USD/EUR→TRY kurunu zaman damgasıyla uygula; kur kaynağı yok/eskimiş durumunu göster. | Uygulandı; sunucu testleri var |
+| MKT-04 | Kotasyon API'si hata, kota aşımı, eksik sembol veya eski veri döndürdüğünde son başarılı fiyatı eski olarak göster. | Uygulandı; sunucu testleri var |
 | MKT-05 | Gerçek sembol kapsamı ve kişisel kullanım/görüntüleme lisansını sağlayıcı sözleşmesiyle doğrula. | Sağlayıcı kararı bekleniyor |
-| DATA-04 | İşlem düzenle/sil, kategori pasifleştirme ve silme onayı akışlarını test et. | Uygulama yok |
+| DATA-04 | İşlem düzenle/sil, kategori pasifleştirme ve silme onayı akışlarını test et. | Uygulandı; sunucu testleri var |
 | SEC-01 | API anahtarının tarayıcıya/loglara sızmadığını ve yerel veri yedeğinin gizliliğini doğrula. | Piyasa verisi entegrasyonu öncesi |
 | A11Y-01 | Klavye ve ekran okuyucuyla tüm sayfaları/formu test et; kontrastı otomatik ölç. | Otomatik erişilebilirlik testi yok |
 

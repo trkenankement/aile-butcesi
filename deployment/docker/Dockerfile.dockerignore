@@ -1,4 +1,6 @@
 *
 !app/src
+!app/requirements.txt
 !app/migrations
 **/__pycache__
+app/src/server/demo.py

@@ -8,13 +8,21 @@ from datetime import date
 
 import access
 import clock
+import db
+import encryption
 from access import ApiError
-from balances import account_balance, card_summary, kasa_summary, savings_summary
+from balances import account_balance, card_summary, investment_flow, kasa_summary, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
-from investments import to_try, trade_cash_minor
+from investments import asset_kind, to_try, trade_cash_minor
+from plan import personal_limits, plan_years
 from records import goal_summary
 from writes import RESOURCES, apply_write
+
+# Yöneticinin menüden kaldırabildiği sayfalar; kaldırmak hiçbir kaydı silmez.
+OPTIONAL_PAGES = ("cards", "kasa", "investments", "goals", "scenarios", "reports")
+SESSION_CHOICES = (15, 60, 720, 10080)  # dakika
+
 
 def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None = None) -> dict[str, object]:
     result = {}
@@ -31,6 +39,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
             row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
             created = row.pop("created_at", None)
             if table == "members":
+                row.pop("login_code_hash")
+                row.pop("login_code_date")
                 row["has_pin"] = row.pop("pin_hash") is not None
                 row["sharing"] = bool(row["sharing"])
                 row["has_password"] = bool(row["has_password"])
@@ -38,6 +48,9 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row.update({key: bool(row[key]) for key in (*access.ROLE_PERMISSIONS, "is_admin")})
             if table == "categories":
                 row["is_family"] = bool(row["is_family"])
+                row["is_regular"] = bool(row["is_regular"])
+            if table == "assets":
+                row["asset_type"] = asset_kind(row)
             if table == "accounts":
                 row["created_on"] = (created or "")[:10] or None
             if table == "recurring":
@@ -66,6 +79,9 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
             member["monthly_income_minor"] = valid[-1]["monthly_income_minor"]
     result["kasa"] = kasa_summary(connection, today)
     result["savings"] = savings_summary(connection, today)
+    result["investment_flow"] = investment_flow(connection, today)
+    result["plan_years"] = plan_years(connection)
+    result["limits"] = personal_limits(connection, today)
     result["closings"] = [dict(row) for row in connection.execute("SELECT * FROM year_closings ORDER BY year")]
     plan_rates: dict[str, dict[str, int]] = {}
     for row in connection.execute("SELECT year, category_id, rate_bp FROM plan_rates"):
@@ -75,10 +91,11 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     for row in connection.execute("SELECT year, category_id, rate_bp FROM year_rates"):
         year_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
     result["year_rates"] = year_rates
-    household = connection.execute("SELECT name, owner_name, setup_completed, auto_fx FROM household WHERE id = 1").fetchone()
-    result["household"] = {"name": household["name"], "owner_name": household["owner_name"],
-                           "setup_completed": bool(household["setup_completed"]), "auto_fx": bool(household["auto_fx"])} if household else \
-        {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True}
+    result["household"] = household_settings(connection)
+    result["demo"] = db.demo_active()
+    if viewer is None or viewer.is_admin:
+        result["encryption"] = encryption.status()
+        result["backup_problem"] = db.backup_problem
     result["today"] = today
     result["app_version"] = APP_VERSION
     result["viewer_id"] = viewer.id if viewer else None
@@ -100,6 +117,15 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         daily = access.spread_evenly(access.hidden_totals(viewer, rows)[2], today)
         result["hidden_daily"] = [{"date": day, "amount_minor": daily[day]} for day in sorted(daily)]
     return result
+
+
+def household_settings(connection: sqlite3.Connection) -> dict[str, object]:
+    row = connection.execute("SELECT * FROM household WHERE id = 1").fetchone()
+    if row is None:
+        return {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720}
+    return {"name": row["name"], "owner_name": row["owner_name"], "setup_completed": bool(row["setup_completed"]),
+            "auto_fx": bool(row["auto_fx"]), "hidden_pages": [p for p in row["hidden_pages"].split(",") if p],
+            "session_minutes": row["session_minutes"]}
 
 
 def may_create_admin(connection: sqlite3.Connection, viewer: access.Viewer | None) -> bool:
@@ -134,19 +160,22 @@ def create_first_admin(connection: sqlite3.Connection, viewer: access.Viewer | N
     return member_id
 
 
-def create_join_request(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
-    """Giriş ekranından "yeni kullanıcı": yönetici onaylayana kadar üye sayılmaz."""
+def check_join_request(connection: sqlite3.Connection, payload: object) -> str:
+    """Giriş ekranından "yeni kullanıcı": yönetici onaylayana kadar üye sayılmaz. İsteğin adını döner."""
     payload = require_object(payload)
     if not access.has_admin(connection):
         raise ApiError(409, "Önce yönetici hesabı kurulmalı")
     name = clean_name(payload.get("name"), "Ad")
-    pin_hash = access.hash_pin(payload.get("pin"))
     taken = [row[0] for row in connection.execute("SELECT name FROM members UNION ALL SELECT name FROM join_requests")]
     if turkish_fold(name) in {turkish_fold(other) for other in taken}:
-        raise ApiError(409, "Bu adda bir üye ya da bekleyen istek var; giriş ekranında adınıza tıklayın")
+        raise ApiError(409, "Bu ad kullanılıyor. Giriş ekranında adınız varsa ona tıklayın; yoksa yöneticiden sizi yeniden etkinleştirmesini ya da isteğinizi onaylamasını isteyin")
     if connection.execute("SELECT COUNT(*) FROM join_requests").fetchone()[0] >= MAX_JOIN_REQUESTS:
         raise ApiError(429, "Bekleyen istek sayısı dolu; yöneticinin onaylamasını bekleyin")
-    cursor = connection.execute("INSERT INTO join_requests (name, pin_hash) VALUES (?, ?)", (name, pin_hash))
+    return name
+
+
+def create_join_request(connection: sqlite3.Connection, payload: object, pin_hash: str) -> dict[str, object]:
+    cursor = connection.execute("INSERT INTO join_requests (name, pin_hash) VALUES (?, ?)", (check_join_request(connection, payload), pin_hash))
     return {"id": cursor.lastrowid}
 
 
@@ -173,10 +202,12 @@ def session_info(connection: sqlite3.Connection, viewer: access.Viewer | None) -
         "admin": {"name": account["name"]} if account else None,
         "has_admin": access.has_admin(connection),
         "can_create_admin": may_create_admin(connection, viewer),
+        "demo": db.demo_active(),
         "hint": os.environ.get("AILE_BUTCESI_DEMO_HINT", ""),
         "family": (connection.execute("SELECT name FROM household WHERE id = 1").fetchone() or ["Bizim Aile"])[0],
         "members": [{"id": row["id"], "name": row["name"], "has_pin": row["pin_hash"] is not None,
-                     "password": bool(row["has_password"]), "admin": row["id"] in admins}
+                     "password": bool(row["has_password"]), "admin": row["id"] in admins,
+                     "needs_code": row["pin_hash"] is None and access.needs_login_code(connection, row["id"])}
                     for row in connection.execute("SELECT id, name, pin_hash, has_password FROM members WHERE active = 1 ORDER BY id")],
     }
 
@@ -217,9 +248,18 @@ def save_household(connection: sqlite3.Connection, payload: object) -> dict[str,
     auto_fx = payload.get("auto_fx", bool(current["auto_fx"]) if current else True)
     if not isinstance(auto_fx, bool):
         raise ApiError(400, "auto_fx true ya da false olmalıdır")
+    saved = household_settings(connection)
+    hidden = payload.get("hidden_pages", saved["hidden_pages"])
+    if not isinstance(hidden, list) or any(page not in OPTIONAL_PAGES for page in hidden):
+        raise ApiError(400, "Gizlenecek sayfa tanınmadı")
+    minutes = payload.get("session_minutes", saved["session_minutes"])
+    if minutes not in SESSION_CHOICES or isinstance(minutes, bool):
+        raise ApiError(400, "Oturum süresi listedekilerden biri olmalıdır")
     connection.execute(
-        "INSERT INTO household (id, name, owner_name, setup_completed, auto_fx, updated_at) VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "INSERT INTO household (id, name, owner_name, setup_completed, auto_fx, hidden_pages, session_minutes, updated_at)"
+        " VALUES (1, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT (id) DO UPDATE SET name = excluded.name, owner_name = excluded.owner_name,"
-        " setup_completed = excluded.setup_completed, auto_fx = excluded.auto_fx, updated_at = excluded.updated_at",
-        (name, owner.strip(), int(completed), int(auto_fx)))
-    return {"name": name, "owner_name": owner.strip(), "setup_completed": completed, "auto_fx": auto_fx}
+        " setup_completed = excluded.setup_completed, auto_fx = excluded.auto_fx,"
+        " hidden_pages = excluded.hidden_pages, session_minutes = excluded.session_minutes, updated_at = excluded.updated_at",
+        (name, owner.strip(), int(completed), int(auto_fx), ",".join(sorted(set(hidden))), minutes))
+    return household_settings(connection)

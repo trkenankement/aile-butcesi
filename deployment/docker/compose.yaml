@@ -7,14 +7,19 @@ services:
     build:
       context: ../..
       dockerfile: deployment/docker/Dockerfile
-    image: aile-butcesi
+    image: aile-butcesi:1.15.0
     restart: unless-stopped
+    init: true        # durdurma komutu uygulamaya ulaşsın
+    # Değişecek ayarlar bu dosyada değil, yanındaki .env dosyasında durur (ornek.env); güncelleme onlara dokunmaz.
     ports:
-      - "8765:8765"   # soldaki sayı sunucudaki porttur
+      - "${AILE_PORT:-8765}:8765"
     environment:
-      TZ: Europe/Istanbul
-      # Sunucuya adla ulaşacaksanız (örn. sunucum.local) buraya virgülle yazın; IP adresi için gerekmez.
-      AILE_BUTCESI_ALLOWED_HOSTS: ""
+      TZ: ${AILE_SAAT_DILIMI:-Europe/Istanbul}
+      AILE_BUTCESI_ALLOWED_HOSTS: ${AILE_ADLAR:-}
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"
     volumes:
       - aile-veri:/data
 

@@ -1,0 +1,13 @@
+name: Geçici canlı kaynak denemesi
+on:
+  push:
+    branches: ["claude/**"]
+permissions:
+  contents: read
+jobs:
+  canli:
+    name: Canlı kur ve fiyat kaynakları
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 .github/canli.py

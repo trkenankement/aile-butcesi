@@ -22,11 +22,14 @@ DATA_DIR = Path(os.environ.get("AILE_BUTCESI_DATA_DIR") or PROJECT_ROOT / "local
 DATABASE_PATH = DATA_DIR / "aile-butcesi.sqlite3"
 
 
-# Otomatik yedeklerden en yeni bu kadarı tutulur; elle alınan yedeklere dokunulmaz.
-AUTO_BACKUP_KEEP = 30
+# Her türden en yeni bu kadar otomatik yedek tutulur; elle alınan yedeklere dokunulmaz. Sınır tür başınadır:
+# arka arkaya geri yükleme ya da güncelleme denemeleri günlük yedekleri silmez.
+# Günlük yedeklerden ayrıca her ayın ilki bu kadar ay saklanır.
+MONTHLY_BACKUP_KEEP = 24
+AUTO_BACKUP_KEEP = {"gunluk": 30, "goc-oncesi": 5, "geri-yukleme-oncesi": 10}
 
 
-BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.sqlite3$")
+BACKUP_NAME = re.compile(r"^aile-butcesi-\d{8}-\d{6}(?:-\d+)?-[a-z0-9-]+\.(?:sqlite3|aile-yedek)$")
 
 
 # Dışa aktarma dosyası ve yedek yükleme için üst sınır.
@@ -37,14 +40,14 @@ EXPORT_FORMAT = 1
 
 
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("household", "roles", "members", "member_incomes", "accounts", "categories", "year_rates", "recurring", "transactions", "year_closings", "plan_rates",
+DATA_TABLES = ("household", "roles", "members", "member_incomes", "accounts", "categories", "plan_years", "year_rates", "recurring", "transactions", "year_closings", "plan_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries",
                "admin_account")
 # Eski dışa aktarma dosyalarında bulunabilen, artık olmayan tablolar da okunur (yabancı anahtar sırasındaki yerlerinde).
-IMPORT_TABLES = DATA_TABLES[:7] + ("member_shares",) + DATA_TABLES[7:]
+IMPORT_TABLES = DATA_TABLES[:8] + ("member_shares",) + DATA_TABLES[8:]
 
 
-APP_VERSION = "1.14.0"
+APP_VERSION = "1.15.0"
 
 
 # Home Assistant eklentisi: ağ bağlantısı yalnız Home Assistant'ın ara sunucusundan (ingress) kabul edilir.

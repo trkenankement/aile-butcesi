@@ -5,14 +5,23 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
+import clock
 from access import ApiError
-from balances import day_of_month
+from balances import account_balance, day_of_month
 from fields import (EXPENSE_BEHAVIORS, MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TEXT_LIMITS, TRANSACTION_TYPES,
     clean_active, clean_int, clean_name, ensure_year_open, parse_iso_date, require_object, resolve, shift_date)
 
+def owes(connection: sqlite3.Connection, account: sqlite3.Row) -> bool:
+    """Kullanımdan kaldırılan kartın kalan borcu ödenebilir."""
+    return account["kind"] == "kredi_karti" and bool(account["track_balance"]) and account_balance(connection, account, clock.today().isoformat()) < 0
+
+
 def validate_transaction(connection: sqlite3.Connection, payload: object, existing: sqlite3.Row | None = None,
-                         check_year: bool = True) -> dict[str, object]:
+                         check_year: bool = True, rule: sqlite3.Row | None = None) -> dict[str, object]:
+    """existing düzenlenen işlemdir. rule tekrar eden kuraldır: pasif üye, hesap ve kategorisi korunur,
+    ama numarası işlem numarası değildir; iade denetimlerine girmez."""
     payload = require_object(payload)
+    source = rule if rule is not None else existing
     for field in ("title", "transaction_date", "amount_minor", "transaction_type"):
         if field not in payload:
             raise ApiError(400, f"{field} alanı zorunludur")
@@ -49,7 +58,7 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if check_year:
         ensure_year_open(connection, transaction_date)
 
-    keep = (lambda field: existing[field] if existing is not None else None)
+    keep = (lambda field: source[field] if source is not None else None)
     member = resolve(connection, "members", payload, "member_id", "member_name", "Üye", keep("member_id"))
     if member is None:
         raise ApiError(400, "Üye seçilmelidir")
@@ -60,7 +69,10 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     target = None
     category = None
     if transaction_type == "transfer":
-        target = resolve(connection, "accounts", payload, "target_account_id", "target_account_name", "Hedef hesap", keep("target_account_id"))
+        debt = connection.execute("SELECT * FROM accounts WHERE id = ? AND active = 0", (payload.get("target_account_id"),)).fetchone() \
+            if isinstance(payload.get("target_account_id"), int) else None
+        target = resolve(connection, "accounts", payload, "target_account_id", "target_account_name", "Hedef hesap",
+                         debt["id"] if debt is not None and owes(connection, debt) else keep("target_account_id"))
         if target is None:
             raise ApiError(400, "Transfer için hedef hesap seçilmelidir")
         if target["id"] == account["id"]:
@@ -77,7 +89,7 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         if category["behavior"] not in allowed:
             raise ApiError(400, "Kategori bu işlem türüne uygun değil")
 
-    refund_of = None
+    refund_of = original = None
     if refund:
         refund_of = payload.get("refund_of")
         if refund_of is not None:
@@ -103,15 +115,19 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if existing is not None:
         ensure_refunds_fit(connection, existing["id"], amount if transaction_type == "expense" and not refund else 0, transaction_date)
 
-    # Aile harcamasını herkes görür. Verilmezse kategorinin varsayılanı; kasadan ödenen her zaman aileye aittir.
+    # Harcamanın aileye mi kişiye mi ait olduğunu kategori belirler; kasadan ödenen her zaman ailenindir.
+    # Kategorisi ve hesabı değişmeyen eski kaydın işareti korunur: gizli duran bir satır düzeltmeyle açılmaz.
     family = 0
     if transaction_type == "expense":
-        requested = payload.get("is_family", keep("is_family"))
-        if requested is None:
-            requested = category["is_family"]
-        if requested not in (True, False):
-            raise ApiError(400, "is_family alanı true/false olmalıdır")
-        family = 1 if account["is_kasa"] else int(requested)
+        if account["is_kasa"]:
+            family = 1
+        elif original is not None:
+            family = original["is_family"]
+        elif source is not None and source["transaction_type"] == "expense" \
+                and (source["category_id"], source["account_id"]) == (category["id"], account["id"]):
+            family = source["is_family"]
+        else:
+            family = category["is_family"]
 
     return {
         "title": title,
@@ -281,11 +297,12 @@ def validate_recurring(connection: sqlite3.Connection, payload: object, current:
     if tx.get("transaction_type") not in TRANSACTION_TYPES:
         raise ApiError(400, "Tekrar eden kural gelir, gider ya da transfer olmalıdır")
     # Kural tanımı kapalı yıla kayıt yazmaz; kayıt "Kaydet" ile oluşurken yıl yine denetlenir.
-    values = validate_transaction(connection, tx, current, check_year=False)
+    values = validate_transaction(connection, tx, check_year=False, rule=current)
     frequency = merged.get("frequency")
     if frequency not in FREQUENCIES:
         raise ApiError(400, "Tekrar sıklığı weekly, monthly ya da yearly olmalıdır")
-    if current is not None and "next_date" not in payload and "anchor_day" not in payload:
+    # Tarih değişmediyse ayın günü korunur: 31'indeki kural 28 Şubat'ta düzenlenince 28'ine kaymaz.
+    if current is not None and next_date.isoformat() == current["next_date"] and "anchor_day" not in payload:
         anchor = current["anchor_day"]
     else:
         anchor = clean_int(payload.get("anchor_day", next_date.day), "Ayın günü", 1, 31)
@@ -307,7 +324,7 @@ def validate_recurring(connection: sqlite3.Connection, payload: object, current:
 def advance_recurring(connection: sqlite3.Connection, rule: sqlite3.Row) -> dict[str, object]:
     following = shift_date(date.fromisoformat(rule["next_date"]), rule["frequency"], rule["anchor_day"])
     active = int(rule["end_date"] is None or following.isoformat() <= rule["end_date"])
-    connection.execute("UPDATE recurring SET next_date = ?, active = ? WHERE id = ?", (following.isoformat(), active, rule["id"]))
+    connection.execute("UPDATE recurring SET next_date = ?, active = ?, version = version + 1 WHERE id = ?", (following.isoformat(), active, rule["id"]))
     return {"next_date": following.isoformat(), "active": bool(active)}
 
 
@@ -318,13 +335,20 @@ def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, 
         raise ApiError(404, "Kayıt bulunamadı")
     if not rule["active"]:
         raise ApiError(400, "Bu tekrar eden işlem pasif")
+    # İstemci hangi vadeyi gördüğünü söyler; başka bir ekrandan işlendiyse sonraki ayın kaydı yazılmaz.
+    if payload.get("occurrence") not in (None, rule["next_date"]):
+        raise ApiError(409, "Bu vade zaten işlendi; sayfa yenilendi")
     result: dict[str, object] = {"id": rule_id, "occurrence": rule["next_date"]}
     if not skip:
         tx = {field: rule[field] for field in RECURRING_TX_FIELDS}
         tx["transaction_date"] = payload.get("transaction_date", rule["next_date"])
         if "amount_minor" in payload:
             tx["amount_minor"] = payload["amount_minor"]
-        values = validate_transaction(connection, tx, rule)
+        values = validate_transaction(connection, tx, rule=rule)
+        for account_id in (rule["account_id"], rule["target_account_id"]):
+            account = connection.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+            if account is not None and not account["active"] and not owes(connection, account):
+                raise ApiError(409, f"{account['name']} pasif. İşlemler sayfasındaki Tekrar eden işlemler listesinde bu kaydı açıp hesabını değiştirin")
         values["recurring_id"] = rule_id
         columns = list(values)
         cursor = connection.execute(

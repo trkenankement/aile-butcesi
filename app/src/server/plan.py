@@ -10,7 +10,7 @@ from datetime import date
 import access
 import clock
 from access import ApiError
-from fields import TRANSACTION_QUERY, turkish_fold
+from fields import TRANSACTION_QUERY, div_round, turkish_fold
 from investments import to_try, trade_gross_minor
 
 def investment_target(connection: sqlite3.Connection) -> sqlite3.Row | None:
@@ -21,12 +21,112 @@ def investment_target(connection: sqlite3.Connection) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def plan_years(connection: sqlite3.Connection) -> list[int]:
+    """Plana eklenmiş yıllar."""
+    return [row[0] for row in connection.execute("SELECT year FROM plan_years ORDER BY year")]
+
+
 def effective_rates(connection: sqlite3.Connection, year: int) -> dict[int, int]:
     """Yılın oranları: o yıl ya da daha önceki bir yıl için en son girilen; hiç girilmediyse kategorinin genel oranı."""
     rates = {row["id"]: row["rate_bp"] for row in connection.execute("SELECT id, rate_bp FROM categories")}
     for row in connection.execute("SELECT category_id, rate_bp FROM year_rates WHERE year <= ? ORDER BY year", (year,)):
         rates[row["category_id"]] = row["rate_bp"]
     return rates
+
+
+def in_use(category: sqlite3.Row, year: int) -> bool:
+    """Kategorinin o yılın planında payı var mı: etkinse ya da daha sonraki bir yılda pasifleştirildiyse."""
+    return bool(category["active"]) or (category["inactive_from"] is not None and year < category["inactive_from"])
+
+
+def share_out(total: int, rates: list[int]) -> list[int]:
+    """Tutarı oranlara göre kuruş kuruş böler; yuvarlama yüzünden payların toplamı geliri aşmaz."""
+    shares = [total * rate // 10000 for rate in rates]
+    order = sorted(range(len(rates)), key=lambda index: -(total * rates[index] % 10000))
+    for index in order[:div_round(total * sum(rates), 10000) - sum(shares)]:
+        shares[index] += 1
+    return shares
+
+
+def keep_following_year(connection: sqlite3.Connection, year: int, category_ids: list[int]) -> None:
+    """Bir yılın oranı yalnız o yılı etkilesin: eklenmiş sonraki yılın o anki oranları kendi satırına yazılır."""
+    following = connection.execute("SELECT MIN(year) FROM plan_years WHERE year > ?", (year,)).fetchone()[0]
+    if following is None:
+        return
+    rates = effective_rates(connection, following)
+    connection.executemany("INSERT OR IGNORE INTO year_rates (year, category_id, rate_bp) VALUES (?, ?, ?)",
+                           [(following, category_id, rates[category_id]) for category_id in category_ids])
+
+
+def set_year_rate(connection: sqlite3.Connection, year: int, category_id: int, rate: int) -> None:
+    keep_following_year(connection, year, [category_id])
+    connection.execute("INSERT INTO year_rates (year, category_id, rate_bp) VALUES (?, ?, ?)"
+                       " ON CONFLICT (year, category_id) DO UPDATE SET rate_bp = excluded.rate_bp", (year, category_id, rate))
+
+
+def monthly_bases(connection: sqlite3.Connection, years: list[int], today: str) -> dict[str, int]:
+    """Her ayın dağıtılan geliri (kuruş). Geçmiş ayda girilen gelir, hiç maaş girilmediyse beklenen gelir ve ek gelirler; içinde
+    bulunulan ve gelecek aylarda maaşı girilen üyenin girileni, girilmeyenin bekleneni, üstüne ek gelirler.
+    Arayüzdeki budgetBase ile aynı kuraldır."""
+    recorded: dict[str, dict[tuple[int | None, bool], int]] = {}
+    for row in connection.execute(
+            "SELECT substr(t.transaction_date, 1, 7) AS month, t.member_id, COALESCE(c.is_regular, 0) AS regular, SUM(t.amount_minor) AS total"
+            " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id WHERE t.transaction_type = 'income'"
+            " GROUP BY month, t.member_id, regular"):
+        recorded.setdefault(row["month"], {})[(row["member_id"], bool(row["regular"]))] = row["total"]
+    members = connection.execute("SELECT id, active, monthly_income_minor FROM members").fetchall()
+    history: dict[int, list[tuple[str, int]]] = {}
+    for row in connection.execute("SELECT member_id, effective_month, monthly_income_minor FROM member_incomes ORDER BY effective_month"):
+        history.setdefault(row["member_id"], []).append((row["effective_month"], row["monthly_income_minor"]))
+
+    def expected(member: sqlite3.Row, month: str) -> int:
+        rows = history.get(member["id"])
+        if not rows:
+            return member["monthly_income_minor"] if member["active"] else 0
+        return next((amount for since, amount in reversed(rows) if since <= month), 0)
+
+    bases = {}
+    for month in (f"{year}-{number:02d}" for year in years for number in range(1, 13)):
+        income = recorded.get(month, {})
+        planned = {member["id"]: expected(member, month) for member in members}
+        if month < today[:7]:
+            salary = any(amount > 0 for (_, regular), amount in income.items() if regular)
+            bases[month] = sum(income.values()) + (0 if salary else sum(planned.values()))
+            continue
+        bases[month] = sum(amount for (_, regular), amount in income.items() if not regular) \
+            + sum(income.get((member_id, True), 0) or amount for member_id, amount in planned.items()) \
+            + sum(amount for (member_id, regular), amount in income.items() if regular and member_id not in planned)
+    return bases
+
+
+def personal_limits(connection: sqlite3.Connection, today: str) -> dict[str, dict[str, int]]:
+    """Kişisel kategorilerde bir kişinin aylık harcama sınırı: {ay: {kategori kimliği: kuruş}}.
+    Kategorinin o ayki bütçesi, o ay ailede olan üyelere eşit bölünür; sonradan ayrılan ya da katılan üye geçmiş ayları
+    değiştirmez. Uygulamaya ilk üyenin eklenmesinden önceki aylarda o ilk gündeki aile esas alınır."""
+    people = connection.execute("SELECT substr(created_at, 1, 7) AS joined, active, inactive_from FROM members").fetchall()
+    personal = connection.execute("SELECT id, active, inactive_from FROM categories WHERE behavior <> 'income' AND is_family = 0").fetchall()
+    if not people or not personal:
+        return {}
+    first = min(row["joined"] for row in people)
+    # Plana eklenmemiş ama kaydı olan geçmiş yılların sınırı da görünür.
+    recorded = {int(row[0]) for row in connection.execute(
+        "SELECT DISTINCT substr(transaction_date, 1, 4) FROM transactions WHERE transaction_date <= ?", (today,))}
+    years = sorted({*plan_years(connection), *recorded, int(today[:4])})
+    bases = monthly_bases(connection, years, today)
+    limits: dict[str, dict[str, int]] = {}
+    for year in years:
+        frozen = {row[0]: row[1] for row in connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,))}
+        rates = effective_rates(connection, year)
+        for month in (f"{year}-{number:02d}" for number in range(1, 13)):
+            shares = {}
+            count = sum(1 for row in people if row["joined"] <= max(month, first)
+                        and (row["active"] or (row["inactive_from"] is not None and month < row["inactive_from"])))
+            for category in personal if count else ():
+                rate = frozen.get(category["id"], 0) if frozen else (rates[category["id"]] if in_use(category, year) else 0)
+                if rate:
+                    shares[str(category["id"])] = round(bases[month] * rate / 10000 / count)
+            limits[month] = shares
+    return limits
 
 
 def check_rate_totals(connection: sqlite3.Connection, from_year: int | None) -> None:
@@ -37,17 +137,18 @@ def check_rate_totals(connection: sqlite3.Connection, from_year: int | None) -> 
         years = listed | {clock.today().year} | ({min(listed) - 1} if listed else set())
     else:
         years = {from_year} | {year for year in listed if year > from_year}
-    active = [row[0] for row in connection.execute("SELECT id FROM categories WHERE active = 1 AND behavior <> 'income'")]
+    rated = connection.execute("SELECT id, active, inactive_from FROM categories WHERE behavior <> 'income'").fetchall()
     for year in sorted(years - closed):
         rates = effective_rates(connection, year)
-        total = sum(rates[category_id] for category_id in active)
+        total = sum(rates[category["id"]] for category in rated if in_use(category, year))
         if total > 10000:
             raise ApiError(400, f"{year} yılında oranların toplamı %100'ü aşıyor (%{total / 100:g}); önce başka bir oranı azaltın")
 
 
 def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]:
     """Yılın gerçekleşen geliri × kategori oranı ile harcamayı karşılaştırır.
-    Kapalı yılda dondurulmuş oranlar, açık yılda o yılın oranları kullanılır."""
+    Kapalı yılda dondurulmuş oranlar, açık yılda o yılın oranları kullanılır.
+    Kişisel hedef payı kişilerindir: satırı gösterilir, toplamlara ve yatırıma devredilen kalana katılmaz."""
     start, end = f"{year:04d}-01-01", f"{year:04d}-12-31"
     closing = connection.execute("SELECT * FROM year_closings WHERE year = ?", (year,)).fetchone()
     frozen = {row["category_id"]: row["rate_bp"] for row in connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,))}
@@ -59,21 +160,29 @@ def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]
         "SELECT category_id, SUM(amount_minor) FROM transactions WHERE transaction_type = 'expense' AND transaction_date BETWEEN ? AND ? GROUP BY category_id",
         (start, end),
     )}
-    rows = []
+    planned = []
     rates = effective_rates(connection, year)
     for category in connection.execute(
-        "SELECT id, name, group_name, behavior, rate_bp, active FROM categories WHERE behavior IN ('expense', 'donation') ORDER BY sort_order, id"
+        "SELECT id, name, group_name, behavior, active, inactive_from FROM categories"
+        " WHERE behavior IN ('expense', 'donation', 'personal_goal') ORDER BY sort_order, id"
     ):
         # Kapalı yılda yalnız dondurulan oranlar geçerlidir; açık yılda pasif kategorinin payı yoktur.
-        rate = frozen.get(category["id"], 0) if closing else (rates[category["id"]] if category["active"] else 0)
-        spent = spent_by.get(category["id"], 0)
-        if not rate and not spent:
-            continue
-        allocated = round(income * rate / 10000)
+        rate = frozen.get(category["id"], 0) if closing else (rates[category["id"]] if in_use(category, year) else 0)
+        if rate or spent_by.get(category["id"], 0):
+            planned.append((category, rate))
+    rows = []
+    for (category, rate), allocated in zip(planned, share_out(income, [rate for _, rate in planned])):
+        spent = spent_by.pop(category["id"], 0)
         rows.append({"category_id": category["id"], "name": category["name"], "group": category["group_name"], "rate_bp": rate,
-                     "allocated_minor": allocated, "spent_minor": spent, "leftover_minor": allocated - spent})
-    allocated_total = sum(r["allocated_minor"] for r in rows)
-    spent_total = sum(r["spent_minor"] for r in rows)
+                     "personal_goal": category["behavior"] == "personal_goal", "allocated_minor": allocated, "spent_minor": spent, "leftover_minor": allocated - spent})
+    # Kategorisiz ya da sonradan birikime çevrilmiş kategorideki harcamalar da harcanandır; ayrı satırda gösterilir.
+    other = sum(spent_by.values())
+    if other:
+        rows.append({"category_id": None, "name": "Diğer / kategorisiz", "group": "—", "rate_bp": 0, "personal_goal": False,
+                     "allocated_minor": 0, "spent_minor": other, "leftover_minor": -other})
+    shared = [r for r in rows if not r["personal_goal"]]
+    allocated_total = sum(r["allocated_minor"] for r in shared)
+    spent_total = sum(r["spent_minor"] for r in shared)
     leftover = allocated_total - spent_total
     target = investment_target(connection)
     previous = connection.execute("SELECT transfer_minor FROM year_closings WHERE year = ?", (year - 1,)).fetchone()
@@ -143,7 +252,8 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
     plan = {row["category_id"]: row for row in summary["categories"]}
     categories = []
     listed: set[int | None] = set()
-    for category in connection.execute("SELECT id, name, group_name, behavior FROM categories WHERE behavior IN ('expense', 'donation') ORDER BY sort_order, id"):
+    for category in connection.execute("SELECT id, name, group_name, behavior FROM categories"
+                                       " WHERE behavior IN ('expense', 'donation', 'personal_goal') ORDER BY sort_order, id"):
         monthly = category_months.get(category["id"], [0] * 12)
         planned = plan.get(category["id"])
         if category["id"] not in category_months and not planned and category["id"] not in previous_seen:
@@ -168,16 +278,24 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
                            "previous_minor": other_previous, "has_previous": any(k not in listed for k in previous_seen)})
     members = sorted(member_totals.values(), key=lambda member: turkish_fold(str(member["name"])))
     # En büyük harcamalar, bağlı iadeler düşülmüş net tutara göre; tamamen iade edilenler listelenmez.
-    top = []
+    # Taksitli alışveriş, o yıla düşen taksitlerinin toplamıyla tek satırdır.
+    # Tekrar eden ödemenin (kira gibi) o yılki kayıtları da tek satırda toplanır.
+    grouped: dict[object, dict] = {}
     for row in connection.execute(
-            "SELECT * FROM (" + TRANSACTION_QUERY.replace("t.refund_of", "t.refund_of, t.amount_minor + COALESCE("
-            "(SELECT SUM(r.amount_minor) FROM transactions r WHERE r.refund_of = t.id), 0) AS net_minor") +
-            " WHERE t.transaction_type = 'expense' AND t.amount_minor > 0 AND t.transaction_date BETWEEN ? AND ?)"
-            " WHERE net_minor > 0 ORDER BY net_minor DESC, transaction_date", (start, end)):
+            "SELECT * FROM (" + TRANSACTION_QUERY.replace("t.refund_of", "t.refund_of, COALESCE((SELECT SUM(p.amount_minor) FROM transactions p"
+            " WHERE p.installment_group = t.installment_group AND p.transaction_date BETWEEN :start AND :end), t.amount_minor) + COALESCE("
+            "(SELECT SUM(r.amount_minor) FROM transactions r WHERE r.refund_of = COALESCE(t.installment_group, t.id)), 0) AS net_minor,"
+            " COALESCE((SELECT SUM(r.amount_minor) FROM transactions r WHERE r.refund_of = COALESCE(t.installment_group, t.id)), 0) AS refund_minor") +
+            " WHERE t.transaction_type = 'expense' AND t.amount_minor > 0 AND t.transaction_date BETWEEN :start AND :end"
+            " AND (t.installment_group IS NULL OR t.id = (SELECT MIN(p.id) FROM transactions p"
+            " WHERE p.installment_group = t.installment_group AND p.transaction_date BETWEEN :start AND :end)))"
+            " WHERE net_minor > 0 ORDER BY net_minor DESC, transaction_date", {"start": start, "end": end}):
         if viewer is None or viewer.sees_movement(row):
-            top.append(dict(row))
-        if len(top) == 5:
-            break
+            item = grouped.setdefault(row["recurring_id"] and ("rule", row["recurring_id"]) or row["id"], {**dict(row), "net_minor": 0, "refund_minor": 0, "times": 0})
+            item["net_minor"] += row["net_minor"]
+            item["refund_minor"] += row["refund_minor"]
+            item["times"] += 1
+    top = sorted(grouped.values(), key=lambda item: -item["net_minor"])[:5]
     invested = {"buy_minor": 0, "sell_minor": 0, "income_minor": 0, "fee_minor": 0}
     for trade in connection.execute("SELECT * FROM investment_trades WHERE trade_date BETWEEN ? AND ?", (start, end)):
         if viewer is not None and not viewer.sees_asset(trade["asset_id"]):
@@ -241,6 +359,10 @@ def close_year(connection: sqlite3.Connection, year: int) -> dict[str, object]:
         raise ApiError(400, f"{year} yılı en erken 31 Aralık'ta kapatılabilir")
     if connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year,)).fetchone():
         raise ApiError(409, f"{year} yılı zaten kapatılmış")
+    # Devreden tutar bir sonraki yıla yazılır; önceki yıl açık kalırsa onun kalanı kapalı bir yıla düşerdi.
+    if connection.execute("SELECT 1 FROM transactions WHERE transaction_date BETWEEN ? AND ? LIMIT 1", (f"{year - 1:04d}-01-01", f"{year - 1:04d}-12-31")).fetchone() \
+            and not connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year - 1,)).fetchone():
+        raise ApiError(409, f"Önce {year - 1} yılını kapatın; kalanı {year} yılına devreder")
     summary = year_summary(connection, year)
     if summary["target"] is None:
         raise ApiError(400, "Kalanın aktarılacağı etkin bir yatırım tahsisi kategorisi yok")
@@ -250,11 +372,12 @@ def close_year(connection: sqlite3.Connection, year: int) -> dict[str, object]:
         (year, summary["income_minor"], summary["allocated_minor"], summary["spent_minor"], summary["leftover_minor"],
          summary["transfer_minor"], summary["target"]["id"]),
     )
+    connection.execute("INSERT OR IGNORE INTO plan_years (year) VALUES (?)", (year,))
     rates = effective_rates(connection, year)
     connection.executemany(
         "INSERT INTO plan_rates (year, category_id, rate_bp) VALUES (?, ?, ?)",
-        [(year, row["id"], rates[row["id"]] if row["active"] else 0)
-         for row in connection.execute("SELECT id, active FROM categories WHERE behavior != 'income'").fetchall()])
+        [(year, row["id"], rates[row["id"]] if in_use(row, year) else 0)
+         for row in connection.execute("SELECT id, active, inactive_from FROM categories WHERE behavior != 'income'").fetchall()])
     return year_summary(connection, year)
 
 

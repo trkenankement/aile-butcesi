@@ -67,6 +67,33 @@ function renderMyCards(member) {
   if (!cards.length) list.appendChild(makeElement("li", "card-muted", "Kayıtlı kredi kartı yok."));
 }
 
+// Kişisel kategorilerde üyenin kendi sınırı, harcadığı ve kalanı.
+function renderMyLimits(member, mine) {
+  const rows = personalLimits(member);
+  byId("me-limits-card").hidden = !rows.length;
+  if (!rows.length) return;
+  byId("me-limits-title").textContent = mine ? "Harcama sınırım" : "Harcama sınırı";
+  const monthly = rows.filter((row) => !row.yearly);
+  const left = monthly.reduce((sum, row) => sum + row.left, 0);
+  byId("me-limits-left").textContent = monthly.length ? `${monthWord(selectedMonth)} ayında ${left < 0 ? `${formatMoney(-left)} aşıldı` : `${formatMoney(left)} kaldı`}` : "";
+  byId("me-limits").replaceChildren(...rows.map(({ category, yearly, limit, spent, left: rest }) => {
+    const row = makeElement("li", "budget-row");
+    const name = makeElement("div", "budget-name", category.name);
+    if (yearly) name.appendChild(makeElement("small", "price-meta", "Pay ocak ayından beri birikir"));
+    const ratio = Math.max(0, Math.min(100, limit ? spent / limit * 100 : 0));
+    const track = makeElement("div", "bar-track");
+    track.setAttribute("role", "img");
+    track.setAttribute("aria-label", rest < 0 ? `Sınır ${formatMoney(-rest)} aşıldı` : `${formatMoney(rest)} kaldı`);
+    const fill = makeElement("div", `bar-fill${rest < 0 ? " over" : ratio > 80 ? " warn" : ""}`);
+    fill.style.width = `${ratio}%`;
+    track.appendChild(fill);
+    const amount = makeElement("div", "budget-amount");
+    amount.append(makeElement("strong", rest < 0 ? "over-text" : "", formatMoney(spent)), ` / ${formatMoney(limit)}`);
+    row.append(categoryBadge(category.name), name, track, amount);
+    return row;
+  }));
+}
+
 function renderMe() {
   const member = currentMember();
   byId("me-empty").hidden = Boolean(member);
@@ -127,11 +154,17 @@ function renderMe() {
   if (family) parts.push(`cebinden aile harcaması ${formatMoney(family)}`);
   if (expectedKasa(member, month)) parts.push(`kasada beklenen ${formatMoney(expectedKasa(member, month) / 100)}`);
   byId("me-kasa-note").textContent = parts.join(", ");
-  const left = Math.round((income - sum(expenses) - family - given + taken) * 100) / 100;
+  // Başka bir üyenin kendi hesabından gelen ya da ona giden para (harçlık gibi).
+  const ownerOf = (id) => { const account = accounts.get(id); return account && !account.is_kasa ? account.owner_member_id : null; };
+  const between = monthly.filter((t) => t.type === "transfer" && ownerOf(t.accountId) !== ownerOf(t.targetAccountId)
+    && ownerOf(t.accountId) && ownerOf(t.targetAccountId));
+  const fromFamily = sum(between.filter((t) => ownerOf(t.targetAccountId) === member.id)) - sum(between.filter((t) => ownerOf(t.accountId) === member.id));
+  const left = Math.round((income - sum(expenses) - family - given + taken + fromFamily) * 100) / 100;
   byId("me-left").textContent = formatMoneySigned(left);
   byId("me-left").classList.toggle("negative", left < 0);
-  byId("me-left-note").textContent = `${taken ? `Kasadan alınan ${formatMoney(taken)} dahil; ` : ""}kişisel harcama ve aile katkısı düşülünce`;
+  byId("me-left-note").textContent = `${taken ? `Kasadan alınan ${formatMoney(taken)} dahil; ` : ""}${fromFamily > 0 ? `Aileden alınan ${formatMoney(fromFamily)} dahil; ` : fromFamily < 0 ? `Aileden birine verilen ${formatMoney(-fromFamily)} düşüldü; ` : ""}kişisel harcama ve aile katkısı düşülünce`;
 
+  renderMyLimits(member, mine);
   renderMyWealth(member);
   renderMyCards(member);
   const goals = (settings.goals || []).filter((g) => g.active && g.member_id === member.id);

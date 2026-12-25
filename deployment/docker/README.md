@@ -7,6 +7,8 @@ yerine [eklentiyi](../home-assistant-addon/README.md) kurun; Home Assistant OS k
 
 Docker ve Compose kurulu olmalıdır.
 
+Depo gizliyse `git` GitHub girişi ister: önce `gh auth login` ile girin ya da depoya salt okunur bir "deploy key" ekleyin.
+
 ```bash
 git clone https://github.com/trkenankement/aile-butcesi.git
 ```
@@ -22,13 +24,21 @@ docker compose up -d --build
 Tarayıcıda `http://SUNUCUNUN-IP-ADRESI:8765` adresini açın. İlk açan kişi yönetici hesabını kurar; bunu hemen siz
 yapın. Uygulama makine açıldığında kendiliğinden başlar (`restart: unless-stopped`).
 
-## Ayarlar (`compose.yaml`)
+## Ayarlar (`.env`)
+
+`compose.yaml` dosyasını değiştirmeyin; güncelleme onu yeniler. Bir ayar değişecekse örneği kopyalayıp düzenleyin:
+
+```bash
+cp ornek.env .env
+```
 
 | Ayar | Anlamı |
 |---|---|
-| `ports` | Soldaki sayı sunucudaki porttur |
-| `TZ` | Saat dilimi; "bugün" buna göre belirlenir |
-| `AILE_BUTCESI_ALLOWED_HOSTS` | Sunucuya adla ulaşılacaksa ad (örn. `sunucum.local`). IP adresi için gerekmez |
+| `AILE_PORT` | Sunucudaki port (hazır değer 8765) |
+| `AILE_SAAT_DILIMI` | Saat dilimi; "bugün" buna göre belirlenir (hazır değer `Europe/Istanbul`) |
+| `AILE_ADLAR` | Sunucuya adla ulaşılacaksa ad, virgülle (örn. `sunucum.local`). IP adresi için gerekmez |
+
+`compose.yaml` dosyasını daha önce elle değiştirdiyseniz değerleri `.env` dosyasına yazıp `git checkout compose.yaml` deyin; sonra güncelleyin.
 
 ## Güncelleme
 
@@ -64,7 +74,8 @@ docker compose exec aile-butcesi python3 -B /opt/aile/app/src/server/server.py -
 docker compose restart
 ```
 
-Yönetici giriş ekranında adına dokunup yeni şifre belirler. Kayıtlar silinmez.
+İlk komut yönetici üyenin adını ve 6 haneli bir kod yazar. Yönetici giriş ekranında adına dokunur, bu kodu yazar ve
+yeni şifresini belirler. Kayıtlar silinmez.
 
 ## Güvenlik
 
@@ -72,4 +83,4 @@ Yönetici giriş ekranında adına dokunup yeni şifre belirler. Kayıtlar silin
   Tailscale gibi bir VPN ya da HTTPS sağlayan bir ters vekil kullanın (alan adını `AILE_BUTCESI_ALLOWED_HOSTS`'a yazın).
 - Veriye giriş yapmadan ulaşılamaz; giriş ekranı ağdaki herkese üyelerin adlarını gösterir.
 - Yanlış PIN denemeleri sayılır ve bekleme süresi uzar.
-- Sunucuyu yöneten kişi dosyaları okuyabilir; uygulama içi gizlilik ona karşı korumaz.
+- Sunucuyu yöneten kişi dosyaları okuyabilir. **Ayarlar > Şifreleme** açılırsa kayıtlar ve yedekler yönetici şifresi ya da kurtarma anahtarı olmadan okunamaz; kap her yeniden başladığında bir yöneticinin kilidi açması gerekir.

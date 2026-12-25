@@ -5,13 +5,15 @@
 
 // Ödenmemiş son ekstre, son ödeme günü 7 gün içindeyse ya da geçtiyse hatırlatılır.
 // Karta her ay ödeme yapan etkin bir tekrar eden kural varsa hatırlatma o kurala bırakılır.
+const owesOnCard = (account) => account.kind === "kredi_karti" && Boolean(account.track_balance) && account.balance_minor < 0;
+
 function cardPaymentsDue(today) {
   const covered = new Set((settings.recurring || [])
     .filter((rule) => rule.active && rule.transaction_type === "transfer" && rule.frequency === "monthly" && rule.target_account_id)
     .map((rule) => rule.target_account_id));
   const limit = addDays(today, 7);
   return settings.accounts
-    .filter((account) => account.active && account.card && !covered.has(account.id) && controlsOwner(account.owner_member_id))
+    .filter((account) => (account.active || owesOnCard(account)) && account.card && !covered.has(account.id) && controlsOwner(account.owner_member_id))
     .filter((account) => account.card.remaining_minor > 0 && account.card.due_date && account.card.due_date <= limit)
     .map((card) => ({ card, dueDate: card.card.due_date, debt: card.card.remaining_minor / 100 }));
 }
@@ -45,12 +47,12 @@ function renderDue() {
     const row = makeElement("div", "due-row card-due");
     const info = document.createElement("div");
     const title = makeElement("strong", "", `${item.card.name} ödemesi`);
-    if (item.dueDate < today) title.appendChild(makeElement("span", "status-tag", "Gecikti"));
+    if (item.dueDate < today || item.card.card.overdue_minor) title.appendChild(makeElement("span", "status-tag", "Gecikti"));
     info.appendChild(title);
-    info.appendChild(makeElement("small", "", `${formatDate(item.card.card.statement_date)} ekstresi, son ödeme ${formatDate(item.dueDate)}`));
+    info.appendChild(makeElement("small", "", `${formatDate(item.card.card.statement_date)} ekstresi, son ödeme ${formatDate(item.dueDate)}${item.card.card.overdue_minor ? `; ${formatMoney(item.card.card.overdue_minor / 100)} önceki ekstreden gecikmiş` : ""}`));
     const amount = makeElement("strong", "", formatMoney(item.debt));
     const actions = makeElement("div", "due-actions");
-    actions.appendChild(actionButton("Ödemeyi gir", `${item.card.name} ekstre ödemesini gir`, () => payCard(item), "btn btn-primary btn-sm"));
+    actions.appendChild(actionButton("Ödemeyi gir", item.card.name, () => payCard(item), "btn btn-primary btn-sm"));
     row.append(info, amount, actions);
     list.appendChild(row);
   });
@@ -62,10 +64,17 @@ function renderDue() {
     info.appendChild(title);
     const { what } = recurringDescription(rule);
     info.appendChild(makeElement("small", "", `${formatDate(rule.next_date)}, ${what}`));
-    const amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
+    let amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
     const actions = makeElement("div", "due-actions");
     if (canChangeRecord(rule.member_id, rule.account_id)) {
-      actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false), "btn btn-primary btn-sm"));
+      // Fatura her ay değişebilir: bu seferki tutar kaydetmeden önce düzeltilir, kuralın tutarı değişmez.
+      const input = makeElement("input", "form-control due-amount");
+      input.inputMode = "decimal";
+      input.autocomplete = "off";
+      input.value = formatSigned(rule.amount_minor / 100);
+      input.setAttribute("aria-label", `${rule.title}, bu seferki tutar (TL)`);
+      amount = input;
+      actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false, input), "btn btn-primary btn-sm"));
       actions.appendChild(actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm"));
     }
     row.append(info, amount, actions);
@@ -92,6 +101,7 @@ function renderRecurring() {
     const nameCell = addCell(row, rule.title, "plan-category");
     if (!rule.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
     const { what, when } = recurringDescription(rule);
+    nameCell.appendChild(makeElement("span", "budget-group phone-only", `${when}, ${what}`));
     addCell(row, `${TYPE_LABELS[rule.transaction_type]}, ${what}`);
     addCell(row, when);
     addCell(row, rule.active ? formatDate(rule.next_date) : "—");
@@ -107,14 +117,23 @@ function renderRecurring() {
   });
 }
 
-async function postRecurring(rule, skip) {
+async function postRecurring(rule, skip, input) {
+  const amount = input ? parseAmount(input.value) : rule.amount_minor / 100;
+  if (!skip && !(amount > 0)) {
+    showToast("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+    input.focus();
+    return;
+  }
   try {
-    const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, { method: "POST" });
+    const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ occurrence: rule.next_date, ...(!skip && { amount_minor: Math.round(amount * 100) }) })
+    });
     const result = await response.json().catch(() => ({}));
+    if (response.status === 409) await refreshAfterSettingsChange();
     if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
-    await loadSettings();
-    await loadPersistedTransactions();
-    renderSummary();
+    await refreshAfterSettingsChange();
     const next = result.active ? `Sonraki: ${formatDate(result.next_date)}.` : "Bitiş tarihine ulaşıldı.";
     showToast(skip ? `${rule.title} bu sefer atlandı. ${next}` : `${rule.title} kaydedildi. ${next}`);
   } catch (error) {
@@ -125,7 +144,8 @@ async function postRecurring(rule, skip) {
 function renderBalances() {
   const list = byId("balance-list");
   list.replaceChildren();
-  const tracked = settings.accounts.filter((account) => account.active && account.track_balance);
+  // Kullanımdan kalkan kartın kalan borcu ödenene kadar toplamda durur.
+  const tracked = settings.accounts.filter((account) => (account.active || owesOnCard(account)) && account.track_balance);
   byId("balance-empty").hidden = tracked.length > 0;
   byId("balance-total-row").hidden = tracked.length === 0;
   tracked.forEach((account) => {

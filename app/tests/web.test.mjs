@@ -9,9 +9,12 @@ const stub = () => new Proxy(function () {}, {
   get: (_, key) => (key === Symbol.toPrimitive ? () => "" : key === Symbol.iterator ? function* () {} : stub()),
   set: () => true, apply: () => stub(), construct: () => stub()
 });
-const page = vm.createContext({ document: stub(), window: stub(), sessionStorage: stub(), localStorage: stub(), location: { hash: "" }, history: stub(),
+// Metin gezgini hemen biter; öteki her şey vekildir.
+const emptyDocument = new Proxy(stub(), { get: (target, key) => (key === "createTreeWalker" ? () => ({ nextNode: () => null }) : key === "querySelectorAll" ? () => [] : stub()) });
+const page = vm.createContext({ document: emptyDocument, NodeFilter: stub(), navigator: { language: "tr" }, window: stub(), sessionStorage: stub(), localStorage: { getItem: () => null, setItem() {} }, location: { hash: "" }, history: stub(),
   fetch: () => new Promise(() => {}), console, ResizeObserver: stub(), Option: stub(), Event: stub(), Intl, URL, setTimeout: () => 0, setInterval: () => 0, clearTimeout() {} });
 const order = [...readFileSync(new URL("../src/web/index.html", import.meta.url), "utf8").matchAll(/<script src="(js\/[^"]+)"/g)].map((match) => match[1]);
+vm.runInContext(readFileSync(new URL("../src/web/i18n.js", import.meta.url), "utf8"), page, { filename: "i18n.js" });
 for (const file of order.filter((name) => !/data\.js|dates\.js/.test(name))) {
   vm.runInContext(readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8"), page, { filename: file });
 }

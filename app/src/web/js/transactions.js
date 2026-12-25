@@ -190,7 +190,7 @@ function renderTransactions(targetId, limit, allowDelete = false) {
   }
 }
 
-const weekday = new Intl.DateTimeFormat("tr-TR", { weekday: "long" });
+const weekday = new Intl.DateTimeFormat(DATE_LOCALE, { weekday: "long" });
 
 function dayRow(date, net, allowDelete) {
   const [year, month, day] = date.split("-").map(Number);

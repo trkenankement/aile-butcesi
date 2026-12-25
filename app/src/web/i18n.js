@@ -1,0 +1,131 @@
+// Arayüz Türkçe yazılır. İngilizce seçiliyse ekrandaki metinler en.js sözlüğünden çevrilir.
+const LANG = localStorage.getItem("lang") || ((navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en");
+const NUM_LOCALE = LANG === "en" ? "en-US" : "tr-TR";
+const DATE_LOCALE = LANG === "en" ? "en-GB" : "tr-TR";
+// İngilizcede sayı 1,234.56 yazılır; ayrıştırıcılar Türkçe biçimi bekler (ve tersi).
+const localNumber = (raw) => (LANG === "en" ? String(raw).replace(/[.,]/g, (mark) => (mark === "." ? "," : ".")) : String(raw));
+// Kullanıcının yazdığı adlar; kalıba benzese de çevrilmez ("Ortak ev hesabı").
+const userNames = new Set();
+
+document.querySelectorAll(".lang-select").forEach((select) => {
+  select.value = LANG;
+  select.addEventListener("change", () => {
+    localStorage.setItem("lang", select.value);
+    window.location.reload();
+  });
+});
+
+if (LANG === "en") {
+  document.documentElement.lang = "en";
+  const exact = new Map(Object.entries(window.EN_TEXT));
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [];
+  exact.forEach((english, turkish) => {
+    if (!/\{\d+\}/.test(turkish)) return;
+    const literals = turkish.split(/\{\d+\}/);
+    const anchor = literals.reduce((a, b) => (b.length > a.length ? b : a), "");
+    if (literals.join("").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü]/g, "").length < 2) return;
+    const order = [...turkish.matchAll(/\{(\d+)\}/g)].map((match) => match[1]);
+    patterns.push({ anchor, order, english, size: literals.join("").length, regex: new RegExp(`^${literals.map(escape).join("([\\s\\S]*?)")}$`) });
+  });
+  patterns.sort((a, b) => b.size - a.size);
+  const cache = new Map();
+  const find = (text, depth) => {
+    if (exact.has(text)) return exact.get(text);
+    if (depth > 3) return null;
+    for (const pattern of patterns) {
+      if (!text.includes(pattern.anchor)) continue;
+      const match = pattern.regex.exec(text);
+      if (!match) continue;
+      const values = {};
+      pattern.order.forEach((key, index) => { values[key] = translate(match[index + 1], depth + 1); });
+      return pattern.english.replace(/\{(\d+)\}/g, (whole, key) => values[key] ?? "");
+    }
+    // Sözlükteki birkaç cümlelik yazının ardına başka cümle eklenmiş olabilir.
+    for (const end of text.matchAll(/[.!?] /g)) {
+      const head = exact.get(text.slice(0, end.index + 1));
+      if (head) return `${head} ${translate(text.slice(end.index + 2), depth + 1)}`;
+    }
+    // Birleştirilmiş yazılar: cümleler, sonra virgül, noktalı virgül, iki nokta ve okla ayrılan parçalar.
+    for (const separator of [/((?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ0-9“"]))/, /(; |, | → |: )/]) {
+      const pieces = text.split(separator);
+      if (pieces.length < 2) continue;
+      const parts = pieces.map((piece, index) => (index % 2 ? piece : translate(piece, depth + 1)));
+      if (parts.some((part, index) => part !== pieces[index])) return parts.join("");
+    }
+    // Küçük harfe çevrilip cümleye katılan adlar ("alım", "satış").
+    const capital = text.charAt(0).toLocaleUpperCase("tr-TR") + text.slice(1);
+    return capital !== text && exact.has(capital) ? exact.get(capital).toLowerCase() : null;
+  };
+  function translate(text, depth = 0) {
+    if (!/[A-Za-zÇĞİÖŞÜçğıöşü%]/.test(text)) return text;
+    const [, before, body, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
+    let result = cache.get(body);
+    if (result === undefined) {
+      let core = body.replace(/\s+/g, " ");
+      const held = [];
+      if (depth === 0 && !exact.has(core)) {
+        [...userNames].filter((name) => core.includes(name)).sort((a, b) => b.length - a.length).forEach((name) => {
+          core = core.split(name).join(`\u0002${held.push(name) - 1}\u0002`);
+        });
+      }
+      const original = core;
+      result = (find(core, depth) ?? core).replace(/%(\d+(?:[.,]\d+)?)/g, "$1%");
+      result = result === original ? body : result.replace(/\u0002(\d+)\u0002/g, (whole, index) => held[index] ?? whole);
+      if (depth === 0 && cache.size < 20000) cache.set(body, result);
+    }
+    return before + result + after;
+  }
+  const ATTRIBUTES = ["placeholder", "aria-label", "title", "alt", "data-label"];
+  const skipped = (element) => element && /^(SCRIPT|STYLE|TEXTAREA)$/.test(element.tagName);
+  const text = (node) => {
+    if (skipped(node.parentElement)) return;
+    const next = translate(node.nodeValue);
+    if (next === node.nodeValue) return;
+    const option = node.parentElement?.tagName === "OPTION" ? node.parentElement : null;
+    if (option && !option.hasAttribute("value")) option.value = option.value;
+    node.nodeValue = next;
+  };
+  const attribute = (element, name) => {
+    const value = element.getAttribute(name);
+    if (!value) return;
+    const next = translate(value);
+    if (next !== value) element.setAttribute(name, next);
+  };
+  const walk = (root) => {
+    if (root.nodeType === Node.TEXT_NODE) return text(root);
+    if (root.nodeType !== Node.ELEMENT_NODE) return;
+    ATTRIBUTES.forEach((name) => attribute(root, name));
+    root.childNodes.forEach(walk);
+  };
+  walk(document.documentElement);
+  new MutationObserver((changes) => changes.forEach((change) => {
+    if (change.type === "childList") change.addedNodes.forEach(walk);
+    else if (change.type === "characterData") text(change.target);
+    else attribute(change.target, change.attributeName);
+  })).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRIBUTES });
+  // Sunucudan gelen adlar ekrana yazılmadan önce öğrenilir.
+  const NAME_KEYS = new Set(["name", "title", "member", "account", "targetAccount", "owner_name", "note"]);
+  const learn = (value, key) => {
+    if (typeof value === "string") {
+      if (NAME_KEYS.has(key) && value.length > 2 && !exact.has(value) && !userNames.has(value)) {
+        userNames.add(value);
+        cache.clear();
+      }
+    } else if (value && typeof value === "object") {
+      Object.entries(value).forEach(([childKey, child]) => learn(child, childKey));
+    }
+  };
+  const request = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const response = await request(...args);
+    if (/api\/(settings|transactions|portfolio)/.test(String(args[0])) && response.ok && response.status !== 304) {
+      try { learn(await response.clone().json()); } catch { /* gövde yoksa öğrenilecek ad da yok */ }
+    }
+    return response;
+  };
+  ["confirm", "alert", "prompt"].forEach((name) => {
+    const original = window[name].bind(window);
+    window[name] = (message, ...rest) => original(String(message).split("\n").map((line) => translate(line)).join("\n"), ...rest);
+  });
+}

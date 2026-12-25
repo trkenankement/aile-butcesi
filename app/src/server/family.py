@@ -15,6 +15,7 @@ from balances import account_balance, card_summary, investment_flow, kasa_summar
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
 from investments import asset_kind, to_try, trade_cash_minor
+from market import CURRENCIES, TCMB_STATE
 from plan import personal_limits, plan_years
 from records import goal_summary
 from writes import RESOURCES, apply_write
@@ -123,10 +124,10 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
 def household_settings(connection: sqlite3.Connection) -> dict[str, object]:
     row = connection.execute("SELECT * FROM household WHERE id = 1").fetchone()
     if row is None:
-        return {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720}
+        return {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720, "currency": "TRY"}
     return {"name": row["name"], "owner_name": row["owner_name"], "setup_completed": bool(row["setup_completed"]),
             "auto_fx": bool(row["auto_fx"]), "hidden_pages": [p for p in row["hidden_pages"].split(",") if p],
-            "session_minutes": row["session_minutes"]}
+            "session_minutes": row["session_minutes"], "currency": row["currency"]}
 
 
 def may_create_admin(connection: sqlite3.Connection, viewer: access.Viewer | None) -> bool:
@@ -235,6 +236,15 @@ def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: obje
     return {"id": viewer.id}
 
 
+def change_currency(connection: sqlite3.Connection) -> None:
+    """Tutarlar çevrilmez, yalnız birimi değişir. Yatırım alım satımları eski birimin kuruyla yazıldığından önce
+    onların olmaması gerekir; eski birime göre kurlar silinir."""
+    if connection.execute("SELECT 1 FROM investment_trades LIMIT 1").fetchone() is not None:
+        raise ApiError(409, "Yatırım işlemi girilmişken para birimi değiştirilemez")
+    connection.execute("DELETE FROM fx_rates")
+    TCMB_STATE["last_attempt"] = 0.0
+
+
 def save_household(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
     payload = require_object(payload)
     current = connection.execute("SELECT * FROM household WHERE id = 1").fetchone()
@@ -256,11 +266,16 @@ def save_household(connection: sqlite3.Connection, payload: object) -> dict[str,
     minutes = payload.get("session_minutes", saved["session_minutes"])
     if minutes not in SESSION_CHOICES or isinstance(minutes, bool):
         raise ApiError(400, "Oturum süresi listedekilerden biri olmalıdır")
+    currency = payload.get("currency", saved["currency"])
+    if currency not in CURRENCIES:
+        raise ApiError(400, "Para birimi TRY, USD, EUR ya da GBP olmalıdır")
+    if currency != saved["currency"]:
+        change_currency(connection)
     connection.execute(
-        "INSERT INTO household (id, name, owner_name, setup_completed, auto_fx, hidden_pages, session_minutes, updated_at)"
-        " VALUES (1, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "INSERT INTO household (id, name, owner_name, setup_completed, auto_fx, hidden_pages, session_minutes, currency, updated_at)"
+        " VALUES (1, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT (id) DO UPDATE SET name = excluded.name, owner_name = excluded.owner_name,"
         " setup_completed = excluded.setup_completed, auto_fx = excluded.auto_fx,"
-        " hidden_pages = excluded.hidden_pages, session_minutes = excluded.session_minutes, updated_at = excluded.updated_at",
-        (name, owner.strip(), int(completed), int(auto_fx), ",".join(sorted(set(hidden))), minutes))
+        " hidden_pages = excluded.hidden_pages, session_minutes = excluded.session_minutes, currency = excluded.currency, updated_at = excluded.updated_at",
+        (name, owner.strip(), int(completed), int(auto_fx), ",".join(sorted(set(hidden))), minutes, currency))
     return household_settings(connection)

@@ -1,7 +1,7 @@
 // Yıllık Plan: yıllar, oranlar, kategori grupları ve kişisel harcama sınırları.
 
 function formatRate(value) {
-  return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(value);
+  return new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 2 }).format(value);
 }
 
 const ratesTotal = (year) => categories.reduce((sum, category) => sum + rateFor(category, year), 0);

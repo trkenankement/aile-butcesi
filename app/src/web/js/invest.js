@@ -29,14 +29,14 @@ function actionButton(label, ariaLabel, onClick, className = "text-action") {
 
 const ASSET_TYPE_LABELS = { hisse: "Hisse", fon: "Fon", etf: "ETF", altin: "Altın", doviz: "Döviz", kripto: "Kripto", tahvil: "Tahvil / bono", nakit: "Nakit", diger: "Diğer" };
 const TRADE_LABELS = { buy: "Alım", sell: "Satış", dividend: "Temettü / faiz", fee: "Masraf", bonus: "Bedelsiz / bölünme", merge: "Birleştirme" };
-const formatQuantity = (micro) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 6 }).format(micro / 1e6);
-const formatNative = (minor, currency) => new Intl.NumberFormat("tr-TR", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
+const formatQuantity = (micro) => new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 6 }).format(micro / 1e6);
+const formatNative = (minor, currency) => new Intl.NumberFormat(NUM_LOCALE, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
 // Birim fiyat × 10^10 olarak gelir. Kuruşa denk gelen 2, fon fiyatı 6, çok ucuz kripto 6 anlamlı basamağa kadar ondalıkla gösterilir.
 function formatUnitPrice(scaled, currency) {
   const value = scaled / 1e10;
   let digits = 2;
   if (scaled % 1e8) digits = value >= 1 ? 6 : Math.min(10, Math.max(6, 5 - Math.floor(Math.log10(value))));
-  return new Intl.NumberFormat("tr-TR", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value);
+  return new Intl.NumberFormat(NUM_LOCALE, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value);
 }
 const PRICE_SOURCE_HINTS = {
   elle: "Fiyatı \"Fiyat / kur gir\" ile siz girersiniz.",
@@ -67,7 +67,7 @@ function applyGoldKind() {
     const value = byId(id).value.trim();
     if (!value || Object.values(GOLD_KINDS).some((known) => known[index] === value)) byId(id).value = kind[index];
   });
-  byId("asset-currency").value = "TRY";
+  byId("asset-currency").value = familyCurrency;
   byId("asset-price-source").value = "elle";
   applyPriceSource(false);
   updateAssetNotes();
@@ -76,7 +76,7 @@ byId("asset-gold").addEventListener("change", applyGoldKind);
 byId("asset-currency").addEventListener("change", applyAssetType);
 
 // Döviz olarak tutulan para: birim fiyatı 1'dir, TL karşılığını kur verir.
-const isForeignCash = () => byId("asset-type").value === "doviz" && byId("asset-currency").value !== "TRY";
+const isForeignCash = () => byId("asset-type").value === "doviz" && byId("asset-currency").value !== familyCurrency;
 
 // Nakit: fiyatı ve kuru yoktur, yalnız tutar girilir.
 function applyAssetType() {
@@ -84,7 +84,7 @@ function applyAssetType() {
   byId("asset-gold-field").hidden = byId("asset-type").value !== "altin" || Boolean(investEditing.id);
   const used = Boolean((settings.assets || []).find((item) => item.id === investEditing.id)?.used);
   if (cash) {
-    byId("asset-currency").value = "TRY";
+    byId("asset-currency").value = familyCurrency;
     byId("asset-price-source").value = "elle";
     byId("first-price").value = "1";
     byId("first-fee").value = "";
@@ -97,9 +97,9 @@ function applyAssetType() {
   byId("asset-currency").disabled = cash || used;
   ["asset-source-row", "asset-source-note", "first-price-field", "first-fee-field"].forEach((id) => { byId(id).hidden = cash; });
   byId("first-title").textContent = cash ? "Nakit tutulan tutar" : "İlk alım";
-  byId("first-quantity-label").textContent = cash ? "Tutar (TL)" : "Adet";
+  byId("first-quantity-label").textContent = cash ? `Tutar (${curName()})` : "Adet";
   byId("first-help").textContent = cash ? "Yatırım hesabında duran ve şimdilik nakit kalacak parayı girin."
-    : isForeignCash() ? "Adet, elinizdeki döviz tutarıdır. Birim fiyat 1 kalır; TL karşılığı için alış günündeki kuru girin."
+    : isForeignCash() ? `Adet, elinizdeki döviz tutarıdır. Birim fiyat 1 kalır; ${curName()} karşılığı için alış günündeki kuru girin.`
     : "Elinizde olanı ya da yeni aldığınızı girin. Boş bırakırsanız yalnız varlık tanımlanır.";
   updateAssetNotes();
 }
@@ -154,7 +154,7 @@ function updateAssetNotes() {
     ? "Alımda bu hesaptan para düşer, satışta bu hesaba girer; aynı para hem hesapta hem portföyde sayılmaz."
     : "Hiçbir hesap bakiyesi değişmez. Alım parası bir hesapta hâlâ görünüyorsa net varlıkta iki kez sayılır.";
   const currency = byId("asset-currency").value;
-  byId("first-fx-field").hidden = currency === "TRY";
+  byId("first-fx-field").hidden = currency === familyCurrency;
   const q = toMicro(byId("first-quantity").value), p = parseDecimal(byId("first-price").value, 10);
   const fee = byId("first-fee").value ? toMinor(byId("first-fee").value) : 0;
   const summary = byId("first-summary");
@@ -163,7 +163,7 @@ function updateAssetNotes() {
     return;
   }
   const total = Math.round(q * p / 1e4) + fee;
-  const rate = currency === "TRY" ? 1e6 : toRate(byId("first-fx").value);
+  const rate = currency === familyCurrency ? 1e6 : toRate(byId("first-fx").value);
   const parts = [amountText(q, p, total, currency, rate)];
   if (account && account.track_balance && typeof account.balance_minor === "number" && !Number.isNaN(rate)) {
     if (account.opening_date && byId("first-date").value < account.opening_date) {
@@ -192,16 +192,16 @@ async function loadPortfolio() {
 }
 
 // --- Merkez Bankası kurları ve varlık fiyatları ---
-const FX_CODES = ["USD", "EUR", "GBP"];
+const fxCodes = () => Object.keys(CURRENCY_NAMES).filter((code) => code !== familyCurrency);
 
 function renderFx() {
   const latest = portfolioData.fx_latest || {};
   const list = byId("fx-list");
-  list.replaceChildren(...FX_CODES.map((code) => {
+  list.replaceChildren(...fxCodes().map((code) => {
     const item = makeElement("div", "fx-item");
     const rate = latest[code];
     item.appendChild(makeElement("span", "fx-code", code));
-    item.appendChild(makeElement("strong", "", rate ? `₺${(rate.rate_micro / 1e6).toLocaleString("tr-TR", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}` : "—"));
+    item.appendChild(makeElement("strong", "", rate ? `${curSymbol()}${(rate.rate_micro / 1e6).toLocaleString(NUM_LOCALE, { minimumFractionDigits: 4, maximumFractionDigits: 4 })}` : "—"));
     item.appendChild(makeElement("small", "", rate ? `${formatDate(rate.rate_date)}, ${rate.source === "TCMB" ? "Merkez Bankası" : "elle"}` : "henüz kur yok"));
     return item;
   }));
@@ -453,8 +453,9 @@ async function deleteTrade(trade, asset) {
 // ---- Yatırım pencereleri ----
 let investEditing = null;
 function parseDecimal(raw, digits) {
-  let text = String(raw).trim().replace(/\s|₺|TL|\$|€|£/gi, "");
+  let text = String(raw).trim().replace(/\s|₺|TL|TRY|USD|EUR|GBP|\$|€|£/gi, "");
   if (!text) return NaN;
+  text = localNumber(text);
   // "0.125" ondalık, "1.250" binliktir; "1,234.5" gibi karışık yazım kabul edilmez.
   if (/^([1-9]\d{0,2}(\.\d{3})+|\d+),\d+$/.test(text)) text = text.replace(/\./g, "").replace(",", ".");
   else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, "");
@@ -463,7 +464,7 @@ function parseDecimal(raw, digits) {
 }
 const toMinor = (raw) => { const v = parseDecimal(raw, 2); return Number.isNaN(v) ? NaN : Math.round(v * 100); };
 // Kur binlerce lira olmaz: "42.123" yazımı kırk iki lira on iki kuruştur.
-const toRate = (raw) => toMicro(/^\s*\d{1,3}\.\d{3}\s*$/.test(String(raw)) ? String(raw).replace(".", ",") : raw);
+const toRate = (raw) => toMicro(LANG === "tr" && /^\s*\d{1,3}\.\d{3}\s*$/.test(String(raw)) ? String(raw).replace(".", ",") : raw);
 const SPLIT_TYPES = ["bonus", "merge"];
 const tradePrice = (trade) => trade.price_e10 || trade.price_minor * 1e8;
 // Birim fiyat: kuruşa denk geliyorsa kuruş, daha ayrıntılıysa (fon, kripto) × 10^10 gönderilir.
@@ -473,10 +474,10 @@ function priceFields(raw) {
   const cents = Math.round(value * 100);
   return Math.abs(cents / 100 - value) < 1e-12 ? { price_minor: cents } : { price_e10: Math.round(value * 1e10) };
 }
-const unitText = (value) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 10 }).format(value);
+const unitText = (value) => new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 10 }).format(value);
 // Yazılan sayılar geri okunur; yanlış yere konan nokta burada fark edilir.
 function amountText(quantity, price, total, currency, rate) {
-  const lira = currency !== "TRY" && rate > 0 ? ` (${unitText(rate / 1e6)} kurla ${formatMoney(total * rate / 1e8)})` : "";
+  const lira = currency !== familyCurrency && rate > 0 ? ` (${unitText(rate / 1e6)} kurla ${formatMoney(total * rate / 1e8)})` : "";
   return `${formatQuantity(quantity)} adet × ${unitText(price)} ${currency === "TRY" ? "TL" : currency}, toplam ${formatNative(total, currency)}${lira}.`;
 }
 const toMicro = (raw) => { const v = parseDecimal(raw, 6); return Number.isNaN(v) ? NaN : Math.round(v * 1e6); };
@@ -511,7 +512,7 @@ function openInvestDialog(mode, row) {
     byId("asset-symbol").value = asset && asset.symbol ? asset.symbol : "";
     byId("asset-type").value = asset ? asset.asset_type : "fon";
     byId("asset-gold").value = "";
-    byId("asset-currency").value = asset ? asset.currency : "TRY";
+    byId("asset-currency").value = asset ? asset.currency : familyCurrency;
     byId("asset-currency").disabled = Boolean(asset && asset.used);
     byId("asset-owner").value = asset ? String(asset.owner_member_id || "") : canManage() ? "" : String(viewerId());
     byId("asset-account").value = asset && asset.account_id ? String(asset.account_id) : "";
@@ -593,7 +594,7 @@ function applyTradeType() {
   const split = SPLIT_TYPES.includes(type);  // yalnız adet değişir; para hareketi yoktur
   // Nakitte adet, tutarın kendisidir; birim fiyat hep 1 TL.
   const cash = asset?.asset_type === "nakit";
-  byId("trade-quantity-label").textContent = split ? (type === "bonus" ? "Eklenen adet" : "Azalan adet") : cash ? "Tutar (TL)" : "Adet";
+  byId("trade-quantity-label").textContent = split ? (type === "bonus" ? "Eklenen adet" : "Azalan adet") : cash ? `Tutar (${curName()})` : "Adet";
   byId("trade-price-field").hidden = cash || split;
   // Dolar gibi varlıkta fiyat gerçekten 1 olabilir; yalnız nakit için doldurulan 1 silinir.
   if (cash) byId("trade-price").value = "1";
@@ -605,7 +606,7 @@ function applyTradeType() {
   byId("trade-amount-field").hidden = priced || split;
   byId("trade-amount").required = !priced && !split;
   byId("trade-fee-field").hidden = type === "fee" || split || (cash && priced);
-  const foreign = asset && asset.currency !== "TRY" && !split;
+  const foreign = asset && asset.currency !== familyCurrency && !split;
   byId("trade-fx-field").hidden = !foreign;
   byId("trade-fx").required = Boolean(foreign);
   byId("trade-amount").placeholder = asset ? `Tutar (${asset.currency})` : "";
@@ -630,7 +631,7 @@ function updateTradeSummary() {
     byId("trade-sell-all").hidden = !heldQuantity(asset);
   }
   const q = toMicro(byId("trade-quantity").value), p = parseDecimal(byId("trade-price").value, 10);
-  const rate = asset.currency === "TRY" ? 1e6 : toRate(byId("trade-fx").value);
+  const rate = asset.currency === familyCurrency ? 1e6 : toRate(byId("trade-fx").value);
   const fee = byId("trade-fee").value ? toMinor(byId("trade-fee").value) : 0;
   if ((type === "buy" || type === "sell") && !Number.isNaN(q) && !Number.isNaN(p) && !Number.isNaN(fee)) {
     const gross = Math.round(q * p / 1e4);
@@ -658,7 +659,7 @@ function applyPriceKind() {
   byId("price-currency").disabled = !fx;
   const asset = (settings.assets || []).find((a) => String(a.id) === byId("price-asset").value);
   updatePriceSummary();
-  byId("price-value-label").textContent = fx ? "1 birim kaç TL" : `Birim fiyat${asset ? ` (${asset.currency})` : ""}`;
+  byId("price-value-label").textContent = fx ? `1 birim kaç ${curName()}` : `Birim fiyat${asset ? ` (${asset.currency})` : ""}`;
 }
 
 function updatePriceSummary() {
@@ -669,8 +670,8 @@ function updatePriceSummary() {
   const latest = fx ? ((portfolioData.fx_latest || {})[code] || {}).rate_micro / 1e6 : NaN;
   const far = value > 0 && latest > 0 && (value > latest * 1.5 || value < latest / 1.5) ? ` Son kur ${unitText(latest)} idi; sayıyı kontrol edin.` : "";
   const asset = (settings.assets || []).find((a) => String(a.id) === byId("price-asset").value);
-  byId("price-summary").textContent = !(value > 0) ? "" : fx ? `1 ${code} = ${unitText(value)} TL olarak kaydedilir.${far}`
-    : `Birim fiyat ${unitText(value)} ${asset && asset.currency !== "TRY" ? asset.currency : "TL"} olarak kaydedilir.`;
+  byId("price-summary").textContent = !(value > 0) ? "" : fx ? `1 ${code} = ${unitText(value)} ${curName()} olarak kaydedilir.${far}`
+    : `Birim fiyat ${unitText(value)} ${asset && asset.currency !== familyCurrency ? asset.currency : curName()} olarak kaydedilir.`;
 }
 
 function investError(message) {
@@ -711,10 +712,10 @@ async function submitInvest(event) {
           ...priceFields(byId("first-price").value),
           fee_minor: byId("first-fee").value ? toMinor(byId("first-fee").value) : 0
         };
-        if (byId("asset-currency").value !== "TRY") first.fx_rate_micro = toRate(byId("first-fx").value);
+        if (byId("asset-currency").value !== familyCurrency) first.fx_rate_micro = toRate(byId("first-fx").value);
         // Boş bırakılan kur "okunamadı" değil "girilmedi" diye söylenir.
         const currency = byId("asset-currency").value;
-        const wrong = currency !== "TRY" && !byId("first-fx").value.trim() ? `Alış günündeki kuru girin: 1 ${currency} kaç TL idi?` : wrongFields(first);
+        const wrong = currency !== familyCurrency && !byId("first-fx").value.trim() ? `Alış günündeki kuru girin: 1 ${currency} kaç ${curName()} idi?` : wrongFields(first);
         if (wrong || !first.trade_date) {
           investError(wrong || "Alış tarihini girin ya da adet ile fiyatı boş bırakın.");
           return;
@@ -741,7 +742,7 @@ async function submitInvest(event) {
         body.amount_minor = toMinor(byId("trade-amount").value);
       }
       body.fee_minor = type !== "fee" && !split && byId("trade-fee").value ? toMinor(byId("trade-fee").value) : 0;
-      if (asset.currency !== "TRY" && !split) body.fx_rate_micro = toRate(byId("trade-fx").value);
+      if (asset.currency !== familyCurrency && !split) body.fx_rate_micro = toRate(byId("trade-fx").value);
       const wrong = wrongFields(body);
       if (wrong) {
         investError(wrong);

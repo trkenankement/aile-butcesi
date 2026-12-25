@@ -1,5 +1,12 @@
 # Değişiklik geçmişi
 
+## 1.18.0 (25 Aralık 2026)
+
+- **İngilizce arayüz:** uygulama Türkçe ve İngilizce kullanılabilir. Dil giriş ekranından, kurulumun ilk adımından ya da Ayarlar'dan seçilir; her cihaz kendi dilini hatırlar. İngilizcede sayılar 1,234.56 biçiminde yazılır. Sizin yazdığınız adlar ve açıklamalar çevrilmez.
+- **Para birimi:** ailenin para birimi Türk lirası, ABD doları, euro ya da sterlin olabilir. Tutarlar çevrilmez; Merkez Bankası kurları seçilen birime göre hesaplanır. Yatırım işlemi girilmişken para birimi değiştirilemez.
+- Kredi kartı: hesap kesiminden sonra karta gelen iade artık ödenecek ekstreden düşülür; borç kalmadıysa ödeme istenmez.
+- Çok dar ekranlarda Senaryolar sayfası taşmaz.
+
 ## 1.17.1 (25 Aralık 2026)
 
 - Limiti girilmiş kartta limiti aşan harcama yazılırken uyarı çıkar.

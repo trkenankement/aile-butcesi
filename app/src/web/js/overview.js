@@ -109,7 +109,7 @@ function renderDue() {
       input.inputMode = "decimal";
       input.autocomplete = "off";
       input.value = formatSigned(rule.amount_minor / 100);
-      input.setAttribute("aria-label", `${rule.title}, bu seferki tutar (TL)`);
+      input.setAttribute("aria-label", `${rule.title}, bu seferki tutar (${curName()})`);
       amount = input;
       actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false, input), "btn btn-primary btn-sm"));
       actions.appendChild(actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm"));

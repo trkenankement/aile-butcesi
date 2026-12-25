@@ -3,7 +3,7 @@
 // ---- Kartlar ----
 // Her kartta grafikten seçilen dönem (kesim tarihi); seçilmemişse açık dönem.
 const selectedCardPeriod = new Map();
-const shortMonth = new Intl.DateTimeFormat("tr-TR", { month: "short" });
+const shortMonth = new Intl.DateTimeFormat(DATE_LOCALE, { month: "short" });
 const asDate = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const periodLabel = (period) => `${formatDate(period.start)} – ${formatDate(period.end)}`;
 
@@ -122,7 +122,7 @@ function periodBreakdown(account, period) {
   return box;
 }
 
-const longMonth = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" });
+const longMonth = new Intl.DateTimeFormat(DATE_LOCALE, { month: "long", year: "numeric" });
 
 // Günü henüz gelmemiş taksitler: alışveriş bazında ve önümüzdeki ayların toplamı.
 function installmentPlans(account) {

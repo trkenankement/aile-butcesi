@@ -743,6 +743,16 @@ class FiveMemberSimulationTests(ReviewCase):
         self.add("transactions", pay)
         self.assertEqual(self.summary(card, 2026, 1, 20)["overdue_minor"], 0)
 
+    def test_refund_after_the_cut_is_not_asked_again(self) -> None:
+        card = self.card(opening_balance_minor=0, opening_date="2026-01-01")
+        spend = {**self.valid_transaction(amount_minor=40000), "account_id": card, "transaction_date": "2026-01-10"}
+        spend.pop("account_name", None)
+        original = self.add("transactions", spend)["id"]
+        self.assertEqual(self.summary(card, 2026, 1, 20)["remaining_minor"], 40000)
+        self.add("transactions", {**spend, "transaction_type": "refund", "refund_of": original, "amount_minor": 30000, "transaction_date": "2026-01-18"})
+        after = self.summary(card, 2026, 1, 20)
+        self.assertEqual((after["statement_minor"], after["paid_minor"], after["remaining_minor"]), (40000, 30000, 10000))
+
     def test_s21_rules_follow_a_category_made_personal(self) -> None:
         kitchen = self.named("categories", "Mutfak")
         body = self.rule(category="Mutfak")

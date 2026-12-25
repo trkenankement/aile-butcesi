@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="vendor/tabler.min.css">
   <link rel="stylesheet" href="styles.css">
   <script src="icons.js" defer></script>
+  <script src="en.js" defer></script>
+  <script src="i18n.js" defer></script>
   <script src="session.js" defer></script>
   <script src="js/core.js" defer></script>
   <script src="js/forms.js" defer></script>
@@ -44,6 +46,7 @@
   <div class="login-screen" id="login" hidden>
     <div class="login-box">
       <p class="card-muted" id="login-family"></p>
+      <select class="form-select form-select-sm lang-select login-lang" aria-label="Dil / Language" translate="no"><option value="tr">Türkçe</option><option value="en">English</option></select>
       <h1 id="login-title">Kim kullanıyor?</h1>
       <p class="card-muted login-intro" id="login-intro" hidden></p>
       <div class="login-members" id="login-members"></div>
@@ -464,6 +467,8 @@
         <section class="card">
           <div class="card-header"><h2 class="card-title">Çalışma biçimi</h2></div>
           <ul class="value-list toggle-list">
+            <li><label class="toggle-text" for="settings-language">Dil / Language</label><select class="form-select form-select-sm lang-select" id="settings-language"><option value="tr">Türkçe</option><option value="en">English</option></select></li>
+            <li><label class="toggle-text" for="settings-currency">Para birimi<small class="card-muted">Tutarlar çevrilmez, yalnız birimi değişir</small></label><select class="form-select form-select-sm" id="settings-currency"><option value="TRY">Türk lirası (₺)</option><option value="USD">ABD doları ($)</option><option value="EUR">Euro (€)</option><option value="GBP">İngiliz sterlini (£)</option></select></li>
             <li><label class="toggle-text" for="session-minutes">Kullanılmayan oturum kapansın<small class="card-muted">Süre dolunca yeniden PIN ya da şifre istenir</small></label><select class="form-select form-select-sm" id="session-minutes"><option value="15">15 dakika</option><option value="60">1 saat</option><option value="720">12 saat</option><option value="10080">7 gün</option></select></li>
             <li><label class="toggle-text" for="settings-auto-fx">Kurları ve fiyatları her gün al<small class="card-muted">Merkez Bankası, TEFAS, Yahoo Finance ve CoinGecko'dan</small></label><span class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="settings-auto-fx"></span></li>
           </ul>
@@ -491,7 +496,7 @@
           <ul class="value-list toggle-list" id="encryption-options" hidden>
             <li><label class="toggle-text" for="encryption-auto">Yeniden başlatınca kendiliğinden açılsın<small class="card-muted">Anahtar bu cihazda saklanır; daha rahat ama daha az güvenli</small></label><span class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="encryption-auto"></span></li>
             <li><span class="toggle-text">Kurtarma anahtarı<small class="card-muted">Kaybettiyseniz ya da başkası gördüyse yenileyin</small></span><button type="button" class="btn btn-sm" id="encryption-recovery">Yenisini oluştur</button></li>
-            <li><span class="toggle-text">Şifrelemeyi kapat<small class="card-muted">Kayıtlar yeniden şifresiz saklanır</small></span><button type="button" class="btn btn-sm" id="encryption-close">Kapat</button></li>
+            <li><span class="toggle-text">Şifrelemeyi kapat<small class="card-muted">Kayıtlar yeniden şifresiz saklanır</small></span><button type="button" class="btn btn-sm" id="encryption-close">Devre dışı bırak</button></li>
           </ul>
         </section>
         <section class="card" id="data-panel">
@@ -723,7 +728,7 @@
             <p class="field-help">Seçerseniz bu hesapta biriken para o yıllık plan kaleminin birikimi sayılır ve Aile Kasası'ndaki "Kalanı dağıt" buraya aktarabilir.</p>
           </div>
           <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
-          <p class="field-help">İşaretliyse hesapta kaç lira olduğu gösterilir: açılış bakiyesine, o tarihten sonra girdiğiniz gelir, harcama ve transferler eklenip çıkarılır. İşaretli değilse hesap yalnız neyle ödediğinizi belirtir.</p>
+          <p class="field-help">İşaretliyse hesapta ne kadar para olduğu gösterilir: açılış bakiyesine, o tarihten sonra girdiğiniz gelir, harcama ve transferler eklenip çıkarılır. İşaretli değilse hesap yalnız neyle ödediğinizi belirtir.</p>
           <div id="settings-balance-fields" class="form-row">
             <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>
             <label>Açılış tarihi<input id="settings-opening-date" name="opening_date" type="date"></label>
@@ -784,7 +789,7 @@
       <div class="dialog-body">
         <div data-mode="asset">
           <div class="form-row"><label>Varlık adı<input id="asset-name" maxlength="40" required placeholder="Örn. BIST 30 fonu"></label><label>Sembol<input id="asset-symbol" maxlength="20" placeholder="Örn. XU030"></label></div>
-          <div class="form-row"><label>Tür<select id="asset-type"><option value="hisse">Hisse</option><option value="fon">Fon</option><option value="etf">ETF</option><option value="altin">Altın</option><option value="doviz">Döviz</option><option value="kripto">Kripto</option><option value="tahvil">Tahvil / bono</option><option value="nakit">Nakit (hesapta duran TL)</option><option value="diger">Diğer</option></select></label><label>Para birimi<select id="asset-currency"><option>TRY</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div>
+          <div class="form-row"><label>Tür<select id="asset-type"><option value="hisse">Hisse</option><option value="fon">Fon</option><option value="etf">ETF</option><option value="altin">Altın</option><option value="doviz">Döviz</option><option value="kripto">Kripto</option><option value="tahvil">Tahvil / bono</option><option value="nakit">Nakit (hesapta duran para)</option><option value="diger">Diğer</option></select></label><label>Para birimi<select id="asset-currency"><option>TRY</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div>
           <label id="asset-gold-field" hidden>Altın çeşidi<select id="asset-gold"><option value="">Seçin</option><option value="gram">Gram altın</option><option value="ceyrek">Çeyrek altın</option><option value="s1">Altın S1 sertifikası (Borsa İstanbul)</option></select></label>
           <div class="form-row"><label>Sahibi<select id="asset-owner"></select></label><label>Bağlı hesap<select id="asset-account" aria-describedby="asset-account-note"></select></label></div>
           <p class="dialog-note" id="asset-account-note"></p>
@@ -907,6 +912,8 @@
         <div data-step="1">
           <p class="dialog-note">Kayıtlar yalnız uygulamanın çalıştığı cihazda tutulur. Aileyi, üyeleri ve hesapları tanımlayalım; hepsi sonradan değiştirilebilir.</p>
           <label>Aile adı<input id="setup-family" maxlength="40" placeholder="Örn. Yılmaz Ailesi"></label>
+          <label>Dil / Language<select class="lang-select"><option value="tr">Türkçe</option><option value="en">English</option></select></label>
+          <label>Para birimi<select id="setup-currency"><option value="TRY">Türk lirası (₺)</option><option value="USD">ABD doları ($)</option><option value="EUR">Euro (€)</option><option value="GBP">İngiliz sterlini (£)</option></select></label>
           <label>Sizin adınız<input id="setup-owner" maxlength="40" placeholder="Kurulumu yapan kişi"></label>
           <p class="dialog-note">Önce denemek ister misiniz? Uydurma bir aileyle uygulamayı gezin; sildiğinizde kuruluma buradan devam edersiniz. <button type="button" class="text-action demo-switch" id="setup-demo">Demo verisini aç</button></p>
         </div>

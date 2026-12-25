@@ -304,7 +304,7 @@ function renderDistributeRows() {
     input.autocomplete = "off";
     input.placeholder = "0";
     input.value = rest ? formatSigned(rest) : "";
-    input.setAttribute("aria-label", `${category.name} tutarı (TL)`);
+    input.setAttribute("aria-label", `${category.name} tutarı (${curName()})`);
     const fields = makeElement("div", "form-row");
     fields.append(select, input);
     row.append(legend, note, fields);

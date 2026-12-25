@@ -95,6 +95,9 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dic
         overdue = max(0, -account_balance(connection, card, previous.isoformat()) - settled)
     paid = min(paid, statement)
     if tracked:
+        # Kesimden sonra karta gelen iade de borcu kapatır; güncel borçtan fazlası istenmez.
+        paid = max(paid, statement - max(0, -account_balance(connection, card, today.isoformat())))
+    if tracked:
         # Güncel borç ve ileri tarihli harcamalar limitten düşer.
         used = max(0, -account_balance(connection, card, today.isoformat()) + spent(today, date(9999, 1, 1)))
     else:

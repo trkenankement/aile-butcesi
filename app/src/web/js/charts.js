@@ -6,7 +6,7 @@ const SIDE_GROUPS = [
   ["Kredi kartları", ["kredi_karti"]],
   ["Birikim ve yatırım", ["birikim", "yatirim"]]
 ];
-const wholeMoney = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
+
 const wholeSigned = (value) => `${value < 0 ? "−" : ""}${wholeMoney.format(Math.abs(value))}`;
 
 function sideAccount(name, value, title, onClick) {

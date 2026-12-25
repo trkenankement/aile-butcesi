@@ -203,7 +203,7 @@ def to_minor(cell: object) -> int | None:
     if isinstance(cell, float):
         minor = round(cell * 100)
     else:
-        text = re.sub(r"\s|₺|TL|TRY", "", str(cell), flags=re.IGNORECASE).replace("−", "-")
+        text = re.sub(r"\s|₺|\$|€|£|TL|TRY|USD|EUR|GBP", "", str(cell), flags=re.IGNORECASE).replace("−", "-")
         match = re.fullmatch(r"(\()?([+-])?(\d[\d.,]*)([+-])?(\))?", text)
         if not match:
             return None

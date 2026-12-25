@@ -631,7 +631,7 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .stat-strip.three { grid-template-columns: minmax(0, 1fr); }
   .stat-strip.three .stat { border-left: 0; border-top: 1px solid var(--line); }
   .stat-strip.three .stat:first-child { border-top: 0; }
-  .scenario-row { grid-template-columns: minmax(104px, 1.2fr) minmax(64px, 1fr) minmax(90px, auto); gap: 6px; }
+  .scenario-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, auto); gap: 6px; }
   .scenario-row > div { grid-column: 1 / -1; }
   .scenario-head { display: none; }
   .scenario-result, .year-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -697,3 +697,4 @@ dialog .app-toast { top: 16px; bottom: auto; }
 .date-field .date-icon { position: absolute; right: 10px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .date-field input[type="date"].date-native { position: absolute; top: 0; right: 0; width: 38px; height: 100%; min-width: 0; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .date-field input[type="date"].date-native::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.login-box .login-lang { width: auto; margin-left: auto; display: block; }

@@ -38,6 +38,21 @@ PRICE_CODE_HINTS = {"tefas": "TEFAS fon kodu 2-6 harf ya da rakam olmalıdır (�
 CURRENCIES = {"TRY", "USD", "EUR", "GBP"}
 
 
+def base_currency(connection) -> str:
+    """Ailenin para birimi; bütün tutarlar ve kurlar buna göredir."""
+    row = connection.execute("SELECT currency FROM household WHERE id = 1").fetchone()
+    return row[0] if row else "TRY"
+
+
+def rates_in(base: str, lira: dict[str, int]) -> dict[str, int]:
+    """Merkez Bankası'nın TL kurlarını (1 birim = TL) ailenin parasına çevirir."""
+    if base == "TRY":
+        return lira
+    if base not in lira:
+        raise PriceError(f"Merkez Bankası dosyasında {base} kuru yok")
+    return {code: div_round(value * MICRO, lira[base]) for code, value in {**lira, "TRY": MICRO}.items() if code != base}
+
+
 MICRO = 1_000_000
 
 
@@ -164,7 +179,7 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
         TCMB_STATE["running"] = True
     try:
         try:
-            rate_date, rates = parse_tcmb(read_tcmb_xml())
+            rate_date, lira = parse_tcmb(read_tcmb_xml())
         except urllib.error.HTTPError as error:
             reason = source_problem("Merkez Bankası", error)
             TCMB_STATE["last_error"] = reason
@@ -178,6 +193,8 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
+                base = base_currency(connection)
+                rates = rates_in(base, lira)
                 for currency, rate in rates.items():
                     # Aynı gün için elle girilmiş kur korunur.
                     cursor = connection.execute(
@@ -186,13 +203,16 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
                         " WHERE fx_rates.source <> 'elle'", (currency, rate_date, rate, TCMB_SOURCE))
                     if cursor.rowcount == 0:
                         kept_manual.append(currency)
+        except PriceError as error:
+            TCMB_STATE["last_error"] = str(error)
+            raise ApiError(502, f"{error}. Kurları elle de girebilirsiniz.") from None
         except vault.AnyError:
             TCMB_STATE["last_error"] = "Kurlar kaydedilemedi (veritabanı meşgul)"
             raise ApiError(503, "Kurlar alındı ama kaydedilemedi; birkaç saniye sonra yeniden deneyin.") from None
         TCMB_STATE["last_error"] = None
         TCMB_STATE["last_success"] = datetime.now().astimezone().isoformat(timespec="seconds")
         return {"rate_date": rate_date, "rates": rates, "kept_manual": kept_manual,
-                "missing": sorted({"USD", "EUR", "GBP"} - set(rates)), **tcmb_status()}
+                "missing": sorted(CURRENCIES - {base} - set(rates)), **tcmb_status()}
     finally:
         TCMB_STATE["running"] = False
 

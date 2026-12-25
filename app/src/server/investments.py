@@ -9,7 +9,7 @@ import access
 from access import ApiError
 from fields import (MAX_AMOUNT_MINOR, TEXT_LIMITS, clean_active, clean_date, clean_int, clean_name, div_round,
     ensure_year_open, optional_ref, require_object, turkish_fold)
-from market import CURRENCIES, MICRO, PRICE_E10_MAX, PRICE_E10_PER_MINOR, clean_price_source, prices_status, tcmb_status
+from market import CURRENCIES, MICRO, PRICE_E10_MAX, PRICE_E10_PER_MINOR, base_currency, clean_price_source, prices_status, tcmb_status
 
 ASSET_TYPES = {"hisse", "fon", "etf", "altin", "doviz", "kripto", "tahvil", "nakit", "diger"}
 
@@ -34,9 +34,10 @@ def validate_asset(connection: sqlite3.Connection, payload: object, current: sql
     if asset_type not in ASSET_TYPES:
         raise ApiError(400, "Geçersiz varlık türü")
     cash = asset_type == "nakit"
-    currency = get("currency", "TRY")
-    if cash and currency != "TRY":
-        raise ApiError(400, "Nakit yalnız TL olabilir; yabancı para için Döviz türünü seçin")
+    base = base_currency(connection)
+    currency = get("currency", base)
+    if cash and currency != base:
+        raise ApiError(400, "Nakit yalnız ailenin para biriminde olabilir; yabancı para için Döviz türünü seçin")
     if currency not in CURRENCIES:
         raise ApiError(400, "Para birimi TRY, USD, EUR ya da GBP olmalıdır")
     has_trades = current is not None and connection.execute(
@@ -145,7 +146,7 @@ def validate_trade(connection: sqlite3.Connection, payload: object, current: sql
     if current is not None:
         ensure_year_open(connection, current["trade_date"])
         previous_currency = connection.execute("SELECT currency FROM assets WHERE id = ?", (current["asset_id"],)).fetchone()["currency"]
-        if get("trade_type") not in SPLITS and asset["currency"] != "TRY" and previous_currency != asset["currency"] and "fx_rate_micro" not in payload:
+        if get("trade_type") not in SPLITS and asset["currency"] != base_currency(connection) and previous_currency != asset["currency"] and "fx_rate_micro" not in payload:
             raise ApiError(400, "Varlığın para birimi farklı; bu işlem için kuru da girin")
     trade_type = get("trade_type")
     price_minor, price_e10 = clean_unit_price(payload, get("price_minor", 0), get("price_e10"))
@@ -160,7 +161,7 @@ def validate_trade(connection: sqlite3.Connection, payload: object, current: sql
         "price_e10": price_e10,
         "amount_minor": clean_int(get("amount_minor", 0), "Tutar", 0, MAX_AMOUNT_MINOR),
         "fee_minor": clean_int(get("fee_minor", 0), "Masraf", 0, MAX_AMOUNT_MINOR),
-        "fx_rate_micro": MICRO if asset["currency"] == "TRY" or trade_type in SPLITS else clean_int(get("fx_rate_micro"), "Döviz kuru", 1, MAX_AMOUNT_MINOR),
+        "fx_rate_micro": MICRO if asset["currency"] == base_currency(connection) or trade_type in SPLITS else clean_int(get("fx_rate_micro"), "Döviz kuru", 1, MAX_AMOUNT_MINOR),
         "note": clean_name(get("note"), "Not", TEXT_LIMITS["title"]) if get("note") not in (None, "") else None,
     }
     ensure_year_open(connection, values["trade_date"])
@@ -203,7 +204,7 @@ def upsert_price(connection: sqlite3.Connection, payload: object) -> dict[str, o
     if asset_id is None:
         raise ApiError(400, "Varlık seçilmelidir")
     if connection.execute("SELECT is_cash FROM assets WHERE id = ?", (asset_id,)).fetchone()[0]:
-        raise ApiError(400, "Nakdin birim fiyatı hep 1 TL'dir")
+        raise ApiError(400, "Nakdin birim fiyatı hep 1'dir")
     price_date = clean_date(payload.get("price_date"), "Fiyat tarihi", future_ok=False)
     price, scaled = clean_unit_price(payload, payload.get("price_minor"), payload.get("price_e10"))
     if not price and not scaled:
@@ -218,8 +219,8 @@ def upsert_price(connection: sqlite3.Connection, payload: object) -> dict[str, o
 def upsert_fx(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
     payload = require_object(payload)
     currency = payload.get("currency")
-    if currency not in CURRENCIES - {"TRY"}:
-        raise ApiError(400, "Kur için para birimi USD, EUR ya da GBP olmalıdır")
+    if currency not in CURRENCIES - {base_currency(connection)}:
+        raise ApiError(400, "Kur, ailenin para biriminden farklı bir para birimi (TRY, USD, EUR, GBP) için girilir")
     rate_date = clean_date(payload.get("rate_date"), "Kur tarihi", future_ok=False)
     rate = clean_int(payload.get("rate_micro"), "Kur", 1, MAX_AMOUNT_MINOR)
     connection.execute(
@@ -232,6 +233,7 @@ def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
     """Ortalama maliyet yöntemiyle varlık bazında adet, maliyet, değer ve kâr/zarar (TL).
     İleri tarihli işlemler, hesap bakiyesinde olduğu gibi, günü gelince sayılır."""
     today_date = date.fromisoformat(today)
+    base = base_currency(connection)
     rows = []
     for asset in connection.execute("SELECT * FROM assets ORDER BY active DESC, name"):
         if viewer is not None and not viewer.sees_asset(asset["id"]):
@@ -277,7 +279,7 @@ def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
             price_e10, price_date, price_source = 100 * PRICE_E10_PER_MINOR, today, None
         price = div_round(price_e10, PRICE_E10_PER_MINOR) if price_e10 is not None else None
         fx_rate, fx_date = MICRO, None
-        if asset["currency"] != "TRY":
+        if asset["currency"] != base:
             fx_row = connection.execute("SELECT rate_date, rate_micro FROM fx_rates WHERE currency = ? ORDER BY rate_date DESC LIMIT 1",
                                         (asset["currency"],)).fetchone()
             if fx_row is not None and (last_trade_date is None or fx_row["rate_date"] >= last_trade_date):

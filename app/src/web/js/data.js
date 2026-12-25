@@ -124,7 +124,7 @@ function openCloseYear(summary) {
     const select = document.createElement("select");
     select.setAttribute("aria-label", `${row.name} hesabı`);
     const input = Object.assign(document.createElement("input"), { type: "text", inputMode: "decimal", autocomplete: "off", value: formatSigned(row.amount_minor / 100) });
-    input.setAttribute("aria-label", `${row.name} tutarı (TL)`);
+    input.setAttribute("aria-label", `${row.name} tutarı (${curName()})`);
     const fields = makeElement("div", "form-row");
     fields.append(select, input);
     box.append(makeElement("legend", "", row.name), makeElement("p", "card-muted", `${parts.join(", ")}.`), fields);
@@ -208,7 +208,7 @@ function describeBackup(name) {
 }
 
 function formatSize(bytes) {
-  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${localNumber((bytes / 1024 / 1024).toFixed(1).replace(".", ","))} MB`;
 }
 
 // Bugünün yedeği alınamadıysa yönetici Genel Bakış'ta ve Ayarlar'da görür.

@@ -85,7 +85,7 @@ function addSetupMember(name = "", id = null) {
   income.inputMode = "decimal";
   income.autocomplete = "off";
   income.placeholder = "Örn. 45.000";
-  const row = setupRow("setup-members", [labelled("Ad", nameInput), labelled("Aylık gelir (TL)", income)]);
+  const row = setupRow("setup-members", [labelled("Ad", nameInput), labelled(`Aylık gelir (${curName()})`, income)]);
   if (id) {
     row.dataset.id = String(id);
     row.querySelector(".row-action").hidden = true;
@@ -118,7 +118,7 @@ function addSetupAccount(name = "", kind = "banka") {
   day.type = "number";
   day.min = "1";
   day.max = "31";
-  const balanceLabel = labelled("Bugünkü bakiye (TL)", balance);
+  const balanceLabel = labelled(`Bugünkü bakiye (${curName()})`, balance);
   const dayLabel = labelled("Son ödeme günü", day);
   const statement = document.createElement("input");
   statement.className = "setup-account-statement";
@@ -131,11 +131,11 @@ function addSetupAccount(name = "", kind = "banka") {
   limit.inputMode = "decimal";
   limit.autocomplete = "off";
   limit.placeholder = "Boş bırakılabilir";
-  const limitLabel = labelled("Kart limiti (TL)", limit);
+  const limitLabel = labelled(`Kart limiti (${curName()})`, limit);
   const applyKind = () => {
     const card = kindSelect.value === "kredi_karti";
     dayLabel.hidden = statementLabel.hidden = limitLabel.hidden = !card;
-    balanceLabel.firstChild.textContent = card ? "Güncel kart borcu (TL)" : "Bugünkü bakiye (TL)";
+    balanceLabel.firstChild.textContent = card ? `Güncel kart borcu (${curName()})` : `Bugünkü bakiye (${curName()})`;
     balance.placeholder = card ? "Borç yoksa boş" : "Boş bırakılabilir";
   };
   kindSelect.addEventListener("change", applyKind);
@@ -208,6 +208,7 @@ function openSetup(mode) {
   setupMode = mode;
   const household = settings.household || {};
   byId("setup-family").value = household.name || "";
+  byId("setup-currency").value = familyCurrency;
   byId("setup-owner").value = household.owner_name || (settings.members || []).find((member) => member.id === viewerId())?.name || "";
   byId("setup-members").replaceChildren();
   byId("setup-accounts").replaceChildren();
@@ -305,7 +306,7 @@ async function submitSetup(event) {
     if (setupStep === 1) {
       const name = byId("setup-family").value.trim();
       if (!name) throw new Error("Aile adını yazın.");
-      await saveHousehold({ name, owner_name: byId("setup-owner").value.trim() });
+      await saveHousehold({ name, owner_name: byId("setup-owner").value.trim(), currency: byId("setup-currency").value });
       if (setupMode !== "wizard") {
         byId("setup-dialog").close();
         showToast("Aile bilgisi güncellendi.");
@@ -351,6 +352,7 @@ async function saveHousehold(body) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || "Kaydedilemedi.");
   settings.household = result;
+  setCurrency(result.currency);
   renderHousehold();
 }
 

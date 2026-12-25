@@ -35,6 +35,7 @@ function renderSettingsPage() {
     return item;
   }));
   byId("session-minutes").value = String(household.session_minutes);
+  byId("settings-currency").value = household.currency;
   byId("settings-auto-fx").checked = household.auto_fx;
   renderEncryption();
   const demo = Boolean(settings.demo);
@@ -78,6 +79,20 @@ async function switchDemo(open) {
   }
 }
 
+byId("settings-currency").addEventListener("change", async (event) => {
+  const code = event.target.value;
+  if (!window.confirm(`Para birimi ${CURRENCY_NAMES[code]} olsun mu?\n\nKayıtlardaki tutarlar çevrilmez; aynı sayılar yeni birimle gösterilir. Girilmiş döviz kurları silinir ve yeniden alınır.`)) {
+    event.target.value = familyCurrency;
+    return;
+  }
+  try {
+    await saveHousehold({ currency: code });
+    reloadPage();
+  } catch (error) {
+    event.target.value = familyCurrency;
+    showToast(error.message);
+  }
+});
 byId("session-minutes").addEventListener("change", (event) => saveSetting({ session_minutes: Number(event.target.value) }, "Oturum süresi kaydedildi."));
 byId("settings-auto-fx").addEventListener("change", (event) => saveSetting({ auto_fx: event.target.checked },
   event.target.checked ? "Kurlar ve fiyatlar her gün alınacak." : "Kurlar ve fiyatlar artık kendiliğinden alınmayacak."));

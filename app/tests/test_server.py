@@ -808,7 +808,7 @@ class TransactionApiTests(unittest.TestCase):
         accounts = self.json_request("GET", "/api/settings")[1]["accounts"]
         self.assertEqual({a["kind"] == "ortak" for a in accounts if a["is_kasa"]}, {True})
         # Kaydı olan eski dosyada ilk kurulum tamamlanmış sayılır.
-        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"], {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"], {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720, "currency": "TRY"})
         incomes = self.json_request("GET", "/api/settings")[1]["member_incomes"]
         self.assertEqual(sorted((r["effective_month"], r["monthly_income_minor"]) for r in incomes), [("2000-01", 4750000), ("2000-01", 5300000)])
 
@@ -1075,15 +1075,28 @@ class TransactionApiTests(unittest.TestCase):
         self.assertIn("deleted_id", self.json_request("DELETE", f"/api/transactions/{original}")[1])
         self.assertTrue(all(r["refund_of"] is None for r in self.json_request("GET", "/api/transactions")[1]))
 
+    def test_family_currency_changes_rates_and_cash(self) -> None:
+        self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "CHF"})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "TRY", "rate_date": "2026-01-02", "rate_micro": 29_000})[0], 400)
+        self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "EUR"})[1]["currency"], "EUR")
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "EUR", "rate_date": "2026-01-02", "rate_micro": 1_000_000})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "TRY", "rate_date": "2026-01-02", "rate_micro": 29_000})[0], 200)
+        self.assertEqual(market.rates_in("EUR", {"USD": 34_000_000, "EUR": 40_000_000}), {"USD": 850_000, "TRY": 25_000})
+        cash = self.json_request("POST", "/api/assets", {"name": "Kasa", "asset_type": "nakit"})
+        self.assertEqual(cash[0], 201)
+        trade = {"asset_id": cash[1]["id"], "trade_type": "buy", "trade_date": "2026-01-02", "quantity_micro": 1_000_000, "price_minor": 100}
+        self.assertEqual(self.json_request("POST", "/api/trades", trade)[0], 201)
+        self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "USD"})[0], 409)
+
     def test_household_and_first_run(self) -> None:
         household = lambda: self.json_request("GET", "/api/settings")[1]["household"]
         self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": False, "auto_fx": True,
-                                       "hidden_pages": [], "session_minutes": 720})
+                                       "hidden_pages": [], "session_minutes": 720, "currency": "TRY"})
         status, body = self.json_request("PUT", "/api/household", {"name": " Deneme Ailesi ", "owner_name": "Burak"})
         self.assertEqual(status, 200, body)
-        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": False, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})
-        self.assertEqual(self.json_request("PUT", "/api/household", {"setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})[0], 200)
-        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})
+        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": False, "auto_fx": True, "hidden_pages": [], "session_minutes": 720, "currency": "TRY"})
+        self.assertEqual(self.json_request("PUT", "/api/household", {"setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720, "currency": "TRY"})[0], 200)
+        self.assertEqual(household(), {"name": "Deneme Ailesi", "owner_name": "Burak", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720, "currency": "TRY"})
         for bad in ({"name": ""}, {"name": "x" * 41}, {"owner_name": "y" * 41}, {"owner_name": 5}, {"setup_completed": "evet"}, []):
             self.assertEqual(self.json_request("PUT", "/api/household", bad)[0], 400, bad)
         status, _ = self.request("PUT", "/api/household", {"name": "Başka"}, {"Sec-Fetch-Site": "cross-site"})
@@ -1096,7 +1109,7 @@ class TransactionApiTests(unittest.TestCase):
         # Aile satırı olmayan dosya geri yüklenince varsayılan satır kurulur.
         data["tables"]["household"] = []
         self.assertEqual(self.request("POST", "/api/restore", data)[0], 200)
-        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720})
+        self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720, "currency": "TRY"})
         self.assertEqual(self.json_request("PUT", "/api/household", {"owner_name": "Burak"})[0], 200)
 
     def test_year_report(self) -> None:

@@ -40,7 +40,7 @@ byId("settings-manage").addEventListener("change", syncRoleFields);
 byId("settings-role").addEventListener("change", describeRoleChoice);
 
 function parseRate(raw) {
-  const text = String(raw).trim().replace("%", "").replace(",", ".");
+  const text = localNumber(raw).trim().replace("%", "").replace(",", ".");
   if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return NaN;
   const value = Number(text);
   return value <= 100 ? Math.round(value * 100) : NaN;
@@ -207,7 +207,7 @@ function closeSettingsDialog() {
 }
 
 function formatSigned(value) {
-  return new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  return new Intl.NumberFormat(NUM_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }
 
 // Formlardaki seçimin altında ne anlama geldiğini yazan açıklamalar.

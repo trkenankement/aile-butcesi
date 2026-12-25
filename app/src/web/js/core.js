@@ -1,12 +1,27 @@
 // Ortak biçimler, sunucudan gelen veriler ve gelir hesabı.
 // Dosyalar index.html'deki sırayla yüklenir ve aynı genel kapsamı paylaşır.
 
-const money = new Intl.NumberFormat("tr-TR", {
-  style: "currency",
-  currency: "TRY",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2
-});
+// Ailenin para birimi. Sayılar her durumda Türkçe yazılır; yalnız birim değişir.
+const CURRENCY_NAMES = { TRY: "Türk lirası (₺)", USD: "ABD doları ($)", EUR: "Euro (€)", GBP: "İngiliz sterlini (£)" };
+let familyCurrency = "TRY";
+let money, wholeMoney;
+const curName = () => (familyCurrency === "TRY" ? "TL" : familyCurrency);
+const curSymbol = () => money.formatToParts(0).find((part) => part.type === "currency").value;
+// Sayfada hazır duran "Tutar (TL)" gibi yazılar; seçeneklerdeki TL, lira demektir ve değişmez.
+const currencyTexts = [];
+for (let walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), node = walker.nextNode(); node; node = walker.nextNode()) {
+  if (/\bTL\b/.test(node.nodeValue) && node.parentElement.tagName !== "OPTION") currencyTexts.push([node, node.nodeValue]);
+}
+function setCurrency(code) {
+  familyCurrency = CURRENCY_NAMES[code] ? code : "TRY";
+  const options = { style: "currency", currency: familyCurrency, currencyDisplay: "narrowSymbol" };
+  money = new Intl.NumberFormat(NUM_LOCALE, { ...options, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  wholeMoney = new Intl.NumberFormat(NUM_LOCALE, { ...options, maximumFractionDigits: 0 });
+  currencyTexts.forEach(([node, text]) => { node.nodeValue = text.replace(/\bTL\b/g, curName()); });
+  const others = Object.keys(CURRENCY_NAMES).filter((other) => other !== familyCurrency);
+  document.getElementById("price-currency").replaceChildren(...others.map((other) => new Option(other, other)));
+}
+setCurrency(familyCurrency);
 
 // Üyeler, hesaplar ve kategoriler sunucudaki tablolardan yüklenir (/api/settings).
 let settings = { members: [], accounts: [], categories: [] };
@@ -40,6 +55,7 @@ const isSpending = (category) => SPENDING_BEHAVIORS.has(category.behavior);
 
 function applySettings(data) {
   settings = data;
+  setCurrency(data.household?.currency);
   renderHousehold();
   members = data.members.map((member) => ({ ...member, income: member.monthly_income_minor / 100 }));
   regularIncome = new Set(data.categories.filter((category) => category.is_regular).map((category) => category.id));
@@ -87,7 +103,8 @@ function categoryBadge(name, type = "expense", refund = false) {
   return badge;
 }
 
-const monthNames = { oca: 1, şub: 2, mar: 3, nis: 4, may: 5, haz: 6, tem: 7, ağu: 8, eyl: 9, eki: 10, kas: 11, ara: 12 };
+const monthNames = { oca: 1, şub: 2, mar: 3, nis: 4, may: 5, haz: 6, tem: 7, ağu: 8, eyl: 9, eki: 10, kas: 11, ara: 12,
+  jan: 1, feb: 2, apr: 4, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const currentDate = new Date();
 let selectedMonth = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`;
 let transactions = [];
@@ -120,7 +137,7 @@ function stampDate(value) {
 
 function formatMonth(value) {
   const [year, month] = value.split("-").map(Number);
-  return new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
+  return new Intl.DateTimeFormat(DATE_LOCALE, { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
 }
 
 function compareNewestFirst(a, b) {

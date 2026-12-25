@@ -56,7 +56,7 @@ function openDialog(transaction) {
     applyTypeToForm(formType, transaction.categoryId, transaction);
     const parts = transaction.splitGroup ? transactions.filter((t) => t.splitGroup === transaction.splitGroup).sort((a, b) => a.id - b.id) : [];
     const total = parts.length ? parts.reduce((sum, t) => sum + t.amount, 0) : Math.abs(transaction.amount);
-    byId("transaction-amount").value = String(total.toFixed(2)).replace(".", ",");
+    byId("transaction-amount").value = localNumber(total.toFixed(2).replace(".", ","));
     if (parts.length) setSplitMode(true, parts.map((t) => ({ categoryId: t.categoryId, amount: t.amount })));
     // Bölünmüş gider yalnız gider olarak düzenlenir; türü değiştirmek için önce tek kategoriye indirilir.
     [...byId("transaction-type").options].forEach((option) => { option.disabled = Boolean(parts.length) && option.value !== "expense"; });
@@ -106,8 +106,9 @@ function closeDialog() {
 
 // Türkçe tutar girişi: "1.234,56", "1234,56", "1234.56" ve "12,5" kabul edilir.
 function parseAmount(raw) {
-  let text = String(raw).trim().replace(/\s|₺|TL/gi, "");
+  let text = String(raw).trim().replace(/\s|₺|\$|€|£|TL|TRY|USD|EUR|GBP/gi, "");
   if (!text) return NaN;
+  text = localNumber(text);
   // Binlik nokta yalnız doğru yerdeyse silinir: "1.23,45" hatalı yazımdır, sessizce 123,45 olmaz.
   if (/^([1-9]\d{0,2}(\.\d{3})+|\d+),\d+$/.test(text)) text = text.replace(/\./g, "").replace(",", ".");
   else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, "");

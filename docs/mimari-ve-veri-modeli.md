@@ -71,11 +71,11 @@ local-data/         yerel kayıtlar; depoya girmez
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 36)
+## Uygulanan veri modeli (şema sürümü 37)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
-| `household` | tek satır: aile adı, kurulumu yapan kişinin adı, ilk kurulum bitti mi, `auto_fx` (kur ve fiyat kendiliğinden alınsın), oturum süresi, menüden kaldırılan sayfalar | Kaydı olan veritabanında göç kurulumu tamamlanmış sayar. Boş veritabanında ilk açılışta 4 adımlı kurulum (aile, üyeler, hesaplar, oranlar) açılır; "Sonra" o oturum için kapatır. `PUT /api/household` |
+| `household` | tek satır: aile adı, kurulumu yapan kişinin adı, ilk kurulum bitti mi, `auto_fx` (kur ve fiyat kendiliğinden alınsın), oturum süresi, menüden kaldırılan sayfalar, `currency` (ailenin para birimi: TRY, USD, EUR, GBP; kurlar buna göre tutulur, Merkez Bankası kurları çapraz kurla çevrilir) | Kaydı olan veritabanında göç kurulumu tamamlanmış sayar. Boş veritabanında ilk açılışta 4 adımlı kurulum (aile, üyeler, hesaplar, oranlar) açılır; "Sonra" o oturum için kapatır. `PUT /api/household` |
 | `members` | ad, düzenli aylık gelir (kuruş), etkin, `role_id`, `sharing`, `pin_hash`, `has_password`, `kasa_expected_minor`, `kasa_expected_from` | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
 | `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
 | `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart hesap kesim günü, son ödeme günü ve limiti, aile kasası işareti, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |

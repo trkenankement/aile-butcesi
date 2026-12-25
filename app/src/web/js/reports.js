@@ -14,12 +14,12 @@ function realChange(current, previous) {
 }
 function signedPercent(change, digits) {
   const rounded = Number(change.toFixed(digits));
-  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}%${Math.abs(rounded).toLocaleString("tr-TR", { maximumFractionDigits: digits })}`;
+  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}%${Math.abs(rounded).toLocaleString(NUM_LOCALE, { maximumFractionDigits: digits })}`;
 }
 
 async function saveInflation(event) {
   event.preventDefault();
-  const raw = byId("report-inflation").value.trim().replace("%", "").replace(",", ".");
+  const raw = localNumber(byId("report-inflation").value).trim().replace("%", "").replace(",", ".");
   const rate = raw === "" ? null : Math.round(Number(raw) * 100);
   if (rate !== null && !(rate >= -5000 && rate <= 100000)) {
     showToast("Enflasyonu yüzde olarak yazın: 32,5 gibi.");
@@ -95,7 +95,7 @@ function renderReport() {
   byId("report-expense-foot").textContent = changeText(report.expense_minor, report.previous_expense_minor, report.previous_has_records);
   byId("report-net").textContent = formatMoneySigned(report.net_minor / 100);
   byId("report-net").className = `stat-value ${report.net_minor < 0 ? "negative" : ""}`;
-  const share = report.income_minor > 0 ? Math.abs(report.net_minor / report.income_minor * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) : "";
+  const share = report.income_minor > 0 ? Math.abs(report.net_minor / report.income_minor * 100).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 }) : "";
   byId("report-net-foot").textContent = !report.income_minor ? "Bu yıl gelir kaydı yok"
     : report.net_minor >= 0 ? `Gelirin %${share} kadarı harcanmadı` : `Gelirden %${share} fazla harcandı`;
   const inv = report.investments;
@@ -103,10 +103,10 @@ function renderReport() {
   byId("report-invested").textContent = formatMoneySigned((inv.buy_minor - inv.sell_minor) / 100);
   byId("report-invested-foot").textContent = `Alım ${money(inv.buy_minor)}, satış ${money(inv.sell_minor)}, temettü ${money(inv.income_minor)}`;
   byId("report-inflation-label").textContent = `${report.year} yılının ortalama enflasyonu (%)`;
-  byId("report-inflation").value = realRate() === null ? "" : String(realRate() / 100).replace(".", ",");
+  byId("report-inflation").value = realRate() === null ? "" : localNumber(String(realRate() / 100).replace(".", ","));
   byId("report-inflation").disabled = !canManage();
   byId("report-inflation-save").hidden = !canManage();
-  byId("report-inflation-fetch").hidden = !canManage();
+  byId("report-inflation-fetch").hidden = familyCurrency !== "TRY" || !canManage();
   byId("report-real-head").hidden = realRate() === null;
   renderReportChart(report);
   const monthsBody = byId("report-months");
@@ -239,9 +239,9 @@ function niceStep(raw) {
 
 function compactMoney(minor) {
   const value = minor / 100;
-  if (value >= 1_000_000) return `₺${(value / 1_000_000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} mn`;
-  if (value >= 1000) return `₺${(value / 1000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} bin`;
-  return `₺${value.toLocaleString("tr-TR", { maximumFractionDigits: 0 })}`;
+  if (value >= 1_000_000) return `${curSymbol()}${(value / 1_000_000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 })} mn`;
+  if (value >= 1000) return `${curSymbol()}${(value / 1000).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 })} bin`;
+  return `${curSymbol()}${value.toLocaleString(NUM_LOCALE, { maximumFractionDigits: 0 })}`;
 }
 
 function showReportTooltip(event, month, index) {

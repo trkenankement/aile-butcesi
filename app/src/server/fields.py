@@ -72,6 +72,16 @@ def clean_name(value: object, field: str, limit: int = NAME_LIMIT) -> str:
     return value.strip()
 
 
+def clean_new_name(connection: sqlite3.Connection, table: str, value: object, field: str, current: sqlite3.Row | None) -> str:
+    """Aynı ad, harf büyüklüğü farklı yazılsa da ("Ömer" ve "ömer") ikinci kez eklenmez. Değişmeyen ada dokunulmaz."""
+    name = clean_name(value, field)
+    if current is None or name != current["name"]:
+        for row in connection.execute(f"SELECT id, name, {'1 AS active' if table == 'roles' else 'active'} FROM {table}"):
+            if (current is None or row["id"] != current["id"]) and turkish_fold(row["name"]) == turkish_fold(name):
+                raise ApiError(409, "Bu adla bir kayıt zaten var" if row["active"] else "Bu adla pasif bir kayıt var; onu yeniden etkinleştirebilirsiniz")
+    return name
+
+
 def clean_int(value: object, field: str, minimum: int, maximum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
         raise ApiError(400, f"{field} {minimum}-{maximum} aralığında tam sayı olmalıdır")

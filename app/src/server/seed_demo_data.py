@@ -214,9 +214,9 @@ MONTHLY_EXPENSES = (
     (17, "Saç kesimi", "Kişisel Bakım", 430, CASH, "Mert", False),
     (14, "Sinema biletleri", "Tatil ve Eğlence", 560, MERT_CARD, "Mert", False),
     (21, "Dijital abonelik", "Tatil ve Eğlence", 229.99, ELIF_CARD, "Elif", True),
-    (6, "Akşam yemeği", "Dışarda Yemek", 2200, MERT_CARD, "Mert", False),
-    (16, "Öğle yemeği", "Dışarda Yemek", 900, ELIF_CARD, "Elif", False),
-    (21, "Kahve ve tatlı", "Dışarda Yemek", 600, CASH, "Elif", False),
+    (6, "Akşam yemeği", "Dışarıda Yemek", 2200, MERT_CARD, "Mert", False),
+    (16, "Öğle yemeği", "Dışarıda Yemek", 900, ELIF_CARD, "Elif", False),
+    (21, "Kahve ve tatlı", "Dışarıda Yemek", 600, CASH, "Elif", False),
     (3, "Spor salonu üyeliği", "Hobi/Spor Aktiviteleri", 2000, ELIF_CARD, "Elif", True),
     (16, "Yüzme havuzu", "Hobi/Spor Aktiviteleri", 1100, MERT_CARD, "Mert", False),
     (5, "Burs bağışı", "Burs", 2000, ELIF_BANK, "Elif", True),
@@ -518,9 +518,9 @@ def seed_scenarios(seeder: Seeder) -> None:
     """İki örnek senaryo (devrede değil): tek üyenin gelirini kaybetmesi ya da yarıya inmesi."""
     for name, member, drop, extra, note, cuts in (
         ("Mert işsiz kalırsa", "Mert", 10000, 22000, "Örnek: işsizlik ödeneği ek gelir olarak yazıldı",
-         {"Tatil ve Eğlence": 10000, "Yatırım": 10000, "Özel Hedefler": 10000, "Dışarda Yemek": 5000, "Hobi/Spor Aktiviteleri": 5000}),
+         {"Tatil ve Eğlence": 10000, "Yatırım": 10000, "Özel Hedefler": 10000, "Dışarıda Yemek": 5000, "Hobi/Spor Aktiviteleri": 5000}),
         ("Elif yarı zamanlı çalışırsa", "Elif", 5000, 0, "Örnek: maaş yarıya iner",
-         {"Tatil ve Eğlence": 5000, "Özel Hedefler": 5000, "Yatırım": 4000, "Dışarda Yemek": 3000}),
+         {"Tatil ve Eğlence": 5000, "Özel Hedefler": 5000, "Yatırım": 4000, "Dışarıda Yemek": 3000}),
     ):
         seeder.add("scenarios", {"name": name, "member_id": seeder.members[member], "income_drop_bp": drop,
                                  "extra_income_minor": tl(extra), "note": note,

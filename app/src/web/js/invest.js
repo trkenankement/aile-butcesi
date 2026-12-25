@@ -10,8 +10,20 @@ function actionButton(label, ariaLabel, onClick, className = "text-action") {
     button.title = label;
   }
   button.type = "button";
-  button.setAttribute("aria-label", ariaLabel);
-  button.addEventListener("click", onClick);
+  // Okunan ad, düğmede yazanla başlar; sesle komut böylece düğmeyi bulur.
+  const seen = iconAction || ariaLabel.toLocaleLowerCase("tr-TR").includes(label.toLocaleLowerCase("tr-TR"));
+  button.setAttribute("aria-label", seen ? ariaLabel : `${label}: ${ariaLabel}`);
+  // İstek sürerken aynı düğmeye yeniden basmak ikinci kayıt açmaz.
+  let busy = false;
+  button.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await onClick();
+    } finally {
+      busy = false;
+    }
+  });
   return button;
 }
 
@@ -142,11 +154,14 @@ function updateAssetNotes() {
   summary.textContent = parts.join(" ");
 }
 
+let portfolioRequest = 0;
 async function loadPortfolio() {
+  const request = ++portfolioRequest;
   try {
     const response = await fetch("api/portfolio");
     if (!response.ok) throw new Error();
-    portfolioData = { ...await response.json(), outdated: false };
+    const data = await response.json();
+    if (request === portfolioRequest) portfolioData = { ...data, outdated: false };
   } catch {
     // Eski liste ekranda kalır; boş liste "varlığınız yok" sanılırdı.
     portfolioData = { ...portfolioData, outdated: true };
@@ -251,6 +266,7 @@ function renderHoldings() {
     const assetCell = document.createElement("td");
     assetCell.appendChild(makeElement("strong", "plan-category", asset.name));
     if (!asset.active) assetCell.appendChild(makeElement("span", "status-tag", "Pasif"));
+    assetCell.appendChild(makeElement("span", "budget-group phone-only", [asset.asset_type === "nakit" ? "" : `${formatQuantity(asset.quantity_micro)} adet`, `maliyet ${formatMoney(asset.cost_minor / 100)}`].filter(Boolean).join(", ")));
     assetCell.appendChild(makeElement("span", "budget-group", [asset.symbol, ASSET_TYPE_LABELS[asset.asset_type], asset.currency].filter(Boolean).join(", ")));
     row.appendChild(assetCell);
     const owner = settings.members.find((member) => member.id === asset.owner_member_id);

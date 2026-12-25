@@ -33,7 +33,7 @@ function renderYearClose(summary) {
   let status;
   if (summary.closed) status = `Kapatıldı (${formatDate(stampDate(summary.closed_at))}). Oranlar donduruldu; bu yıla kayıt eklenemez.`;
   else if (year > thisYear) status = "Bu yıl henüz başlamadı.";
-  else if (year === thisYear && today < summary.closable_from) status = "Yıl henüz bitmedi; 31 Aralık'tan itibaren kapatılabilir. Aşağıdaki rakamlar bugüne kadarki kayıtlardan.";
+  else if (year === thisYear && today < summary.closable_from) status = "Yıl henüz bitmedi; 31 Aralık'tan itibaren kapatılabilir. Aşağıdaki rakamlara yılın ileri tarihli kayıtları (taksitler) da girer.";
   else status = "Bu yıl kapatılmadı. Kapatınca kalan tutar sonraki yılın yatırım tahsisine eklenir.";
   byId("year-close-status").textContent = status;
   byId("year-income").textContent = formatMoney(summary.income_minor / 100);
@@ -184,9 +184,9 @@ async function restoreData(url, body, contentType, label, key = "") {
     if (!response.ok) throw new Error(result.error || "Geri yüklenemedi.");
     // Sunucu geri yüklemeden sonra herkesi çıkarır (üyeler değişmiş olabilir); sonuç söylenip sayfa yeniden açılır.
     window.alert(`Geri yüklendi: ${result.counts.transactions} işlem. Önceki veri yedeklendi.\nYeniden giriş yapmanız gerekebilir.`);
-    location.reload();
+    reloadPage();
   } catch (error) {
-    showToast(`Geri yüklenmedi: ${error.message} Mevcut veriler değişmedi.`);
+    showToast(`Geri yüklenmedi: ${sentence(error.message)} Mevcut veriler değişmedi.`);
   }
 }
 
@@ -259,7 +259,7 @@ byId("scenario-delete").addEventListener("click", deleteScenario);
 byId("scenario-cancel").addEventListener("click", () => byId("scenario-dialog").close());
 byId("scenario-close").addEventListener("click", () => byId("scenario-dialog").close());
 window.addEventListener("beforeunload", (event) => {
-  if (scenarioDirty()) event.preventDefault();
+  if (!leavingPage && scenarioDirty()) event.preventDefault();
 });
 byId("fx-refresh").addEventListener("click", () => fetchMarket(false));
 byId("asset-price-source").addEventListener("change", () => {
@@ -323,10 +323,15 @@ byId("report-year").addEventListener("change", (event) => {
   loadReport();
 });
 byId("setup-form").addEventListener("submit", submitSetup);
-byId("setup-back").addEventListener("click", () => showSetupStep(Math.max(1, setupStep - 1)));
+byId("setup-back").addEventListener("click", () => {
+  const typed = byId("setup-dialog").dataset.dirty;
+  showSetupStep(Math.max(1, setupStep - 1));
+  if (typed) byId("setup-dialog").dataset.dirty = typed;
+});
 byId("setup-add-member").addEventListener("click", () => addSetupMember());
 byId("setup-add-account").addEventListener("click", () => addSetupAccount());
 const leaveSetup = () => {
+  if (!mayDiscard(byId("setup-dialog"))) return;
   if (setupMode === "wizard") sessionStorage.setItem("setup-later", "1");
   byId("setup-dialog").close();
   renderSummary();
@@ -340,23 +345,23 @@ byId("member-note").addEventListener("click", () => openSettingsDialog("members"
 byId("role-note").addEventListener("click", () => openSettingsDialog("roles"));
 byId("account-note").addEventListener("click", () => openSettingsDialog("accounts"));
 byId("month-select").addEventListener("change", (event) => {
-  if (!event.target.value) {
-    event.target.value = selectedMonth;
-    return;
+  const month = parseMonth(event.target.value);
+  if (month) selectMonth(month);
+  else {
+    writeMonth(event.target, selectedMonth);
+    showToast("Ayı 11/2026 ya da Kasım 2026 biçiminde yazın.");
   }
-  selectedMonth = event.target.value;
-  planChoice = null;
-  renderSummary();
 });
 
 byId("transaction-date").value = currentDateValue();
-byId("month-select").value = selectedMonth;
+selectedMonth = readAddress().month || selectedMonth;
+writeMonth(byId("month-select"), selectedMonth);
 wireSession();
 renderSummary();
 startSession()
   .then(loadSettings)
   .then(async () => {
-    resetForm(); if (isAdmin()) loadBackups(); await loadPortfolio(); await loadPersistedTransactions(); maybeStartSetup();
+    resetForm(); if (isAdmin()) loadBackups(); await loadPortfolio(); await loadPersistedTransactions(); openAddress(); restoreDraft(); maybeStartSetup();
     if (!settings.household || settings.household.auto_fx !== false) fetchMarket(true);
   })
   .catch((error) => {

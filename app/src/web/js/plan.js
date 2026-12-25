@@ -97,7 +97,7 @@ function planRow(category, annualBase, year) {
   if (!category.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
   if (income && category.is_regular) nameCell.appendChild(makeElement("span", "kind-tag", "Düzenli"));
   const carried = income ? 0 : carriedInFor(category, year);
-  if (carried) nameCell.appendChild(makeElement("span", "carry-tag", `+${formatMoney(carried)} ${year - 1}'den devreden`));
+  if (carried) nameCell.appendChild(makeElement("span", "carry-tag", `+${formatMoney(carried)} ${year - 1} yılından devreden`));
   addCell(row, income ? BEHAVIOR_LABELS.income : category.behavior === "personal_goal" ? category.type : `${category.type}, ${category.is_family ? "aile" : "kişisel"}`, "type-label");
   if (income) {
     ["—", "—", "—"].forEach((text) => addCell(row, text, "align-right"));

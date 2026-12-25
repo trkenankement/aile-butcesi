@@ -777,6 +777,8 @@ class TransactionApiTests(unittest.TestCase):
                 row.pop("is_family")
         for row in data["tables"]["categories"]:
             row.pop("is_regular"), row.pop("inactive_from")
+            # O sürümlerde hazır kategorinin adı yanlış yazılmıştı.
+            row["name"] = row["name"].replace("Dışarıda Yemek", "Dışarda Yemek")
         for row in data["tables"]["accounts"]:
             row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
         for row in data["tables"]["members"]:
@@ -791,6 +793,7 @@ class TransactionApiTests(unittest.TestCase):
         scenarios = self.json_request("GET", "/api/settings")[1]["scenarios"]
         self.assertEqual([s["name"] for s in scenarios], ["İşsizlik"])
         self.assertEqual(len(scenarios[0]["rules"]), 5)
+        self.assertIn("Dışarıda Yemek", [c["name"] for c in self.json_request("GET", "/api/settings")[1]["categories"]])
         # Eski dosyadaki ortak hesap aile kasası sayılır.
         accounts = self.json_request("GET", "/api/settings")[1]["accounts"]
         self.assertEqual({a["kind"] == "ortak" for a in accounts if a["is_kasa"]}, {True})
@@ -934,7 +937,7 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual((default["name"], default["income_drop_bp"]), ("İşsizlik", 5000))
         by_name = {c["name"]: c["id"] for c in settings["categories"]}
         self.assertEqual(default["rules"][str(by_name["Tatil ve Eğlence"])], 10000)
-        self.assertEqual(default["rules"][str(by_name["Dışarda Yemek"])], 5000)
+        self.assertEqual(default["rules"][str(by_name["Dışarıda Yemek"])], 5000)
         status, created = self.json_request("POST", "/api/scenarios", {
             "name": "Bir maaş", "income_drop_bp": 4000, "extra_income_minor": 1_500_000,
             "rules": [{"category_id": by_name["Mutfak"], "cut_bp": 2000}, {"category_id": by_name["Kira ve Aidat"], "cut_bp": 0}]})

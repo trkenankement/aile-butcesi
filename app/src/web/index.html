@@ -11,6 +11,7 @@
   <script src="icons.js" defer></script>
   <script src="session.js" defer></script>
   <script src="js/core.js" defer></script>
+  <script src="js/forms.js" defer></script>
   <script src="js/setup.js" defer></script>
   <script src="js/reports.js" defer></script>
   <script src="js/budget.js" defer></script>
@@ -34,6 +35,7 @@
   <script src="js/dates.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" id="skip-link" href="#page-title">İçeriğe geç</a>
   <div class="login-screen" id="login" hidden>
     <div class="login-box">
       <p class="card-muted" id="login-family"></p>
@@ -111,7 +113,7 @@
 
     <main class="main-content">
       <header class="topbar">
-        <h1 id="page-title">Genel Bakış</h1>
+        <h1 id="page-title" tabindex="-1">Genel Bakış</h1>
         <div class="top-actions">
           <button type="button" class="btn btn-warning btn-sm" id="join-alert" hidden></button>
           <button type="button" class="btn btn-warning btn-sm" id="setup-resume" hidden>Kurulumu tamamla</button>
@@ -120,7 +122,7 @@
             <input class="form-control" id="month-select" type="month" aria-label="Gösterilen ay">
             <button type="button" class="btn btn-icon" id="month-next" aria-label="Sonraki ay"><span data-icon="chevron-right"></span></button>
           </div>
-          <button type="button" class="btn btn-primary" id="open-transaction"><span data-icon="plus" class="icon-start"></span><span class="add-label">İşlem ekle</span></button>
+          <button type="button" class="btn btn-primary" id="open-transaction" aria-label="İşlem ekle"><span data-icon="plus" class="icon-start"></span><span class="add-label">İşlem ekle</span></button>
         </div>
       </header>
 
@@ -141,6 +143,7 @@
               <div class="card-body">
                 <p class="chart-summary" id="spend-summary"></p>
                 <div class="chart-box"><div id="spend-chart"></div><div class="chart-tooltip" id="spend-tooltip" hidden></div></div>
+                <details class="report-details" hidden><summary>Günlük tablo</summary><div class="table-wrap" tabindex="0" role="region" aria-label="Gün gün birikimli harcama"><table class="table table-vcenter report-table"><thead><tr id="spend-days-head"></tr></thead><tbody id="spend-days"></tbody></table></div></details>
               </div>
             </section>
 
@@ -169,7 +172,7 @@
           </div>
 
           <div class="column">
-            <section class="card">
+            <section class="card due-card">
               <div class="card-header"><h2 class="card-title">Yaklaşan ödemeler</h2><span class="card-meta" id="due-count"></span></div>
               <div class="card-list" id="due-list"></div>
               <p id="due-empty" class="card-empty">Önümüzdeki 7 günde ödeme görünmüyor.</p>
@@ -234,7 +237,7 @@
         </section>
         <section class="card">
           <div class="card-header"><h2 class="card-title">Tekrar eden işlemler</h2><span class="card-meta" id="recurring-meta">Vadesi gelince Genel Bakış'tan onaylarsınız</span></div>
-          <div class="table-wrap"><table class="table table-vcenter"><thead><tr><th scope="col">Ad</th><th scope="col">Tür</th><th scope="col">Sıklık</th><th scope="col">Sonraki tarih</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="recurring-rows"></tbody></table></div>
+          <div class="table-wrap"><table class="table table-vcenter recurring-table"><thead><tr><th scope="col">Ad</th><th scope="col">Tür</th><th scope="col">Sıklık</th><th scope="col">Sonraki tarih</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle</span></th></tr></thead><tbody id="recurring-rows"></tbody></table></div>
         </section>
       </section>
 
@@ -559,7 +562,7 @@
         <p class="field-help" id="transaction-type-help" aria-live="polite"></p>
         <div class="form-row"><label>Tutar (TL)<input id="transaction-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 1.234,56" pattern="[0-9.,\s]+" required></label><label>Tarih<input id="transaction-date" name="date" type="date" required></label></div>
         <label id="refund-of-field" hidden>İadesi yapılan harcama (isteğe bağlı)<select id="transaction-refund-of"></select></label>
-        <label id="category-field"><span id="category-label-text">Kategori</span><select name="category" id="transaction-category"></select></label>
+        <label id="category-field"><span id="category-label-text">Kategori</span><select name="category" id="transaction-category" required></select></label>
         <div class="split-section" id="split-section" hidden>
           <p class="split-title">Kategorilere bölünmüş tutar</p>
           <div id="split-rows"></div>

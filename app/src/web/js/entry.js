@@ -18,6 +18,30 @@ function resetForm() {
   byId("split-toggle").hidden = false;
 }
 
+// ---- Oturum düşerse yazılanlar ----
+// Giriş ekranı sayfayı yeniden açar; yarım kalan işlem yalnız bu sekmede tutulur ve aynı kişi girince geri gelir.
+const DRAFT_FIELDS = ["amount", "date", "category", "member", "account", "target", "refund-of", "installments", "repeat", "description"];
+
+function keepDraft() {
+  if (!dialogDirty(byId("transaction-dialog"))) return;
+  sessionStorage.setItem("draft", JSON.stringify({ viewer: viewerId(), id: editingId, type: byId("transaction-type").value,
+    fields: DRAFT_FIELDS.map((name) => byId(`transaction-${name}`).value), parts: splitActive ? splitParts() : null }));
+}
+
+function restoreDraft() {
+  const draft = JSON.parse(sessionStorage.getItem("draft") || "null");
+  sessionStorage.removeItem("draft");
+  if (!draft || draft.viewer !== viewerId()) return;
+  const original = draft.id ? transactions.find((t) => t.id === draft.id) : null;
+  if (draft.id && !original) return;
+  openDialog(original || { type: draft.type });
+  if (draft.parts) setSplitMode(true, draft.parts.map((part) => ({ ...part, amount: part.amount || 0 })));
+  DRAFT_FIELDS.forEach((name, index) => { byId(`transaction-${name}`).value = draft.fields[index]; });
+  toggleInstallments();
+  byId("transaction-dialog").dataset.dirty = "1";
+  showToast("Oturumunuz sona ermişti; yazdıklarınız duruyor.");
+}
+
 function openDialog(transaction) {
   resetForm();
   if (transaction && transaction.id) {
@@ -67,6 +91,7 @@ function openDialog(transaction) {
   const dialog = byId("transaction-dialog");
   if (typeof dialog.showModal === "function") dialog.showModal();
   else dialog.setAttribute("open", "");
+  if (!editingId) byId("transaction-amount").focus();
 }
 
 function closeDialog() {
@@ -114,7 +139,8 @@ function addAccountOptions(select, keepId, allowed = () => true) {
 
 function applyTypeToForm(type, selectedCategoryId, transaction) {
   const categorySelect = byId("transaction-category");
-  categorySelect.replaceChildren();
+  // Kategori hazır seçili gelmez; unutulan seçim sessizce ilk kategoriye yazılırdı.
+  categorySelect.replaceChildren(new Option("Seçin", ""));
   const keep = transaction ? transaction.categoryId : null;
   if (type !== "expense") setSplitMode(false);
   byId("split-toggle").hidden = type !== "expense" || splitActive;
@@ -127,7 +153,7 @@ function applyTypeToForm(type, selectedCategoryId, transaction) {
     optionsFor(settings.categories.filter((c) => c.behavior === "income"), keep, (c) => c.name)
       .forEach((option) => categorySelect.add(option));
   } else {
-    categorySelect.add(new Option(type === "saving" ? "Hedef hesabın kategorisi" : "Transfer (bütçeyi etkilemez)", ""));
+    categorySelect.replaceChildren(new Option(type === "saving" ? "Hedef hesabın kategorisi" : "Transfer (bütçeyi etkilemez)", ""));
   }
   if (selectedCategoryId && [...categorySelect.options].some((option) => option.value === String(selectedCategoryId))) {
     categorySelect.value = String(selectedCategoryId);
@@ -353,7 +379,8 @@ async function deleteTransaction(transaction) {
   const parts = transaction.splitGroup ? transactions.filter((t) => t.splitGroup === transaction.splitGroup).length : 1;
   const question = transaction.installmentGroup ? `“${transaction.title}” alışverişinin ${transaction.installmentCount} taksiti birlikte silinsin mi?`
     : parts > 1 ? `“${transaction.title}” bölünmüş harcamasının ${parts} parçası birlikte silinsin mi?` : `“${transaction.title}” işlemi silinsin mi?`;
-  if (!window.confirm(question)) return;
+  const refunds = transactions.some((t) => t.refundOf && (t.refundOf === transaction.id || t.refundOf === transaction.installmentGroup));
+  if (!window.confirm(refunds ? `${question} İadesi silinmez, bağımsız iade olarak kalır.` : question)) return;
   try {
     const response = await fetch(`api/transactions/${transaction.id}`, { method: "DELETE" });
     if (response.status === 404) {
@@ -362,16 +389,15 @@ async function deleteTransaction(transaction) {
       showToast("Kayıt zaten silinmiş; liste güncellendi.");
       return;
     }
-    if (!response.ok) throw new Error("İşlem silinemedi.");
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || "Sunucu yanıt vermedi.");
     transactions = transactions.filter((item) => item.id !== transaction.id && !(transaction.splitGroup && item.splitGroup === transaction.splitGroup)
       && !(transaction.installmentGroup && item.installmentGroup === transaction.installmentGroup));
     transactionsLoaded = true;
-    await loadSettings();
-    renderSummary();
+    await refreshAfterSettingsChange();
     showToast("İşlem silindi.");
   } catch (error) {
     console.error(error);
-    showToast("İşlem silinemedi; kayıt listede korundu.");
+    showToast(`İşlem silinemedi: ${sentence(error.message)}`);
   }
 }
 
@@ -382,10 +408,22 @@ function populateFormOptions(transaction) {
   optionsFor(members, transaction ? transaction.memberId : null, (m) => m.name).forEach((option) => memberSelect.add(option));
   fillSourceAccounts(transaction ? transaction.accountId : null);
   if (!transaction && viewerId()) memberSelect.value = String(viewerId());
+  if (!transaction) chooseUsualAccount();
   const ready = settings.members.some((m) => m.active) && settings.accounts.some((a) => a.active);
   byId("setup-hint").hidden = ready;
   byId("transaction-form").querySelector('button[type="submit"]').disabled = !ready;
   if (!transaction) applyTypeToForm(byId("transaction-type").value || "expense");
+}
+
+// Yeni kayıtta kişinin en son kullandığı hesap, yoksa kendi hesabı hazır gelir.
+function chooseUsualAccount() {
+  const select = byId("transaction-account");
+  const offered = (id) => [...select.options].some((option) => option.value === String(id));
+  const last = transactions.filter((t) => t.id && t.type === "expense" && (!viewerId() || t.memberId === viewerId()) && offered(t.accountId))
+    .reduce((latest, t) => (!latest || t.id > latest.id ? t : latest), null);
+  const own = settings.accounts.find((account) => viewerId() && account.owner_member_id === viewerId() && offered(account.id));
+  const choice = last ? last.accountId : own?.id;
+  if (choice) select.value = String(choice);
 }
 
 // Kaynak hesaplar işlem türüne göre değişir; seçili hesap listede kaldıkça korunur.

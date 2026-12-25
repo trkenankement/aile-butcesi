@@ -35,8 +35,13 @@ function renderHousehold() {
   byId("join-alert").textContent = `${waiting} katılma isteği`;
   // Üye ve hesap tanımlandıysa kurulum sihirbazı gerekmez; düğme yalnız eksik kurulumda görünür.
   byId("setup-resume").hidden = household.setup_completed || (activeMembers > 0 && activeAccounts > 0);
-  document.title = `${household.name} · Aile Bütçesi`;
+  showTitle();
   if (settings.app_version) byId("app-version").textContent = `Aile Bütçesi ${settings.app_version}, yerel sürüm`;
+}
+
+// Sekmede hangi sayfada olduğunuz da yazar.
+function showTitle() {
+  document.title = `${byId("page-title").textContent} · ${settings.household?.name || "Aile Bütçesi"}`;
 }
 
 let setupStep = 1;
@@ -49,7 +54,9 @@ function setupError(message) {
 
 function setupRow(container, fields) {
   const row = makeElement("div", "setup-row");
-  fields.forEach((field) => row.appendChild(field));
+  const inputs = makeElement("div", "setup-fields");
+  inputs.append(...fields);
+  row.appendChild(inputs);
   const remove = makeElement("button", "row-action danger");
   remove.appendChild(icon("x"));
   remove.type = "button";
@@ -112,16 +119,28 @@ function addSetupAccount(name = "", kind = "banka") {
   day.min = "1";
   day.max = "31";
   const balanceLabel = labelled("Bugünkü bakiye (TL)", balance);
-  const dayLabel = labelled("Kart ödeme günü", day);
+  const dayLabel = labelled("Son ödeme günü", day);
+  const statement = document.createElement("input");
+  statement.className = "setup-account-statement";
+  statement.type = "number";
+  statement.min = "1";
+  statement.max = "31";
+  const statementLabel = labelled("Hesap kesim günü", statement);
+  const limit = document.createElement("input");
+  limit.className = "setup-account-limit";
+  limit.inputMode = "decimal";
+  limit.autocomplete = "off";
+  limit.placeholder = "Boş bırakılabilir";
+  const limitLabel = labelled("Kart limiti (TL)", limit);
   const applyKind = () => {
     const card = kindSelect.value === "kredi_karti";
-    dayLabel.hidden = !card;
+    dayLabel.hidden = statementLabel.hidden = limitLabel.hidden = !card;
     balanceLabel.firstChild.textContent = card ? "Güncel kart borcu (TL)" : "Bugünkü bakiye (TL)";
     balance.placeholder = card ? "Borç yoksa boş" : "Boş bırakılabilir";
   };
   kindSelect.addEventListener("change", applyKind);
   applyKind();
-  setupRow("setup-accounts", [labelled("Hesap adı", nameInput), labelled("Tür", kindSelect), labelled("Sahibi", owner), balanceLabel, dayLabel]);
+  setupRow("setup-accounts", [labelled("Hesap adı", nameInput), labelled("Tür", kindSelect), labelled("Sahibi", owner), balanceLabel, statementLabel, dayLabel, limitLabel]);
 }
 
 function fillExisting(listId, rows, text) {
@@ -180,7 +199,9 @@ function showSetupStep(step) {
     byId("setup-categories").replaceChildren(...lines);
   }
   const focus = document.querySelector(`#setup-form [data-step="${step}"] input`);
-  if (focus) focus.focus();
+  (focus || byId("setup-next")).focus();
+  // Önceki adımda yazılanlar kaydedildi; yeni adımda henüz bir şey yazılmadı.
+  delete byId("setup-dialog").dataset.dirty;
 }
 
 function openSetup(mode) {
@@ -246,10 +267,18 @@ async function saveSetupAccounts() {
     const owner = row.querySelector(".setup-account-owner").value;
     const body = { name, kind, owner_member_id: owner ? Number(owner) : null, track_balance: amount !== null };
     if (kind === "kredi_karti") {
-      const dayRaw = row.querySelector(".setup-account-day").value.trim();
-      const day = Number(dayRaw);
-      if (dayRaw && (!Number.isInteger(day) || day < 1 || day > 31)) throw new Error(`${name} için ödeme günü 1 ile 31 arasında olmalıdır.`);
-      if (dayRaw) body.payment_day = day;
+      const dayOf = (field, label) => {
+        const typed = row.querySelector(field).value.trim();
+        const day = Number(typed);
+        if (typed && (!Number.isInteger(day) || day < 1 || day > 31)) throw new Error(`${name} için ${label} 1 ile 31 arasında olmalıdır.`);
+        return typed ? day : null;
+      };
+      body.payment_day = dayOf(".setup-account-day", "ödeme günü");
+      body.statement_day = dayOf(".setup-account-statement", "kesim günü");
+      const limitRaw = row.querySelector(".setup-account-limit").value.trim();
+      const limit = limitRaw ? parseAmount(limitRaw) : null;
+      if (Number.isNaN(limit)) throw new Error(`${name} için limiti 50.000 biçiminde girin.`);
+      body.credit_limit_minor = limit === null ? null : Math.round(limit * 100);
     }
     if (amount !== null) {
       // Kartta işaretsiz tutar borçtur; fazla ödeme "+" ile girilir.
@@ -290,7 +319,7 @@ async function submitSetup(event) {
       await saveHousehold({ setup_completed: true });
       byId("setup-dialog").close();
       // Üyeler tanımlandı; giriş ekranı açılır.
-      location.reload();
+      reloadPage();
       return;
     }
     showSetupStep(setupStep + 1);

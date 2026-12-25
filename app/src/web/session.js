@@ -3,8 +3,19 @@
 // Oturum süresi dolmuşsa hangi istek olursa olsun giriş ekranı açılır.
 const plainFetch = window.fetch.bind(window);
 window.fetch = async (...request) => {
-  const response = await plainFetch(...request);
-  if (response.status === 401 && (await response.clone().json().catch(() => ({}))).login) location.reload();
+  const done = markSending();
+  let response;
+  try {
+    response = await plainFetch(...request);
+  } catch {
+    throw new Error("Sunucuya ulaşılamıyor; uygulamanın açık olduğunu denetleyin.");
+  } finally {
+    done();
+  }
+  if (response.status === 401 && (await response.clone().json().catch(() => ({}))).login) {
+    keepDraft();
+    reloadPage();
+  }
   return response;
 };
 
@@ -61,12 +72,13 @@ async function sessionRequest(method, path, body) {
 
 async function enter(body) {
   await sessionRequest("POST", "api/session", body);
-  location.reload();
+  reloadPage();
 }
 
 async function leaveSession() {
+  if (!confirmDiscardScenario()) return;
   await sessionRequest("DELETE", "api/session");
-  location.reload();
+  reloadPage();
 }
 
 const PIN_RULE = /^[0-9]{4,8}$/;
@@ -206,7 +218,7 @@ function showLogin(mode) {
     const result = await sessionRequest("POST", "api/unlock", { secret: el("unlock-secret").value, reset_admin: el("unlock-reset").checked });
     if (result.member_id === null) sessionStorage.setItem("unlocked", "1");
     if (result.codes) sessionStorage.setItem("reset-codes", JSON.stringify(result.codes));
-    location.reload();
+    reloadPage();
   });
   submitting("login-join-form", async () => {
     const pin = checked(el("join-pin").value, el("join-again").value, (v) => PIN_RULE.test(v), pinMessage);
@@ -216,7 +228,7 @@ function showLogin(mode) {
   submitting("login-admin-form", async () => {
     const password = checked(el("admin-password").value, el("admin-again").value, passwordRule, passwordMessage);
     await sessionRequest("POST", "api/admin", { name: el("admin-name").value.trim(), password });
-    location.reload();
+    reloadPage();
   });
 
   document.querySelector(".app-shell").inert = true;

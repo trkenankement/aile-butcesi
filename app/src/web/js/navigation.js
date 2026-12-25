@@ -11,13 +11,18 @@ function showPage(name) {
       item.removeAttribute("aria-current");
     }
   });
+  // Düğmesi gizlenen sayfadan gelindiyse odak yeni sayfanın başlığına geçer.
+  const inPage = Boolean(document.activeElement?.closest(".page"));
   document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${name}`));
   // Telefonda menüde görünmeyen bir sayfadayken "Diğer" seçili durur.
   byId("nav-more").classList.toggle("active", !document.querySelector(`.nav-link[data-page="${name}"]`)?.hasAttribute("data-primary"));
   byId("month-nav").hidden = !byId(`page-${name}`).hasAttribute("data-months");
   closeMoreMenu();
   if (name === "reports") loadReport();
+  showTitle();
+  writeAddress();
   window.scrollTo({ top: 0 });
+  if (inPage) byId("page-title").focus({ preventScroll: true });
 }
 
 // Rolün açmadığı sayfalar menüde ve bağlantılarda görünmez.
@@ -160,16 +165,18 @@ byId("transaction-form").addEventListener("submit", async (event) => {
       const problem = await response.json().catch(() => ({}));
       throw new Error(problem.error || "İşlem kaydedilemedi.");
     }
-    selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
+    // Düzenlenen taksitli alışverişin ilk taksiti eski bir aydadır; bakılan ay değişmez.
+    if (!(editing && editingTransaction?.installmentGroup)) selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
+    const accountName = settings.accounts.find((account) => account.id === body.account_id)?.name || "";
+    const where = `${formatMoney(amount)} ${categoryName}, ${accountName}`;
     closeDialog();
-    await loadSettings();
-    await loadPersistedTransactions();
-    if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince Genel Bakış'ta onayınızı bekler.`);
+    await refreshAfterSettingsChange();
+    if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince ${sees("budget") ? "Genel Bakış'ta" : "İşlemler sayfasında"} onayınızı bekler.`);
     else if (body.installments > 1) showToast(`${body.installments} taksit olarak kaydedildi.`);
-    else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? "Gelir kaydedildi." : saving ? "Ayrılan tutar kaydedildi; bütçede o kalemde görünür." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : "Harcama kaydedildi.");
+    else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? `Gelir kaydedildi: ${where}.` : saving ? "Ayrılan tutar kaydedildi; bütçede o kalemde görünür." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : `Harcama kaydedildi: ${where}.`);
   } catch (error) {
     console.error(error);
-    showToast(`Kaydedilemedi: ${error.message} Bilgiler formda korundu.`);
+    showToast(`Kaydedilemedi: ${sentence(error.message)} Bilgiler formda korundu.`);
   } finally {
     saveButton.disabled = false;
   }

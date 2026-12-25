@@ -50,7 +50,7 @@ function renderDue() {
     info.appendChild(makeElement("small", "", `${formatDate(item.card.card.statement_date)} ekstresi, son ödeme ${formatDate(item.dueDate)}`));
     const amount = makeElement("strong", "", formatMoney(item.debt));
     const actions = makeElement("div", "due-actions");
-    actions.appendChild(actionButton("Ödemeyi gir", `${item.card.name} ekstre ödemesini gir`, () => payCard(item), "btn btn-primary btn-sm"));
+    actions.appendChild(actionButton("Ödemeyi gir", item.card.name, () => payCard(item), "btn btn-primary btn-sm"));
     row.append(info, amount, actions);
     list.appendChild(row);
   });
@@ -62,10 +62,17 @@ function renderDue() {
     info.appendChild(title);
     const { what } = recurringDescription(rule);
     info.appendChild(makeElement("small", "", `${formatDate(rule.next_date)}, ${what}`));
-    const amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
+    let amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
     const actions = makeElement("div", "due-actions");
     if (canChangeRecord(rule.member_id, rule.account_id)) {
-      actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false), "btn btn-primary btn-sm"));
+      // Fatura her ay değişebilir: bu seferki tutar kaydetmeden önce düzeltilir, kuralın tutarı değişmez.
+      const input = makeElement("input", "form-control due-amount");
+      input.inputMode = "decimal";
+      input.autocomplete = "off";
+      input.value = formatSigned(rule.amount_minor / 100);
+      input.setAttribute("aria-label", `${rule.title}, bu seferki tutar (TL)`);
+      amount = input;
+      actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false, input), "btn btn-primary btn-sm"));
       actions.appendChild(actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm"));
     }
     row.append(info, amount, actions);
@@ -92,6 +99,7 @@ function renderRecurring() {
     const nameCell = addCell(row, rule.title, "plan-category");
     if (!rule.active) nameCell.appendChild(makeElement("span", "status-tag", "Pasif"));
     const { what, when } = recurringDescription(rule);
+    nameCell.appendChild(makeElement("span", "budget-group phone-only", `${when}, ${what}`));
     addCell(row, `${TYPE_LABELS[rule.transaction_type]}, ${what}`);
     addCell(row, when);
     addCell(row, rule.active ? formatDate(rule.next_date) : "—");
@@ -107,19 +115,23 @@ function renderRecurring() {
   });
 }
 
-async function postRecurring(rule, skip) {
+async function postRecurring(rule, skip, input) {
+  const amount = input ? parseAmount(input.value) : rule.amount_minor / 100;
+  if (!skip && !(amount > 0)) {
+    showToast("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+    input.focus();
+    return;
+  }
   try {
     const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ occurrence: rule.next_date })
+      body: JSON.stringify({ occurrence: rule.next_date, ...(!skip && { amount_minor: Math.round(amount * 100) }) })
     });
     const result = await response.json().catch(() => ({}));
     if (response.status === 409) await refreshAfterSettingsChange();
     if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
-    await loadSettings();
-    await loadPersistedTransactions();
-    renderSummary();
+    await refreshAfterSettingsChange();
     const next = result.active ? `Sonraki: ${formatDate(result.next_date)}.` : "Bitiş tarihine ulaşıldı.";
     showToast(skip ? `${rule.title} bu sefer atlandı. ${next}` : `${rule.title} kaydedildi. ${next}`);
   } catch (error) {

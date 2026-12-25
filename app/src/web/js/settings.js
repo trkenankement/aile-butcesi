@@ -55,7 +55,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     section.hidden = !show;
     section.querySelectorAll("input, select").forEach((field) => { field.disabled = !show; });
   });
-  byId("settings-title").textContent = SETTINGS_TITLES[kind][row ? 1 : 0];
+  byId("settings-title").textContent = row && kind === "accounts" && row.kind === "kredi_karti" ? "Kartı düzenle" : SETTINGS_TITLES[kind][row ? 1 : 0];
   byId("settings-name").value = row ? (kind === "recurring" ? row.title : row.name) : "";
   byId("settings-name").maxLength = kind === "recurring" ? 80 : 40;
   byId("settings-active").checked = row ? Boolean(row.active) : true;
@@ -78,7 +78,8 @@ function openSettingsDialog(kind, row, defaults = {}) {
       (settings.has_admin && seesAll()) || isAdminMember(row));
     describeRoleChoice();
     byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
-    byId("settings-income-from").value = defaultIncomeMonth(row);
+    writeMonth(byId("settings-income-from"), defaultIncomeMonth(row));
+    byId("settings-income-from").setCustomValidity("");
     renderIncomeHistory(row);
     byId("settings-kasa-expected").value = row && row.kasa_expected_minor ? formatSigned(row.kasa_expected_minor / 100) : "";
     byId("settings-kasa-expected").setCustomValidity("");
@@ -285,7 +286,7 @@ byId("admin-remove").addEventListener("click", async () => {
   try {
     await sessionRequest("DELETE", "api/admin");
     if (account) {
-      location.reload();
+      reloadPage();
       return;
     }
     await refreshAfterSettingsChange();
@@ -322,10 +323,14 @@ function balanceWarning(id) {
 }
 
 async function refreshAfterSettingsChange() {
-  await loadSettings();
-  await loadPortfolio();
-  await loadPersistedTransactions();
-  renderSummary();
+  // Kayıt bu noktada yapılmıştır; yalnız ekran tazelenemezse "kaydedilemedi" denmez.
+  try {
+    await Promise.all([loadSettings(), loadPortfolio()]);
+    await loadPersistedTransactions(); // ekranı da çizer
+  } catch (error) {
+    console.error(error);
+    refreshFailed = true;
+  }
 }
 
 async function sendSettings(method, kind, id, body) {
@@ -358,10 +363,16 @@ byId("settings-form").addEventListener("submit", async (event) => {
       return;
     }
     const newIncome = Math.round(income * 100);
+    const incomeFrom = parseMonth(byId("settings-income-from").value);
+    if (byId("settings-income-from").value && !incomeFrom) {
+      byId("settings-income-from").setCustomValidity("Ayı 11/2026 ya da Kasım 2026 biçiminde yazın.");
+      byId("settings-income-from").reportValidity();
+      return;
+    }
     const current = id ? settings.members.find((member) => member.id === id) : null;
-    if (!current || current.monthly_income_minor !== newIncome || byId("settings-income-from").value !== defaultIncomeMonth(current)) {
+    if (!current || current.monthly_income_minor !== newIncome || incomeFrom !== defaultIncomeMonth(current)) {
       body.monthly_income_minor = newIncome;
-      if (byId("settings-income-from").value) body.income_from = byId("settings-income-from").value;
+      if (incomeFrom) body.income_from = incomeFrom;
     }
     const rawExpected = byId("settings-kasa-expected").value.trim();
     const expected = rawExpected ? parseAmount(rawExpected) : 0;
@@ -530,4 +541,4 @@ byId("distribute-source").addEventListener("change", () => { fillDistributeAccou
 byId("distribute-date").addEventListener("change", renderDistributeRows);
 byId("distribute-rows").addEventListener("input", (event) => { event.target.setCustomValidity(""); updateDistributeSummary(); });
 ["settings-behavior", "settings-is-family"].forEach((id) => byId(id).addEventListener("change", toggleRate));
-["settings-income", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
+["settings-income", "settings-income-from", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));

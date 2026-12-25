@@ -137,7 +137,7 @@ function recurringDescription(rule) {
   const account = settings.accounts.find((a) => a.id === rule.account_id);
   const target = settings.accounts.find((a) => a.id === rule.target_account_id);
   const what = rule.transaction_type === "transfer" ? `${account ? account.name : "?"} → ${target ? target.name : "?"}` : `${category ? category.name : "?"}, ${account ? account.name : "?"}`;
-  const when = rule.frequency === "monthly" ? `Her ay ${rule.anchor_day}'inde` : FREQUENCY_LABELS[rule.frequency];
+  const when = rule.frequency === "monthly" ? `Her ayın ${rule.anchor_day}. günü` : FREQUENCY_LABELS[rule.frequency];
   return { what, when };
 }
 

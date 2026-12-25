@@ -39,6 +39,8 @@ function filteredTransactions() {
 
 // Listenin üstündeki toplamlar. Hesap seçiliyse transferler giren ve çıkan diye ayrılır.
 function filterSummary(rows) {
+  if ([txFilter.min, txFilter.max].some((value) => value && Number.isNaN(parseAmount(value)))) return "Tutar okunamadı; 1.234,56 biçiminde yazın";
+  if (txFilter.scope === "range" && txFilter.from && txFilter.to && txFilter.from > txFilter.to) return "Başlangıç tarihi bitişten sonra";
   if (!rows.length) return filterActive() ? "0 kayıt" : "";
   const account = Number(txFilter.account);
   const total = (test) => rows.filter(test).reduce((sum, t) => sum + t.amount, 0);
@@ -251,7 +253,12 @@ function transactionRow(transaction, allowDelete) {
   addCell(row, `${sign}${formatMoney(Math.abs(transaction.amount))}`, `tx-amount ${incoming ? "amount-in" : transfer ? "amount-transfer" : "amount-out"}`);
   if (allowDelete) {
     const actionCell = makeElement("td", "tx-actions");
-    if (transaction.id && !transaction.private && canChangeRecord(transaction.memberId, transaction.accountId, transaction.type)) {
+    const closed = yearClosed(Number(transaction.date.slice(0, 4)));
+    if (closed && transaction.id && !transaction.private) {
+      const lock = makeElement("span", "year-lock", "Kapalı yıl");
+      lock.title = "Düzeltmek için yılı Yıllık Plan sayfasından yeniden açın";
+      actionCell.appendChild(lock);
+    } else if (transaction.id && !transaction.private && canChangeRecord(transaction.memberId, transaction.accountId, transaction.type)) {
       const actions = makeElement("div", "row-actions");
       actions.appendChild(actionButton("Düzenle", `${transaction.title} işlemini düzenle`, () => openDialog(transaction)));
       actions.appendChild(actionButton("Sil", `${transaction.title} işlemini sil`, () => deleteTransaction(transaction)));

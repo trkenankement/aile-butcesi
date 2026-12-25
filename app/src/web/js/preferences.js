@@ -71,7 +71,7 @@ async function switchDemo(open) {
   if (open) showToast("Örnek aile hazırlanıyor…");
   try {
     await sessionRequest(open ? "POST" : "DELETE", "api/demo");
-    location.reload();
+    reloadPage();
   } catch (error) {
     showToast(error.message);
     buttons.forEach((button) => { button.disabled = false; });

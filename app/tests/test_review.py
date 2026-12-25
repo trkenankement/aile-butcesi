@@ -409,5 +409,18 @@ class AccessReviewTests(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/settings", cookie='tema=koyu mavi; json={"a": 1}; ' + self.elif_cookie)[0], 200)
 
 
+class ScreenReviewTests(ReviewCase):
+    def test_e15_same_name_with_different_turkish_case_is_refused(self) -> None:
+        for path, body in (("/api/members", {"name": "Ömer"}), ("/api/accounts", {"name": "İş kartı"}),
+                           ("/api/categories", {"name": "Çiçek", "group_name": "İstekler", "behavior": "expense"})):
+            self.assertEqual(self.json_request("POST", path, body)[0], 201, path)
+            twin = {**body, "name": body["name"].replace("Ö", "ö").replace("İ", "i").replace("Ç", "ç")}
+            self.assertEqual(self.json_request("POST", path, twin)[0], 409, path)
+        # Kendi adının yazılışı düzeltilebilir.
+        with db.database() as connection:
+            member = connection.execute("SELECT id FROM members WHERE name = 'Ömer'").fetchone()[0]
+        self.assertEqual(self.json_request("PUT", f"/api/members/{member}", {"name": "ömer"})[0], 200)
+
+
 if __name__ == "__main__":
     unittest.main()

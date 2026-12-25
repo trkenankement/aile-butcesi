@@ -10,14 +10,14 @@ import clock
 from access import ApiError
 from balances import account_balance
 from fields import (ACCOUNT_KINDS, CATEGORY_BEHAVIORS, FIRST_MONTH, KASA_KINDS, MAX_AMOUNT_MINOR,
-    MAX_DATE, MIN_DATE, SAVING_BEHAVIORS, clean_active, clean_date, clean_int, clean_month, clean_name, next_month,
+    MAX_DATE, MIN_DATE, SAVING_BEHAVIORS, clean_active, clean_date, clean_int, clean_month, clean_name, clean_new_name, next_month,
     optional_ref, require_object, turkish_fold)
 from plan import effective_rates, plan_years
 
 def validate_member(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
     values: dict[str, object] = {
-        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "name": clean_new_name(connection, "members", payload.get("name", current["name"] if current else None), "Ad", current),
         "monthly_income_minor": clean_int(payload.get("monthly_income_minor", current["monthly_income_minor"] if current else 0),
                                           "Aylık gelir", 0, MAX_AMOUNT_MINOR),
         "active": clean_active(payload, current["active"] if current else 1),
@@ -46,7 +46,7 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
 
 def validate_role(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
-    values: dict[str, object] = {"name": clean_name(payload.get("name", current["name"] if current else None), "Rol adı")}
+    values: dict[str, object] = {"name": clean_new_name(connection, "roles", payload.get("name", current["name"] if current else None), "Rol adı", current)}
     for key in access.ROLE_PERMISSIONS:
         value = payload.get(key, bool(current[key]) if current else False)
         if not isinstance(value, bool):
@@ -225,7 +225,7 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         if parsed is None or parsed.isoformat() != opening_date or not MIN_DATE <= parsed <= MAX_DATE:
             raise ApiError(400, "Açılış tarihi YYYY-MM-DD biçiminde, 2000-2100 aralığında olmalıdır")
     return {
-        "name": clean_name(payload.get("name", current["name"] if current else None), "Ad"),
+        "name": clean_new_name(connection, "accounts", payload.get("name", current["name"] if current else None), "Ad", current),
         "kind": kind,
         "owner_member_id": owner,
         "saving_category_id": saving,
@@ -242,7 +242,7 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
 
 def validate_category(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
-    name = clean_name(payload.get("name", current["name"] if current else None), "Ad")
+    name = clean_new_name(connection, "categories", payload.get("name", current["name"] if current else None), "Ad", current)
     if turkish_fold(name) == "transfer":
         raise ApiError(400, "\"Transfer\" adı ayrılmıştır")
     behavior = payload.get("behavior", current["behavior"] if current else "expense")

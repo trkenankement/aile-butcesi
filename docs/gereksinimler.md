@@ -24,7 +24,7 @@
 | Grup | Kategoriler |
 |---|---|
 | Temel ihtiyaçlar | Kira ve Aidat, Mutfak, Ev İçi Diğer Giderler, Faturalar, Ulaşım ve Araç, Eğitim, Evcil Hayvan, Harçlık |
-| İstekler | Kişisel Bakım, Tatil ve Eğlence, Dışarda Yemek, Hobi/Spor Aktiviteleri, Burs, Özel Hedefler |
+| İstekler | Kişisel Bakım, Tatil ve Eğlence, Dışarıda Yemek, Hobi/Spor Aktiviteleri, Burs, Özel Hedefler |
 | Yatırım | Sağlık ve Acil Durum, Yatırım |
 
 Kategoriler düzenlenebilir, yeni kategori eklenebilir. Kullanılmış kategori silinmek yerine pasifleştirilir.

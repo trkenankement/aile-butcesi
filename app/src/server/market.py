@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 import http.client
@@ -169,7 +170,8 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
             TCMB_STATE["last_error"] = reason
             raise ApiError(502, f"{reason}. Kurları elle de girebilirsiniz.") from None
         except Exception as error:  # bağlantı ve ayrıştırma aynı kullanıcı mesajına iner
-            TCMB_STATE["last_error"] = f"Merkez Bankası kurları alınamadı ({type(error).__name__})"
+            print(f"Merkez Bankası kurları alınamadı: {type(error).__name__}", file=sys.stderr)
+            TCMB_STATE["last_error"] = "Merkez Bankası kurları alınamadı"
             raise ApiError(502, "Merkez Bankası kurları alınamadı; internet bağlantısını kontrol edip yeniden deneyin. "
                                 "Kurları elle de girebilirsiniz.") from None
         kept_manual = []

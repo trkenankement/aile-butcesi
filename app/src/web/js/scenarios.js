@@ -72,6 +72,7 @@ function liquidSavings() {
 }
 
 function runwayText(gap) {
+  if (!budgetBase().amount) return "Hesap için önce Aile ve Hesaplar'da üyelerin aylık gelirini girin.";
   if (gap >= 0) return `Senaryo geliri harcamayı karşılıyor; her ay ${formatMoney(gap)} artar.`;
   const deficit = formatMoney(-gap);
   const liquid = liquidSavings();
@@ -306,6 +307,11 @@ async function deleteScenario() {
 }
 
 function renderSummary() {
+  keepFocus(drawSummary);
+  writeAddress();
+}
+
+function drawSummary() {
   const monthTransactions = transactionsForSelectedMonth();
   const spent = totalSpent();
   const allocated = spendableAllocated();
@@ -340,7 +346,7 @@ function renderSummary() {
   byId("remaining-value").classList.toggle("negative", remaining < 0);
   byId("pool-remaining").textContent = formatMoney(remaining);
   byId("pool-progress").style.width = `${allocated ? Math.max(0, Math.min(100, spent / allocated * 100)) : 0}%`;
-  byId("month-select").value = selectedMonth;
+  writeMonth(byId("month-select"), selectedMonth);
   byId("portfolio-total").textContent = formatMoney(totalInvestments());
   byId("cost-total").textContent = formatMoney(totalCost());
   byId("overview-notices").replaceChildren(...[backupNotice(), missingYearNotice(monthYear()), investmentNotice(false)].filter(Boolean));

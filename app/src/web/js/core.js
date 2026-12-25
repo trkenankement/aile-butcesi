@@ -182,22 +182,31 @@ function monthlyIncome() {
     .reduce((sum, transaction) => sum + transaction.amount, 0);
 }
 
+// Geç gelen eski yanıt yenisinin üstüne yazılmaz.
+let settingsRequest = 0;
+let transactionsRequest = 0;
+
 async function loadSettings() {
+  const request = ++settingsRequest;
   const response = await fetch("api/settings");
-  if (response.status === 401) location.reload();
+  if (response.status === 401) reloadPage();
   if (!response.ok) throw new Error("Ayarlar yüklenemedi");
   const data = await response.json();
   // Sunucu yeniden başladıysa oturum düşmüştür; giriş ekranı yeniden açılır.
-  if (session.member_id !== null && session.member_id !== undefined && data.viewer_id !== session.member_id) location.reload();
+  if (session.member_id !== null && session.member_id !== undefined && data.viewer_id !== session.member_id) reloadPage();
+  if (request !== settingsRequest) return;
   applySettings(data);
-  populateFormOptions();
+  // Açık işlem penceresinde seçilenler değişmesin; pencere kapanınca liste zaten yeniden kurulur.
+  if (!byId("transaction-dialog").open) populateFormOptions();
 }
 
 async function loadPersistedTransactions() {
+  const request = ++transactionsRequest;
   try {
     const response = await fetch("api/transactions");
     if (!response.ok) throw new Error("Kayıtlar yüklenemedi");
     const saved = await response.json();
+    if (request !== transactionsRequest) return;
     transactions = saved.map((transaction) => ({
       id: transaction.id,
       version: transaction.version,
@@ -227,6 +236,7 @@ async function loadPersistedTransactions() {
     renderSummary();
   } catch (error) {
     transactionsLoaded = false;
+    refreshFailed = true;
     byId("transaction-data-source").textContent = "Sunucuya bağlanılamadı";
     console.error("Kalıcı işlem kayıtları yüklenemedi.", error);
   }

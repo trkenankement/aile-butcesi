@@ -306,7 +306,7 @@
               <section class="card" id="me-limits-card" hidden>
                 <div class="card-header"><h2 class="card-title" id="me-limits-title">Harcama sınırım</h2><span class="card-meta" id="me-limits-left"></span></div>
                 <ul class="budget-list limit-list" id="me-limits"></ul>
-                <p class="card-note">Kişisel kategorilerin bütçesi üyelere eşit bölünür. Aile kategorileri bu sınırdan düşmez.</p>
+                <p class="card-note" id="me-limits-note"></p>
               </section>
               <section class="card">
                 <div class="card-header"><h2 class="card-title" id="me-wealth-title">Varlıklarım</h2><span class="card-meta">Bugün itibarıyla</span></div>
@@ -387,7 +387,6 @@
           <div class="card-header"><h2 class="card-title" id="year-close-title">Yıl sonu</h2><button type="button" class="btn btn-primary" id="year-close-button">Yılı kapat</button></div>
           <div class="card-body">
             <p class="card-muted" id="year-close-status"></p>
-            <p class="notice" id="year-carried-in" hidden></p>
             <div class="year-totals"><div><span>Gerçekleşen gelir</span><strong id="year-income">—</strong></div><div><span>Harcama ve bağış tahsisi</span><strong id="year-allocated">—</strong></div><div><span>Harcanan</span><strong id="year-spent">—</strong></div><div><span>Kalan</span><strong id="year-leftover">—</strong></div></div>
             <p class="card-muted" id="year-transfer-note"></p>
           </div>
@@ -615,18 +614,40 @@
     </form>
   </dialog>
 
+  <dialog id="close-year-dialog" class="app-dialog" aria-labelledby="close-year-title">
+    <form id="close-year-form">
+      <div class="dialog-heading"><h2 id="close-year-title">Yılı kapat</h2><button type="button" class="btn-close" id="close-year-x" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <p id="close-year-note"></p>
+        <label>Paranın çıkacağı hesap<select id="close-year-source"></select></label>
+        <div id="close-year-rows"></div>
+        <p class="distribute-summary" id="close-year-summary" role="status"></p>
+        <p class="dialog-note">Her tutar bir transfer olarak kaydedilir; bankadaki transferi ayrıca yapmanız gerekir. Kapanan yıla kayıt eklenemez, gerekirse yılı yeniden açabilirsiniz.</p>
+        <p class="over-text" id="close-year-warning"></p>
+        <p class="notice danger" id="close-year-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions"><button type="button" class="btn" id="close-year-cancel">Vazgeç</button><span class="spacer"></span><button type="button" class="btn" id="close-year-skip">Aktarmadan kapat</button><button type="submit" class="btn btn-primary" id="close-year-save">Aktar ve kapat</button></div>
+    </form>
+  </dialog>
   <dialog id="settings-dialog" class="app-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
       <div class="dialog-heading"><h2 id="settings-title">Ekle</h2><button type="button" class="btn-close" id="settings-close" aria-label="Kapat"></button></div>
       <div class="dialog-body">
         <label>Ad<input id="settings-name" name="name" maxlength="40" required></label>
         <div data-kind="members">
+          <div id="settings-income-field">
           <label>Düzenli aylık gelir (TL)<input id="settings-income" name="income" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 47.500,00"></label>
           <p class="field-help">Maaş gibi her ay beklenen tutar. Geliri henüz girilmemiş aylarda bütçe bununla hesaplanır. Para hesaba gelince ayrıca "İşlem ekle" ile gelir olarak girin.</p>
           <label id="settings-income-from-field">Bu gelir hangi aydan geçerli<input id="settings-income-from" name="income_from" type="month" min="2000-01" max="2100-12"></label>
           <div class="income-history" id="settings-income-history" hidden></div>
+          </div>
           <label>Aile kasasına aylık beklenen katkı (TL)<input id="settings-kasa-expected" name="kasa_expected" type="text" inputmode="decimal" autocomplete="off" placeholder="Boş bırakılırsa serbest"></label>
           <p class="field-help">Aile Kasası sayfasında katkı bu tutarla karşılaştırılır ("Tam" ya da "eksik"). Para kendiliğinden aktarılmaz.</p>
+          <details id="settings-limits-field" class="limit-fields" hidden>
+            <summary>Kişiye özel harcama sınırı</summary>
+            <div id="settings-limits"></div>
+            <p class="field-help">Aylık sabit sınır (TL). Boş bırakırsanız üye eşit pay alır. Yazarsanız bu aydan itibaren o tutar geçerlidir ve kalan bütçe öteki üyelere bölünür.</p>
+          </details>
           <div id="settings-role-field">
             <label>Rol<select id="settings-role" name="role" aria-describedby="settings-role-help"></select></label>
             <p class="field-help" id="settings-role-help" aria-live="polite"></p>

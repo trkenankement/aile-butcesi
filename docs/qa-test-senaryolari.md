@@ -225,11 +225,11 @@ Birim testleri 31/31, Python 3.11, 3.12 ve 3.13'te.
 | ID | Senaryo | Sonuç |
 |---|---|---|
 | YIL-01 | Yıl sonu özetindeki gelir, tahsis, harcanan ve kalan elle hesapla tutar; aşan kategori eksi ve kırmızı | Geçti |
-| YIL-02 | Kapatınca kalan sonraki yılın "Yatırım" tahsisine eklenir; sonraki yılın planında "devreden" etiketiyle görünür | Geçti |
-| YIL-03 | Toplam eksideyse aktarım olmaz; kalan 0 ise ayrı mesaj | Geçti |
+| YIL-02 | Kapatırken harcanmayan ve ayrılmamış para sorulur, 31 Aralık tarihiyle o yılın birikimlerine aktarılır; sonraki yıla tutar geçmez | Geçti |
+| YIL-03 | Harcama bütçesi aşıldıysa aşım, yatırıma aktarılacak tutardan düşülür | Geçti |
 | YIL-04 | Kapalı yılın oranları dondurulur; oran değişince o yılın planı, aylık hedefleri ve kalanı değişmez | Geçti |
 | YIL-05 | Kapalı yıla kayıt eklemek, düzenlemek, silmek ya da taşımak reddedilir; ekranda neden yazar, form korunur | Geçti |
-| YIL-06 | Yeniden açınca kilit ve dondurulan oranlar kalkar; sonraki yıl kapalıysa önce o açılmalı | Geçti |
+| YIL-06 | Yeniden açınca kilit ve dondurulan oranlar kalkar; kapanışta aktarılan para yerinde kalır | Geçti |
 | YIL-07 | İçinde bulunulan yıl en erken 31 Aralık'ta kapatılabilir | Geçti |
 | YIL-08 | Pasif kategorinin oranı tahsise girmez ve dondurulmaz | Geçti |
 | YIL-09 | Tarihi kapalı yılda kalan tekrar eden kural düzenlenebilir ve atlanabilir, kaydedilemez; kapanış onayı bunu söyler | Geçti |

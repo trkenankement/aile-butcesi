@@ -32,9 +32,9 @@ from family import (approve_join_request, check_join_request, create_first_admin
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
 from investments import portfolio, upsert_fx, upsert_price
 from market import check_price, fetch_prices, fetch_tcmb
-from plan import close_year, reopen_year, report_csv, year_report, year_summary
+from plan import reopen_year, report_csv, year_report, year_summary
 from planning import add_year, change_group, remove_year
-from writes import RESOURCES, apply_write, distribute_savings
+from writes import RESOURCES, apply_write, close_and_move, distribute_savings
 
 # Sayfa yalnız kendi dosyalarını çalıştırır; başka bir site onu çerçeve içine alamaz (Home Assistant aynı adrestedir).
 SECURITY_HEADERS = {
@@ -695,7 +695,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             with database() as connection:
                 if self.budget_hidden(connection):
                     return
-                self.send_json(200, year_summary(connection, year))
+                summary = year_summary(connection, year)
+                viewer = self.current_viewer(connection)
+                if viewer is not None and not viewer.can_manage:
+                    summary["remaining"] = []  # birikim tutarları kasa bilgisidir; yılı da yalnız yetkili kapatır
+                self.send_json(200, summary)
             return
         match = re.fullmatch(r"/api/reports/(\d{4})(\.csv)?", path)
         if match:
@@ -786,12 +790,17 @@ class RequestHandler(BaseHTTPRequestHandler):
     def year_action(self, year: int, method: str) -> None:
         if not self.host_allowed() or not self.same_origin():
             return
-        self.close_connection = True  # gövde kullanılmaz
+        payload: object = {}
+        if method == "POST" and self.body_length() != 0:
+            payload = self.read_json_body()
+            if payload is None:
+                return
+        self.close_connection = True
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                self.require_manager(connection)
-                body = close_year(connection, year) if method == "POST" else reopen_year(connection, year)
+                viewer = self.require_manager(connection)
+                body = close_and_move(connection, year, payload, viewer) if method == "POST" else reopen_year(connection, year)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return

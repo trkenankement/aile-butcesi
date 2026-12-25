@@ -314,9 +314,9 @@ button:disabled { cursor: default; }
 .budget-group, .price-meta { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; }
 .group-label { color: var(--muted); font-size: 12.5px; margin-right: 6px; }
 .type-label { color: var(--muted); }
-.status-tag, .kind-tag, .carry-tag, .account-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.status-tag, .kind-tag, .account-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .status-tag { background: #fdeceb; color: #a52222; }
-.status-tag.ok-tag, .carry-tag { background: #e8f5ec; color: var(--in); }
+.status-tag.ok-tag { background: #e8f5ec; color: var(--in); }
 .status-tag.muted-tag, .kind-tag, .account-tag { background: #eef1f6; color: #475569; }
 .repeat-tag { margin-left: 4px; color: var(--muted); vertical-align: -3px; }
 .repeat-tag .icon { width: 14px; height: 14px; }
@@ -501,6 +501,8 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .app-dialog label:has(+ .field-help:not(:empty)), .app-dialog .form-row:has(+ .field-help:not(:empty)) label { margin-bottom: 4px; }
 .field-help { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .field-help:empty { display: none; }
+.limit-fields { margin: 0 0 14px; }
+.limit-fields summary { padding: 6px 0; font-weight: 600; cursor: pointer; }
 .dialog-subtitle { font-size: 15px; font-weight: 600; margin: 4px 0; padding-top: 12px; border-top: 1px solid var(--line); }
 .year-select { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
 .year-select .form-select { width: auto; }
@@ -607,7 +609,6 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .account-table th:nth-child(4), .account-table td:nth-child(4) { display: none; }
   .account-table tr.group-row > th:first-child { display: table-cell; }
   .plan-table td:first-child { white-space: normal; }
-  .plan-table .carry-tag { display: block; margin-left: 0; white-space: normal; }
   .year-table th, .year-table td { padding-left: 10px; padding-right: 10px; }
   .year-table td:first-child { white-space: normal; }
   .plan-table td:last-child, .plan-table th:last-child { padding-left: 0; padding-right: 4px; width: 1%; }

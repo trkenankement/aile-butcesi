@@ -73,6 +73,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
   if (kind === "members") {
     byId("settings-active-field").hidden = !row || !isAdmin();
     ["settings-income", "settings-income-from", "settings-kasa-expected"].forEach((id) => { byId(id).disabled = !canManage(); });
+    byId("settings-income-field").hidden = !sees("budget");
     byId("settings-role-field").hidden = !isAdmin();
     fillRoleSelect(byId("settings-role"), row ? row.role_id : DEFAULT_ROLE_ID,
       (settings.has_admin && seesAll()) || isAdminMember(row));
@@ -81,6 +82,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     writeMonth(byId("settings-income-from"), defaultIncomeMonth(row));
     byId("settings-income-from").setCustomValidity("");
     renderIncomeHistory(row);
+    renderLimitFields(row);
     byId("settings-kasa-expected").value = row && row.kasa_expected_minor ? formatSigned(row.kasa_expected_minor / 100) : "";
     byId("settings-kasa-expected").setCustomValidity("");
   }
@@ -165,6 +167,24 @@ function openSettingsDialog(kind, row, defaults = {}) {
   const dialog = byId("settings-dialog");
   if (typeof dialog.showModal === "function") dialog.showModal();
   else dialog.setAttribute("open", "");
+}
+
+// Kişisel kategorilerde üyeye özel sabit aylık sınır; boş alan eşit pay demektir.
+function renderLimitFields(member) {
+  const month = (settings.today || currentDateValue()).slice(0, 7);
+  const rows = canManage() ? categories.filter((c) => c.active && !c.is_family) : [];
+  byId("settings-limits-field").hidden = !rows.length;
+  byId("settings-limits-field").open = Boolean(member) && rows.some((c) => fixedLimit(member.id, month, c.id) !== undefined);
+  byId("settings-limits").replaceChildren(...rows.map((category) => {
+    const fixed = member ? fixedLimit(member.id, month, category.id) : undefined;
+    const share = settings.limits?.[month]?.[category.id];
+    const input = Object.assign(document.createElement("input"), { type: "text", inputMode: "decimal", autocomplete: "off",
+      value: fixed === undefined ? "" : formatSigned(fixed / 100), placeholder: share === undefined ? "Eşit pay" : `Eşit pay: ${formatSigned(share / 100)}` });
+    input.dataset.limit = String(category.id);
+    const label = makeElement("label", "", `${category.name} sınırı`);
+    label.appendChild(input);
+    return label;
+  }));
 }
 
 function closeSettingsDialog() {
@@ -354,7 +374,7 @@ function reopenWarning(id, body) {
   const year = currentYear() - 1;
   return category && !category.active && body.active && category.inactive_from && category.inactive_from <= year && !yearClosed(year)
     && transactions.some((t) => t.date.startsWith(`${year}-`))
-    ? `${year} yılı henüz kapatılmadı; kategori geri açılınca ${year} planı ve devredecek tutar da değişir. Önce ${year} yılını kapatmanız önerilir.` : "";
+    ? `${year} yılı henüz kapatılmadı; kategori geri açılınca ${year} planı ve yıl sonunda kalan tutar da değişir. Önce ${year} yılını kapatmanız önerilir.` : "";
 }
 
 async function refreshAfterSettingsChange() {
@@ -417,6 +437,20 @@ byId("settings-form").addEventListener("submit", async (event) => {
       return;
     }
     body.kasa_expected_minor = expected ? Math.round(expected * 100) : null;
+    if (!byId("settings-limits-field").hidden) {
+      body.limits = {};
+      for (const input of byId("settings-limits").querySelectorAll("input")) {
+        const text = input.value.trim();
+        const amount = text ? parseAmount(text) : null;
+        input.setCustomValidity(Number.isNaN(amount) ? "Tutarı 1.000 ya da 1.000,00 biçiminde girin." : "");
+        if (Number.isNaN(amount)) {
+          byId("settings-limits-field").open = true;
+          input.reportValidity();
+          return;
+        }
+        body.limits[input.dataset.limit] = amount === null ? null : Math.round(amount * 100);
+      }
+    }
     if (!byId("settings-role-field").hidden) body.role_id = Number(byId("settings-role").value);
     if (!byId("settings-password-field").hidden && byId("settings-password").value) body.new_password = byId("settings-password").value;
   }
@@ -600,6 +634,7 @@ byId("distribute-close").addEventListener("click", closeDistribute);
 byId("distribute-cancel").addEventListener("click", closeDistribute);
 byId("distribute-source").addEventListener("change", () => { fillDistributeAccounts(); updateDistributeSummary(); });
 byId("distribute-date").addEventListener("change", renderDistributeRows);
+byId("settings-limits").addEventListener("input", (event) => event.target.setCustomValidity(""));
 byId("distribute-rows").addEventListener("input", (event) => { event.target.setCustomValidity(""); updateDistributeSummary(); });
 ["settings-behavior", "settings-is-family"].forEach((id) => byId(id).addEventListener("change", toggleRate));
 ["settings-income", "settings-income-from", "settings-rate", "settings-opening", "settings-real", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));

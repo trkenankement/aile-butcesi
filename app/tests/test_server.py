@@ -488,10 +488,8 @@ class TransactionApiTests(unittest.TestCase):
         status, closed = self.json_request("POST", "/api/years/2025/close")
         self.assertEqual(status, 200, closed)
         self.assertTrue(closed["closed"])
-        self.assertEqual(closed["transfer_minor"], preview["leftover_minor"])
+        self.assertEqual((closed["moved_minor"], closed["remaining"]), (0, []))
         self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 409)
-        next_year = self.json_request("GET", "/api/years/2026/close")[1]
-        self.assertEqual(next_year["carried_in_minor"], closed["transfer_minor"])
 
         # Kapalı yıl kilitli: ekleme, düzenleme, silme ve kapalı yıla taşıma reddedilir.
         self.assertEqual(self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_date="2025-12-31"))[0], 409)
@@ -504,7 +502,7 @@ class TransactionApiTests(unittest.TestCase):
         mutfak = next(c for c in settings["categories"] if c["name"] == "Mutfak")
         self.assertEqual(self.json_request("PUT", f"/api/categories/{mutfak['id']}", {"rate_bp": 500})[0], 200)
         again = self.json_request("GET", "/api/years/2025/close")[1]
-        self.assertEqual((again["allocated_minor"], again["transfer_minor"]), (closed["allocated_minor"], closed["transfer_minor"]))
+        self.assertEqual((again["allocated_minor"], again["leftover_minor"]), (closed["allocated_minor"], closed["leftover_minor"]))
         frozen = self.json_request("GET", "/api/settings")[1]["plan_rates"]["2025"]
         self.assertEqual(frozen[str(mutfak["id"])], mutfak["rate_bp"])
 
@@ -514,10 +512,11 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         self.assertTrue(self.json_request("GET", "/api/years/2025/close")[1]["closed"])
 
-        # Yeniden açınca kilit kalkar; sonraki yıl kapalıysa önce o açılmalı.
+        # Yeniden açınca kilit kalkar. Yıllar arasında tutar geçmediği için sıra aranmaz.
         self.assertEqual(self.json_request("DELETE", "/api/years/2023/close")[0], 404)
         self.assertEqual(self.json_request("POST", "/api/years/2024/close")[0], 200)
-        self.assertEqual(self.json_request("DELETE", "/api/years/2024/close")[0], 409)
+        self.assertEqual(self.json_request("DELETE", "/api/years/2024/close")[0], 200)
+        self.assertEqual(self.json_request("POST", "/api/years/2024/close")[0], 200)
         self.assertEqual(self.json_request("DELETE", "/api/years/2025/close")[0], 200)
         self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
         self.assertEqual(self.json_request("DELETE", "/api/years/2025/close")[0], 200)
@@ -534,9 +533,12 @@ class TransactionApiTests(unittest.TestCase):
     def test_year_close_with_overspending_transfers_nothing(self) -> None:
         self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="income", category="Düzenli gelir", amount_minor=100_000, transaction_date="2024-02-01"))
         self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="expense", category="Mutfak", amount_minor=500_000, transaction_date="2024-02-02"))
+        rows = self.json_request("GET", "/api/years/2024/close")[1]["remaining"]
+        invest = next(row for row in rows if row["name"] == "Yatırım")
+        self.assertLess(invest["leftover_minor"], 0)
+        self.assertEqual(invest["amount_minor"], 0)  # aşım, yatırıma ayrılacak parayı tüketti
         closed = self.json_request("POST", "/api/years/2024/close")[1]
         self.assertLess(closed["leftover_minor"], 0)
-        self.assertEqual(closed["transfer_minor"], 0)
 
     def test_inactive_category_and_recurring_in_closed_year(self) -> None:
         self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_type="income", category="Düzenli gelir", amount_minor=1_000_000, transaction_date="2025-03-01"))
@@ -767,7 +769,7 @@ class TransactionApiTests(unittest.TestCase):
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
-                      "goals", "goal_entries", "plan_years", "year_rates", "admin_account", "roles"):
+                      "goals", "goal_entries", "plan_years", "year_rates", "admin_account", "roles", "member_limits"):
             data["tables"].pop(table)
         for row in data["tables"]["transactions"]:
             row.pop("split_group"), row.pop("refund_of")
@@ -1383,8 +1385,8 @@ class TransactionApiTests(unittest.TestCase):
         after = self.json_request("GET", "/api/years/2025/close")[1]
         row = next(r for r in after["categories"] if r["category_id"] == goal["id"])
         self.assertEqual((row["spent_minor"], row["personal_goal"]), (20_000, True))
-        self.assertEqual([after[k] for k in ("allocated_minor", "spent_minor", "transfer_minor")],
-                         [before[k] for k in ("allocated_minor", "spent_minor", "transfer_minor")])
+        self.assertEqual([after[k] for k in ("allocated_minor", "spent_minor", "leftover_minor", "remaining")],
+                         [before[k] for k in ("allocated_minor", "spent_minor", "leftover_minor", "remaining")])
 
     def test_cash_asset_keeps_its_value(self) -> None:
         account = self.json_request("POST", "/api/accounts", {"name": "Aracı kurum", "kind": "yatirim", "track_balance": True, "opening_date": "2025-01-01", "opening_balance_minor": 500_000})[1]["id"]

@@ -10,7 +10,8 @@
 - [x] Banka bağlantısı yok; tüm hareketler elle girilecek.
 - [x] Yıllık oranlar aile gelirine uygulanacak; hedefler aylara eşit bölünecek.
 - [x] Ek gelir de aynı yüzdelerle ilgili ayın bütçesini artıracak.
-- [x] Kategori bütçesi devretmeyecek; yıl sonu kalan yatırım tahsisine aktarılacak.
+- [x] Sonraki yıla hiçbir bütçe tutarı geçmeyecek (Özel Hedefler dahil). Yıl kapatılırken harcanmayan ve yatırıma ayrılmamış para sorulacak ve kapanan yılın yatırımına aktarılacak. Taksitler sürer.
+- [x] Sınırlı üye gelir, maaş, oran ve aile kategorilerini görmeyecek; yalnız kendi sınırını tutar olarak görecek. Yönetici isterse üyeye sabit sınır yazacak.
 - [x] Burs giderdir; acil durum tasarruf rezervidir; özel hedefler kişinin kendisi için yaptığı giderdir.
 - [x] Bütün kategoriler toplam gelirin tamamını dağıtır; her kategorinin bütçesi etkin üyelere eşit bölünür. Aile kategorileri ortak kalır, kişisel kategorilerde pay üyenin harcama sınırıdır.
 - [x] Aile / kişisel ayrımını kategori belirler; işlemde ayrı kutu yoktur.

@@ -66,7 +66,7 @@ Telefondan erişim, kayıtların yeri ve güncelleme: [Windows belgesi](https://
 - **Aile Kasası:** kasa sayılan hesapların bakiyesi, kimin ne kadar yatırdığı (isteğe bağlı beklenen tutarla), kasadan nereye gittiği ve son altı ayın dökümü. Sağlık, yatırım ve hedef birikimlerinin güncel tutarı, plana göre bu ay ayrılan ve "Kalanı dağıt" ile bu hesaplara aktarma.
 - **Hedefler:** aile ve kişisel birikim hedefleri; tutar, hedef tarihi ve ayda ayrılması gereken. İlerleme elle girilen birikimlerden ya da bağlanan hesabın bakiyesinden (yatırım hesabında varlıkların değeriyle birlikte) okunur ve her hedefte hangisi olduğu yazar. Kişinin "Özel Hedefler" payı, harcadığı ve kişisel hedeflerinin bu ay istediği tutar birlikte gösterilir.
 - **Benim Sayfam:** giriş yapanın geliri, kişisel harcaması, kişisel kategorilerdeki harcama sınırı ve kalanı, aileye katkısı, hesapları ve yatırımları, kartları, hedefleri, paylaşım tercihi ve PIN'i. Diğer üyeler yalnız paylaştıkları kadar görünür. Aile harcaması kişisel harcamaya ikinci kez yazılmaz.
-- **Yıllık Plan:** "Yıl ekle" ile yılın oranlarını ve kategorilerini birlikte girme (oranlar yalnız o yılındır), kategori ve grup düzenleme, kişi başına düşen pay; beklenen ve gerçekleşen gelir; yıl kapanışı (kalan tutar sonraki yılın yatırım payına eklenir, kapalı yıl kilitlenir).
+- **Yıllık Plan:** "Yıl ekle" ile yılın oranlarını ve kategorilerini birlikte girme (oranlar yalnız o yılındır), kategori ve grup düzenleme, kişi başına düşen pay; beklenen ve gerçekleşen gelir; yıl kapanışı (harcanmayan para sorularak o yılın yatırımına aktarılır, sonraki yıla tutar geçmez, kapalı yıl kilitlenir).
 - **Yatırımlar:** varlık ilk alımıyla birlikte eklenir; alım, bağlı hesabın (yatırım birikimi) bakiyesinden düşer; sonraki alım, satım, temettü ve masraf; Merkez Bankası'ndan günlük döviz kuru; fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan; ortalama maliyet ve kâr/zarar.
 - **Aile ve Hesaplar:** katılma istekleri, üyeler, roller ve gelir geçmişi, hesaplar, kartlar (kesim günü, ödeme günü, limit, borç), aile ayarları.
 - **Ayarlar** (yalnız yönetici): menüde görünen sayfalar, oturum süresi, günlük kur ve fiyat alma, demo verisi, yedek ve geri yükleme.
@@ -102,7 +102,7 @@ Hazır gelen roller:
 - **Yönetici:** her şeyi görür ve yönetir (yukarıda). Adı ve izinleri değiştirilemez.
 - **Tam yetkili:** dört izin de açık; başkalarının paylaşmadığı kayıtları görmez.
 - **Üye:** her şeyi görür, ayarları ve ortak parayı yönetemez. Yöneticinin eklediği üye bu rolle başlar; katılma isteği onaylanırken de bu rol seçili gelir.
-- **Sınırlı üye:** yalnız kendi kayıtlarını görür (örneğin çocuk). Aileye ait sayfalar menüsünde yoktur.
+- **Sınırlı üye:** yalnız kendi kayıtlarını ve harcama sınırını görür (örneğin çocuk); gelir, maaş, oran ve aile kategorilerini görmez. Yönetici isterse sınırını sabit bir tutar olarak yazar. Aileye ait sayfalar menüsünde yoktur.
 
 Yönetici yeni rol açabilir, adını ve izinlerini değiştirebilir, kullanılmayanı siler ("Yönetici" ve "Üye" silinmez).
 

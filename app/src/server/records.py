@@ -48,10 +48,31 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
         closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
         if closed is not None and values["_income_from"] <= f"{closed}-12":
             raise ApiError(409, f"{closed} yılı kapatıldı; gelir en erken Ocak {closed + 1} için girilebilir")
+    limits = payload.get("limits")
+    if limits is not None:
+        for key, amount in require_object(limits).items():
+            if not key.isdecimal() or connection.execute("SELECT 1 FROM categories WHERE id = ? AND is_family = 0 AND behavior <> 'income'",
+                                                         (int(key[:18]),)).fetchone() is None:
+                raise ApiError(400, "Sabit sınır yalnız kişisel bir kategoriye yazılır")
+            if amount is not None:
+                clean_int(amount, "Sabit sınır", 0, MAX_AMOUNT_MINOR)
+    values["_limits"] = limits
     remove = payload.get("remove_income_from")
     values["_remove_income_from"] = clean_month(remove, "Silinecek gelir ayı") if remove is not None else None
     values["_was_active"] = bool(current["active"]) if current is not None else True
     return values
+
+
+def save_member_limits(connection: sqlite3.Connection, member_id: int, limits: dict[str, int | None]) -> None:
+    """Sabit sınırları bu aydan geçerli yazar; geçmiş ayların sınırı değişmez. None: yeniden eşit pay."""
+    month = clock.today().strftime("%Y-%m")
+    for key, amount in limits.items():
+        connection.execute("DELETE FROM member_limits WHERE member_id = ? AND category_id = ? AND effective_month >= ?", (member_id, int(key), month))
+        last = connection.execute("SELECT amount_minor FROM member_limits WHERE member_id = ? AND category_id = ? ORDER BY effective_month DESC LIMIT 1",
+                                  (member_id, int(key))).fetchone()
+        if amount != (last[0] if last else None):
+            connection.execute("INSERT INTO member_limits (member_id, category_id, effective_month, amount_minor) VALUES (?, ?, ?, ?)",
+                               (member_id, int(key), month, amount))
 
 
 def validate_role(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:

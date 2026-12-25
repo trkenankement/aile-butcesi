@@ -51,7 +51,7 @@
   - "Pasifleştir" düğmesiyle ayrılan üyenin geliri de gelecek aydan itibaren bütçeden çıkar; açık oturumları kapanır.
   - Tekrar eden kaydın hesabı değiştirilebilir. Kapatılan hesaba bağlı kayıt, hesabı değiştirilene kadar yazılmaz.
   - İki kişi aynı anda "Kalanı dağıt" yaparsa ya da ödenmiş tekrar eden kaydı eski ekrandan düzenlerse ikinci kayıt oluşmaz.
-  - Yıllar sırayla kapatılır; kapatılmayan geçen yıl Genel Bakış'ta hatırlatılır. Kapalı yıla gelir girilemez.
+  - Kapatılmayan geçen yıl Genel Bakış'ta hatırlatılır. Kapalı yıla gelir girilemez.
   - Kullanımdan kaldırılan kartın borcu ödenebilir ve toplamlarda durur. Borcuyla eklenen kartın ilk ödemesi zamanında hatırlatılır; önceki ekstreden kalan borç "gecikmiş" görünür.
   - Yatırım: dolar ve euro işlemi düzenlenirken fiyat silinmez; hesaptaki paradan büyük alım uyarılır; borsadan çıkan hisse 0 fiyatla kapatılır; elde kalan pasif varlığın fiyatı güncellenir.
   - Gizlilik: aile hedefine kişisel hesap bağlanamaz; kişisele çevrilen kategorinin tekrar eden kayıtları da gizlenir; bir kategoriyi aileye açmayı yalnız yönetici yapar.
@@ -59,7 +59,9 @@
   - Açık kalan sayfa yeni aya kendiliğinden geçer. Kayıtlar okunamazsa boş rakam yerine uyarı ve yedekler gösterilir.
   - Raporda "en büyük harcamalar" listesinde kira tek satırdır. Üyeden üyeye verilen harçlık Benim Sayfam'daki "Gelirden kalan"a katılır.
   - Her ayın ilk yedeği 24 ay saklanır.
-- Şema sürümü 33.
+- **Yıl kapanışı:** sonraki yıla hiçbir bütçe tutarı geçmez (Özel Hedefler payı dahil). Yılı kapatırken harcanmayan ve yatırıma ayrılmamış para sorulur, 31 Aralık tarihiyle kapanan yılın birikimlerine aktarılır. Taksitler ve tekrar eden ödemeler sürer. Önceki sürümde kapatılmış yılların kalanı da artık bir sonraki yılın planına eklenmez.
+- **Sınırlı üye** gelir, maaş, oran ve aile kategorilerini görmez; yalnız kendi sınırını tutar olarak görür. Yönetici üye penceresinden kişiye sabit aylık sınır yazabilir; kalan bütçe öteki üyelere bölünür.
+- Şema sürümü 34.
 
 ## 1.14.0 (24 Aralık 2026)
 

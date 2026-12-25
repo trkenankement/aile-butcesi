@@ -26,13 +26,12 @@ function rateFor(category, year = monthYear()) {
   // Sonradan pasifleştirilen kategorinin önceki yıllardaki payı değişmez.
   return category.active || (category.inactive_from && year < category.inactive_from) ? yearRate(category, year) : 0;
 }
-// Kategorinin aylık planı: o ayın geliri × oran, yatırımda geçen yıldan devredenin on ikide biri de eklenir.
+// Kategorinin aylık planı: o ayın geliri × oran.
 function monthTarget(category, month = selectedMonth, base = budgetBase(month).amount) {
   const year = Number(month.slice(0, 4));
-  return Math.round(base * rateFor(category, year) + carriedInFor(category, year) * 100 / 12) / 100;
+  return Math.round(base * rateFor(category, year)) / 100;
 }
 const spendableAllocated = () => categories.filter(isSpending).reduce((sum, category) => sum + budgetBase().amount * rateFor(category) / 100, 0);
-// Satırlarla aynı hesap: geçen yıldan devreden pay da katılır.
 const reservedAllocated = () => categories.filter((category) => !isSpending(category)).reduce((sum, category) => sum + monthTarget(category), 0);
 const totalSpent = () => transactionsForSelectedMonth()
   .filter((transaction) => transaction.type === "expense")
@@ -104,7 +103,6 @@ function budgetRow(category, target, known = null) {
     if (!noBudget) amount.appendChild(document.createTextNode(` / ${formatMoney(target)}`));
   } else {
     // Sağlık ve yatırım: bu ay kutusuna aktarılan tutar, planlanan payla karşılaştırılır.
-    if (carriedInFor(category)) name.appendChild(makeElement("small", "price-meta", "geçen yıldan devreden dahil"));
     const visible = sees("kasa");
     const saved = visible ? savedIn(category, selectedMonth) : 0;
     const fill = makeElement("div", "bar-fill reserved");

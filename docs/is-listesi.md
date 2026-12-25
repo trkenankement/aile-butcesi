@@ -145,9 +145,6 @@ toplam 3.796 kayıt girdi; hesaplar kuruşu kuruşuna tuttu. Bulunan hatalar dü
 
 | Kod | Konu | Neden bekliyor |
 |---|---|---|
-| S-08 | Sınırlı üye, harçlık sınırından ailenin gelirini hesaplayabiliyor | Eşit bölme kararının sonucu; sahibinin kararı |
-| S-26 | Biriken Özel Hedefler payı 1 Ocak'ta sıfırlanıyor | Kişiye mi, yatırıma mı geçsin: sahibinin kararı |
-| S-27 | Yatırıma ayrılmayan plan payı sonraki yıla geçmiyor | Sahibinin kararı |
 | S-23, S-52 | Gizli toplamdan tutar kestirilebiliyor | Toplam bütçe için gerekli; ekranda yazıyor |
 | S-19 | Kripto adedinde 8 hane | Kayıt yapısı değişir |
 | S-36 | Beklenen kasa katkısının geçmişi | Kayıt yapısı değişir |

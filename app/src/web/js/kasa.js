@@ -213,7 +213,7 @@ function savingBox(category) {
   track.appendChild(fill);
 
   const yearSaved = yearMonths(year).reduce((sum, m) => sum + savedIn(category, m), 0);
-  const yearPlan = expectedAnnualIncome(Number(year)) * rateFor(category) / 100 + carriedInFor(category);
+  const yearPlan = expectedAnnualIncome(Number(year)) * rateFor(category) / 100;
   box.append(progress, track, makeElement("small", "card-muted", `${year}: ${formatMoney(yearSaved)} ayrıldı${sees("budget") ? `, yıllık plan ${formatMoney(yearPlan)}` : ""}`));
   return box;
 }

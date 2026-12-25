@@ -128,7 +128,7 @@ function renderGoalShare() {
   if (!rows.length) return;
   const names = rows.map((row) => row.category.name).join(", ");
   const total = (key) => rows.reduce((sum, row) => sum + row[key], 0);
-  const monthly = rows.reduce((sum, row) => sum + settings.limits[month][row.category.id], 0) / 100;
+  const monthly = rows.reduce((sum, row) => sum + (memberLimit(member.id, month, row.category.id) || 0), 0) / 100;
   const line = makeElement("p", "goal-share-line");
   line.append(makeElement("strong", "", formatMoneySigned(total("left"))), ` ${names} payınızdan kalan. `,
     `Ayda ${formatMoney(monthly)} ayrılıyor; ocak ayından beri ${formatMoney(total("limit"))} birikti, ${formatMoney(total("spent"))} harcandı.`);

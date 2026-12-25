@@ -464,6 +464,9 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .chart-hit { fill: transparent; }
 .chart-box .chart-hit.bar-hit:hover { fill: rgb(29 36 51 / .05); }
 .chart-tooltip { position: absolute; z-index: 5; pointer-events: none; display: grid; gap: 1px; min-width: 150px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(29 36 51 / .12); font-size: 13px; }
+.worth-scope { width: auto; margin-left: auto; }
+#worth-note:empty { display: none; }
+#worth-note { margin: 8px 0 0; }
 .report-details { margin-top: 10px; }
 .report-details summary { cursor: pointer; color: var(--blue); font-size: 13.5px; font-weight: 600; }
 .report-details .table-wrap { margin-top: 8px; border: 1px solid var(--line); border-radius: var(--radius); }

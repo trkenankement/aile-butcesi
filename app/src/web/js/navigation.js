@@ -18,7 +18,7 @@ function showPage(name) {
   byId("nav-more").classList.toggle("active", !document.querySelector(`.nav-link[data-page="${name}"]`)?.hasAttribute("data-primary"));
   byId("month-nav").hidden = !byId(`page-${name}`).hasAttribute("data-months");
   closeMoreMenu();
-  if (name === "reports") loadReport();
+  if (name === "reports") { loadReport(); loadNetWorth(); }
   if (name === "plan" && transactionsLoaded && !closedGuides().includes("plan-acildi")) {
     guideMemory = [...closedGuides(), "plan-acildi"];
     shareTab(guideKey(), JSON.stringify(guideMemory));

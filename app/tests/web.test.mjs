@@ -51,6 +51,14 @@ test("senaryo ile maaş değişikliği iki kez sayılmaz", () => {
   assert.equal(outcome([...normal, [2, "2026-12", 0]], { member_id: null, income_drop_bp: 3000, active_since: "2026-12-01" }), "[100000,42000,2000,1]");
 });
 
+test("net varlık ekseni eksiyi de gösterir", () => {
+  const scale = (values) => JSON.parse(run(`JSON.stringify(worthScale(${JSON.stringify(values)}))`));
+  assert.deepEqual(scale([0, 40000]), { step: 10000, floor: 0, ceiling: 40000 });
+  assert.deepEqual(scale([-5000, 30000]), { step: 10000, floor: -10000, ceiling: 30000 });
+  assert.equal(scale([-5000, -100]).ceiling > 0, true);
+  assert.equal(run("compactSigned(-15000000)"), "−₺150 bin");
+});
+
 test("ödeme takvimi", () => {
   run(`controlsOwner = controlsAccount = () => true; members = [{ id: 1, name: "Elif", active: true }]; regularIncome = new Set([9]);
     const kart = (extra) => ({ id: 3, name: "Kart", kind: "kredi_karti", active: true, track_balance: true, balance_minor: -90000, statement_day: 20, payment_day: 1, owner_member_id: 1,

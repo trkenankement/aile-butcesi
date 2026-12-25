@@ -34,6 +34,7 @@ from family import (approve_join_request, check_join_request, create_first_admin
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
 from investments import portfolio, upsert_fx, upsert_price
+from networth import net_worth
 from market import check_price, fetch_inflation, fetch_prices, fetch_tcmb
 from plan import reopen_year, report_csv, year_report, year_summary
 from planning import add_year, change_group, remove_year, set_inflation
@@ -733,6 +734,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/portfolio":
             with database() as connection:
                 self.send_json(200, portfolio(connection, clock.today().isoformat(), self.current_viewer(connection)))
+            return
+        if path == "/api/net-worth":
+            with database() as connection:
+                self.send_json(200, net_worth(connection, clock.today().isoformat(), self.current_viewer(connection)))
             return
         if path == "/api/export":
             with database() as connection:

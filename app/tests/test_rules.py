@@ -24,6 +24,7 @@ import clock
 import config
 import db
 import investments
+import networth
 import plan
 import undo
 from access import ApiError
@@ -259,6 +260,14 @@ class RandomRulesTests(unittest.TestCase):
                 self.assertLessEqual(abs(share * len(self.members) - bases[month] * rates[int(category)] / 10000), len(self.members))
         self.assertEqual(fixed, {})
 
+    def check_net_worth(self, connection) -> None:
+        points = networth.net_worth(connection, TODAY.isoformat())["all"]
+        self.assertEqual((points[-1]["date"], len({point["date"][:7] for point in points})), (TODAY.isoformat(), len(points)))
+        accounts = [dict(row) for row in connection.execute("SELECT * FROM accounts WHERE track_balance = 1")]
+        for point in points:  # her ay sonu, o günün hesap bakiyeleri ve portföyüyle aynıdır
+            total = sum(balances.account_balance(connection, account, point["date"]) for account in accounts if account["opening_date"] <= point["date"])
+            self.assertEqual(point["total_minor"], total + investments.portfolio(connection, point["date"])["value_minor"], point["date"])
+
     def check_portfolio(self, connection) -> None:
         result = investments.portfolio(connection, TODAY.isoformat())
         for asset in result["assets"]:
@@ -293,6 +302,7 @@ class RandomRulesTests(unittest.TestCase):
                             self.check_reports(connection, rows)
                             self.check_limits(connection)
                             self.check_portfolio(connection)
+                            self.check_net_worth(connection)
                     self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertGreater(done, STEPS * .6)
                 self.check_round_trip()

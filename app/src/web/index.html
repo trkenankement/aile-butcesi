@@ -17,6 +17,7 @@
   <script src="js/forms.js" defer></script>
   <script src="js/setup.js" defer></script>
   <script src="js/reports.js" defer></script>
+  <script src="js/varlik.js" defer></script>
   <script src="js/budget.js" defer></script>
   <script src="js/transactions.js" defer></script>
   <script src="js/plan.js" defer></script>
@@ -571,6 +572,16 @@
           <div class="card-body">
             <div class="chart-box report-chart"><div id="report-chart"></div><div class="chart-tooltip" id="report-tooltip" hidden></div></div>
             <details class="report-details"><summary>Aylık tablo</summary><div class="table-wrap" tabindex="0" role="region" aria-label="Aylık gelir ve gider tablosu"><table class="table table-vcenter report-table"><thead><tr><th scope="col">Ay</th><th scope="col" class="align-right">Gelir</th><th scope="col" class="align-right">Gider</th><th scope="col" class="align-right">Fark</th></tr></thead><tbody id="report-months"></tbody></table></div></details>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Net varlık</h2><label class="visually-hidden" for="worth-scope">Kimin varlığı</label><select id="worth-scope" class="form-select worth-scope"><option value="all">Görebildiğim bütün hesaplar</option><option value="own">Yalnız benim hesaplarım</option></select></div>
+          <div class="card-body">
+            <p class="chart-summary" id="worth-summary"></p>
+            <div class="chart-box"><div id="worth-chart"></div><div class="chart-tooltip" id="worth-tooltip" hidden></div></div>
+            <p class="card-muted" id="worth-note"></p>
+            <details class="report-details" id="worth-table"><summary>Aylık tablo</summary><div class="table-wrap" tabindex="0" role="region" aria-label="Ay sonlarında net varlık"><table class="table table-vcenter report-table"><thead><tr><th scope="col">Ay sonu</th><th scope="col" class="align-right">Net varlık</th><th scope="col" class="align-right">Banka ve nakit</th><th scope="col" class="align-right">Birikim ve yatırım</th><th scope="col" class="align-right">Kredi kartları</th></tr></thead><tbody id="worth-rows"></tbody></table></div></details>
+            <p class="card-muted">Bakiyesi izlenen hesaplar ve yatırımların o günkü değeri toplanır, kart borcu düşülür. Yukarıdaki yıl seçiminden etkilenmez; son iki yılı gösterir.</p>
           </div>
         </section>
         <section class="card">

@@ -421,5 +421,5 @@ function drawSummary() {
   renderScenario();
   renderSideAccounts();
   renderSpendChart();
-  if (reportPageActive()) loadReport();
+  if (reportPageActive()) { loadReport(); loadNetWorth(); }
 }

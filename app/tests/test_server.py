@@ -945,6 +945,25 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/restore", exported)[0], 200)
         self.assertEqual(self.json_request("GET", "/api/portfolio")[1]["value_minor"], p["value_minor"])
 
+    def test_net_worth_uses_the_prices_of_that_day(self) -> None:
+        self.assertEqual(self.json_request("GET", "/api/net-worth"), (200, {"all": [], "own": []}))
+        with db.database() as connection:
+            connection.executescript("""
+                INSERT INTO accounts (id, name, kind, track_balance, opening_balance_minor, opening_date, active) VALUES
+                    (70, 'Vadesiz', 'banka', 1, 1000000, '2026-04-10', 1), (71, 'Kart', 'kredi_karti', 1, -50000, '2026-06-01', 1),
+                    (72, 'İzlenmeyen', 'banka', 0, 999, '2026-01-01', 1), (73, 'Eski, içi dolu', 'banka', 1, 777, '2026-01-01', 0);
+                INSERT INTO assets (id, name, asset_type, currency, account_id) VALUES (80, 'Dolar fonu', 'fon', 'USD', 70);
+                INSERT INTO investment_trades (asset_id, trade_type, trade_date, quantity_micro, price_minor, fx_rate_micro) VALUES (80, 'buy', '2026-05-05', 10000000, 1000, 40000000);
+                INSERT INTO asset_prices (asset_id, price_date, price_minor, source) VALUES (80, '2026-06-20', 1200, 'elle'), (80, '2026-07-02', 1500, 'elle');
+                INSERT INTO fx_rates (currency, rate_date, rate_micro, source) VALUES ('USD', '2026-06-30', 41000000, 'elle'), ('USD', '2026-07-01', 50000000, 'elle');""")
+        with mock.patch.object(clock, "today", return_value=date(2026, 7, 15)):
+            points = self.json_request("GET", "/api/net-worth")[1]["all"]
+        # Alım hesaptan 4.000 TL düşer; fonun değeri her ay sonunda o günün fiyatı ve kuruyla bulunur.
+        self.assertEqual([(p["date"], p["cash_minor"], p["savings_minor"], p["cards_minor"], p["started"]) for p in points], [
+            ("2026-04-30", 1_000_000, 0, 0, ["Vadesiz"]), ("2026-05-31", 600_000, 400_000, 0, []),
+            ("2026-06-30", 600_000, 492_000, -50_000, ["Kart"]), ("2026-07-15", 600_000, 750_000, -50_000, [])])
+        self.assertEqual(points[-1]["total_minor"], 1_300_000)
+
     def test_sale_money_moves_to_the_chosen_account(self) -> None:
         def add(kind, body):
             status, answer = self.json_request("POST", f"/api/{kind}", body)
@@ -2331,6 +2350,8 @@ class PrivacyTests(unittest.TestCase):
             settings = self.call("GET", "/api/settings", cookie=cookie)[1]
             rows = self.call("GET", "/api/transactions", cookie=cookie)[1]
             account = next((a for a in settings["accounts"] if a["id"] == 50), {})
+            worth = self.call("GET", "/api/net-worth", cookie=cookie)[1]
+            self.assertEqual([sum(p["savings_minor"] for p in worth[scope][-1:]) for scope in ("all", "own")], [account.get("balance_minor") or 0] * 2)
             return ([a["name"] for a in settings["assets"]], account.get("balance_minor"), [g["name"] for g in settings["goals"]],
                     "Yatırıma" in [t["title"] for t in rows])
 

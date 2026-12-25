@@ -276,7 +276,8 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
     for row in connection.execute(
             "SELECT * FROM (" + TRANSACTION_QUERY.replace("t.refund_of", "t.refund_of, COALESCE((SELECT SUM(p.amount_minor) FROM transactions p"
             " WHERE p.installment_group = t.installment_group AND p.transaction_date BETWEEN :start AND :end), t.amount_minor) + COALESCE("
-            "(SELECT SUM(r.amount_minor) FROM transactions r WHERE r.refund_of = COALESCE(t.installment_group, t.id)), 0) AS net_minor") +
+            "(SELECT SUM(r.amount_minor) FROM transactions r WHERE r.refund_of = COALESCE(t.installment_group, t.id)), 0) AS net_minor,"
+            " COALESCE((SELECT SUM(r.amount_minor) FROM transactions r WHERE r.refund_of = COALESCE(t.installment_group, t.id)), 0) AS refund_minor") +
             " WHERE t.transaction_type = 'expense' AND t.amount_minor > 0 AND t.transaction_date BETWEEN :start AND :end"
             " AND (t.installment_group IS NULL OR t.id = (SELECT MIN(p.id) FROM transactions p"
             " WHERE p.installment_group = t.installment_group AND p.transaction_date BETWEEN :start AND :end)))"

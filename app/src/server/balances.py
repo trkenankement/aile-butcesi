@@ -236,9 +236,12 @@ def investment_flow(connection: sqlite3.Connection, today: str) -> list[dict[str
     movements = {box["id"]: account_movements(connection, box, today) for box in boxes}
     while month <= last:
         end = min(day_of_month(int(month[:4]), int(month[5:]), 31).isoformat(), today)
+        invested = -sum(rows.get(month, 0) for rows in traded.values())
         months.append({
             "month": month, "allocated_minor": moved.get(month, 0),
-            "invested_minor": -sum(rows.get(month, 0) for rows in traded.values()),
+            "invested_minor": invested,
+            # Hesaptan doğrudan ödenen (kira, borç) ya da hesaba yatan para; satırlar böylece bekleyene denk gelir.
+            "other_minor": sum(rows.get(month, 0) for rows in movements.values()) - moved.get(month, 0) + invested,
             "waiting_minor": sum(
                 box["opening_balance_minor"] + sum(amount for past, amount in movements[box["id"]].items() if past <= month)
                 for box in boxes if since[box["id"]] <= end)})

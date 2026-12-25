@@ -317,7 +317,7 @@ function investmentNotice(onPage) {
   const waiting = waitingInvestment();
   if (waiting < 1 || pageHidden("investments") || !sees("kasa") || !sees("investments")) return null;
   const box = makeElement("div", "notice notice-action");
-  box.appendChild(makeElement("span", "", `Yatırıma ayrılan ${formatMoney(waiting)} henüz işlenmedi. Hangi fona, hisseye ya da altına gittiğini girin; hesapta duracaksa nakit olarak işaretleyin.`));
+  box.appendChild(makeElement("span", "", `Yatırım hesabında ${formatMoney(waiting)} bekliyor (ayrılan pay, satış ya da temettü). Hangi fona, hisseye ya da altına gittiğini girin; hesapta duracaksa nakit olarak işaretleyin.`));
   if (!canManage()) return box;
   const actions = makeElement("span", "card-actions");
   if (onPage) {
@@ -361,6 +361,7 @@ function renderInvestmentFlow() {
     addCell(row, formatMonth(month.month), "plan-category");
     addCell(row, formatMoneySigned(month.allocated_minor / 100), "align-right");
     addCell(row, formatMoneySigned(month.invested_minor / 100), "align-right");
+    addCell(row, formatMoneySigned((month.other_minor || 0) / 100), "align-right");
     addCell(row, formatMoneySigned(month.waiting_minor / 100), "align-right");
     return row;
   }));
@@ -583,10 +584,23 @@ function applyTradeType() {
   updateTradeSummary();
 }
 
+const heldQuantity = (asset) => portfolioData.assets.find((row) => row.asset_id === asset?.id)?.quantity_micro || 0;
+
+byId("trade-sell-all").addEventListener("click", () => {
+  byId("trade-quantity").value = formatQuantity(heldQuantity(selectedTradeAsset()));
+  updateTradeSummary();
+});
+
 function updateTradeSummary() {
   const asset = selectedTradeAsset();
   const type = byId("trade-type").value;
+  const selling = Boolean(asset) && !investEditing?.id && type === "sell";
+  byId("trade-held").hidden = !selling;
   if (!asset) return;
+  if (selling) {
+    byId("trade-held-text").textContent = asset.asset_type === "nakit" ? `Nakit olarak duran: ${formatMoney(heldQuantity(asset) / 1e6)}.` : `Elinizde ${formatQuantity(heldQuantity(asset))} adet var.`;
+    byId("trade-sell-all").hidden = !heldQuantity(asset);
+  }
   const q = toMicro(byId("trade-quantity").value), p = parseDecimal(byId("trade-price").value, 10);
   const rate = asset.currency === "TRY" ? 1e6 : toRate(byId("trade-fx").value);
   const fee = byId("trade-fee").value ? toMinor(byId("trade-fee").value) : 0;

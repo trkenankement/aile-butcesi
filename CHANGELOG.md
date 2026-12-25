@@ -36,6 +36,14 @@
   - Hız: işlem listesi sıkıştırılmış iner ve değişmediyse yeniden inmez; uzun geçmişte bakiyeler daha hızlı hesaplanır.
   - Aynı ad, büyük/küçük harf farkıyla ikinci kez eklenemez.
   - Docker ayarları `.env` dosyasına taşındı (`deployment/docker/README.md`).
+- **İki yıllık kullanım denemelerinden çıkan düzeltmeler:**
+  - Kurulumda borcu boş bırakılan kart da izlenir; önceden kart borcu net varlığa girmiyordu.
+  - Aile ve Hesaplar sayfasındaki "Hesap ekle" düğmesinin yazısı kaybolmaz.
+  - Hesap bakiyesi tutmuyorsa hesap penceresinde bugünkü gerçek tutar yazılarak düzeltilir.
+  - "Kaydet ve yeni" ile fişler art arda girilir; uzak tarih ve hesabı eksiye düşürecek harcama kaydetmeden önce söylenir.
+  - Yatırım hesabına bağlı hedef, hesaptaki parayla birlikte o hesaptan alınmış varlıkların değerini de sayar.
+  - "Ay ay yatırım" tablosu hesaptan doğrudan ödenen kira ve borcu da gösterir. Satışta eldeki adet ve "Tümünü sat" görünür.
+  - Gelirsiz ayda bütçe yüzdesi yerine açıklama yazar; arama sonuçsuz kalırsa bütün aylarda arama önerilir.
 - Şema sürümü 31.
 
 ## 1.14.0 (24 Aralık 2026)

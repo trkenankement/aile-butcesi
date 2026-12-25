@@ -156,7 +156,11 @@ function renderTransactions(targetId, limit, allowDelete = false) {
     const message = full && filterActive()
       ? "Bu filtreye uyan kayıt yok."
       : `${formatMonth(selectedMonth)} için işlem yok. "İşlem ekle" ile ilk kaydı girin.`;
-    addCell(row, message, "empty-transactions").colSpan = columns;
+    const cell = addCell(row, message, "empty-transactions");
+    cell.colSpan = columns;
+    if (full && filterActive() && txFilter.scope !== "all") {
+      cell.append(makeElement("br"), actionButton("Bütün aylarda ara", "Bütün aylarda ara", () => setFilter({ ...txFilter, scope: "all", from: "", to: "" }), "btn btn-sm"));
+    }
     body.appendChild(row);
     return;
   }

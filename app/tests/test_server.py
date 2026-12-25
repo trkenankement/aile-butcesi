@@ -1783,11 +1783,11 @@ class SavingsBoxTests(unittest.TestCase):
         kasa = self.settings()["kasa"][-1]
         self.assertEqual((kasa["contributions"], kasa["saved"]), ({"1": 3_000_000}, {str(invest): 3_000_000}))
         flow = lambda: {k: v for k, v in self.settings()["investment_flow"][-1].items()}
-        self.assertEqual(flow(), {"month": month, "allocated_minor": 3_000_000, "invested_minor": 0, "waiting_minor": 3_000_000})
+        self.assertEqual(flow(), {"month": month, "allocated_minor": 3_000_000, "invested_minor": 0, "other_minor": 0, "waiting_minor": 3_000_000})
         asset = self.json_request("POST", "/api/assets", {"name": "Fon", "asset_type": "fon", "account_id": broker})[1]["id"]
         buy = {"asset_id": asset, "trade_type": "buy", "trade_date": today, "quantity_micro": 100_000_000, "price_minor": 10_000, "fee_minor": 0}
         self.assertEqual(self.json_request("POST", "/api/trades", buy)[0], 201)
-        self.assertEqual(flow(), {"month": month, "allocated_minor": 3_000_000, "invested_minor": 1_000_000, "waiting_minor": 2_000_000})
+        self.assertEqual(flow(), {"month": month, "allocated_minor": 3_000_000, "invested_minor": 1_000_000, "other_minor": 0, "waiting_minor": 2_000_000})
 
     def test_distribute_is_all_or_nothing_and_validates_targets(self) -> None:
         categories, accounts = self.boxes()

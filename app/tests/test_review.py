@@ -42,6 +42,47 @@ class ReviewCase(unittest.TestCase):
         return result
 
 
+class SimulationTests(ReviewCase):
+    """İki yıllık kullanım denemelerinde bulunanlar."""
+
+    def box(self) -> int:
+        category = next(c for c in self.settings()["categories"] if c["behavior"] == "investment_allocation")
+        return self.add("accounts", {"name": "Yatırım hesabı", "kind": "yatirim", "saving_category_id": category["id"], "track_balance": True,
+                                     "opening_balance_minor": 10000000, "opening_date": "2026-01-01"})["id"]
+
+    def test_goal_on_an_investment_account_counts_its_assets(self) -> None:
+        account = self.box()
+        goal = self.add("goals", {"name": "Ev", "target_minor": 50000000, "account_id": account})["id"]
+        asset = self.add("assets", {"name": "Fon A", "asset_type": "fon", "currency": "TRY", "account_id": account})["id"]
+        self.add("trades", {"asset_id": asset, "trade_type": "buy", "trade_date": "2026-02-01", "quantity_micro": 100000000, "price_minor": 50000})
+        saved = lambda: next(g for g in self.settings()["goals"] if g["id"] == goal)["saved_minor"]
+        self.assertEqual(saved(), 10000000)
+        self.add("prices", {"asset_id": asset, "price_date": "2026-03-01", "price_minor": 60000}, 200)
+        self.assertEqual(saved(), 11000000)
+
+    def test_monthly_flow_rows_add_up_when_rent_is_paid_from_the_box(self) -> None:
+        account = self.box()
+        self.add("transactions", {**self.valid_transaction(transaction_date="2026-02-05", amount_minor=300000), "account_id": account})
+        flow = {row["month"]: row for row in self.settings()["investment_flow"]}
+        self.assertEqual((flow["2026-02"]["other_minor"], flow["2026-02"]["waiting_minor"]), (-300000, 9700000))
+
+    def test_sale_messages_tell_what_is_held(self) -> None:
+        asset = self.add("assets", {"name": "Altın", "asset_type": "altin", "currency": "TRY"})["id"]
+        trade = {"asset_id": asset, "trade_date": "2026-02-01", "quantity_micro": 2500000, "price_minor": 100000}
+        bought = self.add("trades", {**trade, "trade_type": "buy"})["id"]
+        self.assertIn("(2,5)", self.add("trades", {**trade, "trade_type": "sell", "quantity_micro": 3000000}, 400)["error"])
+        self.add("trades", {**trade, "trade_type": "sell"})
+        status, result = self.json_request("DELETE", f"/api/trades/{bought}")
+        self.assertEqual(status, 400)
+        self.assertIn("önce o satışı", result["error"])
+
+    def test_installments_without_refund_are_not_called_refunded(self) -> None:
+        card = self.add("accounts", {"name": "Deneme kartı", "kind": "kredi_karti"})["id"]
+        self.add("transactions", {**self.valid_transaction(transaction_date="2026-03-01", amount_minor=1000000), "account_id": card, "installments": 3})
+        top = self.json_request("GET", "/api/reports/2026")[1]["top_expenses"][0]
+        self.assertEqual((top["net_minor"], top["refund_minor"]), (1000000, 0))
+
+
 class MoneyReviewTests(ReviewCase):
     def rule(self, **overrides: object) -> dict:
         return self.add("recurring", {"title": "Kira", "transaction_type": "expense", "amount_minor": 2000000, "member_name": "Elif",

@@ -107,6 +107,7 @@ function showLogin(mode) {
   const home = () => show("login-members", "Kim kullanıyor?",
     session.members.length ? "" : "Henüz aile üyesi yok. Yönetici olarak girip üyeleri ekleyin.");
   // kind: "member" (PIN), "password" (yöneticiyken şifre belirlemiş üye), "admin" ya da "account" (ayrı yönetici hesabı).
+  const resetHelp = "uygulamanın kurulu olduğu yerden sıfırlayın: Windows'ta \"Yönetici şifresini sıfırla\" kısayolu, Home Assistant'ta eklentinin Yapılandırma sekmesi, Docker'da kurulum belgesindeki komut. Kayıtlarınız silinmez.";
   const askSecret = (title, kind) => {
     const field = el("login-pin");
     const password = kind !== "member";
@@ -117,8 +118,8 @@ function showLogin(mode) {
     el("login-forgot").textContent = {
       member: "PIN'inizi unuttuysanız yönetici sıfırlayabilir.",
       password: "Şifrenizi unuttuysanız yönetici sıfırlayabilir.",
-      admin: "Şifreyi unuttuysanız diğer yönetici yenisini verebilir. Tek yönetici sizseniz README'deki sıfırlama adımını uygulayın.",
-      account: "Şifreyi unuttuysanız README'deki sıfırlama adımını uygulayın."
+      admin: "Şifreyi unuttuysanız diğer yönetici yenisini verebilir. Tek yönetici sizseniz " + resetHelp,
+      account: "Şifreyi unuttuysanız " + resetHelp
     }[kind];
     show("login-form", title);
   };

@@ -101,17 +101,26 @@ byId("refund-from").addEventListener("click", () => {
   applyRefundOriginal();
 });
 
+// Birikmiş fişleri art arda girmek için: tür, tarih ve hesap aynı kalır.
+let saveAgain = false;
+byId("save-again").addEventListener("click", () => {
+  saveAgain = true;
+  byId("transaction-form").requestSubmit();
+  saveAgain = false;
+});
+
 byId("transaction-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const formElement = event.currentTarget;
   const form = new FormData(formElement);
+  const again = saveAgain;
   // "Birikime / yatırıma ayır", kutunun hesabına yapılan aktarmadır.
   const saving = form.get("type") === "saving";
   const type = saving ? "transfer" : form.get("type");
   const amountInput = byId("transaction-amount");
   const amount = parseAmount(form.get("amount"));
   if (!(amount > 0)) {
-    amountInput.setCustomValidity("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+    amountInput.setCustomValidity("Tutarı yalnız rakamla, 1.500 ya da 1.234,56 biçiminde ve sıfırdan büyük girin.");
     amountInput.reportValidity();
     return;
   }
@@ -168,9 +177,11 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     // Düzenlenen taksitli alışverişin ilk taksiti eski bir aydadır; bakılan ay değişmez.
     if (!(editing && editingTransaction?.installmentGroup)) selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
     const accountName = settings.accounts.find((account) => account.id === body.account_id)?.name || "";
-    const where = `${formatMoney(amount)} ${categoryName}, ${accountName}`;
+    const day = body.transaction_date === (settings.today || currentDateValue()) ? "" : `, ${formatDate(body.transaction_date)}`;
+    const where = `${formatMoney(amount)} ${categoryName}, ${accountName}${day}`;
     closeDialog();
     await refreshAfterSettingsChange();
+    if (again) openDialog({ type: form.get("type"), date: body.transaction_date, accountId: body.account_id, memberId: body.member_id, targetAccountId: body.target_account_id });
     if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince ${sees("budget") ? "Genel Bakış'ta" : "İşlemler sayfasında"} onayınızı bekler.`);
     else if (body.installments > 1) showToast(`${body.installments} taksit olarak kaydedildi.`);
     else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? `Gelir kaydedildi: ${where}.` : saving ? "Ayrılan tutar kaydedildi; bütçede o kalemde görünür." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : `Harcama kaydedildi: ${where}.`);

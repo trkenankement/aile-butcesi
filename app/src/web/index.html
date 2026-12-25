@@ -131,7 +131,7 @@
         <div id="overview-notices"></div>
         <div class="card stat-strip">
           <div class="stat"><div class="stat-label">Gelir</div><div class="stat-value" id="income-value">—</div><div class="stat-note" id="income-detail"></div></div>
-          <div class="stat"><div class="stat-label">Harcama</div><div class="stat-value" id="expense-value">—</div><div class="stat-note">Harcama bütçesinin <span id="spent-percent">—</span> kadarı</div></div>
+          <div class="stat"><div class="stat-label">Harcama</div><div class="stat-value" id="expense-value">—</div><div class="stat-note" id="spent-note"></div></div>
           <div class="stat"><div class="stat-label">Kalan bütçe</div><div class="stat-value" id="remaining-value">—</div><div class="stat-note">Harcamaya ayrılan eksi harcanan</div></div>
           <div class="stat"><div class="stat-label">Yatırım portföyü</div><div class="stat-value" id="investment-value">—</div><div class="stat-note" id="investment-foot">Henüz varlık yok</div></div>
         </div>
@@ -412,8 +412,8 @@
           <div class="card-footer" id="assets-footer" hidden><button type="button" class="btn btn-link btn-sm" id="assets-inactive"></button></div>
         </section>
         <section class="card" id="invest-flow-card">
-          <div class="card-header"><h2 class="card-title">Ay ay yatırım</h2><span class="card-meta">Bekleyen: ayrılıp henüz bir varlığa işlenmemiş para</span></div>
-          <div class="table-wrap"><table class="table table-vcenter flow-table"><thead><tr><th scope="col">Ay</th><th scope="col" class="align-right">Ayrılan</th><th scope="col" class="align-right">Varlığa dönen</th><th scope="col" class="align-right">Bekleyen</th></tr></thead><tbody id="invest-flow-rows"></tbody></table></div>
+          <div class="card-header"><h2 class="card-title">Ay ay yatırım</h2><span class="card-meta">Satış ve temettü "Varlığa dönen"i azaltır. Diğer: hesaptan doğrudan ödenen ya da hesaba yatan para. Bekleyen: ay sonunda hesapta duran para</span></div>
+          <div class="table-wrap"><table class="table table-vcenter flow-table"><thead><tr><th scope="col">Ay</th><th scope="col" class="align-right">Ayrılan</th><th scope="col" class="align-right">Varlığa dönen</th><th scope="col" class="align-right">Diğer giriş / çıkış</th><th scope="col" class="align-right">Bekleyen</th></tr></thead><tbody id="invest-flow-rows"></tbody></table></div>
         </section>
         <section class="card">
           <div class="card-header"><h2 class="card-title">Kurlar ve fiyatlar</h2><div class="card-actions"><label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" id="fx-auto"><span class="form-check-label">Her gün kendiliğinden al</span></label><button type="button" class="btn btn-sm" id="fx-refresh"><span data-icon="refresh" class="icon-start"></span>Şimdi al</button></div></div>
@@ -560,7 +560,8 @@
       <div class="dialog-body">
         <label>İşlem türü<select name="type" id="transaction-type"><option value="expense">Gider</option><option value="income">Gelir / ek gelir</option><option value="saving">Birikime / yatırıma ayır</option><option value="transfer">Hesap transferi</option><option value="refund">İade (harcamadan geri gelen)</option></select></label>
         <p class="field-help" id="transaction-type-help" aria-live="polite"></p>
-        <div class="form-row"><label>Tutar (TL)<input id="transaction-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 1.234,56" pattern="[0-9.,\s]+" required></label><label>Tarih<input id="transaction-date" name="date" type="date" required></label></div>
+        <div class="form-row"><label>Tutar (TL)<input id="transaction-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 1.234,56" required></label><label>Tarih<input id="transaction-date" name="date" type="date" required></label></div>
+        <p class="field-help" id="date-note" aria-live="polite"></p>
         <label id="refund-of-field" hidden>İadesi yapılan harcama (isteğe bağlı)<select id="transaction-refund-of"></select></label>
         <label id="category-field"><span id="category-label-text">Kategori</span><select name="category" id="transaction-category" required></select></label>
         <div class="split-section" id="split-section" hidden>
@@ -571,18 +572,18 @@
         <button type="button" class="btn btn-link btn-sm split-toggle" id="split-toggle">Kategorilere böl</button>
         <div class="form-row"><label>Üye<select name="member" id="transaction-member"></select></label><label><span id="account-label-text">Ödeme hesabı</span><select id="transaction-account" name="account" required></select></label></div>
         <p class="field-help" id="family-note" aria-live="polite"></p>
-        <p class="field-help" id="account-note" aria-live="polite"></p>
+        <p class="field-help" id="pay-note" aria-live="polite"></p>
         <div id="installment-field" hidden>
           <label>Taksit<select id="transaction-installments"><option value="1">Tek çekim</option><option value="2">2 taksit</option><option value="3">3 taksit</option><option value="4">4 taksit</option><option value="5">5 taksit</option><option value="6">6 taksit</option><option value="8">8 taksit</option><option value="9">9 taksit</option><option value="10">10 taksit</option><option value="12">12 taksit</option><option value="18">18 taksit</option><option value="24">24 taksit</option><option value="36">36 taksit</option></select></label>
           <p class="dialog-note" id="installment-hint" aria-live="polite"></p>
         </div>
         <label id="target-field" hidden><span id="target-label-text">Hedef hesap</span><select id="transaction-target" name="target_account"></select></label>
-        <p id="setup-hint" class="notice" hidden>Önce Aile ve Hesaplar sayfasından en az bir üye ve bir hesap ekleyin.</p>
+        <div id="setup-hint" class="notice notice-action" hidden><span id="setup-hint-text"></span><button type="button" class="btn btn-sm btn-primary" id="setup-hint-add"></button></div>
         <label>Açıklama<input id="transaction-description" name="description" maxlength="80" placeholder="Örn. Market alışverişi"></label>
         <label id="repeat-field">Tekrarla<select id="transaction-repeat" name="repeat"><option value="none">Tekrarlanmaz</option><option value="monthly">Her ay</option><option value="weekly">Her hafta</option><option value="yearly">Her yıl</option></select></label>
         <p class="dialog-note">Kart ekstresi ödemesini "Hesap transferi" olarak girin; böylece harcama iki kez sayılmaz.</p>
       </div>
-      <div class="dialog-actions"><button type="button" class="btn" id="refund-from" hidden>İade gir</button><span class="spacer"></span><button type="button" class="btn" id="cancel-dialog">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
+      <div class="dialog-actions"><button type="button" class="btn" id="refund-from" hidden>İade gir</button><span class="spacer"></span><button type="button" class="btn" id="cancel-dialog">Vazgeç</button><button type="button" class="btn" id="save-again">Kaydet ve yeni</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
     </form>
   </dialog>
 
@@ -670,7 +671,11 @@
             <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>
             <label>Açılış tarihi<input id="settings-opening-date" name="opening_date" type="date"></label>
           </div>
-          <p class="field-help" id="settings-opening-help">O tarihte hesapta gerçekten olan para. Daha eski kayıtlar bakiyeyi değiştirmez.</p>
+          <p class="field-help" id="settings-opening-help">O günün başında hesapta gerçekten olan para. O gün ve sonrasında girdiğiniz kayıtlar bu tutara işlenir, daha eskiler işlenmez.</p>
+          <div id="settings-real-field">
+            <label>Bakiye tutmuyor mu? Hesapta bugün gerçekten olan para (TL)<input id="settings-real" type="text" inputmode="decimal" autocomplete="off" placeholder="Tutuyorsa boş bırakın" aria-describedby="settings-real-help"></label>
+            <p class="field-help" id="settings-real-help"></p>
+          </div>
         </div>
         <div data-kind="recurring">
           <p class="dialog-note" id="settings-recurring-what"></p>
@@ -703,6 +708,7 @@
             <label>Hedef tarihi (isteğe bağlı)<input id="settings-goal-date" name="goal_date" type="date" min="2000-01-01" max="2100-12-31"></label>
           </div>
           <label>Biriken tutar nereden okunsun<select id="settings-goal-account" name="goal_account"></select></label>
+          <p class="field-help">Yatırım hesabı seçerseniz hesaptaki para ile o hesaptan alınmış varlıkların güncel değeri birlikte sayılır.</p>
           <p class="dialog-note">Hesap seçerseniz biriken tutar o hesabın bakiyesidir; hesaba para aktardıkça artar. Elle girerseniz “Birikim ekle” ile yazdıklarınız toplanır, hesaplardan para çıkmaz.</p>
         </div>
         <label id="settings-active-field" class="checkbox-label"><input id="settings-active" name="active" type="checkbox"> Etkin</label>
@@ -737,6 +743,7 @@
           <div class="form-row"><label>Varlık<select id="trade-asset" required></select></label><label>İşlem<select id="trade-type"><option value="buy">Alım</option><option value="sell">Satış</option><option value="dividend">Temettü / faiz</option><option value="fee">Masraf / saklama ücreti</option><option value="bonus">Bedelsiz / bölünme (adet artar)</option><option value="merge">Birleştirme (adet azalır)</option></select></label></div>
           <div class="form-row"><label>Tarih<input id="trade-date" type="date" required></label><label id="trade-fx-field">Kur (1 birim = TL)<input id="trade-fx" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 32,50"></label></div>
           <div class="form-row" id="trade-qty-row"><label><span id="trade-quantity-label">Adet</span><input id="trade-quantity" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,5"></label><label id="trade-price-field">Birim fiyat<input id="trade-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 104,25"></label></div>
+          <p class="field-help" id="trade-held" hidden><span id="trade-held-text"></span> <button type="button" class="btn btn-link btn-sm" id="trade-sell-all">Tümünü sat</button></p>
           <div class="form-row"><label id="trade-amount-field">Tutar<input id="trade-amount" type="text" inputmode="decimal" autocomplete="off"></label><label id="trade-fee-field">Masraf / komisyon<input id="trade-fee" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>
           <label>Not<input id="trade-note" maxlength="80"></label>
           <p class="dialog-note" id="trade-summary"></p>

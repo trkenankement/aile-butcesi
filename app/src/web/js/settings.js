@@ -103,6 +103,10 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-track").checked = row ? Boolean(row.track_balance) : false;
     byId("settings-opening").value = row && row.opening_date ? formatSigned(row.opening_balance_minor / 100) : "";
     byId("settings-opening-date").value = row && row.opening_date ? row.opening_date : currentDateValue();
+    const shown = row && row.track_balance && typeof row.balance_minor === "number";
+    byId("settings-real-field").hidden = !shown;
+    byId("settings-real").setCustomValidity("");
+    byId("settings-real-help").textContent = shown ? `Uygulamada ${formatMoneySigned(row.balance_minor / 100)} görünüyor. Gerçek tutarı yazarsanız açılış bakiyesi aradaki fark kadar düzeltilir; işlemleriniz değişmez.` : "";
     toggleBalanceFields();
     togglePaymentDay();
   }
@@ -144,7 +148,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-rate-label").textContent = `${year} yılı oranı (%)`;
     byId("settings-rate-note").textContent = yearClosed(year)
       ? `${year} yılı kapatıldı; oranları değiştirmek için yılı yeniden açın.`
-      : `Yalnız ${year} planını değiştirir; diğer yıllar aynı kalır.`;
+      : `Yalnız ${year} planını değiştirir ve o yılın geçmiş aylarına da uygulanır; diğer yıllar aynı kalır. Dağıtılan toplam şu an %${formatRate(ratesTotal(year))}; toplam %100 olmalıdır.`;
     byId("settings-is-family").value = !row || row.is_family ? "family" : "personal";
     byId("settings-is-regular").checked = Boolean(row && row.is_regular);
     toggleRate();
@@ -416,6 +420,18 @@ byId("settings-form").addEventListener("submit", async (event) => {
       }
       body.opening_balance_minor = Math.round(opening * 100) * (negative ? -1 : 1);
       body.opening_date = byId("settings-opening-date").value || currentDateValue();
+      const real = byId("settings-real-field").hidden ? "" : byId("settings-real").value.trim();
+      if (real) {
+        const value = parseAmount(real.replace(/^[-−]\s*/, ""));
+        if (Number.isNaN(value)) {
+          byId("settings-real").setCustomValidity("Tutarı 1.234,56 ya da borç için -1.234,56 biçiminde girin.");
+          byId("settings-real").reportValidity();
+          return;
+        }
+        const row = settings.accounts.find((a) => a.id === settingsEditing.id);
+        body.opening_balance_minor = row.opening_balance_minor + Math.round(value * 100) * (/^[-−]/.test(real) ? -1 : 1) - row.balance_minor;
+        body.opening_date = row.opening_date || body.opening_date;
+      }
     }
   }
   if (kind === "recurring") {
@@ -466,7 +482,12 @@ byId("settings-form").addEventListener("submit", async (event) => {
     await sendSettings(id ? "PUT" : "POST", kind, id, body);
     closeSettingsDialog();
     await refreshAfterSettingsChange();
-    showToast(id ? "Değişiklik kaydedildi." : "Kayıt eklendi.");
+    // Zam yalnız üyenin gelirine yazılırsa her ay onay bekleyen maaş kaydı eski tutarda kalır.
+    const salary = kind === "members" && id && body.monthly_income_minor
+      ? (settings.recurring || []).find((r) => r.active && r.transaction_type === "income" && r.member_id === id && r.amount_minor !== body.monthly_income_minor
+        && settings.categories.find((c) => c.id === r.category_id)?.is_regular) : null;
+    showToast(salary ? `Kaydedildi. Tekrar eden “${salary.title}” kaydı hâlâ ${formatMoney(salary.amount_minor / 100)}; İşlemler sayfasından güncelleyebilirsiniz.`
+      : id ? "Değişiklik kaydedildi." : "Kayıt eklendi.");
   } catch (error) {
     showToast(`Kaydedilemedi: ${error.message}`);
   }
@@ -541,4 +562,4 @@ byId("distribute-source").addEventListener("change", () => { fillDistributeAccou
 byId("distribute-date").addEventListener("change", renderDistributeRows);
 byId("distribute-rows").addEventListener("input", (event) => { event.target.setCustomValidity(""); updateDistributeSummary(); });
 ["settings-behavior", "settings-is-family"].forEach((id) => byId(id).addEventListener("change", toggleRate));
-["settings-income", "settings-income-from", "settings-rate", "settings-opening", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));
+["settings-income", "settings-income-from", "settings-rate", "settings-opening", "settings-real", "settings-amount", "settings-limit", "settings-kasa-expected", "settings-goal-target", "goal-entry-amount"].forEach((id) => byId(id).addEventListener("input", (event) => event.target.setCustomValidity("")));

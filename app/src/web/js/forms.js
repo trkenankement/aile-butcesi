@@ -61,6 +61,11 @@ document.addEventListener("cancel", (event) => {
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.("dialog .btn-close") || mayDiscard(event.target.closest("dialog"))) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
 window.addEventListener("beforeunload", (event) => {
   if (!leavingPage && [...document.querySelectorAll("dialog[open]")].some(dialogDirty)) event.preventDefault();
 });

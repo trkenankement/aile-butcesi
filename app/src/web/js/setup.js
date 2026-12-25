@@ -261,17 +261,19 @@ async function saveSetupAccounts() {
     if (!name) throw new Error("Bakiyesi girilen satıra hesap adı yazın.");
     const negative = raw.startsWith("-") || raw.startsWith("−");
     const positive = raw.startsWith("+");
-    const amount = raw ? parseAmount(raw.replace(/^[-−+]/, "")) : null;
-    if (Number.isNaN(amount)) throw new Error(`${name} için bakiyeyi 1.234,56 biçiminde girin.`);
+    const typed = raw ? parseAmount(raw.replace(/^[-−+]/, "")) : null;
+    if (Number.isNaN(typed)) throw new Error(`${name} için bakiyeyi 1.234,56 biçiminde girin.`);
     const kind = row.querySelector(".setup-account-kind").value;
+    // Borcu boş bırakılan kart borçsuzdur ve bugünden izlenir; yoksa kart borcu net varlığa hiç girmez.
+    const amount = typed === null && kind === "kredi_karti" ? 0 : typed;
     const owner = row.querySelector(".setup-account-owner").value;
     const body = { name, kind, owner_member_id: owner ? Number(owner) : null, track_balance: amount !== null };
     if (kind === "kredi_karti") {
       const dayOf = (field, label) => {
-        const typed = row.querySelector(field).value.trim();
-        const day = Number(typed);
-        if (typed && (!Number.isInteger(day) || day < 1 || day > 31)) throw new Error(`${name} için ${label} 1 ile 31 arasında olmalıdır.`);
-        return typed ? day : null;
+        const text = row.querySelector(field).value.trim();
+        const day = Number(text);
+        if (text && (!Number.isInteger(day) || day < 1 || day > 31)) throw new Error(`${name} için ${label} 1 ile 31 arasında olmalıdır.`);
+        return text ? day : null;
       };
       body.payment_day = dayOf(".setup-account-day", "ödeme günü");
       body.statement_day = dayOf(".setup-account-statement", "kesim günü");

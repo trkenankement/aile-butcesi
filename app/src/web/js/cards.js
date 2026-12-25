@@ -21,7 +21,7 @@ function statementFigure(account) {
   if (!card.statement_minor) tag = ["Borç yok", "status-tag muted-tag"];
   else if (!card.remaining_minor) tag = ["Ödendi", "status-tag ok-tag"];
   else if (card.due_date && card.due_date < (settings.today || currentDateValue())) tag = ["Gecikti", "status-tag"];
-  else tag = ["Ödenmedi", "status-tag muted-tag"];
+  else tag = [card.paid_minor > 0 ? "Kısmen ödendi" : "Ödenmedi", "status-tag muted-tag"];
   const parts = [`Kesim ${formatDate(card.statement_date)}`];
   if (card.remaining_minor && card.due_date) parts.push(`son ödeme ${formatDate(card.due_date)}`);
   if (card.paid_minor && card.remaining_minor) parts.push(`${formatMoney(card.paid_minor / 100)} ödendi`);

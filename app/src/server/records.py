@@ -9,6 +9,7 @@ import access
 import clock
 from access import ApiError
 from balances import account_balance
+from investments import portfolio
 from fields import (ACCOUNT_KINDS, CATEGORY_BEHAVIORS, FIRST_MONTH, KASA_KINDS, MAX_AMOUNT_MINOR,
     MAX_DATE, MIN_DATE, SAVING_BEHAVIORS, clean_active, clean_date, clean_int, clean_month, clean_name, clean_new_name, next_month,
     optional_ref, require_object, turkish_fold)
@@ -115,6 +116,17 @@ def validate_goal_entry(connection: sqlite3.Connection, payload: object, current
     }
 
 
+def invested_value(connection: sqlite3.Connection, account: dict, today: str) -> int:
+    """Hesabın parasıyla alınmış varlıkların bugünkü değeri (fiyatı yoksa maliyeti). Hesaptan hisse almak birikimi
+    azaltmaz. Başka sahibi olan varlık sayılmaz; ortak hesaba bağlı kişisel yatırımın tutarı hedeften okunamaz."""
+    linked = {row[0] for row in connection.execute("SELECT id FROM assets WHERE account_id = ? AND owner_member_id IS ?",
+                                                   (account["id"], account["owner_member_id"]))}
+    if not linked:
+        return 0
+    return sum(row["cost_minor"] if row["value_minor"] is None else row["value_minor"]
+               for row in portfolio(connection, today)["assets"] if row["asset_id"] in linked)
+
+
 def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dict[str, object]:
     """Hedefte biriken, kalan ve hedef tarihine yetişmek için ayda ayrılması gereken tutar."""
     if goal["account_id"] is None:
@@ -123,6 +135,8 @@ def goal_summary(connection: sqlite3.Connection, goal: dict, today: date) -> dic
     else:
         account = dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (goal["account_id"],)).fetchone())
         saved = None if account["kind"] == "kredi_karti" else account_balance(connection, account, today.isoformat())
+        if saved is not None:
+            saved += invested_value(connection, account, today.isoformat())
     remaining = None if saved is None else max(0, goal["target_minor"] - saved)
     months_left = monthly = None
     overdue = False

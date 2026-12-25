@@ -4,6 +4,8 @@ function formatRate(value) {
   return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(value);
 }
 
+const ratesTotal = (year) => categories.reduce((sum, category) => sum + rateFor(category, year), 0);
+
 // Önceki yılın kapanışından bu yılın yatırım tahsisine devreden tutar (TL).
 function carriedInFor(category, year = monthYear()) {
   const previous = (settings.closings || []).find((closing) => closing.year === year - 1);
@@ -51,7 +53,7 @@ function renderPlanStats(year) {
   const income = expectedAnnualIncome(year);
   byId("annual-income").textContent = formatMoney(income);
   byId("plan-source").textContent = income > 0 ? "üyelerin ay ay geçerli düzenli gelirleri" : "üye geliri tanımlı değil";
-  const rateTotal = categories.reduce((sum, category) => sum + rateFor(category, year), 0);
+  const rateTotal = ratesTotal(year);
   byId("rate-total").textContent = `%${formatRate(rateTotal)}`;
   byId("rate-note").textContent = rateTotal < 100 ? `%${formatRate(100 - rateTotal)} dağıtılmamış` : "Gelirin tamamı dağıtıldı";
   byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + income / 12 * rateFor(category, year) / 100 + carriedInFor(category, year) / 12, 0));

@@ -96,9 +96,12 @@ function budgetRow(category, target, known = null) {
     fill.style.width = `${ratio}%`;
     track.appendChild(fill);
     track.setAttribute("role", "img");
-    track.setAttribute("aria-label", over ? `Bütçe ${formatMoney(spent - target)} aşıldı` : `Bütçenin %${Math.round(ratio)} kadarı kullanıldı`);
-    amount.appendChild(makeElement("strong", over ? "over-text" : "", formatMoney(spent)));
-    amount.appendChild(document.createTextNode(` / ${formatMoney(target)}`));
+    track.setAttribute("aria-label", !budgetBase().amount ? `${formatMoney(spent)} harcandı` : over ? `Bütçe ${formatMoney(spent - target)} aşıldı` : `Bütçenin %${Math.round(ratio)} kadarı kullanıldı`);
+    // Gelirsiz ayda sınır yoktur; "₺0,00 sınırı aşıldı" yazılmaz.
+    const noBudget = !target && !budgetBase().amount;
+    if (noBudget) fill.className = "bar-fill reserved";
+    amount.appendChild(makeElement("strong", over && !noBudget ? "over-text" : "", formatMoney(spent)));
+    if (!noBudget) amount.appendChild(document.createTextNode(` / ${formatMoney(target)}`));
   } else {
     // Sağlık ve yatırım: bu ay kutusuna aktarılan tutar, planlanan payla karşılaştırılır.
     if (carriedInFor(category)) name.appendChild(makeElement("small", "price-meta", "geçen yıldan devreden dahil"));

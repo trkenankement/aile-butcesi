@@ -283,12 +283,27 @@ function describeEntry() {
     else if (member) note = `Kişisel harcamadır: ${member.name} için ayrılan sınırdan düşer.${limit ? ` ${limit.left < 0 ? `Sınır ${formatMoney(-limit.left)} aşılmış.` : `${limit.yearly ? "Birikmiş paydan" : "Bu ay"} ${formatMoney(limit.left)} kaldı.`}` : ""}`;
   }
   byId("family-note").textContent = note;
-  byId("account-note").textContent = payingFromSavings(type, account);
+  byId("pay-note").textContent = payingFromSavings(type, account);
+  byId("date-note").textContent = editingId ? "" : farDateNote(byId("transaction-date").value);
+}
+
+// Yıl ya da ay yanlış yazılınca kayıt görünmeyen bir döneme gider; bir aydan ileri ve geçen yıllardaki tarih söylenir.
+function farDateNote(date) {
+  const today = settings.today || currentDateValue();
+  if (!date) return "";
+  if (Date.parse(date) - Date.parse(today) > 31 * 864e5) return `Dikkat: ${formatDate(date)} ileri bir tarih. Doğruysa kaydedebilirsiniz.`;
+  return date < today.slice(0, 4) && Date.parse(today) - Date.parse(date) > 31 * 864e5 ? `Dikkat: ${formatDate(date)} geçmiş bir yılda. Doğruysa kaydedebilirsiniz.` : "";
 }
 
 // Yatırım ve birikim hesabından ödeme: yalnız hesapta nakit duran para harcanabilir.
 function payingFromSavings(type, account) {
-  if (!account || !["yatirim", "birikim"].includes(account.kind) || !["expense", "transfer", "saving"].includes(type)) return "";
+  if (!account || account.kind === "kredi_karti" || !["expense", "transfer", "saving"].includes(type)) return "";
+  if (!["yatirim", "birikim"].includes(account.kind)) {
+    // Günlük hesaplarda yalnız hesap eksiye düşecekse uyarılır.
+    const short = !editingId && account.track_balance && typeof account.balance_minor === "number"
+      && parseAmount(byId("transaction-amount").value) * 100 > account.balance_minor;
+    return short ? `Bu hesapta ${formatMoneySigned(account.balance_minor / 100)} görünüyor; kaydederseniz hesap eksiye düşer.` : "";
+  }
   const parts = [];
   if (account.track_balance && typeof account.balance_minor === "number") {
     const amount = parseAmount(byId("transaction-amount").value);
@@ -411,6 +426,13 @@ function populateFormOptions(transaction) {
   if (!transaction) chooseUsualAccount();
   const ready = settings.members.some((m) => m.active) && settings.accounts.some((a) => a.active);
   byId("setup-hint").hidden = ready;
+  const noMember = !settings.members.some((m) => m.active);
+  byId("setup-hint-text").textContent = noMember ? "İşlem girmek için önce bir aile üyesi ekleyin." : "İşlem girmek için önce paranızın durduğu bir hesap ekleyin (nakit, banka ya da kart).";
+  byId("setup-hint-add").textContent = noMember ? "Üye ekle" : "Hesap ekle";
+  byId("setup-hint-add").hidden = noMember && !canManage();
+  byId("setup-hint-add").onclick = () => { closeDialog(); openSettingsDialog(noMember ? "members" : "accounts"); };
+  byId("save-again").disabled = !ready;
+  byId("save-again").hidden = Boolean(transaction);
   byId("transaction-form").querySelector('button[type="submit"]').disabled = !ready;
   if (!transaction) applyTypeToForm(byId("transaction-type").value || "expense");
 }

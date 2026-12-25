@@ -328,7 +328,9 @@ function drawSummary() {
       ? `Beklenen düzenli gelir ${formatMoney(expected)}`
       : `Düzenli gelir beklenenden ${formatMoney(Math.abs(difference))} ${difference > 0 ? "fazla" : "eksik"}`;
   const basis = budgetBase();
-  byId("budget-note").textContent = basis.planned
+  byId("budget-note").textContent = !basis.amount
+    ? "Bu ay ne girilmiş ne de beklenen gelir var; bütçe, gelir girilince hesaplanır. Aşağıda yalnız harcananlar görünür."
+    : basis.planned
     ? (monthlyIncome() > 0
       ? `Bazı maaşlar henüz girilmedi; hedefler girilenler ve beklenenlerle ${formatMoney(basis.amount)} gelire göre planlandı.`
       : `Bu ay henüz gelir girilmedi; hedefler beklenen ${formatMoney(basis.amount)} gelire göre planlandı.`)
@@ -336,7 +338,7 @@ function drawSummary() {
   byId("budget-list").classList.toggle("is-planned", basis.planned);
   renderIncomeCheck();
   byId("expense-value").textContent = formatMoney(spent);
-  byId("spent-percent").textContent = `%${allocated ? Math.round(spent / allocated * 100) : 0}`;
+  byId("spent-note").textContent = allocated ? `Harcama bütçesinin %${Math.round(spent / allocated * 100)} kadarı` : "Bu ay gelir olmadığı için bütçe hesaplanamadı";
   byId("remaining-value").textContent = formatMoney(remaining);
   // Ailenin yatırımları gizliyse ve kendi varlığı da yoksa "₺0, varlık yok" demek yanlış olur.
   byId("investment-value").closest(".stat").hidden = !sees("investments") && !portfolioData.assets.length;

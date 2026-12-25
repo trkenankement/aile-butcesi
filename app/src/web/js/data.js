@@ -46,7 +46,7 @@ function renderYearClose(summary) {
   byId("year-transfer-note").textContent = summary.transfer_minor > 0
     ? `${formatMoney(summary.transfer_minor / 100)}, ${year + 1} yılında “${target}” tahsisine ${summary.closed ? "aktarıldı" : "aktarılır"}. Bu bir bütçe kaydıdır; hesaplar arasında para taşınmaz.`
     : summary.leftover_minor < 0
-      ? `Toplamda harcama tahsisi aşıldığı için ${year + 1} yılına aktarılacak tutar yok.`
+      ? `Harcamalar, harcamaya ayrılan payı aştığı için ${year + 1} yılına aktarılacak tutar yok.${summary.income_minor > summary.allocated_minor ? ` Gelirin ${formatMoney((summary.income_minor - summary.allocated_minor) / 100)} kadarı sağlık ve yatırıma ayrıldığından bu hesaba girmez.` : ""}`
       : `${year + 1} yılına aktarılacak kalan yok.`;
   const carried = byId("year-carried-in");
   carried.hidden = !summary.carried_in_minor;
@@ -55,7 +55,8 @@ function renderYearClose(summary) {
   body.replaceChildren();
   summary.categories.forEach((row) => {
     const tr = document.createElement("tr");
-    addCell(tr, row.name);
+    const name = addCell(tr, row.name);
+    if (row.personal_goal) name.appendChild(makeElement("small", "price-meta", "kişiye ait; üstteki toplama girmez"));
     addCell(tr, `%${formatRate(row.rate_bp / 100)}`, "align-right");
     addCell(tr, formatMoney(row.allocated_minor / 100), "align-right");
     addCell(tr, formatMoney(row.spent_minor / 100), "align-right");
@@ -78,7 +79,7 @@ async function toggleYearClose(summary) {
   const { year } = summary;
   const question = summary.closed
     ? `${year} yılı yeniden açılsın mı?\n\nDondurulan oranlar kaldırılır ve ${year + 1} yılına aktarılan tutar geri alınır. Kayıtlar silinmez.`
-    : `${year} yılı kapatılsın mı?\n\nKalan ${formatMoneySigned(summary.leftover_minor / 100)}; ${formatMoney(summary.transfer_minor / 100)} ${year + 1} yılının yatırım tahsisine eklenir. Bu yılın oranları dondurulur ve bu yıla kayıt eklenemez. Gerekirse yeniden açabilirsiniz.`
+    : `${year} yılı kapatılsın mı?\n\n${summary.transfer_minor > 0 ? `Kalan ${formatMoney(summary.transfer_minor / 100)}, ${year + 1} yılının yatırım tahsisine eklenir.` : `${year + 1} yılına aktarılacak kalan yok.`} Bu yılın oranları dondurulur ve bu yıla kayıt eklenemez. Gerekirse yeniden açabilirsiniz.`
       + (summary.due_recurring ? `\n\n${summary.due_recurring} tekrar eden kaydın tarihi bu yıl içinde; kapattıktan sonra bunları kaydedemez, yalnız atlayabilirsiniz.` : "");
   if (!window.confirm(question)) return;
   try {
@@ -234,6 +235,7 @@ byId("scenario-activate").addEventListener("click", async () => {
   const scenario = currentScenario();
   if (!scenario) return;
   const activate = !scenario.active_since;
+  if (activate && !window.confirm(`“${scenario.name}” senaryosu devreye alınsın mı?\n\nGenel Bakış'ta bu ayın harcaması bu senaryonun sınırıyla gösterilir. İstediğiniz an devreden çıkarabilirsiniz.`)) return;
   try {
     await sendSettings("PUT", "scenarios", scenario.id, { is_active: activate });
     await loadSettings();

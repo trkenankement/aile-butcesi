@@ -95,7 +95,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
     if method == "DELETE" and resource == "trades":
         ensure_year_open(connection, current["trade_date"])
         check_positions([dict(row) for row in connection.execute(
-            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))])
+            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))], removing=True)
     if method == "DELETE" and resource == "goal_entries":
         left = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id != ?",
                                   (current["goal_id"], item_id)).fetchone()[0]

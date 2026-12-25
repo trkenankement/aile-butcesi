@@ -110,7 +110,12 @@ def to_try(amount_minor: int, fx_rate_micro: int) -> int:
     return div_round(amount_minor * fx_rate_micro, MICRO)
 
 
-def check_positions(trades: list[dict]) -> None:
+def quantity_text(micro: int) -> str:
+    whole, rest = divmod(micro, MICRO)
+    return f"{whole:,}".replace(",", ".") + (f",{rest:06d}".rstrip("0") if rest else "")
+
+
+def check_positions(trades: list[dict], removing: bool = False) -> None:
     held = 0
     for trade in sorted(trades, key=lambda t: (t["trade_date"], t.get("id") or 0)):
         day = f"{date.fromisoformat(trade['trade_date']):%d/%m/%Y}"
@@ -118,8 +123,10 @@ def check_positions(trades: list[dict]) -> None:
             held += trade["quantity_micro"]
         elif trade["trade_type"] == "sell":
             held -= trade["quantity_micro"]
+            if held < 0 and removing:
+                raise ApiError(400, f"Bu kayıt kalkarsa {day} tarihindeki satış eldeki adedi aşar; önce o satışı silin ya da düzeltin")
             if held < 0:
-                raise ApiError(400, f"{day} tarihindeki satış, o tarihte eldeki adetten fazla. Aynı gün aldıysanız önce alımı girin")
+                raise ApiError(400, f"{day} tarihindeki satış, o tarihte eldeki adetten ({quantity_text(held + trade['quantity_micro'])}) fazla. Aynı gün aldıysanız önce alımı girin")
         elif trade["trade_type"] in SPLITS:
             if not held:
                 raise ApiError(400, f"{day} tarihinde elde bu varlıktan yok; bedelsiz ya da birleştirme girilemez")
@@ -185,7 +192,7 @@ def validate_trade(connection: sqlite3.Connection, payload: object, current: sql
     check_positions(others + [{**values, "id": current["id"] if current is not None else 1 << 62}])
     if current is not None and current["asset_id"] != asset_id:
         check_positions([dict(row) for row in connection.execute(
-            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], current["id"]))])
+            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], current["id"]))], removing=True)
     return values
 
 

@@ -292,11 +292,46 @@ function resetPin(member) {
 async function giveLoginCode(member) {
   try {
     const { code } = await sessionRequest("POST", `api/members/${member.id}/code`);
-    window.alert(`${member.name} için giriş kodu: ${code}\n\nGiriş ekranında adına dokunup bu kodu ve kendi belirlediği ${isAdminMember(member) ? "şifreyi" : "PIN'i"} yazar. Kod bir kez kullanılır, 7 gün geçerlidir ve yeniden gösterilmez.`);
+    showLoginCode(member, code);
   } catch (error) {
     showToast(error.message);
   }
 }
+
+// Bağlantı başka cihazda da açılıyorsa QR gösterilir. Kod adresin # sonrasında durur; sunucuya ve günlüğe gitmez.
+function showLoginCode(member, code) {
+  const word = isAdminMember(member) ? "şifresini" : "PIN'ini";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const embedded = location.pathname.includes("/hassio_ingress/");  // bu adres yalnız Home Assistant oturumunda açılır
+  const link = `${location.origin}${location.pathname}#giris/${member.id}/${code}`;
+  const linked = !local && !embedded;
+  byId("code-title").textContent = `${member.name} için giriş kodu`;
+  byId("code-value").textContent = code;
+  byId("code-help").textContent = `${member.name}, giriş ekranında adına dokunup bu kodu yazar ve kendi ${word} belirler. Kod bir kez kullanılır, 7 gün geçerlidir ve yeniden gösterilmez.`;
+  byId("code-link").hidden = byId("code-copy-link").hidden = !linked;
+  byId("code-local").hidden = !local;
+  if (linked) {
+    drawQr(byId("code-qr"), link);
+    byId("code-qr-help").textContent = `Ya da ${member.name} telefonunun kamerasını buna tutar; kod kendiliğinden yazılır. Telefon aynı ev ağında olmalıdır. Bu kodu başkasına göstermeyin.`;
+  }
+  const copier = (id, text, label) => {
+    byId(id).textContent = label;
+    byId(id).onclick = async () => {
+      const copied = await copyText(text);
+      byId(id).textContent = copied ? "Kopyalandı" : label;
+      byId("code-status").textContent = copied ? "Kopyalandı" : "Kopyalanamadı; elle seçip kopyalayın.";
+    };
+  };
+  copier("code-copy", code, "Kodu kopyala");
+  copier("code-copy-link", link, "Bağlantıyı kopyala");
+  byId("code-dialog").showModal();
+}
+byId("code-close").addEventListener("click", () => byId("code-dialog").close());
+byId("code-dialog").addEventListener("close", () => {
+  byId("code-value").textContent = "";
+  byId("code-qr").replaceChildren();
+  byId("code-copy").onclick = byId("code-copy-link").onclick = null;
+});
 
 function renderJoinRequests() {
   const requests = settings.join_requests || [];

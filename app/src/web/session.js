@@ -271,6 +271,17 @@ function showLogin(mode) {
       "Kurulum bir kez yapılır. Ailenin yöneticisi siz olursunuz: kullanıcıları yönetir ve bütün kayıtları görürsünüz. Eşinizi ya da başka bir üyeyi sonra ikinci yönetici yapabilirsiniz.");
   } else {
     home();
+    // Yöneticinin verdiği QR ya da bağlantı kişiyi ve kodu taşır; kod adreste ve geçmişte bırakılmaz.
+    const [, id, code] = location.hash.match(/^#giris\/(\d+)\/(\d{6})$/) || [];
+    if (id) history.replaceState(null, "", location.pathname + location.search);
+    const invited = session.members.find((member) => member.id === Number(id) && !member.has_pin);
+    if (invited) {
+      choose(invited);
+      el("setpin-code").value = code;
+      el("setpin-new").focus();
+    } else if (id) {
+      fail(new Error("Bu giriş bağlantısı kullanılmış ya da geçersiz. Adınızı seçip girin; giremezseniz yöneticiden yeni kod isteyin."));
+    }
   }
 }
 

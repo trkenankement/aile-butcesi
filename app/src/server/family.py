@@ -14,13 +14,13 @@ from access import ApiError
 from balances import account_balance, card_summary, investment_flow, kasa_summary, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
-from investments import asset_kind, to_try, trade_cash_minor
+from investments import asset_kind, linked_transfer, to_try, trade_cash_minor
 from plan import personal_limits, plan_years
 from records import goal_summary
 from writes import RESOURCES, apply_write
 
 # Yöneticinin menüden kaldırabildiği sayfalar; kaldırmak hiçbir kaydı silmez.
-OPTIONAL_PAGES = ("cards", "kasa", "investments", "goals", "scenarios", "reports")
+OPTIONAL_PAGES = ("cards", "calendar", "kasa", "investments", "goals", "scenarios", "reports")
 SESSION_CHOICES = (15, 60, 720, 10080)  # dakika
 
 
@@ -62,6 +62,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row.update(goal_summary(connection, row, date.fromisoformat(today)))
             if table == "investment_trades":
                 row["cash_try_minor"] = to_try(trade_cash_minor(row), row["fx_rate_micro"])
+                transfer = linked_transfer(connection, row)
+                row["moved_to_account_id"] = transfer["target_account_id"] if transfer is not None else None
             if table == "accounts":
                 row["balance_minor"] = account_balance(connection, row, today)
                 row["track_balance"] = bool(row["track_balance"])

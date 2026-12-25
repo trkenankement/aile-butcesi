@@ -25,12 +25,14 @@
   <script src="js/overview.js" defer></script>
   <script src="js/scenarios.js" defer></script>
   <script src="js/cards.js" defer></script>
+  <script src="js/calendar.js" defer></script>
   <script src="js/kasa.js" defer></script>
   <script src="js/goals.js" defer></script>
   <script src="js/me.js" defer></script>
   <script src="js/charts.js" defer></script>
   <script src="js/entry.js" defer></script>
   <script src="js/ekstre.js" defer></script>
+  <script src="js/qr.js" defer></script>
   <script src="js/settings.js" defer></script>
   <script src="js/gelir.js" defer></script>
   <script src="js/preferences.js" defer></script>
@@ -99,6 +101,7 @@
         <button type="button" class="nav-link" data-page="me"><span data-icon="user-circle"></span><span class="nav-label">Benim Sayfam</span></button>
         <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
         <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
+        <button type="button" class="nav-link" data-page="calendar"><span data-icon="calendar-due"></span><span class="nav-label">Ödeme Takvimi</span></button>
         <button type="button" class="nav-link" data-page="kasa" data-primary data-needs="kasa"><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
         <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
         <button type="button" class="nav-link" data-page="goals"><span data-icon="target-arrow"></span><span class="nav-label">Hedefler</span></button>
@@ -259,6 +262,25 @@
         </div>
         <div class="btn-group member-picker" id="card-picker" role="group" aria-label="Gösterilen kart" hidden></div>
         <div id="card-list"></div>
+      </section>
+
+      <section class="page" id="page-calendar" data-months>
+        <div class="card stat-strip">
+          <div class="stat"><div class="stat-label">Kalan ödeme</div><div class="stat-value" id="calendar-left">—</div><div class="stat-note" id="calendar-left-note"></div></div>
+          <div class="stat"><div class="stat-label">Ödenen</div><div class="stat-value" id="calendar-paid">—</div><div class="stat-note">Bu ay girilen fatura ve kart ödemeleri</div></div>
+          <div class="stat"><div class="stat-label">Beklenen gelir</div><div class="stat-value" id="calendar-income">—</div><div class="stat-note">Henüz girilmemiş maaş ve diğer gelirler</div></div>
+          <div class="stat"><div class="stat-label">Banka ve nakitte</div><div class="stat-value" id="calendar-cash">—</div><div class="stat-note" id="calendar-cash-note"></div></div>
+        </div>
+        <p class="notice" id="calendar-undated" hidden></p>
+        <section class="card calendar-card" id="calendar-grid">
+          <table class="calendar-table"><caption class="visually-hidden">Ayın günlerine göre ödemeler; ayrıntı alttaki listededir</caption>
+            <thead><tr><th scope="col">Pazartesi</th><th scope="col">Salı</th><th scope="col">Çarşamba</th><th scope="col">Perşembe</th><th scope="col">Cuma</th><th scope="col">Cumartesi</th><th scope="col">Pazar</th></tr></thead>
+            <tbody id="calendar-days"></tbody></table>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Ayın ödemeleri</h2><span class="card-meta">Tarih sırasıyla</span></div>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Ayın ödemeleri"><table class="table table-vcenter calendar-list"><thead><tr><th scope="col">Tarih</th><th scope="col">Kayıt</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">İşlem</span></th></tr></thead><tbody id="calendar-rows"></tbody></table></div>
+        </section>
       </section>
 
       <section class="page" id="page-kasa" data-months>
@@ -814,6 +836,21 @@
     </form>
   </dialog>
 
+  <dialog id="code-dialog" class="app-dialog" aria-labelledby="code-title">
+    <div class="dialog-heading"><h2 id="code-title">Giriş kodu</h2><button type="button" class="btn-close" id="code-close" aria-label="Kapat"></button></div>
+    <div class="dialog-body">
+      <p class="recovery-key" id="code-value"></p>
+      <p class="dialog-note" id="code-help"></p>
+      <div id="code-link">
+        <svg class="qr" id="code-qr" role="img" aria-label="Giriş bağlantısının QR kodu"></svg>
+        <p class="dialog-note" id="code-qr-help"></p>
+      </div>
+      <p class="dialog-note" id="code-local" hidden>Uygulama yalnız bu cihazdan açılıyor; başka telefondan girilecekse kodu kişiye söyleyin ve uygulamayı ev ağındaki adresinden açtırın.</p>
+      <p role="status" class="visually-hidden" id="code-status"></p>
+    </div>
+    <div class="dialog-actions"><button type="button" class="btn" id="code-copy-link">Bağlantıyı kopyala</button><span class="spacer"></span><button type="button" class="btn btn-primary" id="code-copy">Kodu kopyala</button></div>
+  </dialog>
+
   <dialog id="invest-dialog" class="app-dialog" aria-labelledby="invest-title">
     <form id="invest-form">
       <div class="dialog-heading"><h2 id="invest-title">Varlık ekle</h2><button type="button" class="btn-close" id="invest-close" aria-label="Kapat"></button></div>
@@ -843,6 +880,7 @@
           <div class="form-row" id="trade-qty-row"><label><span id="trade-quantity-label">Adet</span><input id="trade-quantity" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 2,5"></label><label id="trade-price-field">Birim fiyat<input id="trade-price" type="text" inputmode="decimal" autocomplete="off" placeholder="Örn. 104,25"></label></div>
           <p class="field-help" id="trade-held" hidden><span id="trade-held-text"></span> <button type="button" class="btn btn-link btn-sm" id="trade-sell-all">Tümünü sat</button></p>
           <div class="form-row"><label id="trade-amount-field">Tutar<input id="trade-amount" type="text" inputmode="decimal" autocomplete="off"></label><label id="trade-fee-field">Masraf / komisyon<input id="trade-fee" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>
+          <label id="trade-target-field" hidden>Para nereye geçsin<select id="trade-target"></select></label>
           <label>Not<input id="trade-note" autocomplete="off" maxlength="80"></label>
           <p class="dialog-note" id="trade-summary"></p>
         </div>

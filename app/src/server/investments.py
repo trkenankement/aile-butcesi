@@ -110,6 +110,16 @@ def to_try(amount_minor: int, fx_rate_micro: int) -> int:
     return div_round(amount_minor * fx_rate_micro, MICRO)
 
 
+def linked_transfer(connection: sqlite3.Connection, trade: sqlite3.Row | dict) -> sqlite3.Row | None:
+    """Satışla birlikte girilen transfer. Elle değiştirilmişse artık satışa bağlı sayılmaz ve ona dokunulmaz."""
+    if trade["transfer_id"] is None:
+        return None
+    return connection.execute(
+        "SELECT x.* FROM transactions x JOIN assets a ON a.id = ? WHERE x.id = ? AND x.transaction_type = 'transfer'"
+        " AND x.account_id = a.account_id AND x.transaction_date = ? AND x.amount_minor = ?",
+        (trade["asset_id"], trade["transfer_id"], trade["trade_date"], to_try(trade_cash_minor(trade), trade["fx_rate_micro"]))).fetchone()
+
+
 def quantity_text(micro: int) -> str:
     whole, rest = divmod(micro, MICRO)
     return f"{whole:,}".replace(",", ".") + (f",{rest:06d}".rstrip("0") if rest else "")

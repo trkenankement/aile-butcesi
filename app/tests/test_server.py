@@ -945,6 +945,58 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/restore", exported)[0], 200)
         self.assertEqual(self.json_request("GET", "/api/portfolio")[1]["value_minor"], p["value_minor"])
 
+    def test_sale_money_moves_to_the_chosen_account(self) -> None:
+        def add(kind, body):
+            status, answer = self.json_request("POST", f"/api/{kind}", body)
+            self.assertEqual(status, 201, answer)
+            return answer["id"]
+        track = {"track_balance": True, "opening_balance_minor": 1_000_000, "opening_date": "2026-01-01"}
+        broker, bank, other = (add("accounts", {"name": name, "kind": kind, **track})
+                               for name, kind in (("Aracı kurum", "yatirim"), ("Vadesiz A", "banka"), ("Vadesiz B", "banka")))
+        fund, loose = add("assets", {"name": "Deneme fonu", "asset_type": "fon", "account_id": broker}), add("assets", {"name": "Bağsız fon", "asset_type": "fon"})
+        for asset in (fund, loose):
+            add("trades", {"asset_id": asset, "trade_type": "buy", "trade_date": "2026-02-01", "quantity_micro": 10_000_000, "price_minor": 10_000})
+
+        def balances():
+            rows = {a["id"]: a["balance_minor"] for a in self.json_request("GET", "/api/settings")[1]["accounts"]}
+            return rows[broker], rows[bank], rows[other]
+        transfers = lambda: [t for t in self.json_request("GET", "/api/transactions")[1] if t["transaction_type"] == "transfer"]
+        sale = {"asset_id": fund, "trade_type": "sell", "trade_date": "2026-03-01", "quantity_micro": 4_000_000, "price_minor": 12_000, "fee_minor": 500}
+        # Bağlı hesabı olmayan varlıktan, alımdan ve aynı hesaba aktarılmaz; geçersiz istek satışı da kaydetmez.
+        for wrong in ({**sale, "asset_id": loose, "move_to_account_id": bank}, {**sale, "trade_type": "buy", "move_to_account_id": bank},
+                      {**sale, "move_to_account_id": broker}, {**sale, "move_to_account_id": 9999}, {**sale, "price_minor": 0, "fee_minor": 0, "move_to_account_id": bank}):
+            self.assertEqual(self.json_request("POST", "/api/trades", wrong)[0], 400, wrong)
+        self.assertEqual((balances(), len(transfers())), ((900_000, 1_000_000, 1_000_000), 0))
+
+        sold = add("trades", {**sale, "move_to_account_id": bank})
+        self.assertEqual(balances(), (900_000, 1_047_500, 1_000_000))
+        self.assertEqual([(t["title"], t["amount_minor"], t["transaction_date"]) for t in transfers()], [("Deneme fonu satışı", 47_500, "2026-03-01")])
+        shown = lambda: next(t for t in self.json_request("GET", "/api/settings")[1]["trades"] if t["id"] == sold)["moved_to_account_id"]
+        self.assertEqual(shown(), bank)
+        # Satış düzelince aktarma da düzelir; hedef gönderilmezse aynı kalır.
+        put = lambda **body: self.assertEqual(self.json_request("PUT", f"/api/trades/{sold}", body)[0], 200)
+        put(quantity_micro=5_000_000, trade_date="2026-03-05")
+        self.assertEqual((balances(), transfers()[0]["transaction_date"]), ((900_000, 1_059_500, 1_000_000), "2026-03-05"))
+        put(move_to_account_id=other)
+        self.assertEqual((balances(), len(transfers())), ((900_000, 1_000_000, 1_059_500), 1))
+        put(move_to_account_id=None)
+        self.assertEqual((balances(), transfers(), shown()), ((959_500, 1_000_000, 1_000_000), [], None))
+        put(move_to_account_id=bank)
+        # Elle değiştirilen aktarma kullanıcınındır; satış silinince ona dokunulmaz.
+        exported = json.loads(self.request("GET", "/api/export")[1])
+        self.assertEqual(self.request("POST", "/api/restore", exported)[0], 200)
+        self.assertEqual(shown(), bank)
+        self.assertEqual(self.json_request("DELETE", f"/api/trades/{sold}")[0], 200)
+        self.assertEqual((balances(), transfers()), ((900_000, 1_000_000, 1_000_000), []))
+        sold = add("trades", {**sale, "move_to_account_id": bank})
+        moved = transfers()[0]
+        status, answer = self.json_request("PUT", f"/api/transactions/{moved['id']}", {
+            "title": "Elle", "transaction_date": moved["transaction_date"], "amount_minor": 1_000, "transaction_type": "transfer",
+            "member_id": moved["member_id"], "account_id": broker, "target_account_id": bank})
+        self.assertEqual((status, shown()), (200, None), answer)
+        self.assertEqual(self.json_request("DELETE", f"/api/trades/{sold}")[0], 200)
+        self.assertEqual([t["title"] for t in transfers()], ["Elle"])
+
     def test_investment_guards(self) -> None:
         bank = self.json_request("POST", "/api/accounts", {"name": "Aracı kurum", "kind": "yatirim"})[1]
         other = self.json_request("POST", "/api/accounts", {"name": "İkinci kurum", "kind": "yatirim"})[1]

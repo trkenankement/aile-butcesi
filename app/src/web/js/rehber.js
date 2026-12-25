@@ -19,6 +19,10 @@ const GUIDES = {
     "Hesap kesim ve son ödeme gününü kartın tanımına yazın; dönemler buna göre ayrılır.",
     "Bankanıza ödemeyi yapınca \"Borcu ödedim\" deyin; borç düşer, harcama ikinci kez sayılmaz.",
     "Taksitli alışverişte her ayın taksiti o ayın harcamasıdır."]],
+  calendar: () => ["Seçili ayda ödenecekler: fatura, kira, kart ödemesi ve taksit.", [
+    "Fatura ve kira gibi ödemeleri \"İşlem ekle\"de \"Tekrarla\" seçerek girin; sonraki aylarda kendiliğinden görünür.",
+    "Ödediğinizde \"Kaydet\" ya da kart için \"Borcu ödedim\" deyin; tutar ödenenlere geçer.",
+    "Kartla yapılan harcama ve taksitler ayrıca toplanmaz; paraları kart ödemesiyle çıkar."]],
   kasa: () => ["Ailenin ortak parası: kim ne kadar yatırdı, nereye harcandı, ne birikti.", [
     "Kasaya katkı, kişinin hesabından ortak hesaba yapılan \"Hesap transferi\"dir.",
     canManage() && "Ay sonunda \"Kalanı dağıt\" ile sağlık ve yatırım paylarını birikim hesaplarına aktarın.",

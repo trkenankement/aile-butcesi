@@ -130,11 +130,6 @@ byId("encrypt-cancel").addEventListener("click", () => byId("encrypt-dialog").cl
 byId("encrypt-close").addEventListener("click", () => byId("encrypt-dialog").close());
 byId("encrypt-dialog").addEventListener("close", () => { byId("encrypt-key").textContent = ""; });
 byId("encrypt-copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(byId("encrypt-key").textContent);
-    byId("encrypt-copy").textContent = "Kopyalandı";
-  } catch {
-    // Ev ağında http ile açılınca tarayıcı panoya izin vermez; metin seçilir, elle kopyalanır.
-    window.getSelection().selectAllChildren(byId("encrypt-key"));
-  }
+  if (await copyText(byId("encrypt-key").textContent)) byId("encrypt-copy").textContent = "Kopyalandı";
+  else window.getSelection().selectAllChildren(byId("encrypt-key"));
 });

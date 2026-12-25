@@ -136,7 +136,28 @@ class RandomRulesTests(unittest.TestCase):
             if rule:
                 apply_write(connection, "POST", rng.choice(["recurring/post", "recurring/skip"]), rule[0], {})
         else:
-            apply_write(connection, "POST", "trades", None, self.trade(rng))
+            self.trade_step(rng, connection)
+
+    def trade_step(self, rng: random.Random, connection) -> None:
+        payload = self.trade(rng)
+        if rng.random() < .4:
+            payload["move_to_account_id"] = rng.choice(self.accounts)
+        known = [row[0] for row in connection.execute("SELECT id FROM investment_trades")]
+        action = rng.random()
+        if action < .75 or not known:
+            item = apply_write(connection, "POST", "trades", None, payload)[1]["id"]
+        elif action < .9:
+            item = rng.choice(known)
+            apply_write(connection, "PUT", "trades", item, payload)
+        else:
+            apply_write(connection, "DELETE", "trades", rng.choice(known), {})
+            return
+        # Aktarılan tutar her zaman o işlemden hesaba giren paradır.
+        moved = connection.execute("SELECT x.amount_minor, x.target_account_id FROM investment_trades t JOIN transactions x ON x.id = t.transfer_id"
+                                   " WHERE t.id = ?", (item,)).fetchone()
+        if payload.get("move_to_account_id") is not None:
+            trade = dict(connection.execute("SELECT * FROM investment_trades WHERE id = ?", (item,)).fetchone())
+            self.assertEqual(tuple(moved), (self.trade_cash(trade), payload["move_to_account_id"]))
 
     @staticmethod
     def rows(connection) -> list[dict]:

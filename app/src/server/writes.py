@@ -11,7 +11,7 @@ import clock
 from access import ApiError
 from balances import savings_summary
 from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
-from investments import check_positions, validate_asset, validate_trade
+from investments import check_positions, linked_transfer, to_try, trade_cash_minor, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
 from plan import check_rate_totals, close_year, set_year_rate
@@ -102,6 +102,9 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         ensure_year_open(connection, current["trade_date"])
         check_positions([dict(row) for row in connection.execute(
             "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))], removing=True)
+        transfer = linked_transfer(connection, current)
+        if transfer is not None:
+            apply_write(connection, "DELETE", "transactions", transfer["id"], {}, viewer)
     if method == "DELETE" and resource == "goal_entries":
         left = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id != ?",
                                   (current["goal_id"], item_id)).fetchone()[0]
@@ -178,6 +181,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             trade_cursor = connection.execute(
                 f"INSERT INTO investment_trades ({', '.join(trade)}) VALUES ({', '.join(':' + c for c in trade)})", trade)
             result["trade_id"] = trade_cursor.lastrowid
+        if resource == "trades":
+            move_proceeds(connection, cursor.lastrowid, payload, None, viewer)
         if resource == "members":
             sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True, incomes=incomes)
             save_member_limits(connection, cursor.lastrowid, limits or {})
@@ -191,6 +196,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
     extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
     if "version" in current.keys():
         extra += ", version = version + 1"
+    transfer = linked_transfer(connection, current) if resource == "trades" else None
     connection.execute(
         f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}
     )
@@ -203,6 +209,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         save_member_limits(connection, item_id, limits or {})
         save_kasa_expectation(connection, item_id, values["kasa_expected_minor"])
         set_admin_secret(connection, item_id, secret)
+    if resource == "trades":
+        move_proceeds(connection, item_id, payload, transfer, viewer)
     if rules is not None:
         save_scenario_rules(connection, item_id, rules)
     if resource == "categories":
@@ -213,6 +221,39 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             connection.execute("UPDATE recurring SET is_family = 0 WHERE category_id = ?"
                                " AND account_id NOT IN (SELECT id FROM accounts WHERE is_kasa = 1)", (item_id,))
     return 200, {"id": item_id, **({"version": current["version"] + 1} if "version" in current.keys() else {})}
+
+
+def move_proceeds(connection: sqlite3.Connection, trade_id: int, payload: dict, transfer: sqlite3.Row | None,
+                  viewer: access.Viewer | None) -> None:
+    """Satış ya da temettü parasını varlığın hesabından seçilen hesaba (`move_to_account_id`) aynı adımda aktarır.
+    `transfer`: daha önce birlikte girilen aktarma. Alan gönderilmezse hedef hesap değişmez, null aktarmayı kaldırır."""
+    trade = connection.execute("SELECT t.*, a.name AS asset_name, a.account_id, a.owner_member_id FROM investment_trades t"
+                               " JOIN assets a ON a.id = t.asset_id WHERE t.id = ?", (trade_id,)).fetchone()
+    pays = trade["trade_type"] in ("sell", "dividend")
+    target = payload.get("move_to_account_id", transfer["target_account_id"] if transfer is not None and pays else None)
+    if target is None:
+        if transfer is not None:
+            apply_write(connection, "DELETE", "transactions", transfer["id"], {}, viewer)
+        return
+    if not pays:
+        raise ApiError(400, "Yalnız satış ve temettü parası başka hesaba aktarılır")
+    if trade["account_id"] is None:
+        raise ApiError(400, "Varlık bir hesaba bağlı değil; para aktarılamaz")
+    amount = to_try(trade_cash_minor(trade), trade["fx_rate_micro"])
+    if amount <= 0:
+        raise ApiError(400, "Bu işlemden hesaba para girmiyor; aktarılacak tutar yok")
+    if transfer is not None:
+        member = transfer["member_id"]
+    elif viewer is not None and not viewer.account:
+        member = viewer.id
+    else:
+        member = trade["owner_member_id"] or access.first_member_id(connection)
+    label = "satışı" if trade["trade_type"] == "sell" else "temettüsü"
+    _, answer = apply_write(connection, "PUT" if transfer is not None else "POST", "transactions", transfer["id"] if transfer is not None else None, {
+        "title": transfer["title"] if transfer is not None else f"{trade['asset_name']} {label}",
+        "transaction_date": trade["trade_date"], "amount_minor": amount, "transaction_type": "transfer", "member_id": member,
+        "account_id": trade["account_id"], "target_account_id": target}, viewer)
+    connection.execute("UPDATE investment_trades SET transfer_id = ? WHERE id = ?", (answer["id"], trade_id))
 
 
 def next_version(connection: sqlite3.Connection, result: tuple[int, dict], current: sqlite3.Row | None) -> tuple[int, dict]:

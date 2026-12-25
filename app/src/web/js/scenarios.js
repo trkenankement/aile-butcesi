@@ -414,6 +414,7 @@ function drawSummary() {
   renderDue();
   renderRecurring();
   renderCards();
+  renderCalendar();
   renderKasa();
   renderGoals();
   renderMe();

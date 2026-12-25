@@ -87,6 +87,8 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Fiyatlar:** fon TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan, döviz Merkez Bankası'ndan gelir.
   Altının (Altın S1 sertifikası dahil) otomatik fiyatı yoktur; "Fiyat / kur gir" ile yazılır.
 - **Neye bağlı:** varlığın bağlı olduğu hesaptan alımda para düşer, satışta para girer.
+- **Satış parasını almak:** satışı ya da temettüyü girerken "Para nereye geçsin" kutusundan hesabı seçin; ayrıca transfer girmeyin.
+  Satışı düzeltir ya da silerseniz aktarma da onunla değişir.
 
 ### Hedefler
 - **Ne gösterir:** birikim hedefleri ve her ay ayrılması gereken tutar.

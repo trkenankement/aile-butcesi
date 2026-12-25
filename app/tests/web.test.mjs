@@ -51,6 +51,41 @@ test("senaryo ile maaş değişikliği iki kez sayılmaz", () => {
   assert.equal(outcome([...normal, [2, "2026-12", 0]], { member_id: null, income_drop_bp: 3000, active_since: "2026-12-01" }), "[100000,42000,2000,1]");
 });
 
+test("ödeme takvimi", () => {
+  run(`controlsOwner = controlsAccount = () => true; members = [{ id: 1, name: "Elif", active: true }]; regularIncome = new Set([9]);
+    const kart = (extra) => ({ id: 3, name: "Kart", kind: "kredi_karti", active: true, track_balance: true, balance_minor: -90000, statement_day: 20, payment_day: 1, owner_member_id: 1,
+      card: { statement_date: "2026-12-20", due_date: "2027-01-01", remaining_minor: 60000 }, ...extra });
+    settings = { today: "2026-12-25", members, categories: [{ id: 5, name: "Kira" }], member_incomes: [],
+      accounts: [{ id: 1, name: "Banka", kind: "banka", active: true, owner_member_id: 1 }, kart()],
+      recurring: [
+        { id: 1, title: "Kira", active: true, transaction_type: "expense", frequency: "monthly", anchor_day: 31, next_date: "2026-11-30", end_date: "2027-02-28", account_id: 1, category_id: 5, member_id: 1, amount_minor: 100000 },
+        { id: 2, title: "Dizi", active: true, transaction_type: "expense", frequency: "monthly", anchor_day: 5, next_date: "2027-01-05", end_date: null, account_id: 3, category_id: 5, member_id: 1, amount_minor: 2000 }] };
+    const satir = (date, amount, extra) => ({ date, amount, title: "Taksit", type: "expense", accountId: 3, memberId: 1, installmentGroup: 7, installmentNo: 2, installmentCount: 4, category: "Kira", ...extra });
+    transactions = [satir("2026-12-10", 50), satir("2027-01-10", 50), satir("2027-02-10", 50),
+      { date: "2026-12-03", amount: 400, title: "Kart ödemesi", type: "transfer", accountId: 1, targetAccountId: 3, memberId: 1 }];`);
+  const shown = (month) => JSON.parse(run(`JSON.stringify(calendarEntries("${month}").map((e) => [e.date, e.title, e.amount, e.state, e.kind]))`));
+  // Onaylanmamış Kasım kirası Aralık'ta gecikmiş görünür; 31'i olmayan ayda son güne kayar.
+  assert.deepEqual(shown("2026-12"), [["2026-11-30", "Kira", 1000, "late", "payment"], ["2026-12-03", "Kart ödemesi", 400, "done", "payment"],
+    ["2026-12-10", "Taksit", 50, "done", "oncard"], ["2026-12-31", "Kira", 1000, "wait", "payment"]]);
+  assert.deepEqual(shown("2027-01"), [["2027-01-01", "Kart ödemesi", 600, "wait", "payment"], ["2027-01-05", "Dizi", 20, "wait", "oncard"],
+    ["2027-01-10", "Taksit", 50, "planned", "oncard"], ["2027-01-31", "Kira", 1000, "wait", "payment"]]);
+  // Kesilmemiş ekstre: 21 Aralık - 20 Ocak arasındaki taksit ve abonelik. Kiranın son günü 28 Şubat'tır.
+  assert.deepEqual(shown("2027-02").filter((row) => row[4] === "payment"), [["2027-02-01", "Kart ödemesi", 70, "estimate", "payment"], ["2027-02-28", "Kira", 1000, "wait", "payment"]]);
+  assert.deepEqual(shown("2027-03").filter((row) => row[1] === "Kira"), []);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(calendarTotals(calendarEntries("2027-01")))')), { paid: 0, left: 1600, estimated: false });
+  // Maaş girilmediyse beklenen gelir; girildiyse, tekrar kuralı dursa da ikinci kez beklenmez.
+  const expected = () => run('calendarIncome("2027-01", calendarEntries("2027-01"))');
+  run(`settings.member_incomes = [{ member_id: 1, effective_month: "2026-01", monthly_income_minor: 5000000 }];
+    settings.recurring.push({ id: 3, title: "Maaş", active: true, transaction_type: "income", frequency: "monthly", anchor_day: 15, next_date: "2027-01-15", end_date: null, account_id: 1, category_id: 9, member_id: 1, amount_minor: 5000000 },
+      { id: 4, title: "Kira geliri", active: true, transaction_type: "income", frequency: "monthly", anchor_day: 7, next_date: "2027-01-07", end_date: null, account_id: 1, category_id: 8, member_id: 1, amount_minor: 300000 })`);
+  assert.equal(expected(), 53000);
+  run('settings.recurring[2].next_date = "2027-02-15"; transactions.push({ date: "2027-01-02", amount: 50000, title: "Maaş", type: "income", accountId: 1, memberId: 1, categoryId: 9 })');
+  assert.equal(expected(), 53000);  // ileri tarihli maaş kaydı da bekleniyor
+  // Bugünkü ekstrenin tamamı ileri tarihle ödenmişse ayrıca istenmez.
+  run('transactions.push({ date: "2026-12-31", amount: 600, title: "Ödeme", type: "transfer", accountId: 1, targetAccountId: 3, memberId: 1 })');
+  assert.deepEqual(shown("2027-01").filter((row) => row[1] === "Kart ödemesi"), []);
+});
+
 // Aynı örnekler sunucuda test_rules.py ile denetlenir.
 test("aylık bütçe sunucudakiyle aynıdır", () => {
   const { today, cases } = JSON.parse(readFileSync(new URL("butce_ornekleri.json", import.meta.url), "utf8"));

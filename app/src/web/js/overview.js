@@ -71,6 +71,17 @@ document.getElementById("pay-card-form").addEventListener("submit", submitCardPa
 document.getElementById("pay-card-close").addEventListener("click", () => byId("pay-card-dialog").close());
 document.getElementById("pay-card-cancel").addEventListener("click", () => { if (mayDiscard(byId("pay-card-dialog"))) byId("pay-card-dialog").close(); });
 
+// Fatura her ay değişebilir: bu seferki tutar kaydetmeden önce düzeltilir, kuralın tutarı değişmez.
+function dueControls(rule) {
+  const input = makeElement("input", "form-control due-amount");
+  input.inputMode = "decimal";
+  input.autocomplete = "off";
+  input.value = formatSigned(dueAmount(rule) / 100);
+  input.setAttribute("aria-label", `${rule.title}, bu seferki tutar (TL)`);
+  return { input, buttons: [actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false, input), "btn btn-primary btn-sm"),
+    actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm")] };
+}
+
 function renderDue() {
   const list = byId("due-list");
   list.replaceChildren();
@@ -104,15 +115,9 @@ function renderDue() {
     let amount = makeElement("strong", rule.transaction_type === "income" ? "amount-in" : "", formatMoney(rule.amount_minor / 100));
     const actions = makeElement("div", "due-actions");
     if (canChangeRecord(rule.member_id, rule.account_id)) {
-      // Fatura her ay değişebilir: bu seferki tutar kaydetmeden önce düzeltilir, kuralın tutarı değişmez.
-      const input = makeElement("input", "form-control due-amount");
-      input.inputMode = "decimal";
-      input.autocomplete = "off";
-      input.value = formatSigned(dueAmount(rule) / 100);
-      input.setAttribute("aria-label", `${rule.title}, bu seferki tutar (TL)`);
-      amount = input;
-      actions.appendChild(actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false, input), "btn btn-primary btn-sm"));
-      actions.appendChild(actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm"));
+      const controls = dueControls(rule);
+      amount = controls.input;
+      actions.append(...controls.buttons);
     }
     row.append(info, amount, actions);
     list.appendChild(row);

@@ -39,10 +39,16 @@ def forget_all() -> None:
 
 
 def fits(connection: sqlite3.Connection, refund: dict) -> bool:
-    """İade, iadesi olduğu harcamanın (taksitliyse bütününün) kalan tutarına sığıyor mu?"""
+    """İade, bağlı olduğu harcamaya hâlâ uyuyor mu? İade silikken harcamanın türü ya da tarihi değiştirilmiş,
+    tutarı küçülmüş olabilir: tür gider kalmalı, tarih iadeden sonra olmamalı, kalan tutar (taksitliyse bütününün) yetmeli."""
+    original = connection.execute("SELECT transaction_type, amount_minor, transaction_date FROM transactions WHERE id = ?",
+                                  (refund["refund_of"],)).fetchone()
+    if original is None or original["transaction_type"] != "expense" or original["amount_minor"] <= 0 \
+            or original["transaction_date"] > refund["transaction_date"]:
+        return False
     cap = connection.execute("SELECT SUM(amount_minor) FROM transactions WHERE id = :o OR installment_group = :o", {"o": refund["refund_of"]}).fetchone()[0]
     used = connection.execute("SELECT COALESCE(SUM(-amount_minor), 0) FROM transactions WHERE refund_of = ?", (refund["refund_of"],)).fetchone()[0]
-    return cap is not None and used - refund["amount_minor"] <= cap
+    return used - refund["amount_minor"] <= cap
 
 
 def restore(connection: sqlite3.Connection, viewer: access.Viewer | None, token: object) -> dict[str, object]:
@@ -57,7 +63,7 @@ def restore(connection: sqlite3.Connection, viewer: access.Viewer | None, token:
         for row in kept["rows"]:
             ensure_year_open(connection, row["transaction_date"])
             if row["refund_of"] is not None and row["refund_of"] not in restored and not fits(connection, row):
-                row = {**row, "refund_of": None}  # harcaması bu arada silinmiş ya da küçülmüş: bağımsız iade olarak döner
+                row = {**row, "refund_of": None}  # harcaması bu arada silinmiş ya da değişmiş: bağımsız iade olarak döner
             if row["recurring_id"] is not None and connection.execute("SELECT 1 FROM recurring WHERE id = ?", (row["recurring_id"],)).fetchone() is None:
                 row = {**row, "recurring_id": None}
             connection.execute(f"INSERT INTO transactions ({', '.join(row)}) VALUES ({', '.join(':' + key for key in row)})",

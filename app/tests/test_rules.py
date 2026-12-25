@@ -319,6 +319,16 @@ class RandomRulesTests(unittest.TestCase):
             apply_write(connection, "PUT", "transactions", bought, {**spend, "amount_minor": 500})
             undo.restore(connection, None, token)  # harcama küçüldü: iade geri gelir ama ona bağlanmaz
             self.assertEqual([(row["amount_minor"], row["refund_of"]) for row in self.rows(connection)], [(500, None), (-800, None)])
+            # İade silikken harcama ileri tarihe alınır ya da gelire çevrilirse de bağlanmaz.
+            income = {**spend, "transaction_type": "income", "category_id": self.earn[0], "amount_minor": 500}
+            for change in ({**spend, "amount_minor": 500, "transaction_date": "2026-03-01"}, income):
+                bought = apply_write(connection, "POST", "transactions", None, {**spend, "amount_minor": 500})[1]["id"]
+                refund = apply_write(connection, "POST", "transactions", None,
+                                     {**spend, "transaction_type": "refund", "refund_of": bought, "amount_minor": 100, "transaction_date": "2026-02-01"})[1]["id"]
+                token = apply_write(connection, "DELETE", "transactions", refund, {})[1]["undo"]
+                apply_write(connection, "PUT", "transactions", bought, change)
+                undo.restore(connection, None, token)
+                self.assertIsNone(connection.execute("SELECT refund_of FROM transactions WHERE id = ?", (refund,)).fetchone()[0])
             parts = [{"category_id": category, "amount_minor": 500} for category in self.spend[:2]]
             split = apply_write(connection, "POST", "transactions", None, {**spend, "splits": parts})[1]
             alone = apply_write(connection, "PUT", "transactions", split["id"], {**spend, "splits": [{**parts[0], "amount_minor": 1000}]})[1]

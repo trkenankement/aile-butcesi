@@ -1,5 +1,16 @@
 # Değişiklik geçmişi
 
+## 1.17.0 (25 Aralık 2026)
+
+- Döviz varlığı TL dışı para birimiyle eklenirken birim fiyat 1 gelir; TL karşılığını kur verir.
+- Kartlar: son ödeme günü girilmemiş ekstre varken “Ödenmemiş ekstre yok” yazmıyor.
+- Plana eklenmemiş yılın “yılını kapat” düğmesi artık ne yapılacağını söylüyor.
+- **Enflasyon Merkez Bankası'ndan:** Raporlar'da "Merkez Bankası'ndan al" düğmesi, yılın "on iki aylık ortalamalara göre" TÜFE değişimini Merkez Bankası'nın Tüketici Fiyatları sayfasından hesaplar. Yıl bitmediyse açıklanan son aya kadarki ortalamadır. Oran yine elle de yazılabilir; sayfaya yalnız düğmeye basılınca bağlanılır.
+- **Düzeltme:** yavaş bağlantıda "Kaydet ve yeni"den sonra yazmaya başlanan tutar ve açıklama, gecikmiş yanıt gelince siliniyordu.
+- **Düzeltme:** kapalı yıldaki yatırım kayıtlarında "Sil" önce onay sorup sonra reddediyordu; artık İşlemler listesindeki gibi "Kapalı yıl" yazar.
+- Döviz alımında kur boş bırakılınca "okunamadı" yerine hangi kurun istendiği yazılır.
+- Yardım metnindeki alan adı formdakiyle aynı ("Tekrarla").
+
 ## 1.16.0 (25 Aralık 2026)
 
 - **Ekstre aktarma:** İşlemler sayfasındaki "Ekstre aktar" ile bankadan indirilen CSV ya da Excel (.xlsx) dosyası okunur. Daha önce girilmiş görünen satırlar işaretsiz gelir, kategori önceki kayıtlardan önerilir, aktarma tek düğmeyle geri alınır.

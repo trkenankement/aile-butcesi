@@ -7,7 +7,7 @@ services:
     build:
       context: ../..
       dockerfile: deployment/docker/Dockerfile
-    image: ghcr.io/trkenankement/aile-butcesi:1.16.0
+    image: ghcr.io/trkenankement/aile-butcesi:1.17.0
     restart: unless-stopped
     init: true        # durdurma komutu uygulamaya ulaşsın
     # Değişecek ayarlar bu dosyada değil, yanındaki .env dosyasında durur (ornek.env); güncelleme onlara dokunmaz.

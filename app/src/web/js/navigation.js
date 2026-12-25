@@ -186,8 +186,10 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     const day = body.transaction_date === (settings.today || currentDateValue()) ? "" : `, ${formatDate(body.transaction_date)}`;
     const where = `${formatMoney(amount)} ${categoryName}, ${accountName}${day}`;
     closeDialog();
-    await refreshAfterSettingsChange();
+    // Yeni form yanıt beklenmeden açılır: yavaş bağlantıda sonradan açılırsa o arada yazılanlar silinirdi.
     if (again) openDialog({ type: form.get("type"), date: body.transaction_date, accountId: body.account_id, memberId: body.member_id, targetAccountId: body.target_account_id });
+    await refreshAfterSettingsChange();
+    if (again && byId("transaction-dialog").open) describeEntry();
     if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince ${sees("budget") ? "Genel Bakış'ta" : "İşlemler sayfasında"} onayınızı bekler.`);
     else if (body.installments > 1) showToast(`${body.installments} taksit olarak kaydedildi.`);
     else showToast(editing ? "İşlem güncellendi." : type === "refund" ? "İade kaydedildi; kategori harcamasından düşüldü." : body.splits ? `Harcama ${body.splits.length} kategoriye bölünerek kaydedildi.` : type === "income" ? `Gelir kaydedildi: ${where}.` : saving ? "Ayrılan tutar kaydedildi; bütçede o kalemde görünür." : type === "transfer" ? "Transfer kaydedildi; bütçe toplamı değişmedi." : `Harcama kaydedildi: ${where}.`);

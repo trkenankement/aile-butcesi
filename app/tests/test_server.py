@@ -1177,6 +1177,21 @@ class TransactionApiTests(unittest.TestCase):
 <Currency CrossOrder="3" Kod="JPY" CurrencyCode="JPY"><Unit>100</Unit><Isim>JAPON YENİ</Isim><ForexBuying>21.9</ForexBuying></Currency>
 </Tarih_Date>""".encode("utf-8")
 
+    def test_inflation_from_central_bank(self) -> None:
+        original = market.read_tufe_page
+        self.addCleanup(setattr, market, "read_tufe_page", original)
+        rows = "".join(f"<tr><td>{month:02d}-{year}</td><td>30.00</td><td>{change}</td></tr>"
+                       for year, change in ((2024, "2.00"), (2025, "2.00")) for month in range(1, 13))
+        market.read_tufe_page = lambda: f"<table>{rows}</table>".encode()
+        status, body = self.json_request("POST", "/api/inflation/fetch", {"year": 2025})
+        # Her ay %2 artan endekste on iki aylık ortalama 1,02^12 - 1 = %26,82 artar.
+        self.assertEqual((status, body["rate_bp"], body["through"]), (200, 2682, "2025-12"))
+        self.assertEqual(self.json_request("GET", "/api/reports/2025")[1]["inflation_bp"], 2682)
+        self.assertEqual(self.json_request("POST", "/api/inflation/fetch", {"year": 2024})[0], 502)
+        self.assertEqual(self.json_request("POST", "/api/inflation/fetch", {"year": "2025"})[0], 400)
+        market.read_tufe_page = lambda: b"<html>bakim</html>"
+        self.assertEqual(self.json_request("POST", "/api/inflation/fetch", {"year": 2025})[0], 502)
+
     def test_tcmb_rates(self) -> None:
         original = market.read_tcmb_xml
         self.addCleanup(setattr, market, "read_tcmb_xml", original)

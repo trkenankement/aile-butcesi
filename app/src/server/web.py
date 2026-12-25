@@ -33,7 +33,7 @@ from family import (approve_join_request, check_join_request, create_first_admin
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
 from investments import portfolio, upsert_fx, upsert_price
-from market import check_price, fetch_prices, fetch_tcmb
+from market import check_price, fetch_inflation, fetch_prices, fetch_tcmb
 from plan import reopen_year, report_csv, year_report, year_summary
 from planning import add_year, change_group, remove_year, set_inflation
 from writes import RESOURCES, apply_write, close_and_move, distribute_savings
@@ -881,6 +881,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/prices/check":
             self.price_check_action()
             return
+        if path == "/api/inflation/fetch":
+            self.inflation_fetch()
+            return
         if path == "/api/demo":
             self.demo_action("POST")
             return
@@ -1020,6 +1023,21 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(200, restore_from("sqlite", target.read_bytes(), dry_run, self.backup_secret()))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
+
+    def inflation_fetch(self) -> None:
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            with database() as connection:
+                self.require_manager(connection)
+            body = fetch_inflation(payload)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, body)
 
     def price_check_action(self) -> None:
         if not self.host_allowed() or not self.same_origin():

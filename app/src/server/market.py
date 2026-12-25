@@ -201,6 +201,60 @@ def tcmb_status() -> dict[str, object]:
     return {"last_error": TCMB_STATE["last_error"], "last_success": TCMB_STATE["last_success"]}
 
 
+# Merkez Bankası'nın "Tüketici Fiyatları" sayfası (TÜİK TÜFE): her ay için yıllık ve aylık yüzde değişim. Anahtar istemez.
+TUFE_URL = os.environ.get("AILE_BUTCESI_TUFE_URL", "https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Main+Menu/"
+                          "Istatistikler/Enflasyon+Verileri/Tuketici+Fiyatlari")
+TUFE_MAX_BYTES = 2 * 1024 * 1024
+TUFE_ROW = re.compile(r"<tr[^>]*>\s*<td[^>]*>\s*(\d{2})-(\d{4})\s*</td>\s*<td[^>]*>\s*(-?\d+(?:\.\d+)?)\s*</td>"
+                      r"\s*<td[^>]*>\s*(-?\d+(?:\.\d+)?)\s*</td>")
+
+
+def read_tufe_page() -> bytes:
+    """Enflasyon sayfasını indirir (testlerde değiştirilir)."""
+    request = urllib.request.Request(TUFE_URL, headers={"User-Agent": "aile-butcesi"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return read_within(response, TUFE_MAX_BYTES)
+
+
+def twelve_month_average(body: bytes, year: int) -> tuple[int, str]:
+    """Yılın "on iki aylık ortalamalara göre" TÜFE değişimi (onbinde) ve hangi aya kadar olduğu.
+    Aylık değişimlerden endeks kurulur; son 12 ayın ortalaması bir önceki 12 ayınkine bölünür."""
+    monthly: dict[tuple[int, int], Decimal] = {}
+    for month, row_year, _, change in TUFE_ROW.findall(body.decode("utf-8", "replace")):
+        monthly[(int(row_year), int(month))] = Decimal(change)
+    months = [month for (row_year, month) in monthly if row_year == year]
+    if not months:
+        raise PriceError(f"Merkez Bankası sayfasında {year} yılı yok")
+    last = year * 12 + max(months) - 1
+    wanted = [divmod(number, 12) for number in range(last - 23, last + 1)]
+    index, level = [], Decimal(100)
+    for row_year, month in wanted:
+        change = monthly.get((row_year, month + 1))
+        if change is None or not Decimal(-50) < change < Decimal(100):
+            raise PriceError(f"{year} yılı ortalaması için yeterli ay yok")
+        level *= 1 + change / 100
+        index.append(level)
+    rate = int(((sum(index[12:]) / sum(index[:12]) - 1) * 10000).to_integral_value())
+    return rate, f"{year}-{max(months):02d}"
+
+
+def fetch_inflation(payload: object) -> dict[str, object]:
+    """Yılın enflasyonunu Merkez Bankası'ndan alır; yıl bitmediyse açıklanan son aya kadarki ortalamadır."""
+    year = require_object(payload).get("year")
+    if isinstance(year, bool) or not isinstance(year, int) or not 2000 <= year <= 2100:
+        raise ApiError(400, "Yıl 2000-2100 aralığında olmalıdır")
+    try:
+        rate, through = twelve_month_average(read_tufe_page(), year)
+    except PriceError as error:
+        raise ApiError(502, f"{error}. Oranı elle yazabilirsiniz.") from None
+    except (OSError, http.client.HTTPException) as error:
+        raise ApiError(502, f"{source_problem('Merkez Bankası', error)}. Oranı elle yazabilirsiniz.") from None
+    with database() as connection:
+        connection.execute("INSERT INTO inflation_rates (year, rate_bp) VALUES (?, ?)"
+                           " ON CONFLICT (year) DO UPDATE SET rate_bp = excluded.rate_bp", (year, rate))
+    return {"year": year, "rate_bp": rate, "through": through}
+
+
 PRICE_SCALE = 10 ** 10  # price_e10 = birim fiyat × 10^10 (çok ucuz kripto ve 6 ondalıklı fonlar için)
 
 

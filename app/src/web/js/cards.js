@@ -224,7 +224,8 @@ function renderCards() {
   byId("cards-debt-note").textContent = tracked.length === cards.length ? `${cards.length} kart` : `Bakiyesi izlenen ${tracked.length} kart`;
   byId("cards-statement").textContent = formatMoney(total((a) => a.card.remaining_minor));
   const next = cards.filter((a) => a.card.remaining_minor > 0 && a.card.due_date).map((a) => a.card.due_date).sort()[0];
-  byId("cards-statement-note").textContent = next ? `En yakın son ödeme ${formatDate(next)}` : "Ödenmemiş ekstre yok";
+  byId("cards-statement-note").textContent = next ? `En yakın son ödeme ${formatDate(next)}`
+    : cards.some((a) => a.card.remaining_minor > 0) ? "Son ödeme günü girilmemiş" : "Ödenmemiş ekstre yok";
   byId("cards-period").textContent = formatMoney(total((a) => a.card.period_spent_minor));
   const limited = cards.filter((account) => account.card.available_minor !== null);
   byId("cards-available").textContent = limited.length ? formatMoney(total((a) => (a.card.available_minor === null ? 0 : a.card.available_minor))) : "—";

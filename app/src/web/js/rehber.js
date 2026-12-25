@@ -14,7 +14,7 @@ const GUIDES = {
     "Yeni kayıt için üstteki \"İşlem ekle\" düğmesini kullanın.",
     "Bankadan indirdiğiniz CSV ya da Excel dosyasını \"Ekstre aktar\" ile topluca alabilirsiniz; daha önce girilenler işaretsiz gelir.",
     "Kredi kartı borcunu Kartlar sayfasındaki \"Borcu ödedim\" ile girin; harcama olarak girerseniz aynı para iki kez sayılır.",
-    "Her ay yinelenen ödemede \"Tekrar\" alanını doldurun; günü gelince onayınız istenir."]],
+    "Her ay yinelenen ödemede \"Tekrarla\" alanını doldurun; günü gelince onayınız istenir."]],
   cards: () => ["Kredi kartlarınızın bu dönemki harcaması, borcu ve kalan limiti.", [
     "Hesap kesim ve son ödeme gününü kartın tanımına yazın; dönemler buna göre ayrılır.",
     "Bankanıza ödemeyi yapınca \"Borcu ödedim\" deyin; borç düşer, harcama ikinci kez sayılmaz.",

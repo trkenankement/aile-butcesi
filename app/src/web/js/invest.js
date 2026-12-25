@@ -73,6 +73,10 @@ function applyGoldKind() {
   updateAssetNotes();
 }
 byId("asset-gold").addEventListener("change", applyGoldKind);
+byId("asset-currency").addEventListener("change", applyAssetType);
+
+// Döviz olarak tutulan para: birim fiyatı 1'dir, TL karşılığını kur verir.
+const isForeignCash = () => byId("asset-type").value === "doviz" && byId("asset-currency").value !== "TRY";
 
 // Nakit: fiyatı ve kuru yoktur, yalnız tutar girilir.
 function applyAssetType() {
@@ -85,6 +89,8 @@ function applyAssetType() {
     byId("first-price").value = "1";
     byId("first-fee").value = "";
     applyPriceSource(false);
+  } else if (isForeignCash()) {
+    byId("first-price").value = "1";
   } else if (byId("first-price").value === "1") {
     byId("first-price").value = "";
   }
@@ -93,6 +99,7 @@ function applyAssetType() {
   byId("first-title").textContent = cash ? "Nakit tutulan tutar" : "İlk alım";
   byId("first-quantity-label").textContent = cash ? "Tutar (TL)" : "Adet";
   byId("first-help").textContent = cash ? "Yatırım hesabında duran ve şimdilik nakit kalacak parayı girin."
+    : isForeignCash() ? "Adet, elinizdeki döviz tutarıdır. Birim fiyat 1 kalır; TL karşılığı için alış günündeki kuru girin."
     : "Elinizde olanı ya da yeni aldığınızı girin. Boş bırakırsanız yalnız varlık tanımlanır.";
   updateAssetNotes();
 }
@@ -422,7 +429,9 @@ function renderTrades() {
       : trade.quantity_micro ? `${formatQuantity(trade.quantity_micro)} × ${formatUnitPrice(tradePrice(trade), asset.currency)}` : formatNative(trade.amount_minor, asset.currency), "align-right");
     addCell(row, trade.cash_try_minor ? formatMoneySigned(trade.cash_try_minor / 100) : "—", `align-right ${trade.cash_try_minor > 0 ? "amount-in" : "amount-out"}`);
     const actions = document.createElement("td");
-    if (editsOwner(assetOwner(asset))) actions.append(actionButton("Düzenle", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını düzenle`, () => openInvestDialog("trade", trade)),
+    // Kapalı yıldaki kayıt değişmez; İşlemler listesindeki gibi düğme yerine bu yazılır.
+    if ((settings.closings || []).some((closing) => closing.year === Number(trade.trade_date.slice(0, 4)))) actions.append(makeElement("span", "year-lock", "Kapalı yıl"));
+    else if (editsOwner(assetOwner(asset))) actions.append(actionButton("Düzenle", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını düzenle`, () => openInvestDialog("trade", trade)),
       actionButton("Sil", `${formatDate(trade.trade_date)} ${asset.name} ${TRADE_LABELS[trade.trade_type]} kaydını sil`, () => deleteTrade(trade, asset)));
     row.appendChild(actions);
     body.appendChild(row);
@@ -703,7 +712,9 @@ async function submitInvest(event) {
           fee_minor: byId("first-fee").value ? toMinor(byId("first-fee").value) : 0
         };
         if (byId("asset-currency").value !== "TRY") first.fx_rate_micro = toRate(byId("first-fx").value);
-        const wrong = wrongFields(first);
+        // Boş bırakılan kur "okunamadı" değil "girilmedi" diye söylenir.
+        const currency = byId("asset-currency").value;
+        const wrong = currency !== "TRY" && !byId("first-fx").value.trim() ? `Alış günündeki kuru girin: 1 ${currency} kaç TL idi?` : wrongFields(first);
         if (wrong || !first.trade_date) {
           investError(wrong || "Alış tarihini girin ya da adet ile fiyatı boş bırakın.");
           return;

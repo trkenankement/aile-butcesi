@@ -47,6 +47,7 @@ function openYearNotice() {
     showPage("plan");
     planChoice = year;
     renderSummary();
+    if (!yearPlanned(year)) { showToast(`${year} yılını kapatmak için önce “Yıl ekle” ile plana ekleyin.`); return; }
     byId("year-close-panel").scrollIntoView({ block: "start" });
   }, "btn btn-sm"));
   return box;

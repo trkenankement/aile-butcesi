@@ -35,6 +35,24 @@ async function saveInflation(event) {
 }
 document.getElementById("report-inflation-form").addEventListener("submit", saveInflation);
 
+const MONTH_NAMES = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+async function fetchInflation() {
+  const button = byId("report-inflation-fetch");
+  button.disabled = true;
+  try {
+    const result = await sessionRequest("POST", "api/inflation/fetch", { year: reportData.year });
+    await loadReport();
+    const [year, month] = result.through.split("-").map(Number);
+    showToast(month === 12 ? `${year} enflasyonu Merkez Bankası'ndan alındı.`
+      : `${MONTH_NAMES[month - 1]} ${year} itibarıyla on iki aylık ortalama alındı; yıl bitince yeniden alın.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+document.getElementById("report-inflation-fetch").addEventListener("click", fetchInflation);
+
 function changeText(current, previous, hasPrevious) {
   if (!hasPrevious) return "Önceki yıl kaydı yok";
   if (!previous) return `Önceki yıl net ${formatMoney(0)}`;
@@ -88,6 +106,7 @@ function renderReport() {
   byId("report-inflation").value = realRate() === null ? "" : String(realRate() / 100).replace(".", ",");
   byId("report-inflation").disabled = !canManage();
   byId("report-inflation-save").hidden = !canManage();
+  byId("report-inflation-fetch").hidden = !canManage();
   byId("report-real-head").hidden = realRate() === null;
   renderReportChart(report);
   const monthsBody = byId("report-months");

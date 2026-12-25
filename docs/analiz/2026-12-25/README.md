@@ -15,6 +15,8 @@ Tekrarlar birleştirilince **132 bulgu** kaldı:
 | Düşük | 59 | 4 | 11 | 74 |
 | **Toplam** | **111** | **6** | **15** | **132** |
 
+Sonradan yapılan **iki yıllık simülasyon**da bunlardan ayrı **55 yeni bulgu** daha çıktı (3 yüksek, 28 orta, 24 düşük): [11-iki-yillik-simulasyon.md](11-iki-yillik-simulasyon.md).
+
 "Kritik" (herkeste veri kaybı ya da dışarıdan erişim) bulgu yok.
 
 - **Kesin:** hata çalıştırılarak görüldü ya da dosyada açıkça okunuyor.
@@ -31,11 +33,23 @@ Tekrarlar birleştirilince **132 bulgu** kaldı:
 6. **G-01: ev ağındaki bir cihaz başkasının girişini alabiliyor.** Yalnız ağa açık kurulumda. Yeni kodda üyeler için kapanmış, yönetici şifresi sıfırlandığındaki kısa süre için açık.
 7. **D-01: depo gizliyken belgedeki kurulum adımları çalışmıyor.** Home Assistant depo adresini açamıyor, kurulu eklentiye güncelleme gelmiyor.
 
+## İki yıllık simülasyondan en önemliler
+
+Uydurma, beş kişilik bir aile uygulamayı 25 Aralık 2026'dan 31 Aralık 2028'e kadar gün gün kullandı. Toplama, bakiye ve ekstre hesapları iki yıl boyunca kuruşu kuruşuna tuttu, onaylanan kayıtlar kaybolmadı. Çıkanların en önemlileri:
+
+1. **S-01: para yanlış aya yazılıyor.** Eski bir kaydı düzeltince uygulama o aya geçiyor; ardından girilen kasa katkısı ve dağıtım aylar öncesine yazılıyor.
+2. **S-02: ayrılan üyenin geliri bütçede kalıyor.** Üyeyi "Pasifleştir" düğmesiyle çıkarınca plan şişik kalıyor; "Etkin" kutusuyla çıkarınca doğru.
+3. **S-03: kapatılan hesaptan kira ödenmeye devam ediyor.** Hesap değişince kural eski hesapta kalıyor ve hesabı ekrandan değiştirilemiyor.
+4. **S-11, S-12: aynı para iki kez yazılıyor.** Biri kirayı işledikten sonra öteki, yenilenmemiş ekranından kuralı düzenlerse kira yeniden isteniyor. İki yönetici dağıtım yaparsa ikisi de yazılıyor.
+5. **S-05: 1.15.0 ile gelen hata.** Dolar ve euro işlemi düzenlenirken birim fiyat siliniyor.
+
 ## Nerede incelendi, "yeni kodda" ne demek
 
 - **Ana dal:** 1.14.0 (`cf009f2`), yayındaki sürüm.
 - **Asıl inceleme:** 1.15.0 hazırlığı (`d5fead2`). Dosya ve satır numaraları bu sürüme göredir.
 - **Yeni kod:** inceleme sürerken gelen son değişiklikler (`01625bf` ve onu düzelten `be396cc`: yıl ekleme, kişisel sınırlar, Ayarlar, demo verisi, giriş kodu). Denemeler bu kodla yeniden çalıştırıldı. "Sürüyor": deneme aynı sonucu verdi ya da ilgili kod değişmemiş. Bu değişikliklere yalnız bulgular açısından bakıldı; getirdikleri yeni ekranlar baştan incelenmedi.
+
+> **Güncelleme:** Bu tablolar hazırlandıktan sonra geliştirme dalına 132 bulgunun düzeltmeleri geldi (`113ba9b` ile `e536279` arası). Aşağıdaki "Yeni kodda" sütunu o düzeltmelerden **öncesini** gösterir ve bulgular tek tek yeniden denenmedi. Simülasyon sırasında görülenler: P-01, P-03, P-06, P-20, Y-01, Y-04, Y-06, G-03 ve E-05 düzelmiş. P-07 kapalı yılın tablosunda sürüyor (en yeni kodda da denendi). S bulguları en yeni kodda (`dbf3190`) yeniden denendi.
 
 Bulguların neredeyse hepsi 1.14.0'da da var. Yalnız 1.15.0'da olanlar: D-02, D-03, D-05, D-08, D-14, D-15.
 
@@ -53,10 +67,20 @@ Yeni kodda **5 bulgu kapanmış** (P-03, P-22, G-05, G-10, G-15), **6 bulgu kıs
 - [8-kurulum-ve-belgeler.md](8-kurulum-ve-belgeler.md): Windows, Docker, Home Assistant, otomatik denemeler, belgeler.
 - [9-denenenler.md](9-denenenler.md): sayfa sayfa hangi düğme ve alan kiminle denendi; ilk kurulum ve ilk hafta senaryosu; yetki tablosu.
 - [10-saglam-ve-bakilmayanlar.md](10-saglam-ve-bakilmayanlar.md): iyi çalıştığı denenenler, bakılamayanlar, hata sanılıp elenenler.
+- [11-iki-yillik-simulasyon.md](11-iki-yillik-simulasyon.md): beş kişinin iki yıllık kullanımı; 55 yeni bulgu, sağlam çıkanlar, denenemeyenler.
 
 ## Önerilen düzeltme sırası
 
 Sıra, etkisine ve işin küçüklüğüne göre bir öneridir; istediğinizi kod numarasıyla seçebilirsiniz.
+
+**Önce simülasyondan çıkanlar** (132 bulgunun düzeltmeleri geliştirme dalında zaten yazılmış):
+
+- **1.15.0 yayımlanmadan:** S-05 (küçük, yeni gelen hata), S-06, S-07, S-08, S-09, S-10.
+- **Yanlış rakam yazanlar:** S-01, S-02, S-03, S-11, S-12, S-14, S-15.
+- **2027 kapanışından önce:** S-13, S-16 ve sizin kararınızı bekleyen S-26, S-27.
+- **Gizlilik:** S-21, S-22, S-23, S-24.
+
+**İlk incelemenin sırası:**
 
 1. **1.15.0 yayımlanmadan:** V-04 (eski sürüm yeni veritabanını açıyor), P-07 (kategori türü değişince yıl sonu kayıyor; yeni kod Özel Hedefler'in anlamını zaten değiştiriyor), D-03 (Docker güncellemesi duruyor).
 2. **Yanlış rakam yazan küçük hatalar:** P-01, E-04 (iki kez basma), P-02 (kurulumda gelir), Y-02 (0.016 → 16), P-06 (ayın 31'i), P-05 (iade bağı), P-04 (tekrar eden ödemenin kilitlenmesi), P-12 (gelecek aya dağıtım), P-13 (açılış bakiyesi).
@@ -89,6 +113,66 @@ Formların hepsi için ortak bir "düğmeyi kapat, kaydet, tazele" yardımcısı
 Listede "bitti" görünen 13 numara (kişisel yatırımın gizliliği) hesap **adlarını** kapsamıyor: G-03.
 
 ## Bütün bulgular
+
+### İki yıllık simülasyon ([ayrıntı](11-iki-yillik-simulasyon.md))
+
+| Kod | Önem | Durum | Konu | Bulgu | En yeni kodda | 1.14.0'da |
+|---|---|---|---|---|---|---|
+| S-01 | Yüksek | Kesin | Kasa | Eski bir kaydı düzeltince uygulama o aya geçiyor; sonraki "Katkı ekle" ve "Kalanı dağıt" parayı aylar öncesine yazıyor | Sürüyor | Var (kod okunarak) |
+| S-02 | Yüksek | Kesin | Üyeler | "Pasifleştir" düğmesiyle ayrılan üyenin geliri bütçede sayılmaya devam ediyor | Sürüyor | Var (kod okunarak) |
+| S-03 | Yüksek | Kesin | Hesaplar | Kapatılan hesaba bağlı kira her ay o hesaptan yazılmaya devam ediyor; kuralın hesabı ekrandan değiştirilemiyor | Sürüyor | Var |
+| S-04 | Orta | Kesin | Ekran | "Hesap ekle" düğmesinin yazısı siliniyordu; birikimden ödeme uyarısı da formda görünmüyordu | Kapandı | Yok, 1.15.0 ile geldi |
+| S-05 | Orta | Kesin | Yatırım | Dolar ve euro işlemi düzenlenirken birim fiyat kendiliğinden siliniyor | Sürüyor | Yok, 1.15.0 ile geldi |
+| S-06 | Orta | Kesin | Giriş | Aynı tarayıcıda unutulan sekme, kullanılan sekmenin oturumunu kapatıyor | Sürüyor | Yok, 1.15.0 ile geldi |
+| S-07 | Orta | Kesin | Bütçe | Üye eklenince ya da ayrılınca kapalı yıllar dahil geçmiş ayların kişisel sınırları değişiyor | Sürüyor | Yok, 1.15.0 ile geldi |
+| S-08 | Orta | Kesin | Gizlilik | "Sınırlı üye" kendi harçlık sınırından ailenin aylık gelirini hesaplayabiliyor | Sürüyor | Yok, 1.15.0 ile geldi |
+| S-09 | Orta | Kesin | Yıl kapanışı | Geçen yıl kaldırılan kategoriyi geri açmak, kapatılmamış geçen yılın kalanını değiştiriyor ve geri alınamıyor | Sürüyor | Kısmen (orada geri alınabiliyor) |
+| S-10 | Orta | Kesin | Genel Bakış | "Sağlık ve yatırıma ayrılacak" tutarı geçen yıldan devredeni saymıyor | Sürüyor | Yok (orada iki rakam da devredeni saymıyor) |
+| S-11 | Orta | Kesin | Birlikte kullanım | Yenilenmemiş ekrandan tekrar eden ödeme düzenlenince ödenmiş ay geri geliyor, kira iki kez yazılıyor | Sürüyor | Var |
+| S-12 | Orta | Kesin | Birlikte kullanım | İki yönetici "Kalanı dağıt" yapınca dağıtım iki kez yazılıyor | Sürüyor | Var |
+| S-13 | Orta | Kesin | Yıl kapanışı | Kapatılmayan yılı hiçbir ekran hatırlatmıyor; sırası bozulursa kalan para açık yıla ulaşmıyor | Sürüyor | Var |
+| S-14 | Orta | Kesin | Kartlar | Değiştirilen eski kartın borcu ödenemiyor ve toplamlardan çıkıyor | Sürüyor | Var |
+| S-15 | Orta | Kesin | Kartlar | Uygulamaya borcuyla eklenen kartın ilk ödemesi "ödenecek 0" görünüyor, hatırlatma bir ay geç geliyor | Sürüyor | Var |
+| S-16 | Orta | Kesin | Yıl kapanışı | Yatırım kategorisi değiştirilince geçen yıldan devreden, Aile Kasası'ndan ve "Kalanı dağıt"tan kayboluyor | Sürüyor | Muhtemelen (kod okunarak) |
+| S-17 | Orta | Kesin | Yatırım | "Alım / satım gir" penceresi hesapta olmayan parayı uyarmıyor | Sürüyor | Bakılmadı |
+| S-18 | Orta | Kesin | Yatırım | Bedelsiz ya da bölünme birkaç gün geç girilince değer yarıya iniyor | Sürüyor | Yok (bedelsiz orada yok) |
+| S-19 | Orta | Kesin | Yatırım | Bitcoin adedi 8 haneyle girilemiyor, küçük alımlar yuvarlanıyor | Sürüyor | Var (kod okunarak) |
+| S-20 | Orta | Kesin | Senaryolar | Aynı senaryoda "birikim kaç ay yeter" kişiye göre değişiyor | Sürüyor | Var (kod okunarak) |
+| S-21 | Orta | Kesin | Gizlilik | Kişisele çevrilen kategorideki eski tekrar kuralı, paylaşmayan üyenin harcamasını göstermeye devam ediyor | Sürüyor | Var |
+| S-22 | Orta | Kesin | Gizlilik | Aile hedefi kişisel hesaba bağlanınca o hesabın gizli bakiyesi başkalarına açılıyor | Sürüyor | Var |
+| S-23 | Orta | Kesin | Gizlilik | Gizli toplama her gün bakan kişi harcamaların gününü ve tutarını bulabiliyor | Sürüyor | Var |
+| S-24 | Orta | Kesin | Yedek | Eski yedeğe dönünce kapatılmış paylaşım açılıyor, eski PIN geçerli oluyor; haber verilmiyor | Sürüyor | Bakılmadı |
+| S-25 | Orta | Kesin | Yedek | Kayıt dosyasının bir köşesi bozulunca uygulama boş aile gösteriyor, yedek listesi de boş görünüyor | Sürüyor | Bakılmadı |
+| S-26 | Orta | Görüş | Yılbaşı | Kişilerin biriken "Özel Hedefler" payı 1 Ocak'ta sıfırlanıyor | Sürüyor | Yok (yeni özellik) |
+| S-27 | Orta | Görüş | Yıl kapanışı | Yatırıma ayrılması planlanan ama ayrılmayan para sonraki yıla geçmiyor | Sürüyor | Var (kod okunarak) |
+| S-28 | Orta | Kesin | Ay dönümü | Gece açık kalan sayfa yeni aya geçmiyor; ocak katkısı aralığa yazılıyor | Kısmen | Var (kod okunarak) |
+| S-29 | Orta | Kesin | Birlikte kullanım | Yenilenmemiş ekrandan üye düzenlemek, geri alınan yetkiyi ve pasifleştirmeyi geri veriyordu | Kısmen | Var |
+| S-30 | Orta | Kesin | Giriş | Oturum kapanmışken ya da uygulama yeniden başlamışken "Kaydet" formu siliyordu | Kapandı | Yok (orada E-05 vardı) |
+| S-31 | Orta | Kesin | Telefon | Telefonda geciken kira ve kart uyarısı dört ekran aşağıda kalıyordu | Kapandı | Bakılmadı |
+| S-32 | Düşük | Görüş | Taksit | Aralık'ta başlayan taksitli alışveriş, yıl kapanınca yeni yıldaki taksitleriyle birlikte kilitleniyor | Sürüyor | Muhtemelen |
+| S-33 | Düşük | Kesin | Kartlar | Ödenmeyen kart borcunun "Gecikti" uyarısı yeni ekstre kesilince kayboluyor | Sürüyor | Bakılmadı |
+| S-34 | Düşük | Kesin | Birikim | Hesabın bağlı olduğu birikim değişince kapalı yılların birikimi de öteki kategoriye taşınıyor | Sürüyor | Bakılmadı |
+| S-35 | Düşük | Kesin | Yıl kapanışı | Kapalı yıla geriye dönük gelir girilebiliyor, o yılın planı değişiyor | Sürüyor | Bakılmadı |
+| S-36 | Düşük | Kesin | Kasa | Beklenen kasa katkısı değişince geçmişteki beklenti siliniyor; dönen üyeye yokken geçen aylar "eksik" yazılıyor | Sürüyor | Muhtemelen |
+| S-37 | Düşük | Kesin | Giriş | Kilitlenen üyeye yöneticinin verdiği yeni PIN kodu, bekleme bitene kadar çalışmıyor | Sürüyor | Bakılmadı |
+| S-38 | Düşük | Görüş | Hedefler | Hedefe ulaşılıp para harcanınca hedef "Süresi geçti, %0" oluyor | Sürüyor | Var |
+| S-39 | Düşük | Kesin | Senaryolar | Senaryolar sayfası menüden kaldırılınca devredeki senaryo Genel Bakış'tan kapatılamıyor | Sürüyor | Bakılmadı |
+| S-40 | Düşük | Kesin | Demo | Biri demoyu açınca evdeki ötekiler nedenini görmeden "Şifre yanlış" alıyor | Sürüyor | Yok, 1.15.0 ile geldi |
+| S-41 | Düşük | Kesin | Yatırım | Elde adet varken pasifleştirilen varlığın fiyatı donuyor ama toplamda sayılıyor | Sürüyor | Muhtemelen |
+| S-42 | Düşük | Kesin | Yatırım | Borsadan çıkan hisse sıfır değerle kapatılamıyor; elde kalmasa da hata iletisi sürüyor | Sürüyor | Var (0 fiyat; kod okunarak) |
+| S-43 | Düşük | Kesin | Raporlar | "En büyük 5 harcama" yıl boyunca beş kez "Kira" yazıyor | Sürüyor | Var (kod okunarak) |
+| S-44 | Düşük | Kesin | Benim Sayfam | Harçlıkla geçinen Deniz'in "Gelirden kalan" rakamı her ay kırmızı eksi | Sürüyor | Var (kod okunarak) |
+| S-45 | Düşük | Kesin | Hız | İki yıllık listeyi sonuna kadar açmak telefonda iki dakikaya yakın sürüyor | Sürüyor | Bakılmadı |
+| S-46 | Düşük | Kesin | İşlemler | Kapalı yılın kaydı düzenlenebilir gibi açılıyor, kapalı olduğu ancak "Kaydet"te söyleniyordu | Kapandı | Bakılmadı |
+| S-47 | Düşük | Kesin | Gizlilik | Yanlışlıkla paylaşmayan üye adına yazılan harcamayı, yazan kişi göremiyor ve düzeltemiyor | Sürüyor | Var |
+| S-48 | Düşük | Kesin | Gizlilik | Gizli varlığın adı "zaten var" iletisiyle belli oluyor | Sürüyor | Var |
+| S-49 | Düşük | Kesin | Gizlilik | "Tam yetkili" üye, kategoriyi aileye çevirerek başkasının yeni harcamalarını görebiliyor | Sürüyor | Var |
+| S-50 | Düşük | Kesin | Giriş | Kullanılmayan giriş kodu yıllarca geçerli kalıyor | Sürüyor | Yok, 1.15.0 ile geldi |
+| S-51 | Düşük | Kesin | Giriş | Ortak tablette önceki kişinin sekmesi açık kalıyor | Kısmen | Bakılmadı |
+| S-52 | Düşük | Görüş | Gizlilik | Paylaşımı bir kez açıp kapatan üyenin bakiyesi sonradan da hesaplanabiliyor | Sürüyor | Bakılmadı |
+| S-53 | Düşük | Kesin | Giriş | "7 gün" oturum süresi seçilse bile tarayıcı kapanınca yeniden şifre isteniyor | Sürüyor | Yok, 1.15.0 ile geldi |
+| S-54 | Düşük | Kesin | İşletim | Cihazın saati bir kez ileri gidip düzelirse kur ve fiyat alımı sessizce duruyor | Sürüyor | Bakılmadı |
+| S-55 | Düşük | Görüş | Yedek | Kendiliğinden alınan günlük yedeklerle 30 günden eskiye dönülemiyor | Sürüyor | Var |
 
 ### Para hesapları ([ayrıntı](1-para-hesaplari.md))
 
@@ -267,8 +351,9 @@ Listede "bitti" görünen 13 numara (kişisel yatırımın gizliliği) hesap **a
 - İş on alana bölündü ve her alanı ayrı bir alt ajan inceledi: hesaplar, yatırım, güvenlik, gizlilik, veri, ekranlar (iki parça), erişilebilirlik ve telefon, kod ve hız, kurulum ve belgeler.
 - 165 ham bulgu tek tek kodda okundu, kanıt denemeleri yeniden çalıştırıldı, aynı olanlar birleştirildi, bazılarının önemi değiştirildi.
 - Denemeler uydurma verili ayrı kurulumlarda yapıldı: gerçek tarayıcı (Chromium; masaüstü ve telefon genişliği) ve sunucuya doğrudan istek.
-- Depodaki testler: 1.14.0'da 99 testin 2'si gece yarısına yakın saatte düşüyor (saat dilimine bağlı; yeni kodda düzeltilmiş), 1.15.0 hazırlığında 108/108, yeni kodda 122/122 geçiyor.
+- Simülasyon altı ayrı işe bölündü: para, ekranlar, yatırım, hayat olayları, işletim, birlikte kullanım ve gizlilik. 59 ham bulgu birleştirilip 55'e indi; en yeni kodda da kanıt denemeleri çalıştırıldı.
+- Depodaki testler: 1.14.0'da 99 testin 2'si gece yarısına yakın saatte düşüyor (saat dilimine bağlı; yeni kodda düzeltilmiş), 1.15.0 hazırlığında 108/108, yeni kodda 122/122 geçiyor. `e536279` sürümünde 177 testten 166'sı geçti, 11'i bu ortamda atlandı.
 
 ## Doğrulanamayanlar
 
-Bu ortamda olmadığı için denenemedi: gerçek TCMB, TEFAS, Yahoo ve CoinGecko yanıtları; Windows'ta kurulum ve başlatıcılar; gerçek Docker ve Home Assistant; gerçek telefon, Safari, Firefox ve ekran okuyucu; Raspberry Pi'de hız; gerçek elektrik kesintisi. Ayrıntısı [10-saglam-ve-bakilmayanlar.md](10-saglam-ve-bakilmayanlar.md) içinde.
+Bu ortamda olmadığı için denenemedi: gerçek TCMB, TEFAS, Yahoo ve CoinGecko yanıtları; Windows'ta kurulum ve başlatıcılar; gerçek Docker ve Home Assistant; gerçek telefon, Safari, Firefox ve ekran okuyucu; Raspberry Pi'de hız; gerçek elektrik kesintisi; Ayarlar'dan açılan şifreleme (gereken kitaplık burada kurulu değil). Ayrıntısı [10-saglam-ve-bakilmayanlar.md](10-saglam-ve-bakilmayanlar.md) içinde.

@@ -10,6 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import access
+import once
 import undo
 import vault
 from access import ApiError
@@ -88,6 +89,9 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
     tables = data.get("tables")
     if not isinstance(tables, dict) or set(tables) - set(IMPORT_TABLES):
         raise ApiError(400, "Dosyadaki tablo listesi tanınmadı")
+    household = tables.get("household")
+    if version == 37 and isinstance(household, list) and any(isinstance(row, dict) and "currency" in row for row in household):
+        version = 38  # yayınlanmamış 1.18.0 dosyası: 37 numarada para birimi vardı (bkz. db.adopt_unpublished_currency)
     apply_migrations(work, upto=version)
     work.execute("PRAGMA foreign_keys = OFF")
     work.execute("BEGIN")
@@ -278,6 +282,7 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None) -
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
             access.SESSIONS.clear()
             undo.forget_all()  # eski kayıtların silinenleri yeni kayıtlara karışmaz
+            once.forget_all()
             return result
         finally:
             work.close()

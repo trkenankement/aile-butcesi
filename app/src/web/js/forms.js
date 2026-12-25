@@ -25,6 +25,26 @@ function showToast(message, action) {
 }
 document.getElementById("toast").addEventListener("click", (event) => event.currentTarget.classList.remove("show"));
 
+// ---- Panoya kopyalama ----
+// Ev ağında http ile açılınca tarayıcı panoya izin vermez; o zaman metin seçilip eski yolla kopyalanır.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.className = "visually-hidden";
+    const focused = document.activeElement;
+    ([...document.querySelectorAll("dialog[open]")].pop() || document.body).appendChild(box);
+    box.select();
+    const copied = document.execCommand("copy");
+    box.remove();
+    focused?.focus();
+    return copied;
+  }
+}
+
 // ---- Çift gönderim ----
 // Kaydet'e art arda basılınca, ilk istek sürerken ikinci gönderim yapılmaz.
 let submittingForm = null;
@@ -61,7 +81,7 @@ document.addEventListener("input", (event) => {
   const dialog = event.target.closest("dialog");
   if (dialog) dialog.dataset.dirty = "1";
 }, true);
-document.addEventListener("close", (event) => { delete event.target.dataset.dirty; }, true);
+document.addEventListener("close", (event) => { delete event.target.dataset.dirty; lostRequest = null; }, true);
 document.addEventListener("cancel", (event) => {
   if (event.target.tagName !== "DIALOG" || mayDiscard(event.target)) return;
   event.preventDefault();
@@ -93,7 +113,7 @@ function writeMonth(input, month) {
 
 // ---- Adres çubuğu ----
 // Sayfa ve ay adreste durur: yenileyince aynı yer açılır, geri tuşu önceki sayfaya döner.
-const PAGE_SLUGS = { overview: "genel-bakis", me: "benim-sayfam", transactions: "islemler", cards: "kartlar", kasa: "aile-kasasi",
+const PAGE_SLUGS = { overview: "genel-bakis", me: "benim-sayfam", transactions: "islemler", cards: "kartlar", calendar: "odeme-takvimi", kasa: "aile-kasasi",
   investments: "yatirimlar", goals: "hedefler", plan: "yillik-plan", scenarios: "senaryolar", reports: "raporlar",
   members: "aile-ve-hesaplar", settings: "ayarlar" };
 let addressPage = null; // İlk sayfa açılana kadar boş: açılıştaki adres ezilmez.

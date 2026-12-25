@@ -1,4 +1,4 @@
-# Aile Bütçesi 1.18
+# Aile Bütçesi 2.0
 
 Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama. Home Assistant eklentisi, Linux'ta
 Docker servisi ya da Windows programı olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır. Arayüz
@@ -79,7 +79,7 @@ Herkes aile üyesidir ve kendi adıyla girer. **Yönetici** ayrı bir hesap değ
 - **İlk yönetici:** uygulamayı ilk açan kişi adını ve 6-64 karakterli şifresini yazar; o adla aile üyesi olur ve yönetici rolünü alır.
 - **İkinci yönetici:** yönetici, "Aile ve Hesaplar" sayfasında üyeyi düzenleyip "Yönetici" rolünü seçer ve o kişiye bir şifre belirler. Rolü yalnız yöneticiler verip alabilir; en az bir yönetici kalır.
 - **Yöneticinin yetkisi:** paylaşım seçiminden bağımsız bütün kayıtları görür; kendi girişi olan üyenin hesap ve kart tanımını değiştirmez; rolleri belirler, katılma isteklerini onaylar, üye PIN'lerini sıfırlar, yedek alır, dışa aktarır ve geri yükler. İki yönetici birbirinin kayıtlarını da görür.
-- **Diğer üyeler:** 4-8 rakamlı PIN ile girer. PIN'i olmayan üye ilk girişte, yöneticinin Aile ve Hesaplar sayfasındaki "Giriş kodu ver" düğmesiyle verdiği 6 haneli kodu yazıp PIN'ini belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici rolünü seçip onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
+- **Diğer üyeler:** 4-8 rakamlı PIN ile girer. PIN'i olmayan üye ilk girişte, yöneticinin Aile ve Hesaplar sayfasındaki "Giriş kodu ver" düğmesiyle verdiği 6 haneli kodu yazıp (ya da karekodu telefonuyla okutup) PIN'ini belirler. Yeni biri giriş ekranındaki "Katılma isteği" ile ad ve PIN yazar; yönetici rolünü seçip onaylayınca girer. Banka ya da kart PIN'inizi kullanmayın.
 
 1.13 ve öncesinden güncelleyenlerde aile üyesi olmayan eski yönetici hesabı çalışmaya devam eder. O hesapla girip kendinize "Yönetici" rolünü verin, sonra "Ayarlar > Ayrı yönetici hesabı" bölümünden eskisini kaldırın.
 

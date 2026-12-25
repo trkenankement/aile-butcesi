@@ -550,7 +550,7 @@ def check_family_settings(connection: sqlite3.Connection, viewer: Viewer, method
         check_restricted_movement(connection, viewer, resource, method, current, data)
     if resource == "members" and current is not None:
         changed = any(key in data and data[key] != current[key] for key in ("monthly_income_minor", "kasa_expected_minor"))
-        if changed or data.get("income_from") is not None or data.get("remove_income_from") is not None:
+        if changed or data.get("income_from") is not None or data.get("remove_income_from") is not None or data.get("incomes") is not None:
             raise ApiError(403, NOT_ALLOWED)
 
     def require_own_account(account_id: object) -> None:
@@ -625,6 +625,10 @@ def filter_settings(viewer: Viewer, result: dict, own: set[int]) -> None:
             account.pop("card", None)
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]
     result["trades"] = [row for row in result["trades"] if viewer.sees_asset(row["asset_id"])]
+    for trade in result["trades"]:
+        # Kasayı görmeyen üye, parasının oraya gittiğini zaten kendi transferinde görür; başkasının hesabı açıklanmaz.
+        if trade["moved_to_account_id"] is not None and not viewer.owns(viewer.assets.get(trade["asset_id"])):
+            trade["moved_to_account_id"] = None
     result["goals"] = [row for row in result["goals"] if viewer.sees_goal(row["member_id"])
                        and (row["account_id"] is None or viewer.sees_account(row["account_id"]))]
     if not (viewer.sees_kasa and viewer.sees_investments):

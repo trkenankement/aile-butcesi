@@ -137,8 +137,24 @@ def latest_version() -> int:
     return files[-1][0] if files else 0
 
 
+def columns(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+
+
+def adopt_unpublished_currency(connection: sqlite3.Connection) -> None:
+    """Yayınlanmadan kurulan bir 1.18.0, aile para birimini 37 numarayla eklemişti; yayınlanan 37. adım ise satış
+    aktarmasıdır. Öyle bir dosyada eksik kalan 37. adım çalıştırılır ve dosya 38'e (para birimi) sayılır."""
+    if connection.execute("PRAGMA user_version").fetchone()[0] != 37:
+        return
+    if "currency" not in columns(connection, "household") or "transfer_id" in columns(connection, "investment_trades"):
+        return
+    missing = (MIGRATIONS_DIR / "037_sale_transfer.sql").read_text(encoding="utf-8")
+    connection.executescript("BEGIN;\n" + missing + "\nPRAGMA user_version = 38;\nCOMMIT;")
+
+
 def apply_migrations(connection: sqlite3.Connection, upto: int | None = None) -> None:
     """Sürümlü şemayı uygular. Her dosya bir kez çalışır; sürüm PRAGMA user_version'da tutulur."""
+    adopt_unpublished_currency(connection)
     current = connection.execute("PRAGMA user_version").fetchone()[0]
     for version, path in migration_files():
         if version <= current or (upto is not None and version > upto):

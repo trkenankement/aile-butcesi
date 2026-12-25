@@ -54,6 +54,62 @@ test("senaryo ile maaş değişikliği iki kez sayılmaz", () => {
   assert.equal(outcome([...normal, [2, "2026-12", 0]], { member_id: null, income_drop_bp: 3000, active_since: "2026-12-01" }), "[100000,42000,2000,1]");
 });
 
+test("net varlık ekseni eksiyi de gösterir", () => {
+  const scale = (values) => JSON.parse(run(`JSON.stringify(worthScale(${JSON.stringify(values)}))`));
+  assert.deepEqual(scale([0, 40000]), { step: 10000, floor: 0, ceiling: 40000 });
+  assert.deepEqual(scale([-5000, 30000]), { step: 10000, floor: -10000, ceiling: 30000 });
+  assert.equal(scale([-5000, -100]).ceiling > 0, true);
+  assert.equal(run("compactSigned(-15000000)"), "−₺150 bin");
+});
+
+test("ödeme takvimi", () => {
+  run(`controlsOwner = controlsAccount = () => true; members = [{ id: 1, name: "Elif", active: true }]; regularIncome = new Set([9]);
+    const kart = (extra) => ({ id: 3, name: "Kart", kind: "kredi_karti", active: true, track_balance: true, balance_minor: -90000, statement_day: 20, payment_day: 1, owner_member_id: 1,
+      card: { statement_date: "2026-12-20", due_date: "2027-01-01", remaining_minor: 60000 }, ...extra });
+    settings = { today: "2026-12-25", members, categories: [{ id: 5, name: "Kira" }], member_incomes: [],
+      accounts: [{ id: 1, name: "Banka", kind: "banka", active: true, owner_member_id: 1 }, kart()],
+      recurring: [
+        { id: 1, title: "Kira", active: true, transaction_type: "expense", frequency: "monthly", anchor_day: 31, next_date: "2026-11-30", end_date: "2027-02-28", account_id: 1, category_id: 5, member_id: 1, amount_minor: 100000 },
+        { id: 2, title: "Dizi", active: true, transaction_type: "expense", frequency: "monthly", anchor_day: 5, next_date: "2027-01-05", end_date: null, account_id: 3, category_id: 5, member_id: 1, amount_minor: 2000 }] };
+    const satir = (date, amount, extra) => ({ date, amount, title: "Taksit", type: "expense", accountId: 3, memberId: 1, installmentGroup: 7, installmentNo: 2, installmentCount: 4, category: "Kira", ...extra });
+    transactions = [satir("2026-12-10", 50), satir("2027-01-10", 50), satir("2027-02-10", 50),
+      { date: "2026-12-03", amount: 400, title: "Kart ödemesi", type: "transfer", accountId: 1, targetAccountId: 3, memberId: 1 }];`);
+  const shown = (month) => JSON.parse(run(`JSON.stringify(calendarEntries("${month}").map((e) => [e.date, e.title, e.amount, e.state, e.kind]))`));
+  // Onaylanmamış Kasım kirası Aralık'ta gecikmiş görünür; 31'i olmayan ayda son güne kayar.
+  assert.deepEqual(shown("2026-12"), [["2026-11-30", "Kira", 1000, "late", "payment"], ["2026-12-03", "Kart ödemesi", 400, "done", "payment"],
+    ["2026-12-10", "Taksit", 50, "done", "oncard"], ["2026-12-31", "Kira", 1000, "wait", "payment"]]);
+  assert.deepEqual(shown("2027-01"), [["2027-01-01", "Kart ödemesi", 600, "wait", "payment"], ["2027-01-05", "Dizi", 20, "wait", "oncard"],
+    ["2027-01-10", "Taksit", 50, "planned", "oncard"], ["2027-01-31", "Kira", 1000, "wait", "payment"]]);
+  // Kesilmemiş ekstre: 21 Aralık - 20 Ocak arasındaki taksit ve abonelik. Kiranın son günü 28 Şubat'tır.
+  assert.deepEqual(shown("2027-02").filter((row) => row[4] === "payment"), [["2027-02-01", "Kart ödemesi", 70, "estimate", "payment"], ["2027-02-28", "Kira", 1000, "wait", "payment"]]);
+  assert.deepEqual(shown("2027-03").filter((row) => row[1] === "Kira"), []);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(calendarTotals(calendarEntries("2027-01")))')), { paid: 0, left: 1600, estimated: false });
+  // Maaş girilmediyse beklenen gelir; girildiyse, tekrar kuralı dursa da ikinci kez beklenmez.
+  const expected = () => run('calendarIncome("2027-01", calendarEntries("2027-01"))');
+  run(`settings.member_incomes = [{ member_id: 1, effective_month: "2026-01", monthly_income_minor: 5000000 }];
+    settings.recurring.push({ id: 3, title: "Maaş", active: true, transaction_type: "income", frequency: "monthly", anchor_day: 15, next_date: "2027-01-15", end_date: null, account_id: 1, category_id: 9, member_id: 1, amount_minor: 5000000 },
+      { id: 4, title: "Kira geliri", active: true, transaction_type: "income", frequency: "monthly", anchor_day: 7, next_date: "2027-01-07", end_date: null, account_id: 1, category_id: 8, member_id: 1, amount_minor: 300000 })`);
+  assert.equal(expected(), 53000);
+  run('settings.recurring[2].next_date = "2027-02-15"; transactions.push({ date: "2027-01-02", amount: 50000, title: "Maaş", type: "income", accountId: 1, memberId: 1, categoryId: 9 })');
+  assert.equal(expected(), 53000);  // ileri tarihli maaş kaydı da bekleniyor
+  // Bugünkü ekstrenin tamamı ileri tarihle ödenmişse ayrıca istenmez.
+  run('transactions.push({ date: "2026-12-31", amount: 600, title: "Ödeme", type: "transfer", accountId: 1, targetAccountId: 3, memberId: 1 })');
+  assert.deepEqual(shown("2027-01").filter((row) => row[1] === "Kart ödemesi"), []);
+});
+
+// Aynı örnekler sunucuda test_rules.py ile denetlenir.
+test("aylık bütçe sunucudakiyle aynıdır", () => {
+  const { today, cases } = JSON.parse(readFileSync(new URL("butce_ornekleri.json", import.meta.url), "utf8"));
+  run("regularIncome = new Set([1])");
+  cases.forEach((example, number) => {
+    run(`members = ${JSON.stringify(example.members)};
+      settings = { today: "${today}", member_incomes: ${JSON.stringify(example.history)}.map(([member_id, effective_month, monthly_income_minor]) => ({ member_id, effective_month, monthly_income_minor })) };
+      transactions = ${JSON.stringify(example.income)}.map(([date, memberId, regular, outsideBudget, minor]) => ({ type: "income", date, memberId, categoryId: regular ? 1 : 2, outsideBudget, amount: minor / 100 }));`);
+    for (const [month, base] of Object.entries(example.base)) assert.equal(Math.round(run(`budgetBase("${month}").amount * 100`)), base, `örnek ${number}, ${month}`);
+  });
+  run("regularIncome = new Set()");
+});
+
 test("bütçe dışı gelir dağıtılmaz; reel değişim", () => {
   run(`settings = { today: "2026-12-10", member_incomes: [], members: [] }; members = [];
     transactions = [{ type: "income", date: "2026-12-05", amount: 1000, memberId: 1 }, { type: "income", date: "2026-12-06", amount: 9000, memberId: 1, outsideBudget: true }];`);
@@ -61,6 +117,34 @@ test("bütçe dışı gelir dağıtılmaz; reel değişim", () => {
   run("reportData = { inflation_bp: 5000 }");
   assert.equal(Math.round(run("realChange(165, 100)")), 10);
   assert.equal(run("realChange(165, 0)"), null);
+});
+
+test("vadesi gelen maaş o ayın geliriyle gelir", () => {
+  const due = (incomes, extra = "") => run(`members = [{ id: 1, name: "Elif", active: true }]; regularIncome = new Set([9]);
+    settings = { today: "2026-05-20", member_incomes: ${JSON.stringify(incomes)}.map(([effective_month, tl]) => ({ member_id: 1, effective_month, monthly_income_minor: tl * 100 })),
+      recurring: [{ id: 1, active: 1, transaction_type: "income", member_id: 1, category_id: 9, frequency: "monthly", next_date: "2026-05-25", amount_minor: 10000000 }${extra}] };
+    dueAmount(settings.recurring[0])`);
+  assert.equal(due([["2000-01", 100000], ["2026-05", 97250]]), 9725000);
+  assert.equal(due([["2000-01", 100000], ["2026-05", 0]]), 10000000);  // gelir 0 yazıldıysa kuralın tutarı kalır; gelmediyse Atla denir
+  assert.equal(due([["2000-01", 97250]], ', { id: 2, active: 1, transaction_type: "income", member_id: 1, category_id: 9, frequency: "monthly", next_date: "2026-05-28", amount_minor: 1 }'), 10000000);
+});
+
+test("Excel'den aylık gelir yapıştırma", () => {
+  const amount = (text) => run(`pastedAmount(${JSON.stringify(text)})`);
+  for (const [text, value] of [["98.450,50", 98450.5], ["98,450.50", 98450.5], ["₺98.450,50 ", 98450.5], ["98450,5034", 98450.5], ["98450.567", 98450.57], ["98,450", 98450], ["1.098.450", 1098450],
+    ["1,098,450.25", 1098450.25], ["98450", 98450], ["0", 0], ["-", 0], ["98.450,00 TL", 98450]]) assert.equal(amount(text), value, text);
+  for (const text of ["-500", "abc", "1.23,45", "#YOK", ""]) assert.ok(Number.isNaN(amount(text)), text);
+  const paste = (text, start = 0) => JSON.parse(run(`JSON.stringify(readPasted(${JSON.stringify(text)}, ${start}))`));
+  assert.deepEqual(paste("100\r\n200\r\n\r\n300\r\n", 4), { cells: [[4, 100], [5, 200], [6, null], [7, 300]], extra: 0 });
+  assert.deepEqual(paste("Net\n100\n200\n"), { cells: [[0, 100], [1, 200]], extra: 0 });
+  assert.deepEqual(paste("100\t200\t300\n"), { cells: [[0, 100], [1, 200], [2, 300]], extra: 0 });  // yan yana satır
+  assert.deepEqual(paste("Ocak\tŞubat\n100\t200"), { cells: [[0, 100], [1, 200]], extra: 0 });
+  assert.deepEqual(paste("Mayıs\t500\nAğu.26\t800\nToplam\t1300", 0), { cells: [[4, 500], [7, 800]], extra: 1 });
+  assert.deepEqual(paste("Ay\tMaaş\nOcak\t100\nŞubat\t90"), { cells: [[0, 100], [1, 90]], extra: 0 });
+  assert.deepEqual(paste("1\t100\n2\t90", 6), { cells: [[0, 100], [1, 90]], extra: 0 });
+  assert.equal(paste("1\n2\n3", 10).extra, 1);
+  assert.match(paste("150\t100\n150\t90").error, /Birden çok/);
+  assert.match(paste("100\n#YOK\n90").error, /#YOK/);
 });
 
 test("cümle sonu", () => {

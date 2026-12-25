@@ -2,6 +2,7 @@
 
 const OPTIONAL_PAGES = [
   ["cards", "Kartlar", "Kredi kartı ekstresi, borç ve taksitler"],
+  ["calendar", "Ödeme Takvimi", "Fatura, kart ödemesi ve taksitler tek ayda"],
   ["kasa", "Aile Kasası", "Ortak para, sağlık ve yatırım birikimi"],
   ["investments", "Yatırımlar", "Fon, hisse, altın ve nakit"],
   ["goals", "Hedefler", "Aile ve kişi hedefleri"],

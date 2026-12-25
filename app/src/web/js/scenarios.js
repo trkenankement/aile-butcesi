@@ -414,11 +414,12 @@ function drawSummary() {
   renderDue();
   renderRecurring();
   renderCards();
+  renderCalendar();
   renderKasa();
   renderGoals();
   renderMe();
   renderScenario();
   renderSideAccounts();
   renderSpendChart();
-  if (reportPageActive()) loadReport();
+  if (reportPageActive()) { loadReport(); loadNetWorth(); }
 }

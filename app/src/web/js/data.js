@@ -428,6 +428,7 @@ byId("invest-cancel").addEventListener("click", () => byId("invest-dialog").clos
 byId("invest-close").addEventListener("click", () => byId("invest-dialog").close());
 byId("trade-type").addEventListener("change", applyTradeType);
 byId("trade-asset").addEventListener("change", applyTradeType);
+byId("trade-target").addEventListener("change", updateTradeSummary);
 byId("price-kind").addEventListener("change", applyPriceKind);
 byId("price-asset").addEventListener("change", applyPriceKind);
 ["trade-quantity", "trade-price", "trade-fee", "trade-fx"].forEach((id) => byId(id).addEventListener("input", updateTradeSummary));

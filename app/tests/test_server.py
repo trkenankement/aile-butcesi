@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import re
+import socket
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, date, timedelta
 import sys
 import tempfile
@@ -103,6 +105,41 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         status, body = self.request("GET", "/api/transactions")
         self.assertEqual(json.loads(body), [])
+
+    def test_lost_answer_does_not_save_the_same_entry_twice(self) -> None:
+        """Yanıt yolda kaybolunca tarayıcı aynı isteği aynı anahtarla yollar; kayıt tek kalır."""
+        key = {"X-Request-Key": "0123456789abcdef0123456789abcdef"}
+        first = self.request("POST", "/api/transactions", self.valid_transaction(), key)
+        self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), key), first)
+        self.assertEqual(len(json.loads(self.request("GET", "/api/transactions")[1])), 1)
+        # Yeni anahtar ya da anahtarsız istek yeni kayıttır; geri çevrilen istek anahtarı harcamaz.
+        self.request("POST", "/api/transactions", self.valid_transaction(), {"X-Request-Key": "f" * 32})
+        self.request("POST", "/api/transactions", self.valid_transaction())
+        retry = {"X-Request-Key": "a" * 32}
+        self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(amount_minor=0), retry)[0], 400)
+        with mock.patch.object(web, "apply_write", side_effect=RuntimeError):
+            self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 500)
+        with mock.patch.object(web, "database", self.failing_commit):
+            self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 500)
+        self.assertEqual(len(json.loads(self.request("GET", "/api/transactions")[1])), 3)
+        self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 201)
+        self.assertEqual(len(json.loads(self.request("GET", "/api/transactions")[1])), 4)
+
+    @staticmethod
+    @contextmanager
+    def failing_commit():
+        """Kayıt yazıldıktan sonra diske işlenemeyen istek."""
+        with db.database() as connection:
+            yield connection
+            raise OSError("disk dolu")
+
+    def test_log_cannot_be_forged_with_control_characters(self) -> None:
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as output, socket.create_connection(("127.0.0.1", self.port)) as link:
+            link.sendall(b"GET /api/\x1b[2Jtemiz\x07 HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+            while link.recv(4096):
+                pass
+        self.assertIn(r"\x1b[2Jtemiz\x07", output.getvalue())
+        self.assertNotIn("\x1b", output.getvalue())
 
     def test_rejects_invalid_payloads(self) -> None:
         invalid_payloads = [
@@ -907,6 +944,77 @@ class TransactionApiTests(unittest.TestCase):
         exported = json.loads(self.request("GET", "/api/export")[1])
         self.assertEqual(self.request("POST", "/api/restore", exported)[0], 200)
         self.assertEqual(self.json_request("GET", "/api/portfolio")[1]["value_minor"], p["value_minor"])
+
+    def test_net_worth_uses_the_prices_of_that_day(self) -> None:
+        self.assertEqual(self.json_request("GET", "/api/net-worth"), (200, {"all": [], "own": []}))
+        with db.database() as connection:
+            connection.executescript("""
+                INSERT INTO accounts (id, name, kind, track_balance, opening_balance_minor, opening_date, active) VALUES
+                    (70, 'Vadesiz', 'banka', 1, 1000000, '2026-04-10', 1), (71, 'Kart', 'kredi_karti', 1, -50000, '2026-06-01', 1),
+                    (72, 'İzlenmeyen', 'banka', 0, 999, '2026-01-01', 1), (73, 'Eski, içi dolu', 'banka', 1, 777, '2026-01-01', 0);
+                INSERT INTO assets (id, name, asset_type, currency, account_id) VALUES (80, 'Dolar fonu', 'fon', 'USD', 70);
+                INSERT INTO investment_trades (asset_id, trade_type, trade_date, quantity_micro, price_minor, fx_rate_micro) VALUES (80, 'buy', '2026-05-05', 10000000, 1000, 40000000);
+                INSERT INTO asset_prices (asset_id, price_date, price_minor, source) VALUES (80, '2026-06-20', 1200, 'elle'), (80, '2026-07-02', 1500, 'elle');
+                INSERT INTO fx_rates (currency, rate_date, rate_micro, source) VALUES ('USD', '2026-06-30', 41000000, 'elle'), ('USD', '2026-07-01', 50000000, 'elle');""")
+        with mock.patch.object(clock, "today", return_value=date(2026, 7, 15)):
+            points = self.json_request("GET", "/api/net-worth")[1]["all"]
+        # Alım hesaptan 4.000 TL düşer; fonun değeri her ay sonunda o günün fiyatı ve kuruyla bulunur.
+        self.assertEqual([(p["date"], p["cash_minor"], p["savings_minor"], p["cards_minor"], p["started"]) for p in points], [
+            ("2026-04-30", 1_000_000, 0, 0, ["Vadesiz"]), ("2026-05-31", 600_000, 400_000, 0, []),
+            ("2026-06-30", 600_000, 492_000, -50_000, ["Kart"]), ("2026-07-15", 600_000, 750_000, -50_000, [])])
+        self.assertEqual(points[-1]["total_minor"], 1_300_000)
+
+    def test_sale_money_moves_to_the_chosen_account(self) -> None:
+        def add(kind, body):
+            status, answer = self.json_request("POST", f"/api/{kind}", body)
+            self.assertEqual(status, 201, answer)
+            return answer["id"]
+        track = {"track_balance": True, "opening_balance_minor": 1_000_000, "opening_date": "2026-01-01"}
+        broker, bank, other = (add("accounts", {"name": name, "kind": kind, **track})
+                               for name, kind in (("Aracı kurum", "yatirim"), ("Vadesiz A", "banka"), ("Vadesiz B", "banka")))
+        fund, loose = add("assets", {"name": "Deneme fonu", "asset_type": "fon", "account_id": broker}), add("assets", {"name": "Bağsız fon", "asset_type": "fon"})
+        for asset in (fund, loose):
+            add("trades", {"asset_id": asset, "trade_type": "buy", "trade_date": "2026-02-01", "quantity_micro": 10_000_000, "price_minor": 10_000})
+
+        def balances():
+            rows = {a["id"]: a["balance_minor"] for a in self.json_request("GET", "/api/settings")[1]["accounts"]}
+            return rows[broker], rows[bank], rows[other]
+        transfers = lambda: [t for t in self.json_request("GET", "/api/transactions")[1] if t["transaction_type"] == "transfer"]
+        sale = {"asset_id": fund, "trade_type": "sell", "trade_date": "2026-03-01", "quantity_micro": 4_000_000, "price_minor": 12_000, "fee_minor": 500}
+        # Bağlı hesabı olmayan varlıktan, alımdan ve aynı hesaba aktarılmaz; geçersiz istek satışı da kaydetmez.
+        for wrong in ({**sale, "asset_id": loose, "move_to_account_id": bank}, {**sale, "trade_type": "buy", "move_to_account_id": bank},
+                      {**sale, "move_to_account_id": broker}, {**sale, "move_to_account_id": 9999}, {**sale, "price_minor": 0, "fee_minor": 0, "move_to_account_id": bank}):
+            self.assertEqual(self.json_request("POST", "/api/trades", wrong)[0], 400, wrong)
+        self.assertEqual((balances(), len(transfers())), ((900_000, 1_000_000, 1_000_000), 0))
+
+        sold = add("trades", {**sale, "move_to_account_id": bank})
+        self.assertEqual(balances(), (900_000, 1_047_500, 1_000_000))
+        self.assertEqual([(t["title"], t["amount_minor"], t["transaction_date"]) for t in transfers()], [("Deneme fonu satışı", 47_500, "2026-03-01")])
+        shown = lambda: next(t for t in self.json_request("GET", "/api/settings")[1]["trades"] if t["id"] == sold)["moved_to_account_id"]
+        self.assertEqual(shown(), bank)
+        # Satış düzelince aktarma da düzelir; hedef gönderilmezse aynı kalır.
+        put = lambda **body: self.assertEqual(self.json_request("PUT", f"/api/trades/{sold}", body)[0], 200)
+        put(quantity_micro=5_000_000, trade_date="2026-03-05")
+        self.assertEqual((balances(), transfers()[0]["transaction_date"]), ((900_000, 1_059_500, 1_000_000), "2026-03-05"))
+        put(move_to_account_id=other)
+        self.assertEqual((balances(), len(transfers())), ((900_000, 1_000_000, 1_059_500), 1))
+        put(move_to_account_id=None)
+        self.assertEqual((balances(), transfers(), shown()), ((959_500, 1_000_000, 1_000_000), [], None))
+        put(move_to_account_id=bank)
+        # Elle değiştirilen aktarma kullanıcınındır; satış silinince ona dokunulmaz.
+        exported = json.loads(self.request("GET", "/api/export")[1])
+        self.assertEqual(self.request("POST", "/api/restore", exported)[0], 200)
+        self.assertEqual(shown(), bank)
+        self.assertEqual(self.json_request("DELETE", f"/api/trades/{sold}")[0], 200)
+        self.assertEqual((balances(), transfers()), ((900_000, 1_000_000, 1_000_000), []))
+        sold = add("trades", {**sale, "move_to_account_id": bank})
+        moved = transfers()[0]
+        status, answer = self.json_request("PUT", f"/api/transactions/{moved['id']}", {
+            "title": "Elle", "transaction_date": moved["transaction_date"], "amount_minor": 1_000, "transaction_type": "transfer",
+            "member_id": moved["member_id"], "account_id": broker, "target_account_id": bank})
+        self.assertEqual((status, shown()), (200, None), answer)
+        self.assertEqual(self.json_request("DELETE", f"/api/trades/{sold}")[0], 200)
+        self.assertEqual([t["title"] for t in transfers()], ["Elle"])
 
     def test_investment_guards(self) -> None:
         bank = self.json_request("POST", "/api/accounts", {"name": "Aracı kurum", "kind": "yatirim"})[1]
@@ -2135,6 +2243,7 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/fx", rate, mert)[0], 403)
         self.assertEqual(self.call("POST", "/api/fx", rate, self.admin)[0], 200)
         self.assertEqual(self.call("PUT", "/api/members/2", {"monthly_income_minor": 100}, mert)[0], 403)
+        self.assertEqual(self.call("PUT", "/api/members/2", {"incomes": {"2026": [100] * 12}}, mert)[0], 403)
         self.assertEqual(self.call("PUT", "/api/members/2", {"name": "Mert", "active": False}, mert)[0], 403)
         self.assertEqual(self.call("PUT", "/api/members/2", {"name": "Mert", "active": True}, mert)[0], 200)
 
@@ -2254,6 +2363,8 @@ class PrivacyTests(unittest.TestCase):
             settings = self.call("GET", "/api/settings", cookie=cookie)[1]
             rows = self.call("GET", "/api/transactions", cookie=cookie)[1]
             account = next((a for a in settings["accounts"] if a["id"] == 50), {})
+            worth = self.call("GET", "/api/net-worth", cookie=cookie)[1]
+            self.assertEqual([sum(p["savings_minor"] for p in worth[scope][-1:]) for scope in ("all", "own")], [account.get("balance_minor") or 0] * 2)
             return ([a["name"] for a in settings["assets"]], account.get("balance_minor"), [g["name"] for g in settings["goals"]],
                     "Yatırıma" in [t["title"] for t in rows])
 

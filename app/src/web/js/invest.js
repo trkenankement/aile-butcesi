@@ -423,6 +423,8 @@ function renderTrades() {
     const dateCell = addCell(row, formatDate(trade.trade_date));
     if (trade.trade_date > (settings.today || currentDateValue())) dateCell.appendChild(makeElement("span", "status-tag muted-tag", "günü gelince"));
     const nameCell = addCell(row, asset.name, "plan-category");
+    const target = settings.accounts.find((account) => account.id === trade.moved_to_account_id);
+    if (target) nameCell.appendChild(makeElement("small", "price-meta", `Para “${target.name}” hesabına geçti`));
     if (trade.note) nameCell.appendChild(makeElement("small", "price-meta", trade.note));
     addCell(row, TRADE_LABELS[trade.trade_type], "type-label");
     addCell(row, asset.asset_type === "nakit" && trade.quantity_micro ? formatMoney(trade.quantity_micro / 1e6) : SPLIT_TYPES.includes(trade.trade_type) ? `${trade.trade_type === "bonus" ? "+" : "−"}${formatQuantity(trade.quantity_micro)} adet`
@@ -440,7 +442,7 @@ function renderTrades() {
 
 
 async function deleteTrade(trade, asset) {
-  if (!window.confirm(`${formatDate(trade.trade_date)} tarihli ${asset.name} ${TRADE_LABELS[trade.trade_type].toLocaleLowerCase("tr-TR")} kaydı silinsin mi?`)) return;
+  if (!window.confirm(`${formatDate(trade.trade_date)} tarihli ${asset.name} ${TRADE_LABELS[trade.trade_type].toLocaleLowerCase("tr-TR")} kaydı silinsin mi?${trade.moved_to_account_id ? " Birlikte girilen para aktarması da silinir." : ""}`)) return;
   try {
     await sendSettings("DELETE", "trades", trade.id);
     await refreshAfterSettingsChange();
@@ -543,6 +545,7 @@ function openInvestDialog(mode, row) {
     byId("invest-title").textContent = row ? "Yatırım işlemini düzenle" : "Alım / satım gir";
     fillSelect(byId("trade-asset"), assets, (a) => `${a.name} (${a.currency})`);
     byId("trade-date").value = currentDateValue();
+    byId("trade-target").replaceChildren();
     if (row) fillTrade(row);
     applyTradeType();
   }
@@ -610,7 +613,27 @@ function applyTradeType() {
   byId("trade-fx-field").hidden = !foreign;
   byId("trade-fx").required = Boolean(foreign);
   byId("trade-amount").placeholder = asset ? `Tutar (${asset.currency})` : "";
+  fillTradeTarget(asset, type);
   updateTradeSummary();
+}
+
+// Satış ve temettü parası, istenirse aynı kayıtla başka hesaba geçer; ayrıca transfer girilmez.
+const PAYING_TYPES = ["sell", "dividend"];
+const originalTarget = () => (settings.trades || []).find((trade) => trade.id === investEditing?.id)?.moved_to_account_id || null;
+
+function fillTradeTarget(asset, type) {
+  const select = byId("trade-target");
+  const source = settings.accounts.find((a) => a.id === asset?.account_id);
+  const kept = originalTarget();
+  // Pencere yeni açıldığında kayıtlı hesap, sonra kullanıcının son seçimi korunur.
+  const chosen = select.options.length ? select.value : String(kept || "");
+  const shown = Boolean(source) && PAYING_TYPES.includes(type) && mayRecordFrom(source.id, "transfer");
+  byId("trade-target-field").hidden = !shown;
+  if (!shown) return;
+  fillSelect(select, settings.accounts.filter((a) => a.id !== source.id && ((a.active && a.kind !== "kredi_karti" && !a.name_hidden) || a.id === kept)),
+    (a) => a.name, `${source.name} hesabında kalsın`);
+  select.value = chosen;
+  if (select.selectedIndex < 0) select.value = "";
 }
 
 const heldQuantity = (asset) => portfolioData.assets.find((row) => row.asset_id === asset?.id)?.quantity_micro || 0;
@@ -636,12 +659,14 @@ function updateTradeSummary() {
   if ((type === "buy" || type === "sell") && !Number.isNaN(q) && !Number.isNaN(p) && !Number.isNaN(fee)) {
     const gross = Math.round(q * p / 1e4);
     const account = settings.accounts.find((a) => a.id === asset.account_id);
-    const effect = account ? ` Para “${account.name}” hesabı${type === "buy" ? "ndan düşer" : "na girer"}.` : "";
+    const target = byId("trade-target-field").hidden ? null : settings.accounts.find((a) => String(a.id) === byId("trade-target").value);
+    const effect = type === "sell" && target ? ` ${formatMoney(Math.round((gross - fee) * rate / 1e6) / 100)} “${target.name}” hesabına geçer.` : account ? ` Para “${account.name}” hesabı${type === "buy" ? "ndan düşer" : "na girer"}.` : "";
     // Hesapta görünen nakitten büyük alım uyarılır.
     const cost = Math.round((gross + fee) * rate / 1e6);
     const short = type === "buy" && !investEditing?.id && account?.track_balance && typeof account.balance_minor === "number" && cost > account.balance_minor
       ? ` Dikkat: hesapta ${formatMoneySigned(account.balance_minor / 100)} görünüyor; alım bundan büyük.` : "";
-    byId("trade-summary").textContent = `${amountText(q, p, gross, asset.currency, rate)}${fee ? ` Masraf ${formatNative(fee, asset.currency)}.` : ""}${effect}${short}`;
+    // Her cümle ayrı yazı düğümüdür; İngilizce çeviri cümle cümle yapılır.
+    byId("trade-summary").replaceChildren(amountText(q, p, gross, asset.currency, rate), fee ? ` Masraf ${formatNative(fee, asset.currency)}.` : "", effect, short);
   } else if (SPLIT_TYPES.includes(type)) {
     byId("trade-summary").textContent = type === "bonus"
       ? "Bedelsiz pay ya da bölünmeyle eklenen adedi girin (100 adet %100 bedelsizde 100). Tarih olarak payların bölündüğü günü yazın. Maliyet ve hesap bakiyesi değişmez."
@@ -743,6 +768,9 @@ async function submitInvest(event) {
       }
       body.fee_minor = type !== "fee" && !split && byId("trade-fee").value ? toMinor(byId("trade-fee").value) : 0;
       if (asset.currency !== familyCurrency && !split) body.fx_rate_micro = toRate(byId("trade-fx").value);
+      const target = byId("trade-target-field").hidden ? null : Number(byId("trade-target").value) || null;
+      // Değişmeyen hedef gönderilmez; göremediğiniz bir aktarma yanlışlıkla silinmesin.
+      if (target !== originalTarget()) body.move_to_account_id = target;
       const wrong = wrongFields(body);
       if (wrong) {
         investError(wrong);

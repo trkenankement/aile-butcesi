@@ -52,7 +52,7 @@ function renderMembers() {
     heading.appendChild(identity);
     const income = makeElement("div", "member-income");
     income.hidden = !sees("budget");
-    income.appendChild(makeElement("span", "", "Düzenli aylık gelir"));
+    income.appendChild(makeElement("span", "", "Bu ay beklenen gelir"));
     income.appendChild(makeElement("strong", "", member.income_hidden ? "Gizli" : formatMoney(member.income)));
     const thisMonth = (settings.today || currentDateValue()).slice(0, 7);
     const upcoming = (settings.member_incomes || []).find((row) => row.member_id === member.id && row.effective_month > thisMonth);
@@ -65,6 +65,7 @@ function renderMembers() {
     const actions = makeElement("div", "card-actions");
     if (settings.has_admin && isAdmin() && member.active && !member.has_pin) actions.appendChild(actionButton("Giriş kodu ver", `${member.name} için ilk giriş kodu ver`, () => giveLoginCode(member), "btn btn-sm"));
     if (settings.has_admin && seesAll() && member.active && member.has_pin && !isAdminMember(member)) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
+    if (canManage() && member.active) actions.appendChild(actionButton("Aylık gelirler", `${member.name}: aylık gelirler`, () => openIncomes(member.id), "btn btn-sm"));
     if (isAdmin() || member.id === viewerId()) actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
     card.append(heading, income, accounts, actions);
     list.appendChild(card);

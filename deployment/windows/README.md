@@ -48,7 +48,7 @@ python deployment/windows/paketle.py
 Kurulum programını üretmek (Windows'ta, `dist` klasörü hazırlandıktan sonra):
 
 ```bash
-ISCC /DSurum=1.16.0 /DKaynak="%CD%\dist\windows\AileButcesi" /O"%CD%\dist" deployment\windows\kurulum.iss
+ISCC /DSurum=1.19.0 /DKaynak="%CD%\dist\windows\AileButcesi" /O"%CD%\dist" deployment\windows\kurulum.iss
 ```
 
 Paketteki Python, Python Software Foundation'ın NuGet'teki resmi paketidir; sürümü ve özeti `paketle.py` içinde sabittir.

@@ -1,11 +1,38 @@
 # Değişiklik geçmişi
 
-## 1.18.0 (25 Aralık 2026)
+## 2.0.0 (26 Aralık 2026)
 
 - **İngilizce arayüz:** uygulama Türkçe ve İngilizce kullanılabilir. Dil giriş ekranından, kurulumun ilk adımından ya da Ayarlar'dan seçilir; her cihaz kendi dilini hatırlar. İngilizcede sayılar 1,234.56 biçiminde yazılır. Sizin yazdığınız adlar ve açıklamalar çevrilmez.
 - **Para birimi:** ailenin para birimi Türk lirası, ABD doları, euro ya da sterlin olabilir. Tutarlar çevrilmez; Merkez Bankası kurları seçilen birime göre hesaplanır. Yatırım işlemi girilmişken para birimi değiştirilemez.
 - Kredi kartı: hesap kesiminden sonra karta gelen iade artık ödenecek ekstreden düşülür; borç kalmadıysa ödeme istenmez.
 - Çok dar ekranlarda Senaryolar sayfası taşmaz.
+
+## 1.19.0 (25 Aralık 2026)
+
+- **Yatırım satışı:** satış ya da temettü girilirken "Para nereye geçsin" ile hesap seçilir; ayrıca transfer girilmez. Satış düzeltilir ya da silinirse aktarma da değişir.
+- **Giriş kodu:** kod tek dokunuşla kopyalanır; telefonla karekodu okutan üyenin adı ve kodu hazır gelir.
+- **Ödeme Takvimi:** fatura, kira, kart ödemesi, taksit ve beklenen gelir tek ayda. Kartla yapılan harcama iki kez toplanmaz.
+- **Net varlık grafiği:** Raporlar'da son iki yılın ay sonu varlığı; bütün aile ya da yalnız kendi hesaplarınız.
+- **Koyu görünüm:** Benim Sayfam'dan açık, koyu ya da cihazın ayarına uyan görünüm seçilir; başlangıçta cihazın ayarına uyar.
+
+## 1.18.2 (25 Aralık 2026)
+
+- **Düzeltme:** bağlantı tam kayıt sırasında kopunca ekran "Kaydedilemedi" diyor, yeniden Kaydet'e basılınca aynı kayıt iki kez yazılıyordu. Artık tek kayıt kalır.
+- **Gizlilik:** açıklama, not ve ad kutularında tarayıcı, aynı bilgisayarda başka üyenin yazdıklarını öneri olarak göstermez.
+- Dar ekranda "Ay ay yatırım" tablosu klavyeyle kaydırılabilir; açık pencere kaydırılırken arkadaki sayfa kaymaz.
+- Sunucu günlüğüne denetim karakteri yazılamaz.
+- Geliştirme: rastgele işlemlerle bütün toplamları denetleyen testler ve depoda iki denetim yönergesi (`.claude/skills`).
+
+## 1.18.1 (25 Aralık 2026)
+
+- **Aylık gelirler:** aylar alt alta. Excel'den kopyalanan net maaş sütunu (ya da satırı) tek seferde yapıştırılır; ay adları varsa tutarlar kendi ayına yerleşir. Enter ve ok tuşları aylar arasında gezdirir.
+- **Düzeltme:** bu yılın Aralık geliri sonradan değişince gelecek yıl için girilen tutarlar kaymaz; yıl kapatıldıysa gelir değişikliği ilk açık aydan başlar.
+- Ayları tek tek yazılmış üyeye zam girilince, sonraki ayların ayrıca yazılmış tutarla sürdüğü bildirilir.
+
+## 1.18.0 (25 Aralık 2026)
+
+- **Aylara göre gelir:** net maaşı aydan aya değişen üyenin her ayı ayrı yazılır ("Aylık gelirler"). Gelir kesilince başlangıç ayı, varsa işsizlik ödeneğinin tutarı ve süresi girilir; süre bitince gelir 0 olur. Bütçe, sınırlar, yıllık plan ve senaryolar her ay kendi tutarını kullanır.
+- Vadesi gelen maaş kaydı, o ay için yazılan tutarla hazır gelir.
 
 ## 1.17.1 (25 Aralık 2026)
 

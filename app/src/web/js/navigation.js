@@ -18,7 +18,7 @@ function showPage(name) {
   byId("nav-more").classList.toggle("active", !document.querySelector(`.nav-link[data-page="${name}"]`)?.hasAttribute("data-primary"));
   byId("month-nav").hidden = !byId(`page-${name}`).hasAttribute("data-months");
   closeMoreMenu();
-  if (name === "reports") loadReport();
+  if (name === "reports") { loadReport(); loadNetWorth(); }
   if (name === "plan" && transactionsLoaded && !closedGuides().includes("plan-acildi")) {
     guideMemory = [...closedGuides(), "plan-acildi"];
     shareTab(guideKey(), JSON.stringify(guideMemory));
@@ -208,8 +208,8 @@ function renderIncomeHistory(member) {
   const history = member ? (settings.member_incomes || []).filter((row) => row.member_id === member.id) : [];
   box.hidden = history.length < 2;
   if (box.hidden) return;
-  box.appendChild(makeElement("span", "history-title", "Gelir geçmişi"));
-  history.forEach((row) => {
+  box.appendChild(makeElement("span", "history-title", history.length > 6 ? "Gelirin son 6 değişikliği" : "Gelir geçmişi"));
+  history.slice(-6).forEach((row) => {
     const line = makeElement("span", "history-row", `${row.effective_month === "2000-01" ? "Başlangıç" : formatMonth(row.effective_month)}: ${formatMoney(row.monthly_income_minor / 100)}`);
     if (row.effective_month !== "2000-01" && canManage()) {
       line.appendChild(actionButton("Kaldır", `${formatMonth(row.effective_month)} gelir kaydını kaldır`, async () => {

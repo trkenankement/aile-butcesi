@@ -30,8 +30,12 @@ if (LANG === "en") {
   });
   patterns.sort((a, b) => b.size - a.size);
   const cache = new Map();
+  const MONTHS = new Set(["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]);
   const find = (text, depth) => {
     if (exact.has(text)) return exact.get(text);
+    // "Ocak 2026", "31 Ocak 2026"
+    const dated = /^(\d{1,2} )?(\p{Lu}\p{Ll}+) (\d{4})$/u.exec(text);
+    if (dated && MONTHS.has(dated[2])) return `${dated[1] || ""}${exact.get(dated[2])} ${dated[3]}`;
     if (depth > 3) return null;
     for (const pattern of patterns) {
       if (!text.includes(pattern.anchor)) continue;
@@ -80,7 +84,8 @@ if (LANG === "en") {
   const skipped = (element) => element && /^(SCRIPT|STYLE|TEXTAREA)$/.test(element.tagName);
   const text = (node) => {
     if (skipped(node.parentElement)) return;
-    const next = translate(node.nodeValue);
+    // Aynı Türkçe sözcüğün başka anlamı varsa ("Açık": görünümde aydınlık) karşılığı öğenin kendisinde yazar.
+    const next = node.parentElement?.dataset?.en ?? translate(node.nodeValue);
     if (next === node.nodeValue) return;
     const option = node.parentElement?.tagName === "OPTION" ? node.parentElement : null;
     if (option && !option.hasAttribute("value")) option.value = option.value;

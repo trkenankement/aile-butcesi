@@ -78,6 +78,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     fillRoleSelect(byId("settings-role"), row ? row.role_id : DEFAULT_ROLE_ID,
       (settings.has_admin && seesAll()) || isAdminMember(row));
     describeRoleChoice();
+    byId("settings-incomes").hidden = !row || !row.active || !canManage();
     byId("settings-income").value = row ? formatRate(row.monthly_income_minor / 100) : "";
     writeMonth(byId("settings-income-from"), defaultIncomeMonth(row));
     byId("settings-income-from").setCustomValidity("");
@@ -291,11 +292,46 @@ function resetPin(member) {
 async function giveLoginCode(member) {
   try {
     const { code } = await sessionRequest("POST", `api/members/${member.id}/code`);
-    window.alert(`${member.name} için giriş kodu: ${code}\n\nGiriş ekranında adına dokunup bu kodu ve kendi belirlediği ${isAdminMember(member) ? "şifreyi" : "PIN'i"} yazar. Kod bir kez kullanılır, 7 gün geçerlidir ve yeniden gösterilmez.`);
+    showLoginCode(member, code);
   } catch (error) {
     showToast(error.message);
   }
 }
+
+// Bağlantı başka cihazda da açılıyorsa QR gösterilir. Kod adresin # sonrasında durur; sunucuya ve günlüğe gitmez.
+function showLoginCode(member, code) {
+  const word = isAdminMember(member) ? "şifresini" : "PIN'ini";
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const embedded = location.pathname.includes("/hassio_ingress/");  // bu adres yalnız Home Assistant oturumunda açılır
+  const link = `${location.origin}${location.pathname}#giris/${member.id}/${code}`;
+  const linked = !local && !embedded;
+  byId("code-title").textContent = `${member.name} için giriş kodu`;
+  byId("code-value").textContent = code;
+  byId("code-help").textContent = `${member.name}, giriş ekranında adına dokunup bu kodu yazar ve kendi ${word} belirler. Kod bir kez kullanılır, 7 gün geçerlidir ve yeniden gösterilmez.`;
+  byId("code-link").hidden = byId("code-copy-link").hidden = !linked;
+  byId("code-local").hidden = !local;
+  if (linked) {
+    drawQr(byId("code-qr"), link);
+    byId("code-qr-help").textContent = `Ya da ${member.name} telefonunun kamerasını buna tutar; kod kendiliğinden yazılır. Telefon aynı ev ağında olmalıdır. Bu kodu başkasına göstermeyin.`;
+  }
+  const copier = (id, text, label) => {
+    byId(id).textContent = label;
+    byId(id).onclick = async () => {
+      const copied = await copyText(text);
+      byId(id).textContent = copied ? "Kopyalandı" : label;
+      byId("code-status").textContent = copied ? "Kopyalandı" : "Kopyalanamadı; elle seçip kopyalayın.";
+    };
+  };
+  copier("code-copy", code, "Kodu kopyala");
+  copier("code-copy-link", link, "Bağlantıyı kopyala");
+  byId("code-dialog").showModal();
+}
+byId("code-close").addEventListener("click", () => byId("code-dialog").close());
+byId("code-dialog").addEventListener("close", () => {
+  byId("code-value").textContent = "";
+  byId("code-qr").replaceChildren();
+  byId("code-copy").onclick = byId("code-copy-link").onclick = null;
+});
 
 function renderJoinRequests() {
   const requests = settings.join_requests || [];
@@ -570,7 +606,11 @@ byId("settings-form").addEventListener("submit", async (event) => {
     const salary = kind === "members" && id && body.monthly_income_minor
       ? (settings.recurring || []).find((r) => r.active && r.transaction_type === "income" && r.member_id === id && r.amount_minor !== body.monthly_income_minor
         && settings.categories.find((c) => c.id === r.category_id)?.is_regular) : null;
-    showToast(salary ? `Kaydedildi. Tekrar eden “${salary.title}” kaydı hâlâ ${formatMoney(salary.amount_minor / 100)}; İşlemler sayfasından güncelleyebilirsiniz.`
+    // Ayları tek tek yazılmış üyede yeni tutar yalnız bir sonraki kayda kadar geçerlidir.
+    const later = kind === "members" && id && body.income_from
+      ? (settings.member_incomes || []).find((row) => row.member_id === id && row.effective_month > body.income_from && row.monthly_income_minor !== body.monthly_income_minor) : null;
+    showToast(later ? `Kaydedildi. ${formatMonth(later.effective_month)} ayından sonrası ayrıca yazılmış tutarla sürüyor; “Aylık gelirler”den değiştirebilirsiniz.`
+      : salary ? `Kaydedildi. Tekrar eden “${salary.title}” kaydı hâlâ ${formatMoney(salary.amount_minor / 100)}; İşlemler sayfasından güncelleyebilirsiniz.`
       : id ? "Değişiklik kaydedildi." : "Kayıt eklendi.");
   } catch (error) {
     showToast(`Kaydedilemedi: ${error.message}`);

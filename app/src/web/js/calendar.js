@@ -1,0 +1,180 @@
+// Ödeme Takvimi: faturalar, kart ödemeleri, taksitler ve beklenen gelir tek ayda.
+
+const isoDay = (month, day) => `${month}-${String(Math.min(day, daysIn(month))).padStart(2, "0")}`;
+
+// Kuralın bir sonraki tarihi; sunucudaki shift_date ile aynıdır (ayın 31'i kısa ayda son güne kayar).
+function nextOccurrence(date, frequency, anchorDay) {
+  if (frequency === "weekly") return addDays(date, 7);
+  return isoDay(monthShift(date.slice(0, 7), frequency === "monthly" ? 1 : 12), anchorDay);
+}
+
+// Kuralın sıradaki tarihinden `until` gününe kadarki tekrarları.
+function occurrences(rule, until) {
+  const dates = [];
+  for (let date = rule.next_date; rule.active && date <= until && !(rule.end_date && date > rule.end_date); date = nextOccurrence(date, rule.frequency, rule.anchor_day)) dates.push(date);
+  return dates;
+}
+
+// Son ödeme günü seçilen aya düşen ekstre: { due, cut, from }. Kesim günü girilmemişse ay sonu alınır.
+function statementDueIn(account, month) {
+  if (!account.payment_day) return null;
+  const due = isoDay(month, account.payment_day);
+  const cutIn = (name) => isoDay(name, account.statement_day || 31);
+  const cutMonth = cutIn(month) < due ? month : monthShift(month, -1);
+  return { due, cut: cutIn(cutMonth), from: cutIn(monthShift(cutMonth, -1)) };
+}
+
+// Karttan harcama ayrıca ödeme sayılmaz; parası kart ödemesiyle çıkar.
+const entryKind = (type, accountId) => (type === "income" ? "income" : type === "transfer" ? "move"
+  : settings.accounts.find((a) => a.id === accountId)?.kind === "kredi_karti" ? "oncard" : "payment");
+
+function cardPaymentEntry(account, month, today) {
+  const statement = statementDueIn(account, month);
+  if (!statement || statement.cut < account.card.statement_date) return null;
+  const base = { date: statement.due, title: `${account.name} ödemesi`, kind: "payment", account };
+  if (statement.cut === account.card.statement_date) {
+    // İleri tarihle girilmiş kart ödemesi listede kendi satırıyla durur.
+    const planned = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === account.id && t.date > today && t.date <= statement.due).reduce((sum, t) => sum + t.amount, 0);
+    const left = account.card.remaining_minor / 100 - planned;
+    if (left < .005) return null;
+    return { ...base, amount: left, state: statement.due < today ? "late" : "wait", note: `${formatDate(statement.cut)} ekstresi`, payable: true };
+  }
+  // Henüz kesilmemiş ekstre: o döneme şimdiden yazılı harcama ve taksitler ile karttan tekrar eden ödemeler.
+  const inside = (date) => date > statement.from && date <= statement.cut;
+  const written = transactions.filter((t) => t.accountId === account.id && t.type !== "income" && inside(t.date)).reduce((sum, t) => sum + t.amount, 0);
+  const repeating = (settings.recurring || []).filter((rule) => rule.account_id === account.id && rule.transaction_type !== "income")
+    .reduce((sum, rule) => sum + occurrences(rule, statement.cut).filter(inside).length * rule.amount_minor / 100, 0);
+  return written + repeating > 0 ? { ...base, amount: written + repeating, state: "estimate", note: `${formatDate(statement.cut)} kesimine kadar şimdiden belli olan` } : null;
+}
+
+function calendarEntries(month) {
+  const today = settings.today || currentDateValue();
+  const end = isoDay(month, 31);
+  const entries = [];
+  const accountName = (id) => settings.accounts.find((a) => a.id === id)?.name || "";
+  (settings.recurring || []).filter((rule) => controlsAccount(rule.account_id)).forEach((rule) => occurrences(rule, end).forEach((date, index) => {
+    // Önceki aydan kalan, onaylanmamış ödeme içinde bulunulan ayda da görünür.
+    if (date.slice(0, 7) !== month && !(month === today.slice(0, 7) && date < today)) return;
+    const kind = rule.transaction_type === "transfer" && cardIds().has(rule.target_account_id) ? "payment" : entryKind(rule.transaction_type, rule.account_id);
+    entries.push({ date, title: rule.title, kind, amount: dueAmount({ ...rule, next_date: date }) / 100, state: date < today ? "late" : "wait",
+      note: recurringDescription(rule).what, rule: index ? null : rule, salary: regularIncome.has(rule.category_id) && rule.member_id });
+  }));
+  transactions.filter((t) => !t.private && t.date.slice(0, 7) === month && t.amount > 0 && (controlsAccount(t.accountId) || controlsAccount(t.targetAccountId))).forEach((t) => {
+    const cardPayment = t.type === "transfer" && cardIds().has(t.targetAccountId);
+    if (!(t.date > today || t.recurringId || t.installmentGroup || cardPayment)) return;
+    entries.push({ date: t.date, title: t.title, kind: cardPayment ? "payment" : entryKind(t.type, t.accountId), amount: t.amount, state: t.date > today ? "planned" : "done", transaction: t,
+      note: t.installmentGroup ? `${t.installmentNo}/${t.installmentCount} taksit, ${accountName(t.accountId)}` : t.type === "transfer" ? `${accountName(t.accountId)} → ${accountName(t.targetAccountId)}` : `${t.category}, ${accountName(t.accountId)}` });
+  });
+  // Her ay kendiliğinden ödenen kart, tekrar eden kuralıyla listededir.
+  const covered = new Set((settings.recurring || []).filter((rule) => rule.active && rule.transaction_type === "transfer" && rule.frequency === "monthly").map((rule) => rule.target_account_id));
+  settings.accounts.filter((a) => a.card && !covered.has(a.id) && (a.active || owesOnCard(a)) && controlsOwner(a.owner_member_id)).forEach((account) => {
+    const entry = cardPaymentEntry(account, month, today);
+    if (entry) entries.push(entry);
+    // Son ödeme günü önceki ayda kalmış, ödenmemiş ekstre.
+    else if (month === today.slice(0, 7) && account.card.remaining_minor && account.card.due_date && account.card.due_date.slice(0, 7) < month) {
+      entries.push(cardPaymentEntry(account, account.card.due_date.slice(0, 7), today));
+    }
+  });
+  return entries.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, "tr"));
+}
+const cardIds = () => new Set(settings.accounts.filter((a) => a.kind === "kredi_karti").map((a) => a.id));
+
+// Bu ayki ya da gelecek aydaki maaş girilmediyse beklenen tutar; ötekiler listedeki gelirlerdir.
+function calendarIncome(month, entries) {
+  if (month < (settings.today || currentDateValue()).slice(0, 7)) return 0;
+  const waiting = members.filter((m) => controlsOwner(m.id)).map((m) => [m.id, expectedIncomeFor(m, month)])
+    .filter(([id, amount]) => amount > 0 && !transactions.some((t) => t.type === "income" && t.memberId === id && isRegular(t) && t.date.slice(0, 7) === month));
+  const salaried = new Set(waiting.map(([id]) => id));
+  return waiting.reduce((sum, [, amount]) => sum + amount, 0)
+    + entries.filter((e) => e.kind === "income" && e.state !== "done" && !salaried.has(e.salary)).reduce((sum, e) => sum + e.amount, 0);
+}
+
+function calendarTotals(entries) {
+  const sum = (test) => entries.filter(test).reduce((total, entry) => total + entry.amount, 0);
+  return { paid: sum((e) => e.kind === "payment" && e.state === "done"), left: sum((e) => e.kind === "payment" && e.state !== "done"),
+    estimated: entries.some((e) => e.kind === "payment" && e.state === "estimate") };
+}
+
+const STATE_TAGS = { done: ["Girildi", "ok-tag"], late: ["Gecikti", ""], wait: ["Bekliyor", "muted-tag"], planned: ["Günü gelince", "muted-tag"], estimate: ["Tahmini", "muted-tag"] };
+
+function calendarGrid(month, entries, today) {
+  const body = byId("calendar-days");
+  const first = (new Date(`${month}-01T00:00:00Z`).getUTCDay() + 6) % 7;  // hafta pazartesi başlar
+  const cells = [...Array(first).fill(null), ...Array.from({ length: daysIn(month) }, (_, index) => isoDay(month, index + 1))];
+  while (cells.length % 7) cells.push(null);
+  body.replaceChildren(...Array.from({ length: cells.length / 7 }, (_, week) => {
+    const row = document.createElement("tr");
+    cells.slice(week * 7, week * 7 + 7).forEach((date) => {
+      const cell = document.createElement("td");
+      if (date) {
+        if (date === today) cell.className = "today";
+        cell.appendChild(makeElement("span", "calendar-day", String(Number(date.slice(8)))));
+        const items = entries.filter((entry) => entry.date === date);
+        const shown = items.length > 3 ? items.slice(0, 2) : items;
+        shown.forEach((entry) => {
+          const line = makeElement("span", `calendar-item ${entry.state} ${entry.kind}`);
+          line.append(makeElement("span", "", entry.title), makeElement("strong", "", `${entry.kind === "income" ? "+" : ""}${wholeMoney.format(entry.amount)}`));
+          line.title = `${entry.title}, ${formatMoney(entry.amount)}, ${STATE_TAGS[entry.state][0].toLocaleLowerCase("tr-TR")}`;
+          cell.appendChild(line);
+        });
+        if (items.length > shown.length) cell.appendChild(makeElement("span", "calendar-more", `${items.length - shown.length} kayıt daha`));
+      }
+      row.appendChild(cell);
+    });
+    return row;
+  }));
+}
+
+function renderCalendar() {
+  const today = settings.today || currentDateValue();
+  const month = selectedMonth;
+  const entries = calendarEntries(month);
+  const totals = calendarTotals(entries);
+  const current = month === today.slice(0, 7);
+  byId("calendar-left").textContent = formatMoney(totals.left);
+  byId("calendar-left-note").textContent = totals.estimated ? "Kesilmemiş kart ekstresi tahminidir" : "Fatura, kira ve kart ödemeleri";
+  byId("calendar-paid").textContent = formatMoney(totals.paid);
+  byId("calendar-income").textContent = formatMoney(calendarIncome(month, entries));
+  const cash = settings.accounts.filter((a) => a.active && ["banka", "nakit", "ortak"].includes(a.kind) && !a.saving_category_id && a.track_balance && !a.private && controlsOwner(a.owner_member_id));
+  const available = cash.reduce((sum, a) => sum + a.balance_minor, 0) / 100;
+  byId("calendar-cash").closest(".stat").hidden = !current || !cash.length;
+  byId("calendar-cash").textContent = formatMoneySigned(available);
+  byId("calendar-cash-note").textContent = available < totals.left ? `Kalan ödemelere ${formatMoney(totals.left - available)} yetmiyor` : "Kalan ödemelere yetiyor";
+  const undated = settings.accounts.filter((a) => a.active && a.card && !a.payment_day && controlsOwner(a.owner_member_id)).map((a) => a.name);
+  byId("calendar-undated").hidden = !undated.length;
+  byId("calendar-undated").textContent = `${undated.join(", ")}: son ödeme günü girilmediği için takvimde yok. Aile ve Hesaplar'dan ekleyin.`;
+  calendarGrid(month, entries, today);
+  byId("calendar-grid").hidden = !entries.length;
+  const soon = addDays(today, 7);
+  const rows = entries.map((entry) => {
+    const row = document.createElement("tr");
+    const [day, name] = [addCell(row, formatDate(entry.date)), addCell(row, "", "calendar-name")];
+    if (entry.date === today) day.appendChild(makeElement("small", "price-meta", "Bugün"));
+    const editable = entry.transaction && canChangeRecord(entry.transaction.memberId, entry.transaction.accountId, entry.transaction.type);
+    const title = makeElement(editable ? "button" : "strong", editable ? "text-action" : "", entry.title);
+    if (editable) {
+      title.type = "button";
+      title.addEventListener("click", () => openDialog(entry.transaction));
+    }
+    const [label, tone] = STATE_TAGS[entry.state];
+    name.append(title, makeElement("span", `status-tag ${tone}`, label), makeElement("small", "price-meta", entry.kind === "oncard" ? `${entry.note}; kart ekstresiyle ödenir` : entry.note));
+    const amount = addCell(row, "", `align-right ${entry.kind === "income" ? "amount-in" : entry.kind === "payment" ? "" : "amount-transfer"}`);
+    const actions = document.createElement("td");
+    if (entry.rule && entry.date <= soon && canChangeRecord(entry.rule.member_id, entry.rule.account_id)) {
+      const controls = dueControls(entry.rule);
+      amount.appendChild(controls.input);
+      actions.append(...controls.buttons);
+    } else {
+      amount.textContent = formatMoney(entry.amount);
+      if (entry.payable) actions.appendChild(actionButton("Borcu ödedim", entry.account.name, () => payCard(entry.account), "btn btn-primary btn-sm"));
+    }
+    row.appendChild(actions);
+    return row;
+  });
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    addCell(row, `${formatMonth(month)} için bekleyen ödeme yok. Fatura ve kira gibi ödemeleri İşlem ekle'de "Tekrarla" seçerek girerseniz burada görünür.`, "muted-cell").colSpan = 4;
+    rows.push(row);
+  }
+  byId("calendar-rows").replaceChildren(...rows);
+}

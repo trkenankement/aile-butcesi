@@ -111,6 +111,16 @@ def to_try(amount_minor: int, fx_rate_micro: int) -> int:
     return div_round(amount_minor * fx_rate_micro, MICRO)
 
 
+def linked_transfer(connection: sqlite3.Connection, trade: sqlite3.Row | dict) -> sqlite3.Row | None:
+    """Satışla birlikte girilen transfer. Elle değiştirilmişse artık satışa bağlı sayılmaz ve ona dokunulmaz."""
+    if trade["transfer_id"] is None:
+        return None
+    return connection.execute(
+        "SELECT x.* FROM transactions x JOIN assets a ON a.id = ? WHERE x.id = ? AND x.transaction_type = 'transfer'"
+        " AND x.account_id = a.account_id AND x.transaction_date = ? AND x.amount_minor = ?",
+        (trade["asset_id"], trade["transfer_id"], trade["trade_date"], to_try(trade_cash_minor(trade), trade["fx_rate_micro"]))).fetchone()
+
+
 def quantity_text(micro: int) -> str:
     whole, rest = divmod(micro, MICRO)
     return f"{whole:,}".replace(",", ".") + (f",{rest:06d}".rstrip("0") if rest else "")
@@ -231,7 +241,7 @@ def upsert_fx(connection: sqlite3.Connection, payload: object) -> dict[str, obje
 
 def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer | None = None) -> dict[str, object]:
     """Ortalama maliyet yöntemiyle varlık bazında adet, maliyet, değer ve kâr/zarar (TL).
-    İleri tarihli işlemler, hesap bakiyesinde olduğu gibi, günü gelince sayılır."""
+    Geçmiş bir gün verilirse o günkü adet ve fiyat kullanılır. İleri tarihli işlemler, hesap bakiyesinde olduğu gibi, günü gelince sayılır."""
     today_date = date.fromisoformat(today)
     base = base_currency(connection)
     rows = []
@@ -266,8 +276,8 @@ def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
             if kind in ("buy", "sell"):
                 last_trade_price, last_trade_date, last_trade_fx = unit_price_e10(trade), trade["trade_date"], fx
         price_row = connection.execute(
-            "SELECT price_date, price_minor, price_e10, source FROM asset_prices WHERE asset_id = ? ORDER BY price_date DESC LIMIT 1",
-            (asset["id"],)).fetchone()
+            "SELECT price_date, price_minor, price_e10, source FROM asset_prices WHERE asset_id = ? AND price_date <= ? ORDER BY price_date DESC LIMIT 1",
+            (asset["id"], today)).fetchone()
         if price_row is not None and (last_trade_date is None or price_row["price_date"] >= last_trade_date):
             price_e10, price_date, price_source = unit_price_e10(price_row), price_row["price_date"], price_row["source"]
             for split_date, before, after in splits:
@@ -280,8 +290,8 @@ def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
         price = div_round(price_e10, PRICE_E10_PER_MINOR) if price_e10 is not None else None
         fx_rate, fx_date = MICRO, None
         if asset["currency"] != base:
-            fx_row = connection.execute("SELECT rate_date, rate_micro FROM fx_rates WHERE currency = ? ORDER BY rate_date DESC LIMIT 1",
-                                        (asset["currency"],)).fetchone()
+            fx_row = connection.execute("SELECT rate_date, rate_micro FROM fx_rates WHERE currency = ? AND rate_date <= ? ORDER BY rate_date DESC LIMIT 1",
+                                        (asset["currency"], today)).fetchone()
             if fx_row is not None and (last_trade_date is None or fx_row["rate_date"] >= last_trade_date):
                 fx_rate, fx_date = fx_row["rate_micro"], fx_row["rate_date"]
             elif last_trade_fx is not None:

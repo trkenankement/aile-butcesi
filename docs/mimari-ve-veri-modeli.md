@@ -9,6 +9,7 @@
 - Kayıt dosyası açılamazsa sunucu kapanmaz: `recovery.py` sorunu ve eldeki yedekleri gösteren bir sayfa sunar, seçilen yedeğe döner. Açılamayan dosya silinmez, `acilamayan-…` adıyla saklanır.
 - Veri klasöründeki dosyaları yalnız uygulamayı çalıştıran kullanıcı okuyabilir (Linux'ta `umask 077`).
 - Arayüz dosyaları özetleriyle (`ETag`) verilir ve sıkıştırılır. İşlem listesi de özetlidir: değişmediyse yeniden inmez. Liste ekranda parça parça çizilir; toplamlar tarayıcıda bütün kayıtlardan hesaplanır.
+- Yeni kayıt isteği `X-Request-Key` başlığı taşır. Yanıtı gelmeyen istek aynı anahtarla yeniden gelirse sunucu ilk yanıtı döner, ikinci kayıt yazmaz (`once.py`; anahtarlar 15 dakika yalnız bellekte durur).
 
 ## Kurulumlar
 
@@ -26,6 +27,7 @@ app/src/server/     API, finans kuralları, doğrulama, erişim denetimi
 app/src/web/        arayüz (js/ klasöründe sayfa sayfa betikler; ortak davranış forms.js)
 app/migrations/     sürümlü veritabanı şeması
 app/tests/          sunucu testleri (Python) ve arayüz hesaplarının testleri (web.test.mjs)
+.claude/skills/     yayından önceki kod, hesap ve ekran denetiminin adımları ve betikleri
 deployment/         Docker ve Windows paketi, Home Assistant belgesi (eklenti dosyaları depo kökünde)
 sample-data/        uydurma test girdileri
 local-data/         yerel kayıtlar; depoya girmez
@@ -71,13 +73,13 @@ local-data/         yerel kayıtlar; depoya girmez
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 37)
+## Uygulanan veri modeli (şema sürümü 38)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
 | `household` | tek satır: aile adı, kurulumu yapan kişinin adı, ilk kurulum bitti mi, `auto_fx` (kur ve fiyat kendiliğinden alınsın), oturum süresi, menüden kaldırılan sayfalar, `currency` (ailenin para birimi: TRY, USD, EUR, GBP; kurlar buna göre tutulur, Merkez Bankası kurları çapraz kurla çevrilir) | Kaydı olan veritabanında göç kurulumu tamamlanmış sayar. Boş veritabanında ilk açılışta 4 adımlı kurulum (aile, üyeler, hesaplar, oranlar) açılır; "Sonra" o oturum için kapatır. `PUT /api/household` |
 | `members` | ad, düzenli aylık gelir (kuruş), etkin, `role_id`, `sharing`, `pin_hash`, `has_password`, `kasa_expected_minor`, `kasa_expected_from` | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
-| `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
+| `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Aylara göre girişte `PUT /api/members/{id}` gövdesindeki `incomes` ({yıl: 12 tutar}) yalnız değişen ayları yazar. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
 | `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart hesap kesim günü, son ödeme günü ve limiti, aile kasası işareti, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez |
 | `categories` | ad, grup, davranış (expense, donation, reserve, investment_allocation, personal_goal, income), oran (baz puan), sıra, etkin | Gider/bağış dışındaki tahsisler kalan bütçeye girmez; etkin oranların toplamı %100'ü aşamaz |
 | `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id`, `recurring_id`, `split_group`, `refund_of`, `outside_budget` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir. Bölünmüş giderin parçaları aynı `split_group` (ilk parçanın kimliği) değerini taşır. İade eksi tutarlı giderdir; `refund_of` iadesi yapılan harcamayı gösterir |
@@ -88,7 +90,7 @@ local-data/         yerel kayıtlar; depoya girmez
 | `member_limits` | üye, kategori, geçerli olduğu ay, tutar | Kişisel kategoride üyeye özel sabit aylık sınır (`PUT /api/members/{id}` gövdesinde `limits`). Bütçenin kalanı öteki üyelere eşit bölünür; boş tutar yeniden eşit pay demektir |
 | `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
 | `assets` | ad, sembol, tür (hisse, fon, etf, altin, doviz, kripto, tahvil, diger), para birimi (TRY, USD, EUR, GBP), sahibi, bağlı hesap, etkin | İşlemi ya da fiyatı olan varlığın para birimi, işlemi olan varlığın hesabı değiştirilemez. Kredi kartına bağlanamaz |
-| `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |
+| `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir), satış parasının aktarma kaydı (`transfer_id`) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |
 | `asset_prices`, `fx_rates` | varlık ya da para birimi, tarih, fiyat ya da kur, kaynak | Elle girilir ya da TCMB, TEFAS, Yahoo Finance ve CoinGecko'dan alınır (aşağıda), ileri tarih olamaz; aynı güne ikinci giriş öncekini günceller |
 | `scenarios` | ad, gelir düşüşü (baz puan), ek aylık gelir, not, `member_id`, `active_since` | Ad Türkçe büyük/küçük harf farkı gözetmeden tekildir. Göç, eski örnek senaryoyu "İşsizlik" adıyla kurar. `member_id` doluysa düşüş yalnız o üyenin gelirine uygulanır. `active_since` doluysa senaryo devrededir; aynı anda en çok bir senaryo devrede olur (`PUT` gövdesinde `is_active`) |
 | `scenario_rules` | senaryo, kategori, kesinti (baz puan, 1-10000) | Kural yoksa kategori korunur; 10000 durdurulur. Senaryo ya da kategori silinince, kategori gelire çevrilince kural gider |

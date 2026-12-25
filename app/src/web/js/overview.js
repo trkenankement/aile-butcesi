@@ -18,21 +18,58 @@ function cardPaymentsDue(today) {
     .map((card) => ({ card, dueDate: card.card.due_date, debt: card.card.remaining_minor / 100 }));
 }
 
-function payCard(item) {
-  const card = item.card;
-  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && a.id !== card.id && mayRecordFrom(a.id, "transfer"));
-  const source = sources.find((a) => a.owner_member_id && a.owner_member_id === card.owner_member_id) || sources.find((a) => a.kind === "ortak") || sources[0];
-  const payer = settings.members.find((m) => m.active && m.id === card.owner_member_id) || settings.members.find((m) => m.active);
-  openDialog({
-    type: "transfer",
-    amount: item.debt,
-    date: currentDateValue(),
-    memberId: payer ? payer.id : null,
-    accountId: source ? source.id : null,
-    targetAccountId: card.id,
-    title: `${card.name} ekstre ödemesi`
-  });
+// Kart borcu ödemesi bankadan karta aktarmadır: harcama toplamı değişmez, bankadaki para ve kart borcu azalır.
+let payingCard = null;
+const cardDebt = (card) => (card.track_balance ? Math.max(0, -card.balance_minor) : card.card.remaining_minor) / 100;
+
+function payCard(card) {
+  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer"));
+  if (!sources.length) {
+    showToast("Önce Aile ve Hesaplar'dan ödemenin çıkacağı banka hesabını ekleyin.");
+    return;
+  }
+  payingCard = card;
+  // En son hangi hesaptan ödendiyse o; ilk ödemede kart sahibinin hesabı.
+  const last = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === card.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const source = sources.find((a) => a.id === last?.accountId) || sources.find((a) => a.owner_member_id && a.owner_member_id === card.owner_member_id)
+    || sources.find((a) => a.kind === "ortak") || sources[0];
+  byId("pay-card-source").replaceChildren(...sources.map((a) => new Option(a.name, String(a.id))));
+  byId("pay-card-source").value = String(source.id);
+  const statement = card.card.remaining_minor / 100;
+  const debt = cardDebt(card);
+  byId("pay-card-title").textContent = `${card.name}: borcu ödedim`;
+  byId("pay-card-amount").value = formatSigned(statement || debt);
+  byId("pay-card-date").value = currentDateValue();
+  byId("pay-card-debt").textContent = statement && debt > statement ? `Son ekstreden kalan ${formatMoney(statement)}. Yeni harcamalarla toplam borç ${formatMoney(debt)}.` : `Kalan borç ${formatMoney(statement || debt)}.`;
+  byId("pay-card-error").hidden = true;
+  openDialogBox("pay-card-dialog");
 }
+
+async function submitCardPayment(event) {
+  event.preventDefault();
+  const error = byId("pay-card-error");
+  const amount = toMinor(byId("pay-card-amount").value);
+  error.hidden = amount > 0;
+  if (!(amount > 0)) {
+    error.textContent = "Ödediğiniz tutarı yazın.";
+    return;
+  }
+  const payer = settings.members.find((m) => m.active && m.id === payingCard.owner_member_id) || settings.members.find((m) => m.id === viewerId()) || settings.members.find((m) => m.active);
+  try {
+    await sessionRequest("POST", "api/transactions", { title: `${payingCard.name} borç ödemesi`, transaction_type: "transfer", amount_minor: amount,
+      transaction_date: byId("pay-card-date").value, member_id: payer.id, account_id: Number(byId("pay-card-source").value), target_account_id: payingCard.id });
+    delete byId("pay-card-dialog").dataset.dirty;
+    byId("pay-card-dialog").close();
+    showToast(`${payingCard.name}: ${formatMoney(amount / 100)} ödendi. Harcama toplamı değişmedi.`);
+    await refreshAfterSettingsChange();
+  } catch (problem) {
+    error.textContent = sentence(problem.message);
+    error.hidden = false;
+  }
+}
+document.getElementById("pay-card-form").addEventListener("submit", submitCardPayment);
+document.getElementById("pay-card-close").addEventListener("click", () => byId("pay-card-dialog").close());
+document.getElementById("pay-card-cancel").addEventListener("click", () => { if (mayDiscard(byId("pay-card-dialog"))) byId("pay-card-dialog").close(); });
 
 function renderDue() {
   const list = byId("due-list");
@@ -52,7 +89,7 @@ function renderDue() {
     info.appendChild(makeElement("small", "", `${formatDate(item.card.card.statement_date)} ekstresi, son ödeme ${formatDate(item.dueDate)}${item.card.card.overdue_minor ? `; ${formatMoney(item.card.card.overdue_minor / 100)} önceki ekstreden gecikmiş` : ""}`));
     const amount = makeElement("strong", "", formatMoney(item.debt));
     const actions = makeElement("div", "due-actions");
-    actions.appendChild(actionButton("Ödemeyi gir", item.card.name, () => payCard(item), "btn btn-primary btn-sm"));
+    actions.appendChild(actionButton("Borcu ödedim", item.card.name, () => payCard(item.card), "btn btn-primary btn-sm"));
     row.append(info, amount, actions);
     list.appendChild(row);
   });

@@ -60,7 +60,7 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 | Market, fatura, kira | Harcama |
 | Maaş | Gelir |
 | Büyük ve tek seferlik para (ikramiye, miras, satış) | Gelir, "Bütçeye katma" işaretli |
-| Kredi kartı borcunu ödeme | Hesap transferi (bankadan karta) |
+| Kredi kartı borcunu ödeme | Kartlar sayfasında "Borcu ödedim" |
 | Aile kasasına para koyma | Hesap transferi (kendi hesabınızdan ortak hesaba) |
 | Sağlık ya da yatırım için para ayırma | Birikime / yatırıma ayır |
 | Geri gelen ürün parası | İade |
@@ -68,12 +68,12 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **"Bütçeye katma" ne demek:** para hesaba girer ve raporlarda görünür ama kategorilere dağıtılmaz; kimsenin aylık sınırı
   büyümez. Nereye gideceğine siz karar verirsiniz: biriktirecekseniz ayrıca "Birikime / yatırıma ayır" girin.
 - **Ekstre aktar:** bankanızdan indirdiğiniz CSV ya da Excel (.xlsx) dosyasını seçin, hesabı ve kişiyi belirtin. Daha önce
-  girilmiş görünen satırların işareti kaldırılmış gelir; siz onaylayana kadar bir şey kaydedilmez. Kart borcu ödemesini ve kendi
-  hesaplarınız arasındaki aktarmayı kategori yerine öteki hesabı seçerek işaretleyin. PDF ve eski .xls okunmaz.
+  girilmiş görünen satırların işareti kaldırılmış gelir; siz onaylayana kadar bir şey kaydedilmez. Kart borcu ödemesi tanınır ve
+  harcama sayılmaz; kart hazır gelmediyse listeden seçin. Kendi hesaplarınız arasındaki aktarmada da öteki hesabı seçin. PDF ve eski .xls okunmaz.
 
 ### Kartlar
 - **Ne gösterir:** kartın bu dönemki harcaması, son ekstrenin durumu, borç, kalan limit, süren taksitler.
-- **Ne yapılır:** kesim ve ödeme günü kartın tanımına yazılır.
+- **Ne yapılır:** kesim ve ödeme günü kartın tanımına yazılır. Bankanıza ödeme yapınca "Borcu ödedim" denir.
 - **Neye bağlı:** karttan yapılan harcama o ayın bütçesinden düşer; ekstre ödemesi ikinci kez harcama sayılmaz.
 
 ### Aile Kasası

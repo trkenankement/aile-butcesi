@@ -3,6 +3,7 @@
 ## 1.16.0 (25 Aralık 2026)
 
 - **Ekstre aktarma:** İşlemler sayfasındaki "Ekstre aktar" ile bankadan indirilen CSV ya da Excel (.xlsx) dosyası okunur. Daha önce girilmiş görünen satırlar işaretsiz gelir, kategori önceki kayıtlardan önerilir, aktarma tek düğmeyle geri alınır.
+- **Borcu ödedim:** kart borcu, Kartlar sayfasında ve Genel Bakış'ta kısa bir pencereyle girilir; yalnız ödenen hesap sorulur, harcama toplamı değişmez. Ekstre aktarırken kart ödemesi satırları tanınır.
 - **Tek seferlik gelir:** ikramiye, miras ya da satış geliri "Bütçeye katma" ile girilince hesaba girer ama aylık bütçeyi ve kişisel sınırları büyütmez.
 - **Enflasyon:** Raporlar'da yılın ortalama enflasyonu girilince önceki yıl bu yılın parasına çevrilir, gerçek değişim görünür.
 - **Senaryolar:** senaryo kısarken sabit harcama sınırı olan üye varsa uyarı çıkar; sabit sınır kendiliğinden kısılmaz.

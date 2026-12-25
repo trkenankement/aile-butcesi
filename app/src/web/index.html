@@ -607,6 +607,20 @@
     </form>
   </dialog>
 
+  <dialog id="pay-card-dialog" class="app-dialog" aria-labelledby="pay-card-title">
+    <form id="pay-card-form">
+      <div class="dialog-heading"><h2 id="pay-card-title">Borcu ödedim</h2><button type="button" class="btn-close" id="pay-card-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <p id="pay-card-debt"></p>
+        <label>Hangi hesaptan ödediniz?<select id="pay-card-source" required></select></label>
+        <div class="form-row"><label>Ödenen tutar (TL)<input id="pay-card-amount" type="text" inputmode="decimal" autocomplete="off" required></label><label>Tarih<input id="pay-card-date" type="date" min="2000-01-01" required></label></div>
+        <p class="dialog-note">Yeni harcama yazılmaz: kart harcamalarınız zaten kategorileriyle kayıtlı. Yalnız hesabınızdaki para ve kart borcu azalır. Gerçek ödemeyi bankanızdan yapın.</p>
+        <p class="notice danger" id="pay-card-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="pay-card-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+
   <dialog id="goal-entry-dialog" class="app-dialog" aria-labelledby="goal-entry-title">
     <form id="goal-entry-form">
       <div class="dialog-heading"><h2 id="goal-entry-title">Birikim ekle</h2><button type="button" class="btn-close" id="goal-entry-close" aria-label="Kapat"></button></div>

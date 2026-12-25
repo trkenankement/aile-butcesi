@@ -13,11 +13,11 @@ const GUIDES = {
   transactions: () => ["Para hareketlerinin tamamı: harcama, gelir, hesaplar arası aktarma ve iade.", [
     "Yeni kayıt için üstteki \"İşlem ekle\" düğmesini kullanın.",
     "Bankadan indirdiğiniz CSV ya da Excel dosyasını \"Ekstre aktar\" ile topluca alabilirsiniz; daha önce girilenler işaretsiz gelir.",
-    "Kredi kartı borcunu öderken \"Hesap transferi\" seçin; harcama seçerseniz aynı para iki kez sayılır.",
+    "Kredi kartı borcunu Kartlar sayfasındaki \"Borcu ödedim\" ile girin; harcama olarak girerseniz aynı para iki kez sayılır.",
     "Her ay yinelenen ödemede \"Tekrar\" alanını doldurun; günü gelince onayınız istenir."]],
   cards: () => ["Kredi kartlarınızın bu dönemki harcaması, borcu ve kalan limiti.", [
     "Hesap kesim ve son ödeme gününü kartın tanımına yazın; dönemler buna göre ayrılır.",
-    "Ekstreyi ödeyince bankadan karta \"Hesap transferi\" girin; borç o zaman düşer.",
+    "Bankanıza ödemeyi yapınca \"Borcu ödedim\" deyin; borç düşer, harcama ikinci kez sayılmaz.",
     "Taksitli alışverişte her ayın taksiti o ayın harcamasıdır."]],
   kasa: () => ["Ailenin ortak parası: kim ne kadar yatırdı, nereye harcandı, ne birikti.", [
     "Kasaya katkı, kişinin hesabından ortak hesaba yapılan \"Hesap transferi\"dir.",

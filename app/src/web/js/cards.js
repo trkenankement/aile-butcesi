@@ -27,8 +27,9 @@ function statementFigure(account) {
   if (card.overdue_minor) parts.push(`${formatMoney(card.overdue_minor / 100)} önceki ekstreden gecikmiş`);
   if (card.paid_minor && card.remaining_minor) parts.push(`${formatMoney(card.paid_minor / 100)} ödendi`);
   const actions = makeElement("div", "card-figure-actions");
-  if (card.remaining_minor) actions.appendChild(actionButton("Ödemeyi gir", account.name, () => payCard({ card: account, debt: card.remaining_minor / 100 }), "btn btn-primary btn-sm"));
-  const box = cardFigure("Son ekstre", formatMoney(amount), parts.join(", "), card.remaining_minor ? actions : null);
+  const owing = card.remaining_minor || cardDebt(account) > 0;
+  if (owing) actions.appendChild(actionButton("Borcu ödedim", account.name, () => payCard(account), "btn btn-primary btn-sm"));
+  const box = cardFigure("Son ekstre", formatMoney(amount), parts.join(", "), owing ? actions : null);
   box.querySelector(".stat-label").appendChild(makeElement("span", tag[1], tag[0]));
   return box;
 }

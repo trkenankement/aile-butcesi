@@ -96,12 +96,28 @@ class StatementTests(ReviewCase):
         data = "İşlem Tarihi,Açıklama,Tutar\n03/11/2026,MARKET,300.00\n04/11/2026,BENZİN,\"1,250.00\"\n10/11/2026,ÖDEME,-400.00\n"
         rows = self.read(data.encode(), card)[1]["rows"]
         self.assertEqual([(r["amount_minor"], bool(r.get("same"))) for r in rows], [(-30000, True), (-125000, False), (40000, False)])
+        self.assertEqual([(r["card_payment"], r["other_account_id"]) for r in rows], [(False, None), (False, None), (True, None)])
         self.assertEqual(self.json_request("POST", "/api/statement/import", {"account_id": card, "member_id": 1, "rows": [
             {"date": "2026-11-10", "title": "Kart ödemesi", "amount_minor": 40000, "other_account_id": bank}]})[0], 200)
         paid = next(t for t in self.json_request("GET", "/api/transactions")[1] if t["title"] == "Kart ödemesi")
         self.assertEqual((paid["transaction_type"], paid["account_id"], paid["target_account_id"]), ("transfer", bank, card))
         # Bankanın ekstresinde aynı ödeme zaten girilmiş görünür.
         self.assertTrue(self.read("Tarih;Açıklama;Borç;Alacak\n11.11.2026;Kart;400,00;\n".encode(), bank)[1]["rows"][0]["same"])
+
+        # Kart ödemesi tanınır: bankada daha önce ödenen kart, kartta son ödenen hesap hazır gelir; kategori önerilmez.
+        pay = "Tarih;Açıklama;Tutar\n20.12.2026;{};{}\n21.12.2026;Fırın;-5\n".format
+        row = self.read(pay("KREDI KARTI ODEMESI", "-900,00").encode(), bank)[1]["rows"][0]
+        self.assertEqual((row["card_payment"], row["other_account_id"], row["category_id"]), (True, card, None))
+        self.assertEqual(self.read(pay("ÖDEME", "-900,00").encode(), card, "&date=0&text=1&amount=2&flip=1")[1]["rows"][0]["other_account_id"], bank)
+        self.assertEqual(self.read(pay("Kart ödemesi", "-900,00").encode(), bank)[1]["rows"][0]["other_account_id"], card)  # adı daha önce kullanıldı
+
+    def test_card_payment_words(self) -> None:
+        for title in ("KREDİ KARTI ÖDEMESİ", "KREDI KARTI BORC ODEME", "4543**1234 K.Kartı Ödeme", "KK Ödemesi", "Ekstre ödemesi", "Kart borcu"):
+            self.assertTrue(statement.card_payment(title, False, False), title)
+        for title in ("KARTAL MARKET", "Banka kartı ödemesi", "FATURA ÖDEMESİ", "Kira ödemesi", "Kredi kartı iade"):
+            self.assertFalse(statement.card_payment(title, False, False), title)
+        self.assertTrue(statement.card_payment("HESAPTAN ÖDEME", True, True))
+        self.assertFalse(statement.card_payment("ÖDEME İADESİ", True, True))
 
     def test_excel_and_html(self) -> None:
         account = self.account()

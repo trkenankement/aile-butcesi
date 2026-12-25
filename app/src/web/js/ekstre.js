@@ -116,6 +116,8 @@ function statementChoices(row) {
     .filter((a) => a.active && a.id !== account && (!incoming || mayRecordFrom(a.id, "transfer"))).map((a) => new Option(a.name, `h${a.id}`)));
   if (incoming) group("Harcama iadesi", spending.map((c) => new Option(`İade: ${c.name}`, `c${c.id}`)));
   if (row.category_id) select.value = `c${row.category_id}`;
+  if (row.other_account_id) select.value = `h${row.other_account_id}`;
+  if (select.selectedIndex < 0) select.value = "";
   return select;
 }
 
@@ -129,6 +131,7 @@ function statementRow(row, index) {
   const title = addCell(line, row.title, "statement-title");
   if (row.closed) title.appendChild(makeElement("small", "", "Kapalı yıl"));
   else if (row.same) title.appendChild(makeElement("small", "", `Zaten girilmiş olabilir: ${formatDate(row.same.date)}, ${row.same.title}`));
+  if (row.card_payment) title.appendChild(makeElement("small", "", "Kart borcu ödemesi: harcama sayılmaz, listeden hesabı seçin."));
   addCell(line, `${row.amount_minor > 0 ? "+" : "−"}${formatMoney(Math.abs(row.amount_minor) / 100)}`, `align-right ${row.amount_minor > 0 ? "amount-in" : ""}`);
   const select = statementChoices(row);
   addCell(line, "").appendChild(select);
@@ -205,7 +208,7 @@ byId("statement-account").addEventListener("change", () => { pickStatementMember
 byId("statement-flip").addEventListener("change", rereadStatement);
 byId("statement-bulk").addEventListener("change", (event) => {
   statementLines().forEach((line) => {
-    if (line.check.checked && !line.select.value && statementData.rows[line.index].amount_minor < 0) line.select.value = `c${event.target.value}`;
+    if (line.check.checked && !line.select.value && statementData.rows[line.index].amount_minor < 0 && !statementData.rows[line.index].card_payment) line.select.value = `c${event.target.value}`;
   });
   event.target.value = "";
   updateStatementCount();

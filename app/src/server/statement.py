@@ -223,6 +223,16 @@ def simple(title: str) -> str:
     return " ".join(re.sub(r"[\W\d_]+", " ", turkish_fold(title)).split())
 
 
+def card_payment(title: str, incoming: bool, on_card: bool) -> bool:
+    """Satır kart borcu ödemesi mi: kartın ekstresinde karta giren ödeme, banka hesabında karta giden para."""
+    text = turkish_fold(title).translate(str.maketrans("ıöüşçğ", "iouscg"))
+    if re.search(r"iade|iptal|banka kart", text) or incoming != on_card:
+        return False
+    if on_card:
+        return re.search(r"odeme|tahsilat|payment", text) is not None
+    return re.search(r"(kredi kart|\bkart|\bkk\b|k\.kart).*(odeme|borc|tahsilat)|ekstre.*odeme|odeme.*kredi kart", text) is not None
+
+
 def guess_columns(table: list[list[object]]) -> tuple[int, dict[str, int]]:
     """Başlık satırının sırası (yoksa -1) ve hangi sütunun ne olduğu."""
     for index, row in enumerate(table[:60]):
@@ -293,7 +303,7 @@ def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: 
     if flip and "amount" in chosen:
         for row in rows:
             row["amount_minor"] = -row["amount_minor"]
-    compare(connection, viewer, account_id, rows)
+    compare(connection, viewer, account, rows)
     return {"names": names, "columns": chosen, "flip": flip, "rows": rows, "skipped": skipped}
 
 
@@ -304,8 +314,14 @@ def own_account(connection: sqlite3.Connection, viewer: access.Viewer | None, ac
     return account
 
 
-def compare(connection: sqlite3.Connection, viewer: access.Viewer | None, account_id: int, rows: list[dict]) -> None:
-    """Satırlara, daha önce girilmiş aynı kaydı ve aynı adlı eski kayıtların kategorisini ekler."""
+def compare(connection: sqlite3.Connection, viewer: access.Viewer | None, account: sqlite3.Row, rows: list[dict]) -> None:
+    """Satırlara, daha önce girilmiş aynı kaydı aynı adlı eski kayıtların kategorisini ve kart ödemesini ekler."""
+    account_id, on_card = account["id"], account["kind"] == "kredi_karti"
+    cards = [row[0] for row in connection.execute("SELECT id FROM accounts WHERE active = 1 AND kind = 'kredi_karti'")
+             if viewer is None or viewer.controls_account(row[0])]
+    moved: dict[str, int] = {}  # aynı adlı eski aktarmanın öteki hesabı
+    last_source = None
+    paid: set[int] = set()  # bu hesaptan borcu ödenen kartlar
     visible = [row for row in connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date, t.id")
                if viewer is None or viewer.sees_movement(row)]
     known: dict[str, int] = {}
@@ -316,6 +332,13 @@ def compare(connection: sqlite3.Connection, viewer: access.Viewer | None, accoun
         if account_id not in (row["account_id"], row["target_account_id"]):
             continue
         effect = row["amount_minor"] if row["transaction_type"] == "income" or row["target_account_id"] == account_id else -row["amount_minor"]
+        if row["transaction_type"] == "transfer":
+            other = row["account_id"] if row["target_account_id"] == account_id else row["target_account_id"]
+            moved[(effect > 0, simple(row["title"]))] = other
+            if on_card and effect > 0:
+                last_source = other
+            if effect < 0 and other in cards:
+                paid.add(other)
         # Bölünmüş harcama ekstrede tek satırdır.
         key = ("bölünmüş", row["split_group"]) if row["split_group"] is not None else row["id"]
         item = movements.setdefault(key, {"date": date.fromisoformat(row["transaction_date"]), "title": row["title"], "amount": 0})
@@ -339,7 +362,15 @@ def compare(connection: sqlite3.Connection, viewer: access.Viewer | None, accoun
     for row in rows:
         row["key"] = simple(row["title"])
         category = known.get((row["amount_minor"] > 0, row["key"])) if row["key"] else None
-        row["category_id"] = category if category in active else None
+        row["card_payment"] = card_payment(row["title"], row["amount_minor"] > 0, on_card)
+        # Kart borcu ödemesi harcama değildir: kategori yerine öteki hesap önerilir.
+        other = moved.get((row["amount_minor"] > 0, row["key"])) if row["key"] else None
+        if other is None and row["card_payment"]:
+            choices = list(paid) or cards
+            other = last_source if on_card else choices[0] if len(choices) == 1 else None
+        usable = other is not None and connection.execute("SELECT 1 FROM accounts WHERE id = ? AND active = 1", (other,)).fetchone()
+        row["other_account_id"] = other if usable and (row["amount_minor"] < 0 or viewer is None or viewer.controls_account(other)) else None
+        row["category_id"] = category if category in active and not row["card_payment"] and row["other_account_id"] is None else None
         row["closed"] = int(row["date"][:4]) in closed
 
 

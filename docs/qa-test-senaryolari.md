@@ -194,7 +194,7 @@ Dokuz kredi kartıyla (ödenmiş, geç ödenmiş, bir ya da iki dönemi eksik, y
 | CARD-02 | Ödenmemiş geçmiş dönem "Gecikti", birden fazlaysa "2 dönem gecikti" yazar | Geçti |
 | CARD-03 | Karta yapılan her transfer en eski ödenmemiş döneme sayılır; geç ödeme sonraki dönemi kapatmaz | Geçti |
 | CARD-04 | Yeni eklenen, borcu olmayan, ödeme günü olmayan ve aylık tekrar eden ödemesi olan kart hatırlatılmaz | Geçti |
-| CARD-05 | "Ödemeyi gir" transfer formunu doldurur: hedef kart, kaynak sahibinin hesabı ya da ortak hesap, tutar güncel borç | Geçti |
+| CARD-05 | "Borcu ödedim" penceresi: kaynak son ödenen hesap (yoksa sahibinin hesabı ya da ortak hesap), tutar ekstreden kalan; harcama toplamı değişmez | Geçti |
 | CARD-06 | Ödeme kaydedilince kart listeden çıkar, bakiyesi sıfırlanır; sonraki "İşlem ekle" formu temiz açılır | Geçti |
 
 Birim testleri 32/32, Python 3.11, 3.12 ve 3.13'te.

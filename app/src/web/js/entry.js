@@ -309,6 +309,12 @@ function farDateNote(date) {
 
 // Yatırım ve birikim hesabından ödeme: yalnız hesapta nakit duran para harcanabilir.
 function payingFromSavings(type, account) {
+  if (account && account.kind === "kredi_karti" && type === "expense" && !editingId
+      && account.track_balance && typeof account.credit_limit_minor === "number") {
+    const available = account.credit_limit_minor + account.balance_minor;
+    return parseAmount(byId("transaction-amount").value) * 100 > available
+      ? `Kartta kullanılabilir limit ${formatMoneySigned(available / 100)}; bu harcama limiti aşar.` : "";
+  }
   if (!account || account.kind === "kredi_karti" || !["expense", "transfer", "saving"].includes(type)) return "";
   if (!["yatirim", "birikim"].includes(account.kind)) {
     // Günlük hesaplarda yalnız hesap eksiye düşecekse uyarılır.

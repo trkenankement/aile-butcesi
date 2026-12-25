@@ -1,5 +1,9 @@
 # Değişiklik geçmişi
 
+## 1.17.1 (25 Aralık 2026)
+
+- Limiti girilmiş kartta limiti aşan harcama yazılırken uyarı çıkar.
+
 ## 1.17.0 (25 Aralık 2026)
 
 - Döviz varlığı TL dışı para birimiyle eklenirken birim fiyat 1 gelir; TL karşılığını kur verir.

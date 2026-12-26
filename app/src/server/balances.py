@@ -86,7 +86,10 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dic
     else:
         statement = max(0, spent(previous, last))
     def credited(after: date) -> int:
-        """Karta o günden sonra giren para: ödeme ve gelir. Bakiyesi izlenen kartta iade de borcu kapatır."""
+        """Karta o günden sonra giren para: ödeme ve gelir. Bakiyesi izlenen kartta iade de borcu kapatır; açılış
+        tarihinden önce girenler açılış borcundan zaten düşülmüştür."""
+        if tracked and card["opening_date"]:
+            after = max(after, date.fromisoformat(card["opening_date"]) - timedelta(days=1))
         money = total("((transaction_type = 'transfer' AND target_account_id = ?) OR (transaction_type = 'income' AND account_id = ?))"
                       " AND transaction_date > ? AND transaction_date <= ?", card["id"], card["id"], after.isoformat(), today.isoformat())
         if not tracked:

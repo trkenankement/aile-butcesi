@@ -76,6 +76,8 @@ def change_group(connection: sqlite3.Connection, payload: object, viewer: access
     (kullanılmış kategori silinmez, pasifleşir)."""
     payload = require_object(payload)
     name = clean_name(payload.get("name"), "Grup")
+    if connection.execute("SELECT 1 FROM categories WHERE group_name = ?", (payload["name"],)).fetchone():
+        name = payload["name"]  # adında görünmez karakter kalmış eski grup da bulunur; yeni ad temizlenir
     members = connection.execute("SELECT id, behavior FROM categories WHERE group_name = ? ORDER BY sort_order, id", (name,)).fetchall()
     if not members:
         raise ApiError(404, "Grup bulunamadı")

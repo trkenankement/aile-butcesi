@@ -25,13 +25,13 @@ const regularChosen = () => regularIncome.has(Number(byId("transaction-category"
 
 function keepDraft() {
   if (!dialogDirty(byId("transaction-dialog"))) return;
-  sessionStorage.setItem("draft", JSON.stringify({ viewer: viewerId(), id: editingId, type: byId("transaction-type").value,
+  tabStore.setItem("draft", JSON.stringify({ viewer: viewerId(), id: editingId, type: byId("transaction-type").value,
     fields: DRAFT_FIELDS.map((name) => byId(`transaction-${name}`).value), parts: splitActive ? splitParts() : null, outside: byId("transaction-outside").checked }));
 }
 
 function restoreDraft() {
-  const draft = JSON.parse(sessionStorage.getItem("draft") || "null");
-  sessionStorage.removeItem("draft");
+  const draft = JSON.parse(tabStore.getItem("draft") || "null");
+  tabStore.removeItem("draft");
   if (!draft || draft.viewer !== viewerId()) return;
   const original = draft.id ? transactions.find((t) => t.id === draft.id) : null;
   if (draft.id && !original) return;

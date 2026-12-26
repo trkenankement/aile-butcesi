@@ -465,13 +465,13 @@ byId("setup-add-member").addEventListener("click", () => addSetupMember());
 byId("setup-add-account").addEventListener("click", () => addSetupAccount());
 const leaveSetup = () => {
   if (!mayDiscard(byId("setup-dialog"))) return;
-  if (setupMode === "wizard") sessionStorage.setItem("setup-later", "1");
+  if (setupMode === "wizard") tabStore.setItem("setup-later", "1");
   byId("setup-dialog").close();
   renderSummary();
 };
 byId("setup-skip").addEventListener("click", leaveSetup);
 byId("setup-close").addEventListener("click", leaveSetup);
-byId("setup-dialog").addEventListener("cancel", () => { if (setupMode === "wizard") sessionStorage.setItem("setup-later", "1"); });
+byId("setup-dialog").addEventListener("cancel", () => { if (setupMode === "wizard") tabStore.setItem("setup-later", "1"); });
 byId("setup-resume").addEventListener("click", () => openSetup("wizard"));
 byId("family-settings").addEventListener("click", () => openSetup("family"));
 byId("member-note").addEventListener("click", () => openSettingsDialog("members"));

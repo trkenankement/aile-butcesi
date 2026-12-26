@@ -17,7 +17,7 @@ from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, tu
 from investments import asset_kind, linked_transfer, to_try, trade_cash_minor
 from market import CURRENCIES, TCMB_STATE
 from plan import personal_limits, plan_years
-from records import goal_summary
+from records import goal_summary, shaped_past
 from writes import RESOURCES, apply_write
 
 # Yöneticinin menüden kaldırabildiği sayfalar; kaldırmak hiçbir kaydı silmez.
@@ -40,6 +40,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
             row["used"] = connection.execute(usage_sql, {"id": row["id"]}).fetchone()[0] > 0
             created = row.pop("created_at", None)
             if table == "members":
+                row["used"] = row["used"] or shaped_past(connection, row["id"])
                 row.pop("login_code_hash")
                 row.pop("login_code_date")
                 row["has_pin"] = row.pop("pin_hash") is not None

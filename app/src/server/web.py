@@ -183,6 +183,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
+        except (*vault.OperationalError, *vault.IntegrityError):
+            raise
+        except vault.DatabaseError:
+            # Şifre doğru, dosya bozuk: şifresiz kayıtlarda açılışta olduğu gibi yedeğe dönme sayfasına geçilir.
+            recovery.report(recovery.BROKEN, True)
+            self.send_json(503, {"error": recovery.problem, "recovery": True})
+            return
         if member_id is None:
             self.send_json(200, {"member_id": None})
         elif isinstance(member_id, list):

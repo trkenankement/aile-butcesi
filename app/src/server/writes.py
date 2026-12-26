@@ -15,7 +15,7 @@ from investments import check_positions, linked_transfer, to_try, trade_cash_min
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
 from plan import check_rate_totals, close_year, set_year_rate
-from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, closed_incomes, keep_closed_incomes, sync_member_income, validate_account, validate_category, validate_goal,
+from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, closed_incomes, keep_closed_incomes, shaped_past, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
 
 RESOURCES = {
@@ -30,7 +30,8 @@ RESOURCES = {
                  " + (SELECT COUNT(*) FROM assets WHERE account_id = :id) + (SELECT COUNT(*) FROM goals WHERE account_id = :id)"),
     "categories": ("categories", validate_category,
                    "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)"
-                   " + (SELECT COUNT(*) FROM plan_rates WHERE category_id = :id) + (SELECT COUNT(*) FROM year_closings WHERE target_category_id = :id)"),
+                   " + (SELECT COUNT(*) FROM plan_rates WHERE category_id = :id) + (SELECT COUNT(*) FROM year_closings WHERE target_category_id = :id)"
+                   " + (SELECT COUNT(*) FROM accounts WHERE saving_category_id = :id)"),
     "recurring": ("recurring", validate_recurring,
                   "SELECT COUNT(*) FROM transactions WHERE recurring_id = :id"),
     "assets": ("assets", validate_asset,
@@ -119,7 +120,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             raise ApiError(409, "Bu rol kullanılıyor; önce o üyelere başka bir rol verin")
     if method == "DELETE":
         used = resource not in ("transactions", "roles") and connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]
-        if used:
+        if used or (resource == "members" and shaped_past(connection, item_id)):
+            used = True
             # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
             connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
             if resource == "categories" and current["active"]:

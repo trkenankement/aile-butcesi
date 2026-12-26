@@ -1,5 +1,18 @@
 // Arayüz Türkçe yazılır. İngilizce seçiliyse ekrandaki metinler en.js sözlüğünden çevrilir.
-const LANG = localStorage.getItem("lang") || ((navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en");
+// Tarayıcı saklamayı engelliyorsa (çerezler kapalı) uygulama yine açılır; seçimler yalnız sayfa açıkken hatırlanır.
+function openStore(read) {
+  try {
+    const store = read();
+    store.getItem("lang");
+    return store;
+  } catch {
+    const kept = new Map();
+    return { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); }, removeItem: (key) => { kept.delete(key); } };
+  }
+}
+const deviceStore = openStore(() => localStorage);
+const tabStore = openStore(() => sessionStorage);
+const LANG = deviceStore.getItem("lang") || ((navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en");
 const NUM_LOCALE = LANG === "en" ? "en-US" : "tr-TR";
 const DATE_LOCALE = LANG === "en" ? "en-GB" : "tr-TR";
 // İngilizcede sayı 1,234.56 yazılır; ayrıştırıcılar Türkçe biçimi bekler (ve tersi).
@@ -12,7 +25,7 @@ const inLanguage = (text, ...values) => ((LANG === "en" && window.EN_TEXT[text])
 document.querySelectorAll(".lang-select").forEach((select) => {
   select.value = LANG;
   select.addEventListener("change", () => {
-    localStorage.setItem("lang", select.value);
+    deviceStore.setItem("lang", select.value);
     window.location.reload();
   });
 });

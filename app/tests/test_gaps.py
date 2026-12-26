@@ -245,9 +245,9 @@ class DurabilityTests(DirectCase):
 
 class NameTests(unittest.TestCase):
     def test_invisible_characters_cannot_imitate_a_name(self) -> None:
-        for name in ("Elif\u200b", "\u202efilE", "El\u2060if"):
-            with self.subTest(name=ascii(name)), self.assertRaises(ApiError):
-                fields.clean_name(name, "Ad")
+        for name, seen in (("Elif\u200b", "Elif"), ("\u202efilE", "filE"), ("El\u2060if", "Elif")):
+            with self.subTest(name=ascii(name)):
+                self.assertEqual(fields.clean_name(name, "Ad"), seen)  # aynı ad denetimi temizlenmiş ada bakar
         self.assertEqual(fields.clean_name("Aile \U0001f468\u200d\U0001f469", "Ad"), "Aile \U0001f468\u200d\U0001f469")
 
 

@@ -249,3 +249,18 @@ test("İngilizcede hata, onay ve alan uyarıları Türkçe kalmaz", () => {
   new Input().setCustomValidity("");
   assert.deepEqual([/[çğışİ]/.test(said[0]), said[1]], [false, ""]);
 });
+
+test("Tarayıcı saklamayı engellerse betikler yine çalışır", () => {
+  const window = { fetch: stub() };
+  const context = vm.createContext({ document: emptyDocument, navigator: { language: "tr" }, window });
+  // Çerezler kapalıyken bu iki ada erişmek bile hata verir.
+  vm.runInContext(`for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(globalThis, name, { get() { throw new Error("SecurityError"); } });`, context);
+  vm.runInContext(readFileSync(new URL("../src/web/i18n.js", import.meta.url), "utf8"), context, { filename: "i18n.js" });
+  assert.equal(vm.runInContext('tabStore.setItem("a", 1); LANG + tabStore.getItem("a") + tabStore.getItem("yok") + (tabStore.removeItem("a"), tabStore.getItem("a"))', context), "tr1nullnull");
+  for (const file of ["session.js", ...order, "i18n.js"]) {
+    const code = readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8");
+    code.split("\n").forEach((line, index, lines) => {
+      if (/\b(local|session)Storage\./.test(line)) assert.match(lines.slice(Math.max(0, index - 2), index).join("\n"), /try \{/, `${file}:${index + 1} korumasız`);
+    });
+  }
+});

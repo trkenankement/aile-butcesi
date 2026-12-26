@@ -31,6 +31,7 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | | İngilizce arayüz ve aile para birimi | 2.0.0. Ay seçme kutusundaki ay adı tarayıcının dilinde kalır |
 | | Güvenlik ve gizlilik denetimi: girişsiz istek ve sızma denemeleri, bozuk girdi, eşzamanlı yazma, rastgele para senaryoları | 2.0.0. Girişsiz yazma ve Windows ağ paylaşımı açıkları kapatıldı; yalnız yerel kurulumda denendi |
 | | Baştan sona ikinci inceleme: ekstre biçimleri, kart iadesi, kapatılan yıl, kurtarma sayfası, İngilizce hata ve onay yazıları | 2.1.0. Home Assistant ara sunucusunun kullanıcı başlığı gerçek cihazda doğrulanmadı |
+| | Üçüncü kod incelemesi: bozuk şifreli dosya, kapatılan yıl, satış aktarmasını geri alma, kart açılış borcu, görünmez karakterler (13 düzeltme) | 2.1.1 (`test_history.py`) |
 
 ## Sahibinde
 

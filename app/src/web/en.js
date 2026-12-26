@@ -2053,5 +2053,10 @@ window.EN_TEXT = {
 "Grafik gelecek ay çizilmeye başlar.": "The chart starts next month.",
 "gg/aa/yyyy": "dd/mm/yyyy",
 "Bu hesabın bakiyesi {0} tarihinden beri izleniyor; daha eski kayıt bakiyeyi değiştirmez.": "This account's balance is tracked since {0}; an older entry does not change it.",
-"Elle girilen fiyatta denenecek kod yoktur": "A manual price has no code to check"
+"Elle girilen fiyatta denenecek kod yoktur": "A manual price has no code to check",
+"Bugünkü tutar yalnız bakiyesi izlenen hesapta yazılır": "Today's amount can only be entered for an account with a tracked balance",
+"Bu hesaba yatırım varlığı ya da hedef bağlı; kredi kartına çevrilemez": "An investment asset or a goal is linked to this account; it cannot become a credit card",
+"Bu kategori kapatılan {0} yılında kullanıldı; türü değiştirilemez. Yeni bir kategori ekleyip bunu pasifleştirin": "This category was used in the closed year {0}; its type cannot change. Add a new category and deactivate this one",
+"Geri alınamadı: bağlı yatırım işlemi bu arada değişmiş": "Could not undo: the linked investment trade has changed meanwhile",
+"Kayıt dosyası açılamıyor; dosya bozulmuş görünüyor.": "The data file cannot be opened; it appears to be damaged."
 };

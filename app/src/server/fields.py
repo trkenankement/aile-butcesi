@@ -70,14 +70,18 @@ def turkish_fold(value: str) -> str:
 BLANK_LETTERS = "\u115f\u1160\u3164\uffa0"  # harf sayılan boş karakterler
 
 
+def visible(text: str) -> str:
+    """Bankadan ya da internetten kopyalanan yazıdaki görünmez biçim karakterlerini (sıfır genişlik, yön değiştirme) atar;
+    böylece başka üyenin adı da taklit edilemez. U+200D yalnız birleşik emojiler için kalır."""
+    return "".join(letter for letter in text if letter == "\u200d" or unicodedata.category(letter) != "Cf")
+
+
 def clean_name(value: object, field: str, limit: int = NAME_LIMIT) -> str:
-    text = " ".join(value.split()) if isinstance(value, str) else ""  # yapıştırılan satır sonu ve sekme boşluk olur
+    text = " ".join(visible(value).split()) if isinstance(value, str) else ""  # yapıştırılan satır sonu ve sekme boşluk olur
     if not 1 <= len(text) <= limit:
         raise ApiError(400, f"{field} 1-{limit} karakter olmalıdır")
     kinds = [unicodedata.category(letter) for letter in text]
-    # Görünmeyen biçim karakterleriyle (sıfır genişlik, yön değiştirme) başka üyenin adı taklit edilemesin.
-    # U+200D yalnız birleşik emojiler için kalır.
-    if "Cc" in kinds or any(kind == "Cf" and letter != "\u200d" for kind, letter in zip(kinds, text)) or all(kind in ("Cf", "Zs", "Mn") or letter in BLANK_LETTERS for kind, letter in zip(kinds, text)):
+    if "Cc" in kinds or all(kind in ("Cf", "Zs", "Mn") or letter in BLANK_LETTERS for kind, letter in zip(kinds, text)):
         raise ApiError(400, f"{field} görünmez karakterden oluşamaz")
     return text
 

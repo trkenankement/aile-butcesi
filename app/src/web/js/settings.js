@@ -543,9 +543,8 @@ byId("settings-form").addEventListener("submit", async (event) => {
           byId("settings-real").reportValidity();
           return;
         }
-        const row = settings.accounts.find((a) => a.id === settingsEditing.id);
-        body.opening_balance_minor = row.opening_balance_minor + Math.round(value * 100) * (/^[-−]/.test(real) ? -1 : 1) - row.balance_minor;
-        body.opening_date = row.opening_date || body.opening_date;
+        // Fark sunucuda bulunur: ekran açıkken başkasının girdiği işlem hesabı kaydırmasın.
+        body.real_balance_minor = Math.round(value * 100) * (/^[-−]/.test(real) ? -1 : 1);
       }
     }
   }

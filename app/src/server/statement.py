@@ -14,7 +14,7 @@ from xml.etree import ElementTree
 
 import access
 from access import ApiError
-from fields import MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_int, require_object, turkish_fold
+from fields import MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_int, require_object, turkish_fold, visible
 from writes import apply_write
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -326,7 +326,7 @@ def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: 
         if when is None or not amount:
             skipped += 1
             continue
-        title = " ".join("".join(" " if unicodedata.category(c) == "Cc" else c for c in str(cell(row, "text"))).split())[:80].strip()
+        title = " ".join("".join(" " if unicodedata.category(c) == "Cc" else c for c in visible(str(cell(row, "text")))).split())[:80].strip()
         rows.append({"date": when.isoformat(), "title": title or "Ekstre kaydı", "amount_minor": amount})
         if len(rows) > MAX_ROWS:
             raise ApiError(413, f"Dosyada {MAX_ROWS} satırdan fazla işlem var; daha kısa bir dönem indirin")

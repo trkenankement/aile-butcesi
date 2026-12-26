@@ -1,5 +1,30 @@
 # Değişiklik geçmişi
 
+## 2.1.1 (26 Aralık 2026)
+
+Kod baştan sona yeniden okundu; bulunan 13 hata testleriyle birlikte düzeltildi. Yeni özellik yoktur.
+
+**Kayıtların güvenliği**
+
+- Şifreli kayıt dosyası bozulmuşsa doğru şifre yazılınca yedeğe dönme sayfası açılır. Önceden yalnız genel bir hata görünüyordu.
+- Tarayıcı veri saklamayı engelliyorsa (çerezler kapalı) uygulama yine açılır.
+- Bozuk bir dışa aktarma dosyası yüklenince ne olduğu söylenir.
+
+**Para hesapları**
+
+- **Kapatılan yıl:** yalnız geliri girilmiş üyenin silinmesi o yılın bütçesini değiştiriyordu; böyle üye artık silinmez, pasifleşir. O yılda kullanılmış kategorinin türü de değiştirilemez.
+- **Geri al:** silinen satış aktarması geri alınınca satışıyla bağı kopuyor, para ikinci kez aktarılabiliyordu.
+- **Kredi kartı:** kartın açılış tarihinden önceki ödeme, kalan borçtan ikinci kez düşüyordu.
+- **Bugünkü gerçek tutar:** form açıkken başkası işlem girdiyse yazılan tutar tutmuyordu; fark artık sunucuda bulunur.
+- Bütçe dışı gelir tekrarlanınca sonraki aylarda da bütçe dışında kalır. Var olan tekrarlarda işaret ilk kayıttan alınır.
+- Bölünmüş harcamadan bir parça silinince iade kendi parçasında kalır.
+
+**Kayıt girme**
+
+- Bankadan ya da internetten kopyalanan yazıdaki görünmez karakterler temizlenir. 2.1.0'da böyle tek bir satır ekstrenin tamamını reddettiriyordu.
+- Yatırım varlığı ya da hedef bağlı hesap kredi kartına çevrilemez.
+- Birikim hesabı bağlı kategori silinmez, pasifleşir.
+
 ## 2.1.0 (26 Aralık 2026)
 
 Uygulama baştan sona yeniden incelendi; bulunan hatalar testleriyle birlikte düzeltildi.

@@ -134,6 +134,8 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if outside not in (None, True, False):
         raise ApiError(400, "outside_budget true ya da false olmalıdır")
     extra = transaction_type == "income" and not category["is_regular"]
+    if outside and not extra and rule is not None:
+        outside = 0  # kuralın gelir türü sonradan düzenli gelir yapılmış
     if outside and not extra:
         raise ApiError(400, "Yalnız maaş dışındaki gelir bütçe dışında tutulabilir")
     if outside is None and extra and existing is not None:
@@ -194,6 +196,16 @@ def save_split(connection: sqlite3.Connection, payload: object, current: sqlite3
             (current["id"], current["split_group"]))]
         if any(row["amount_minor"] < 0 or row["transaction_type"] != "expense" for row in group):
             raise ApiError(400, "İade ya da gider olmayan işlem bölünemez")
+    # Parça kategorisiyle eşlenir: aradaki bir parça silinince iadesi öteki parçalara kaymaz.
+    rows, chosen = list(group), {}
+    for index, split in enumerate(splits):
+        same = [row for row in rows if isinstance(split, dict) and row["category_id"] == split.get("category_id")]
+        if same:
+            chosen[index] = next((row for row in same if row["amount_minor"] == split.get("amount_minor")), same[0])
+            rows.remove(chosen[index])
+    for index in range(len(splits)):
+        if index not in chosen and rows:
+            chosen[index] = rows.pop(0)
     parts = []
     for index, split in enumerate(splits):
         if not isinstance(split, dict):
@@ -204,7 +216,7 @@ def save_split(connection: sqlite3.Connection, payload: object, current: sqlite3
         part.pop("category", None)
         if split.get("title") not in (None, ""):
             part["title"] = split["title"]
-        keep_row = group[index] if index < len(group) else None
+        keep_row = chosen.get(index)
         parts.append(validate_transaction(connection, part, keep_row))
     total = sum(part["amount_minor"] for part in parts)
     if "amount_minor" in payload and payload["amount_minor"] != total:
@@ -214,16 +226,16 @@ def save_split(connection: sqlite3.Connection, payload: object, current: sqlite3
     ids = []
     for index, values in enumerate(parts):
         columns = list(values)
-        if index < len(group):
+        if index in chosen:
             connection.execute(
                 f"UPDATE transactions SET {', '.join(f'{c} = :{c}' for c in columns)}, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
-                {**values, "id": group[index]["id"]})
-            ids.append(group[index]["id"])
+                {**values, "id": chosen[index]["id"]})
+            ids.append(chosen[index]["id"])
         else:
             cursor = connection.execute(
                 f"INSERT INTO transactions ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values)
             ids.append(cursor.lastrowid)
-    for row in group[len(parts):]:
+    for row in rows:
         connection.execute("DELETE FROM transactions WHERE id = ?", (row["id"],))
     split_group = ids[0] if len(ids) > 1 else None
     connection.execute(f"UPDATE transactions SET split_group = ? WHERE id IN ({', '.join('?' * len(ids))})",
@@ -293,7 +305,7 @@ def save_installments(connection: sqlite3.Connection, payload: object, current: 
 
 
 RECURRING_TX_FIELDS = ("title", "amount_minor", "transaction_type", "member_id", "account_id", "target_account_id", "category_id",
-                       "is_family")
+                       "is_family", "outside_budget")
 
 
 def validate_recurring(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:

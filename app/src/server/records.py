@@ -97,6 +97,18 @@ def closed_incomes(connection: sqlite3.Connection, member_id: int) -> list[int] 
     return [income_at(connection, member_id, f"{year}-{month:02d}") for year in years for month in range(1, 13)]
 
 
+def shaped_past(connection: sqlite3.Connection, member_id: int) -> bool:
+    """Hiç kaydı olmayan üye de geçmişi belirlemiş olabilir: geliri biten ayların bütçesine, kendisi kapalı yılın kişi
+    başına payına girmiştir. Böyle üye silinmez, pasifleştirilir."""
+    joined, first = connection.execute("SELECT substr(created_at, 1, 7), (SELECT MIN(substr(created_at, 1, 7)) FROM members)"
+                                       " FROM members WHERE id = ?", (member_id,)).fetchone()
+    closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
+    if closed is not None and (joined <= max(f"{closed}-12", first) or any(closed_incomes(connection, member_id) or [])):
+        return True
+    earning = connection.execute("SELECT 1 FROM member_incomes WHERE member_id = ? AND monthly_income_minor > 0", (member_id,)).fetchone()
+    return earning is not None and joined < clock.today().strftime("%Y-%m")
+
+
 def keep_closed_incomes(connection: sqlite3.Connection, member_id: int, before: list[int] | None) -> None:
     """Gelir geçmişini hangi yoldan değiştirirse değiştirsin, kapatılan yılın ayları aynı kalır."""
     after = closed_incomes(connection, member_id)
@@ -327,6 +339,10 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         clean_int(limit, "Kart limiti", 0, MAX_AMOUNT_MINOR)
     if kind != "kredi_karti":
         day = statement_day = limit = None
+    elif current is not None and current["kind"] != kind and connection.execute(
+            "SELECT (SELECT COUNT(*) FROM assets WHERE account_id = :id) + (SELECT COUNT(*) FROM goals WHERE account_id = :id)",
+            {"id": current["id"]}).fetchone()[0]:
+        raise ApiError(409, "Bu hesaba yatırım varlığı ya da hedef bağlı; kredi kartına çevrilemez")
     # Birikim kutusu yalnız aile hesaplarında tutulur: sahibi olmayan ve kredi kartı olmayan hesap.
     saving = payload.get("saving_category_id", current["saving_category_id"] if current else None)
     if owner is not None or kind == "kredi_karti":
@@ -344,8 +360,16 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
     if not isinstance(track, bool):
         raise ApiError(400, "track_balance alanı true/false olmalıdır")
     opening = payload.get("opening_balance_minor", current["opening_balance_minor"] if current else 0)
-    clean_int(opening, "Açılış bakiyesi", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
     opening_date = payload.get("opening_date", current["opening_date"] if current else None)
+    real = payload.get("real_balance_minor")
+    if real is not None:
+        # Fark sunucudaki bakiyeye göre bulunur: form açıkken başkasının girdiği işlem düzeltmeyi kaydırmaz.
+        clean_int(real, "Bugünkü tutar", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
+        if current is None or not current["track_balance"]:
+            raise ApiError(400, "Bugünkü tutar yalnız bakiyesi izlenen hesapta yazılır")
+        opening = current["opening_balance_minor"] + real - account_balance(connection, dict(current), clock.today().isoformat())
+        opening_date = current["opening_date"]
+    clean_int(opening, "Açılış bakiyesi", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
     if opening_date in (None, ""):
         opening_date = clock.today().isoformat() if track else None
     else:
@@ -371,6 +395,21 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
     }
 
 
+def keep_closed_kind(connection: sqlite3.Connection, current: sqlite3.Row, behavior: str, regular: object) -> None:
+    """Kapatılan yılda payı ya da kaydı olan kategorinin türü o yılın raporunu ve bütçesini belirler; sonradan değişmez."""
+    if behavior == current["behavior"]:
+        if behavior != "income" or bool(regular) == bool(current["is_regular"]):
+            return
+    elif {behavior, current["behavior"]} == {"expense", "donation"}:
+        return  # ikisi de harcama bütçesidir; hiçbir toplam değişmez
+    closed = connection.execute(
+        "SELECT MAX(year) FROM year_closings y WHERE EXISTS (SELECT 1 FROM plan_rates WHERE year = y.year AND category_id = :id AND rate_bp > 0)"
+        " OR EXISTS (SELECT 1 FROM transactions WHERE category_id = :id AND transaction_date BETWEEN y.year || '-01-01' AND y.year || '-12-31')",
+        {"id": current["id"]}).fetchone()[0]
+    if closed is not None:
+        raise ApiError(409, f"Bu kategori kapatılan {closed} yılında kullanıldı; türü değiştirilemez. Yeni bir kategori ekleyip bunu pasifleştirin")
+
+
 def validate_category(connection: sqlite3.Connection, payload: object, current: sqlite3.Row | None) -> dict[str, object]:
     payload = require_object(payload)
     name = clean_new_name(connection, "categories", payload.get("name", current["name"] if current else None), "Ad", current)
@@ -379,6 +418,8 @@ def validate_category(connection: sqlite3.Connection, payload: object, current: 
     behavior = payload.get("behavior", current["behavior"] if current else "expense")
     if behavior not in CATEGORY_BEHAVIORS:
         raise ApiError(400, "Kategori davranışı geçersiz")
+    if current is not None:
+        keep_closed_kind(connection, current, behavior, payload.get("is_regular", bool(current["is_regular"])))
     rate = clean_int(payload.get("rate_bp", current["rate_bp"] if current else 0), "Oran", 0, 10000)
     active = clean_active(payload, current["active"] if current else 1)
     # "year" gelirse oran o yılın planına yazılır; genel oran (önceki yıllar) ve eklenmiş sonraki yıllar değişmez.

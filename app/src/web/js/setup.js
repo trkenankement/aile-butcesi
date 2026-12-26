@@ -362,5 +362,5 @@ async function saveHousehold(body) {
 function maybeStartSetup() {
   // Kurulumda yalnız yönetici üye eklenmiş olabilir; o da "boş" sayılır.
   const empty = (settings.members || []).length <= 1 && !(settings.accounts || []).length && !transactions.length && isAdmin();
-  if (settings.household && !settings.household.setup_completed && empty && !sessionStorage.getItem("setup-later")) openSetup("wizard");
+  if (settings.household && !settings.household.setup_completed && empty && !tabStore.getItem("setup-later")) openSetup("wizard");
 }

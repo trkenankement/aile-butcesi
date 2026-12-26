@@ -161,7 +161,7 @@ def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = No
     if kind == "json":
         try:
             payload = json.loads(body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (ValueError, RecursionError):  # bozuk yazım, aşırı uzun sayı, aşırı iç içe dizi
             raise ApiError(400, "Geçersiz JSON dosyası") from None
     key = vault.current_key() if vault.encrypted() else None
     if kind != "json":

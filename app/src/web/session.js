@@ -82,7 +82,7 @@ async function sessionRequest(method, path, body) {
     body: body ? JSON.stringify(body) : undefined
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "İşlem yapılamadı.");
+  if (!response.ok) throw Object.assign(new Error(result.error || "İşlem yapılamadı."), { recovery: Boolean(result.recovery) });
   return result;
 }
 
@@ -170,7 +170,7 @@ function showLogin(mode) {
       });
       el("setpin-code-field").hidden = !member.needs_code;
       el("setpin-code").required = Boolean(member.needs_code);
-      el("setpin-code").value = JSON.parse(sessionStorage.getItem("reset-codes") || "{}")[member.name] || "";
+      el("setpin-code").value = JSON.parse(tabStore.getItem("reset-codes") || "{}")[member.name] || "";
       show("login-setpin", `${member.name}, ${word} belirleyin`, member.needs_code
         ? `${member.admin ? "Size verilen (şifre sıfırlandıysa sıfırlama adımında yazan)" : "İlk girişiniz. Yöneticiden aldığınız"} 6 haneli kodu yazın; bundan sonra belirlediğiniz ${word} ile girersiniz.`
         : `İlk girişiniz. Bundan sonra bu ${word} ile gireceksiniz.`);
@@ -247,9 +247,16 @@ function showLogin(mode) {
       chosen.admin ? passwordRule : (v) => PIN_RULE.test(v), chosen.admin ? passwordMessage : pinMessage)
   }));
   submitting("login-unlock", async () => {
-    const result = await sessionRequest("POST", "api/unlock", { secret: el("unlock-secret").value, reset_admin: el("unlock-reset").checked });
-    if (result.member_id === null) sessionStorage.setItem("unlocked", "1");
-    if (result.codes) sessionStorage.setItem("reset-codes", JSON.stringify(result.codes));
+    let result;
+    try {
+      result = await sessionRequest("POST", "api/unlock", { secret: el("unlock-secret").value, reset_admin: el("unlock-reset").checked });
+    } catch (problem) {
+      if (!problem.recovery) throw problem;
+      reloadPage();  // kayıt dosyası bozuk: sunucu yedeğe dönme sayfasını gösterir
+      return;
+    }
+    if (result.member_id === null) tabStore.setItem("unlocked", "1");
+    if (result.codes) tabStore.setItem("reset-codes", JSON.stringify(result.codes));
     reloadPage();
   });
   submitting("login-join-form", async () => {

@@ -32,7 +32,7 @@ function filteredTransactions() {
     const amount = Math.abs(t.amount);
     if (amount < min || amount > max) return false;
     if (!words.length) return true;
-    const haystack = searchFold([t.title, t.category, savingMove(t)?.category.name || "", t.member, t.account, t.targetAccount, formatMoney(amount), amount.toFixed(2).replace(".", ",")].join(" "));
+    const haystack = searchFold([t.title, t.category, savingMove(t)?.category.name || "", t.member, t.account, t.targetAccount, formatMoney(amount), localNumber(amount.toFixed(2).replace(".", ","))].join(" "));
     return words.every((word) => haystack.includes(word));
   }).sort(compareNewestFirst);
 }

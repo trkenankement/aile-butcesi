@@ -264,6 +264,7 @@ window.EN_TEXT = {
 "; tutar bundan fazla": "; the amount is more than that",
 "Bu hesapta {0} nakit var{1}.": "This account holds {0} in cash{1}.",
 "Para fonda, hissede ya da altındaysa önce Yatırımlar sayfasında satışı girin; satış tutarı bu hesaba geçer, sonra ödemeyi buradan yaparsınız.": "If the money is in a fund, stock or gold, record the sale on the Investments page first; the proceeds go to this account, then pay from here.",
+"İlk taksit seçilen tarihte {0}, sonraki taksitler birer ay arayla {1}.": "The first instalment of {0} falls on the selected date. Each subsequent monthly instalment is {1}.",
 "Tutar alışverişin toplamıdır. Ayda {0}; ilk taksit seçilen tarihte, sonrakiler birer ay arayla.": "The amount is the purchase total. {0} per month; first instalment on the chosen date, the rest one month apart.",
 "Tutar alanına alışverişin toplamını girin.": "Enter the purchase total in the amount field.",
 "Bağımsız iade": "Standalone refund",

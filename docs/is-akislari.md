@@ -5,7 +5,7 @@ Uygulama Home Assistant eklentisi, Docker servisi ya da Windows programı olarak
 ## İlk kurulum
 
 1. Uygulama kurulur ve açılır; ilk açan kişi yönetici olur.
-2. Aile adı yazılır. Ana para birimi TL'dir.
+2. Aile adı yazılır. Ailenin para birimi Ayarlar'dan seçilir (TL, ABD doları, euro ya da sterlin).
 3. Üyeler eklenir.
 4. Kategori grupları ve varsayılan kategoriler oluşturulur.
 5. Her kategoriye tip, sahiplik, oran ve senaryo davranışı atanır.

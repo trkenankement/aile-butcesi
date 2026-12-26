@@ -69,14 +69,19 @@ async function submitCardPayment(event) {
 }
 document.getElementById("pay-card-form").addEventListener("submit", submitCardPayment);
 document.getElementById("pay-card-close").addEventListener("click", () => byId("pay-card-dialog").close());
-document.getElementById("pay-card-cancel").addEventListener("click", () => { if (mayDiscard(byId("pay-card-dialog"))) byId("pay-card-dialog").close(); });
+document.getElementById("pay-card-cancel").addEventListener("click", () => byId("pay-card-dialog").close());
 
 // Fatura her ay değişebilir: bu seferki tutar kaydetmeden önce düzeltilir, kuralın tutarı değişmez.
+// Kaydetmeden yenilenen listede düzeltilen tutar kaybolmasın: kural ve ödeme gününe göre tutulur.
+const typedDue = new Map();
+
 function dueControls(rule) {
   const input = makeElement("input", "form-control due-amount");
   input.inputMode = "decimal";
   input.autocomplete = "off";
-  input.value = formatSigned(dueAmount(rule) / 100);
+  const key = `${rule.id} ${rule.next_date}`;
+  input.value = typedDue.get(key) ?? formatSigned(dueAmount(rule) / 100);
+  input.addEventListener("input", () => typedDue.set(key, input.value));
   input.setAttribute("aria-label", `${rule.title}, bu seferki tutar (${curName()})`);
   return { input, buttons: [actionButton("Kaydet", `${rule.title} işlemini kaydet`, () => postRecurring(rule, false, input), "btn btn-primary btn-sm"),
     actionButton("Atla", `${rule.title} işlemini bu sefer atla`, () => postRecurring(rule, true), "btn btn-sm")] };

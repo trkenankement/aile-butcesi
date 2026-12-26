@@ -15,7 +15,7 @@ from investments import check_positions, linked_transfer, to_try, trade_cash_min
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
 from plan import check_rate_totals, close_year, set_year_rate
-from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, sync_member_income, validate_account, validate_category, validate_goal,
+from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, closed_incomes, keep_closed_incomes, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
 
 RESOURCES = {
@@ -185,6 +185,7 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             move_proceeds(connection, cursor.lastrowid, payload, None, viewer)
         if resource == "members":
             sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True, incomes=incomes)
+            keep_closed_incomes(connection, cursor.lastrowid, [])
             save_member_limits(connection, cursor.lastrowid, limits or {})
             save_kasa_expectation(connection, cursor.lastrowid, values["kasa_expected_minor"])
             set_admin_secret(connection, cursor.lastrowid, secret)
@@ -201,9 +202,11 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}
     )
     if resource == "members":
+        closed_before = closed_incomes(connection, item_id)
         sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
                            isinstance(payload, dict) and "monthly_income_minor" in payload,
                            remove_income_from, was_active, bool(values["active"]), incomes=incomes)
+        keep_closed_incomes(connection, item_id, closed_before)
         if was_active and not values["active"]:
             access.SESSIONS.drop_member(item_id)
         save_member_limits(connection, item_id, limits or {})

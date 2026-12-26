@@ -38,7 +38,8 @@ olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra o do
 
 - Uygulamaya yalnız Home Assistant üzerinden ulaşılır; ağda ayrı bir kapı açılmaz.
 - Home Assistant'a girebilen herkes giriş ekranını görür; kayıtlar için ayrıca uygulamanın PIN'i ya da şifresi gerekir.
-- Yanlış PIN denemeleri sayılır: 5 yanlışta 1 dakika, sonra 5 dakika, 15 dakika ve 1 saat beklenir.
+- Yanlış PIN denemeleri sayılır: 5 yanlışta 1 dakika, sonra 5 dakika, 15 dakika ve 1 saat beklenir. Bekleme yanlış deneyen Home Assistant kullanıcısınadır; aynı üye için toplam 20 yanlışta, o üyenin daha önce girmediği her yerden beklenir.
+- Kayıt dosyası açılamazsa uygulama yedekleri gösteren bir kurtarma sayfası açar; oradan bir yedeğe dönülür.
 - Home Assistant'ı yöneten kişi cihazdaki dosyaları okuyabilir. **Ayarlar > Şifreleme** açılırsa kayıtlar ve yedekler yönetici şifresi ya da kurtarma anahtarı olmadan okunamaz; eklenti her yeniden başladığında bir yöneticinin kilidi açması gerekir. İkisi de kaybolursa kayıtlar geri gelmez.
 
 ## Yönetici şifresi unutulursa

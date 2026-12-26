@@ -127,4 +127,6 @@ document.addEventListener("visibilitychange", async () => {
 window.setInterval(() => {
   const signedIn = session.member_id !== null && session.member_id !== undefined;
   if (signedIn && settings.household && Date.now() - lastUse > settings.household.session_minutes * 60000) leaveSession();
+  // Uzun süre form dolduran sunucuya istek göndermez; oturumu yazarken düşmesin.
+  else if (signedIn && Date.now() - lastUse < 30000 && document.querySelector("dialog[open]")) fetch("api/session").catch(() => {});
 }, 30000);

@@ -752,7 +752,10 @@ async function submitInvest(event) {
       const saved = await sendSettings(id ? "PUT" : "POST", "assets", id, body);
       // Kaynağı yeni seçilen varlığın fiyatı beklemeden alınır; alınamazsa neden Yatırımlar'da yazar.
       if (body.price_source !== "elle" && (!before || before.price_source !== body.price_source || before.price_code !== body.price_code)) {
-        await postMarket(`api/prices/fetch?auto=1&asset=${saved.id}`, false).catch(() => {});
+        // Pencere açık beklerken ikinci kez "Kaydet", kaydedilen varlığı "zaten var" diye reddettirirdi.
+        const button = event.submitter;
+        if (button) button.disabled = true;
+        await postMarket(`api/prices/fetch?auto=1&asset=${saved.id}`, false).catch(() => {}).finally(() => { if (button) button.disabled = false; });
       }
     } else if (mode === "trade") {
       const asset = selectedTradeAsset();

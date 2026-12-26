@@ -104,6 +104,8 @@ function renderKasaOutflows(entry) {
 function renderKasa() {
   const accounts = settings.accounts.filter((account) => account.is_kasa);
   byId("kasa-empty").hidden = accounts.length > 0;
+  // Kasayı yalnız aile ayarlarını yöneten açabilir; başkasına bu düğme kişisel hesap açtırırdı.
+  byId("kasa-add-account").hidden = !canManage();
   byId("kasa-content").hidden = !accounts.length;
   if (!accounts.length) return;
   const month = selectedMonth;

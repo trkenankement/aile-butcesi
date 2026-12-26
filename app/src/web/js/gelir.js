@@ -278,7 +278,7 @@ byId("income-change-apply").addEventListener("click", applyIncomeChange);
 }));
 byId("incomes-form").addEventListener("submit", submitIncomes);
 byId("incomes-close").addEventListener("click", () => byId("incomes-dialog").close());
-byId("incomes-cancel").addEventListener("click", () => { if (mayDiscard(byId("incomes-dialog"))) byId("incomes-dialog").close(); });
+byId("incomes-cancel").addEventListener("click", () => byId("incomes-dialog").close());
 byId("me-incomes").addEventListener("click", () => openIncomes(viewerId()));
 byId("settings-incomes").addEventListener("click", () => {
   const { id } = settingsEditing;

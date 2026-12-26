@@ -74,7 +74,7 @@ Gerçek ortak banka hesabı ayrıca tanımlanabilir. Hesaplar arası transfer ge
 - API anahtarları sunucu tarafında ve yerel gizli ayarda tutulur; kaynak koduna, tarayıcıya veya test verisine konmaz. Sağlayıcının kişisel kullanım ve görüntüleme koşulları izlenir.
 - Varlık türü/sembolü, adet, alış fiyatı, masraf, para birimi ve fiyat tarihi.
 - Portföy değeri ve maliyet farkı hesaplanır; eski fiyat tarihi görünür.
-- Aylık/yıllık gelir-gider, kişi/kategori bazında plan-gerçekleşen, senaryo raporları. (Yatırım dağılımı ve net varlık raporu yol haritasındadır.)
+- Aylık/yıllık gelir-gider, kişi/kategori bazında plan-gerçekleşen, senaryo raporları. (Net varlık grafiği vardır; yatırım dağılımı yol haritasındadır.)
 - Otomatik fiyat akışı yalnız portföy değerlemesi içindir; yatırım tavsiyesi ve otomatik işlem kapsam dışıdır.
 
 ## Görünürlük ve veri güvenliği

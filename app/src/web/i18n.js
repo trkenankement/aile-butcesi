@@ -37,6 +37,18 @@ if (LANG === "en") {
   const sentences = (text, ending) => text.replace(ending, "$1\u0001$2\u0001").split("\u0001");
   const find = (text, depth) => {
     if (exact.has(text)) return exact.get(text);
+    // Hata iletisi cümleye katılırken sonuna nokta alır; sözlükte noktasız durur.
+    // "Kaydedilemedi: …": baştaki bölüm sözlükteyse önce ayrılır; yoksa sonrasını bir kalıp yutabilir.
+    const prefixed = /^([^:{}]{3,60}): ([\s\S]+)$/.exec(text);
+    if (prefixed) {
+      const wrapper = window.EN_TEXT[`${prefixed[1]}: {0}`];
+      if (wrapper) return wrapper.replace("{0}", () => translate(prefixed[2], depth + 1));
+      if (exact.has(prefixed[1])) return `${exact.get(prefixed[1])}: ${translate(prefixed[2], depth + 1)}`;
+    }
+    if (/[^.]\.$/.test(text) && !/[.!?] /.test(text)) {
+      const bare = find(text.slice(0, -1), depth + 1);
+      if (bare) return `${bare}.`;
+    }
     // "Ocak 2026", "31 Ocak 2026"
     const dated = /^(\d{1,2} )?(\p{Lu}\p{Ll}+) (\d{4})$/u.exec(text);
     if (dated && MONTHS.has(dated[2])) return `${dated[1] || ""}${exact.get(dated[2])} ${dated[3]}`;
@@ -140,6 +152,17 @@ if (LANG === "en") {
   };
   ["confirm", "alert", "prompt"].forEach((name) => {
     const original = window[name].bind(window);
-    window[name] = (message, ...rest) => original(String(message).split("\n").map((line) => translate(line)).join("\n"), ...rest);
+    // Sözlük çok satırlı soruyu tek satır tutar; hangisinde daha az Türkçe harf kalıyorsa o gösterilir.
+    window[name] = (message, ...rest) => {
+      const lines = String(message).split("\n").map((line) => translate(line)).join("\n");
+      const whole = translate(String(message).replace(/\s*\n\s*/g, " "));
+      const left = (text) => (text.match(/[çğışİ]/g) || []).length;
+      return original(left(whole) < left(lines) ? whole : lines, ...rest);
+    };
+  });
+  // Alanın altında çıkan tarayıcı uyarısı da çevrilir.
+  [window.HTMLInputElement, window.HTMLSelectElement].forEach((type) => {
+    const original = type?.prototype?.setCustomValidity;
+    if (original) type.prototype.setCustomValidity = function (message) { original.call(this, message ? translate(String(message)) : ""); };
   });
 }

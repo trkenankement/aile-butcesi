@@ -1690,7 +1690,7 @@ window.EN_TEXT = {
 "Sıra": "Position",
 "{0} yılı kapatıldı; gelir en erken Ocak {1} için girilebilir": "{0} is closed; income can be entered from January {1} at the earliest",
 "{0} alanı true/false olmalıdır": "{0} must be true/false",
-"Bu hesap \"{0}\" hedefine bağlı": "This account is linked to the goal \"{0}\"",
+"Bu hesap başka bir hedefe bağlı": "This account is linked to another goal",
 "Önce Yıllık Plan'da {0} yılını ekleyin": "First add {0} in the Annual Plan",
 "{0} yılı kapatıldı; oranını değiştirmek için önce yılı yeniden açın": "{0} is closed; reopen it to change its rate",
 "Gelirin geçerli olduğu ay": "Month the income applies from",
@@ -2050,5 +2050,8 @@ window.EN_TEXT = {
 "Bugün {0}; {1} sonundan beri {2} arttı.": "Today {0}; up {2} since the end of {1}.",
 "Bugün {0}; {1} sonundan beri {2} azaldı.": "Today {0}; down {2} since the end of {1}.",
 "Bugün {0}; {1} sonuyla aynı.": "Today {0}; same as at the end of {1}.",
-"Grafik gelecek ay çizilmeye başlar.": "The chart starts next month."
+"Grafik gelecek ay çizilmeye başlar.": "The chart starts next month.",
+"gg/aa/yyyy": "dd/mm/yyyy",
+"Bu hesabın bakiyesi {0} tarihinden beri izleniyor; daha eski kayıt bakiyeyi değiştirmez.": "This account's balance is tracked since {0}; an older entry does not change it.",
+"Elle girilen fiyatta denenecek kod yoktur": "A manual price has no code to check"
 };

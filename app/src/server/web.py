@@ -120,7 +120,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.send_error(400)
             return False
-        access.client.address = self.client_address[0]
+        # Home Assistant'ta bütün istekler aynı ara sunucudan gelir; yanlış PIN bekletmesi herkesi birden
+        # etkilemesin diye ara sunucunun bildirdiği kullanıcı ayrı "cihaz" sayılır (üye başına toplam sınır durur).
+        user = (self.headers.get("X-Remote-User-Id") or "").strip()[:64] if config.INGRESS_PROXY else ""
+        access.client.address = f"ha:{user}" if user else self.client_address[0]
         return True
 
     def recovery_action(self) -> None:
@@ -134,7 +137,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             length = self.body_length()
             form = parse_qs(self.rfile.read(length).decode("utf-8", "replace")) if 0 <= length < 1000 else {}
             try:
-                recovery.return_to(form.get("yedek", [""])[0])
+                recovery.return_to(form.get("yedek", [""])[0], form.get("kod", [""])[0])
                 self.send_response(303)
                 self.send_header("Location", "./")
                 self.send_header("Content-Length", "0")
@@ -145,7 +148,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/"):
             self.send_json(503, {"error": recovery.problem})
             return
-        body = recovery.page(error)
+        language = (self.headers.get("Accept-Language") or "tr").strip().lower()
+        body = recovery.page(error, english=not language.startswith("tr"))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -336,7 +340,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # İlk giriş: üye, yöneticinin verdiği kodla kendi PIN'ini (yönetici ise şifresini) belirler.
                 if data.get("new_pin") is None:
                     raise ApiError(409, "Önce kendinize bir şifre belirleyin" if admin else "Önce kendinize bir PIN belirleyin")
-                secret_hash = access.hash_secret(data["new_pin"], admin)
                 if needs_code:
                     if row["login_code_hash"] is None:
                         raise ApiError(403, "İlk giriş için yöneticiden giriş kodu isteyin (Aile ve Hesaplar sayfasında verilir)")
@@ -344,6 +347,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if given and clock.today() > date.fromisoformat(given) + timedelta(days=access.LOGIN_CODE_DAYS):
                         raise ApiError(403, "Giriş kodunun süresi doldu; yöneticiden yeni kod isteyin")
                     access.SESSIONS.require_pin(member_id, data.get("code"), row["login_code_hash"], "Giriş kodu yanlış")
+                # Yavaş özet, kod doğrulanmadan hesaplanmaz: girişsiz istekler sunucuyu oyalayamasın.
+                secret_hash = access.hash_secret(data["new_pin"], admin)
                 with database() as connection:
                     connection.execute("BEGIN IMMEDIATE")
                     same = connection.execute("SELECT 1 FROM members WHERE id = ? AND active = 1 AND pin_hash IS NULL AND login_code_hash IS ?",

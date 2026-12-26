@@ -26,7 +26,7 @@ jobs:
   testler:
     name: Testler (${{ matrix.os }}, Python ${{ matrix.python }})
     # claude/ dalları gönderimde zaten denenir; aynı değişiklik PR için ikinci kez çalışmaz.
-    if: ${{ !startsWith(github.head_ref, 'claude/') }}
+    if: ${{ !(startsWith(github.head_ref, 'claude/') && github.event.pull_request.head.repo.full_name == github.repository) }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +58,7 @@ jobs:
 
   docker:
     name: Linux (Docker servisi)
-    if: ${{ !startsWith(github.head_ref, 'claude/') }}
+    if: ${{ !(startsWith(github.head_ref, 'claude/') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     env:
       COMPOSE_FILE: deployment/docker/compose.yaml
@@ -89,7 +89,7 @@ jobs:
 
   home-assistant:
     name: Home Assistant imajı (${{ matrix.arch }})
-    if: ${{ !startsWith(github.head_ref, 'claude/') }}
+    if: ${{ !(startsWith(github.head_ref, 'claude/') && github.event.pull_request.head.repo.full_name == github.repository) }}
     strategy:
       fail-fast: false
       matrix:
@@ -120,7 +120,7 @@ jobs:
 
   windows:
     name: Windows paketi ve kurulum programı
-    if: ${{ !startsWith(github.head_ref, 'claude/') }}
+    if: ${{ !(startsWith(github.head_ref, 'claude/') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: windows-2025
     env:
       PYTHONUTF8: "1"

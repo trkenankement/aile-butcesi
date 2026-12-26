@@ -172,6 +172,9 @@ def initialize_database() -> None:
         current = connection.execute("PRAGMA user_version").fetchone()[0]
         if current > latest_version():
             raise ApiError(409, "Bu kayıtlar uygulamanın daha yeni bir sürümüyle açılmış. Uygulamayı güncelleyin; kayıtlara dokunulmadı.")
+        # İçi bozulmuş dosya her istekte hata vereceğine açılışta kurtarma sayfasına gitsin.
+        if current and not healthy(connection):
+            raise sqlite3.DatabaseError(DAMAGED)
         if current < latest_version() and has_data_tables(connection) and current_path() != demo_path():
             create_backup(f"goc-oncesi-v{current}", connection)
         apply_migrations(connection)
@@ -259,6 +262,8 @@ def prune_backups(newest: Path | None = None) -> None:
             for path in files:  # yeniden eskiye: her ayın son yazılanı o ayın ilk yedeğidir
                 monthly[path.name[len("aile-butcesi-"):][:6]] = path
         kept = {monthly[month] for month in sorted(monthly, reverse=True)[:config.MONTHLY_BACKUP_KEEP]}
+        if reason == "goc-oncesi":  # yineleyen başarısız güncelleme, her eski sürümün ilk yedeğini silmesin
+            kept = set({path.stem.rsplit("-", 1)[1]: path for path in files}.values())
         for old in files[keep - (newest is not None and f"-{reason}" in newest.stem):]:
             if old not in kept:
                 old.unlink(missing_ok=True)

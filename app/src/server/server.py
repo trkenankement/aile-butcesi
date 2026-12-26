@@ -70,7 +70,11 @@ def prepare() -> None:
     with using(config.DATABASE_PATH):
         initialize_database()
     if demo_active():
-        initialize_database()
+        try:
+            initialize_database()
+        except Exception as error:  # bozuk deneme verisi ailenin kayıtlarını kurtarma ekranına düşürmesin
+            print(f"Demo verisi açılamadı ve silindi: {type(error).__name__}", file=sys.stderr)
+            demo_mode.close_demo()
     if config.INGRESS_PROXY:
         apply_addon_options()
     daily_backup()

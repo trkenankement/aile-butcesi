@@ -27,12 +27,15 @@ UNREADABLE = "Dosya okunamadı. Bankanızdan CSV ya da Excel (.xlsx) olarak indi
 
 MONTHS = {name: number for number, name in enumerate(
     ("oca", "şub", "mar", "nis", "may", "haz", "tem", "ağu", "eyl", "eki", "kas", "ara"), 1)}
+MONTHS.update({name: number for number, name in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)})
+SLASH_DATE = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})(?!\d)")
 # Başlık satırındaki sözcükler; önce yazılan önce aranır.
 HEADERS = {
     "date": ("işlem tarihi", "tarih", "date"),
     "text": ("açıklama", "işlem adı", "işyeri", "üye işyeri", "detay", "description", "işlem"),
-    "out": ("borç", "çıkan", "çekilen", "harcama tutarı", "debit"),
-    "in": ("alacak", "giren", "yatan", "credit"),
+    "out": ("borç", "çıkan", "çekilen", "harcama tutarı", "debit", "paid out", "money out", "withdrawal"),
+    "in": ("alacak", "giren", "yatan", "credit", "paid in", "money in", "deposit"),
     "amount": ("işlem tutarı", "tutar", "miktar", "amount"),
 }
 
@@ -71,7 +74,7 @@ def read_csv(text: str) -> list[list[object]]:
             rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
         except csv.Error:
             continue
-        score = sum(1 for row in rows if len(row) >= 3 and any(to_date(cell) for cell in row))
+        score = sum(1 for row in rows if len(row) >= 3 and any(to_date(cell) or to_date(cell, True) for cell in row))
         if score > best_score:
             best, best_score = rows, score
     return best
@@ -178,7 +181,24 @@ def cell_value(cell: ElementTree.Element, strings: list[str]) -> object:
 
 
 # ---- Hücreleri anlama ----
-def to_date(cell: object) -> date | None:
+def heading(value: object) -> str:
+    """Başlık karşılaştırması: büyük harfli İngilizce başlıkta I, Türkçe kuralla ı olur; ikisi bir sayılır."""
+    return turkish_fold(str(value)).replace("ı", "i").strip()
+
+
+def month_first(table: list[list[object]]) -> bool:
+    """Eğik çizgili tarihler ay/gün/yıl mı yazılmış? Dosyada ikinci sayı 12'yi aşıyor ve ilki hiç aşmıyorsa öyledir."""
+    second = False
+    for row in table:
+        for cell in row:
+            if isinstance(cell, str) and (match := SLASH_DATE.match(cell.strip())):
+                if int(match[1]) > 12:
+                    return False
+                second = second or int(match[2]) > 12
+    return second
+
+
+def to_date(cell: object, us_order: bool = False) -> date | None:
     try:
         if isinstance(cell, float):  # Excel tarihi: 1900'den beri geçen gün
             found = date(1899, 12, 30) + timedelta(days=int(cell)) if 36526 <= cell < 73416 else None
@@ -188,9 +208,15 @@ def to_date(cell: object) -> date | None:
                 found = date(*map(int, match.groups()))
             elif match := re.match(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)", text):
                 day, month, year = map(int, match.groups())
+                if us_order and "/" in match[0]:
+                    day, month = month, day
                 found = date(year if year > 99 else 2000 + year, month, day)
-            elif match := re.match(r"(\d{1,2})\s+([^\W\d_]{3,})\.?\s+(\d{4})(?!\d)", text):
-                found = date(int(match[3]), MONTHS[turkish_fold(match[2])[:3]], int(match[1]))
+            elif match := re.match(r"(\d{1,2})[\s-]+([^\W\d_]{3,})\.?[\s-]+(\d{4})(?!\d)", text):
+                name = turkish_fold(match[2])[:3]
+                found = date(int(match[3]), MONTHS[name if name in MONTHS else name.replace("ı", "i")], int(match[1]))
+            elif match := re.match(r"([^\W\d_]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})(?!\d)", text):
+                name = turkish_fold(match[1])[:3]
+                found = date(int(match[3]), MONTHS[name if name in MONTHS else name.replace("ı", "i")], int(match[2]))
             else:
                 found = None
     except (ValueError, KeyError, OverflowError):
@@ -233,14 +259,14 @@ def card_payment(title: str, incoming: bool, on_card: bool) -> bool:
     return re.search(r"(kredi kart|\bkart|\bkk\b|k\.kart).*(odeme|borc|tahsilat)|ekstre.*odeme|odeme.*kredi kart", text) is not None
 
 
-def guess_columns(table: list[list[object]]) -> tuple[int, dict[str, int]]:
+def guess_columns(table: list[list[object]], us_order: bool = False) -> tuple[int, dict[str, int]]:
     """Başlık satırının sırası (yoksa -1) ve hangi sütunun ne olduğu."""
     for index, row in enumerate(table[:60]):
-        names = [turkish_fold(str(cell)).strip() for cell in row]
+        names = [heading(cell) for cell in row]
         found: dict[str, int] = {}
         for key, words in HEADERS.items():
-            for word in words:
-                place = next((i for i, name in enumerate(names) if word in name and len(name) < 40 and "bakiye" not in name
+            for word in map(heading, words):
+                place = next((i for i, name in enumerate(names) if word in name and len(name) < 40 and not is_balance(name)
                               and i not in found.values()), None)
                 if place is not None:
                     found[key] = place
@@ -253,18 +279,24 @@ def guess_columns(table: list[list[object]]) -> tuple[int, dict[str, int]]:
         if "date" in found and ("amount" in found or ("in" in found and "out" in found)):
             return index, found
     # Başlık yoksa içeriğe bakılır: en çok tarih, en çok tutar ve en uzun yazı.
-    sample = [row for row in table if any(to_date(cell) for cell in row)][:50]
+    sample = [row for row in table if any(to_date(cell, us_order) for cell in row)][:50]
     if not sample:
         return -1, {}
     width = max(len(row) for row in sample)
+    # Bakiye sütunu en dolu sayı sütunu olabilir; tutar sanılmasın.
+    balances = {i for row in table[:60] for i, cell in enumerate(row) if len(str(cell)) < 40 and is_balance(heading(cell))}
 
-    def score(test) -> int | None:
-        totals = [sum(test(row[i]) for row in sample if i < len(row)) for i in range(width)]
+    def score(test, skip: set[int] = frozenset()) -> int | None:
+        totals = [0 if i in skip else sum(test(row[i]) for row in sample if i < len(row)) for i in range(width)]
         return totals.index(max(totals)) if max(totals) else None
-    when = score(lambda cell: to_date(cell) is not None)
-    amount = score(lambda cell: to_minor(cell) is not None and to_date(cell) is None)
-    text = score(lambda cell: len(cell) if isinstance(cell, str) and to_date(cell) is None and to_minor(cell) is None else 0)
+    when = score(lambda cell: to_date(cell, us_order) is not None)
+    amount = score(lambda cell: to_minor(cell) is not None and to_date(cell, us_order) is None, balances)
+    text = score(lambda cell: len(cell) if isinstance(cell, str) and to_date(cell, us_order) is None and to_minor(cell) is None else 0)
     return -1, {key: place for key, place in (("date", when), ("amount", amount), ("text", text)) if place is not None}
+
+
+def is_balance(name: str) -> bool:
+    return "bakiye" in name or "balance" in name
 
 
 # ---- Önizleme ----
@@ -272,7 +304,8 @@ def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: 
             columns: dict[str, int] | None = None, flip: bool | None = None) -> dict[str, object]:
     account = own_account(connection, viewer, account_id)
     table = [row[:MAX_COLUMNS] for row in table_of(body) if any(str(cell).strip() for cell in row)]
-    head, guessed = guess_columns(table)
+    us_order = month_first(table)
+    head, guessed = guess_columns(table, us_order)
     chosen = columns or guessed
     if not table or not chosen:
         raise ApiError(400, "Dosyada tarih ve tutar içeren satır bulunamadı")
@@ -284,7 +317,7 @@ def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: 
         return row[place] if place is not None and place < len(row) else ""
     rows, skipped = [], 0
     for row in table[head + 1:]:
-        when = to_date(cell(row, "date"))
+        when = to_date(cell(row, "date"), us_order)
         if "amount" in chosen:
             amount = to_minor(cell(row, "amount"))
         else:

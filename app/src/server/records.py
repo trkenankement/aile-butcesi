@@ -42,10 +42,14 @@ def validate_member(connection: sqlite3.Connection, payload: object, current: sq
         raise ApiError(400, "Rol bulunamadı")
     values["role_id"] = role_id
     # Gelirin hangi aydan itibaren geçerli olduğu; yeni üyede varsayılan tüm geçmiş, düzenlemede bu ay.
-    default_month = FIRST_MONTH if current is None else clock.today().strftime("%Y-%m")
+    closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
+    if current is None:
+        # Yıl kapatıldıysa yeni üyenin geliri kapalı ayları değiştirmesin.
+        default_month = FIRST_MONTH if closed is None else f"{closed + 1}-01"
+    else:
+        default_month = clock.today().strftime("%Y-%m")
     values["_income_from"] = clean_month(payload.get("income_from") or default_month, "Gelirin geçerli olduğu ay")
     if payload.get("income_from") and "monthly_income_minor" in payload and values["_income_from"] != FIRST_MONTH:
-        closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
         if closed is not None and values["_income_from"] <= f"{closed}-12":
             raise ApiError(409, f"{closed} yılı kapatıldı; gelir en erken Ocak {closed + 1} için girilebilir")
     limits = payload.get("limits")
@@ -85,6 +89,22 @@ def income_at(connection: sqlite3.Connection, member_id: int, month: str) -> int
     return row[0] if row else 0
 
 
+def closed_incomes(connection: sqlite3.Connection, member_id: int) -> list[int] | None:
+    """Üyenin kapatılmış yılların her ayındaki beklenen geliri; gelir geçmişi hiç yoksa (eski kayıt) None."""
+    if connection.execute("SELECT 1 FROM member_incomes WHERE member_id = ?", (member_id,)).fetchone() is None:
+        return None
+    years = [row[0] for row in connection.execute("SELECT year FROM year_closings ORDER BY year")]
+    return [income_at(connection, member_id, f"{year}-{month:02d}") for year in years for month in range(1, 13)]
+
+
+def keep_closed_incomes(connection: sqlite3.Connection, member_id: int, before: list[int] | None) -> None:
+    """Gelir geçmişini hangi yoldan değiştirirse değiştirsin, kapatılan yılın ayları aynı kalır."""
+    after = closed_incomes(connection, member_id)
+    if before is not None and after != (before or [0] * len(after or [])):
+        closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
+        raise ApiError(409, f"{closed} yılı kapatıldı; gelir en erken Ocak {closed + 1} için girilebilir")
+
+
 def save_year_incomes(connection: sqlite3.Connection, member_id: int, year: int, amounts: list[int]) -> None:
     """Yılın 12 ayını yazar. Aralık tutarı sonraki yılda da sürer; geçmiş yıl düzeltilirken sonraki yılın geliri değişmez."""
     after = f"{year + 1}-01"
@@ -113,6 +133,9 @@ def save_kasa_expectation(connection: sqlite3.Connection, member_id: int, amount
 def save_member_limits(connection: sqlite3.Connection, member_id: int, limits: dict[str, int | None]) -> None:
     """Sabit sınırları bu aydan geçerli yazar; geçmiş ayların sınırı değişmez. None: yeniden eşit pay."""
     month = clock.today().strftime("%Y-%m")
+    closed = connection.execute("SELECT MAX(year) FROM year_closings").fetchone()[0]
+    if closed is not None:  # 31 Aralık'ta kapatılan yılın son ayı değişmez
+        month = max(month, f"{closed + 1}-01")
     for key, amount in limits.items():
         connection.execute("DELETE FROM member_limits WHERE member_id = ? AND category_id = ? AND effective_month >= ?", (member_id, int(key), month))
         last = connection.execute("SELECT amount_minor FROM member_limits WHERE member_id = ? AND category_id = ? ORDER BY effective_month DESC LIMIT 1",
@@ -153,10 +176,11 @@ def validate_goal(connection: sqlite3.Connection, payload: object, current: sqli
         if member is None and row["owner_member_id"] is not None and (current is None or current["account_id"] != account or current["member_id"] is not None):
             raise ApiError(400, "Aile hedefine yalnız aileye ait bir hesap bağlanabilir")
         # Bir hesabın parası iki hedefte birden sayılmaz.
-        other = connection.execute("SELECT name FROM goals WHERE account_id = ? AND active = 1 AND id IS NOT ?",
+        other = connection.execute("SELECT id FROM goals WHERE account_id = ? AND active = 1 AND id IS NOT ?",
                                    (account, current["id"] if current else None)).fetchone()
         if active and other is not None:
-            raise ApiError(400, f"Bu hesap \"{other['name']}\" hedefine bağlı")
+            # Öteki hedef başkasının özel hedefi olabilir; adı söylenmez.
+            raise ApiError(400, "Bu hesap başka bir hedefe bağlı")
     target_date = payload.get("target_date", current["target_date"] if current else None)
     # "Tamamlandı": hedef listeden kalkar ve bağlı hesabı serbest kalır; yeniden etkinleştirilince işaret silinir.
     completed = payload.get("completed", False)

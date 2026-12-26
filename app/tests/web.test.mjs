@@ -217,3 +217,35 @@ test("kısmi iadeler kuruş olarak toplanır, düzenlenen iade hariç tutulur", 
   assert.equal(evaluate("refundTotals(null).get(1)"), 80);
   assert.equal(evaluate("refundTotals(3).get(1)"), 70);
 });
+
+test("takvimdeki son ödeme günü sunucuyla aynı kuraldır", () => {
+  const dues = (statement, payment, month) => JSON.parse(run(`JSON.stringify(statementsDueIn({ statement_day: ${statement}, payment_day: ${payment} }, "${month}").map((s) => [s.cut, s.due]))`));
+  assert.deepEqual(dues(30, 31, "2027-03"), [["2027-02-28", "2027-03-31"], ["2027-03-30", "2027-03-31"]]);
+  assert.deepEqual(dues(30, 31, "2027-04"), []);
+  assert.deepEqual(dues(20, 1, "2027-01"), [["2026-12-20", "2027-01-01"]]);
+  assert.deepEqual(dues(5, 15, "2027-01"), [["2027-01-05", "2027-01-15"]]);
+});
+
+function englishPage(extra = {}) {
+  const shown = [];
+  const window = { fetch: stub(), confirm: (message) => shown.push(message), alert: stub(), prompt: stub(), ...extra };
+  const context = vm.createContext({ document: emptyDocument, NodeFilter: stub(), Node: stub(), navigator: { language: "en" }, window,
+    localStorage: { getItem: () => null }, MutationObserver: class { observe() {} } });
+  for (const file of ["en.js", "i18n.js"]) vm.runInContext(readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8"), context, { filename: file });
+  return { window, shown };
+}
+
+test("İngilizcede hata, onay ve alan uyarıları Türkçe kalmaz", () => {
+  const said = [];
+  class Input { setCustomValidity(message) { said.push(message); } }
+  const { window, shown } = englishPage({ HTMLInputElement: Input });
+  window.confirm("Kaydedilemedi: Üye bulunamadı. Bilgiler formda korundu.");
+  assert.equal(shown.at(-1).includes("bulunamadı"), false);
+  for (const question of ["Kaydedilemedi: Üye bulunamadı", "Üye bulunamadı."]) {
+    window.confirm(question);
+    assert.equal(/[çğışİ]/.test(shown.at(-1)), false, shown.at(-1));
+  }
+  new Input().setCustomValidity("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
+  new Input().setCustomValidity("");
+  assert.deepEqual([/[çğışİ]/.test(said[0]), said[1]], [false, ""]);
+});

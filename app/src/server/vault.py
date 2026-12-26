@@ -271,12 +271,15 @@ def open_from_device() -> None:
 def pack_backup(database: Path, target: Path, keys: dict) -> None:
     header = json.dumps(keys).encode("ascii")
     temporary = target.with_name(target.name + ".tmp")
-    with open(temporary, "wb") as file, open(database, "rb") as source:
-        file.write(BACKUP_HEADER + len(header).to_bytes(4, "big") + header)
-        shutil.copyfileobj(source, file)
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(temporary, target)
+    try:
+        with open(temporary, "wb") as file, open(database, "rb") as source:
+            file.write(BACKUP_HEADER + len(header).to_bytes(4, "big") + header)
+            shutil.copyfileobj(source, file)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)  # disk doluyken yarım dosyalar birikmesin
 
 
 def unpack_backup(body: bytes) -> tuple[dict, bytes]:

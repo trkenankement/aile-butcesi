@@ -238,12 +238,15 @@ def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: obje
     return {"id": viewer.id}
 
 
-def change_currency(connection: sqlite3.Connection) -> None:
+def change_currency(connection: sqlite3.Connection, old: str, new: str) -> None:
     """Tutarlar çevrilmez, yalnız birimi değişir. Yatırım alım satımları eski birimin kuruyla yazıldığından önce
     onların olmaması gerekir; eski birime göre kurlar silinir."""
     if connection.execute("SELECT 1 FROM investment_trades LIMIT 1").fetchone() is not None:
         raise ApiError(409, "Yatırım işlemi girilmişken para birimi değiştirilemez")
     connection.execute("DELETE FROM fx_rates")
+    # Eski birimdeki varlıklar (nakit, mevduat) yeni birime geçer; eski birimdeki fiyatları anlamını yitirir.
+    connection.execute("DELETE FROM asset_prices WHERE asset_id IN (SELECT id FROM assets WHERE currency = ?)", (old,))
+    connection.execute("UPDATE assets SET currency = ? WHERE currency = ?", (new, old))
     TCMB_STATE["last_attempt"] = 0.0
 
 
@@ -272,7 +275,7 @@ def save_household(connection: sqlite3.Connection, payload: object) -> dict[str,
     if currency not in CURRENCIES:
         raise ApiError(400, "Para birimi TRY, USD, EUR ya da GBP olmalıdır")
     if currency != saved["currency"]:
-        change_currency(connection)
+        change_currency(connection, saved["currency"], currency)
     connection.execute(
         "INSERT INTO household (id, name, owner_name, setup_completed, auto_fx, hidden_pages, session_minutes, currency, updated_at)"
         " VALUES (1, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"

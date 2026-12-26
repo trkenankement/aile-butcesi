@@ -215,4 +215,4 @@ byId("statement-bulk").addEventListener("change", (event) => {
 });
 byId("statement-form").addEventListener("submit", submitStatement);
 byId("statement-close").addEventListener("click", () => byId("statement-dialog").close());
-byId("statement-cancel").addEventListener("click", () => { if (mayDiscard(byId("statement-dialog"))) byId("statement-dialog").close(); });
+byId("statement-cancel").addEventListener("click", () => byId("statement-dialog").close());

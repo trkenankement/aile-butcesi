@@ -101,7 +101,13 @@ async function enter(body) {
 
 async function leaveSession() {
   if (!confirmDiscardScenario()) return;
-  await sessionRequest("DELETE", "api/session");
+  keepDraft(); // süre dolunca çıkılırken yarım kalan işlem aynı kişiye geri gelir
+  try {
+    await sessionRequest("DELETE", "api/session");
+  } catch (problem) {
+    showToast(problem.message);
+    return;
+  }
   reloadPage();
 }
 

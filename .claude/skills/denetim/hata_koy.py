@@ -16,7 +16,7 @@ CHANGES = [
     ("plan.py", "from __future__", "from __future__"),
     ("balances.py", ">= :start AND", "> :start AND"),
     ("balances.py", "AND target_account_id = :id THEN amount_minor", "AND target_account_id = :id THEN 0"),
-    ("balances.py", "max(0, -account_balance(connection, card, previous.isoformat()) - settled)", "-account_balance(connection, card, previous.isoformat())"),
+    ("balances.py", "max(0, -account_balance(connection, card, previous.isoformat()) - credited(previous))", "-account_balance(connection, card, previous.isoformat())"),
     ("balances.py", "paid = min(paid, statement)", "paid = paid"),
     ("balances.py", "running[key] += rows.get(month, 0)", "running[key] += 0"),
     ("balances.py", "- moved.get(month, 0) + invested", "- moved.get(month, 0)"),

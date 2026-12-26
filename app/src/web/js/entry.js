@@ -296,7 +296,14 @@ function describeEntry() {
   }
   byId("family-note").textContent = note;
   byId("pay-note").textContent = payingFromSavings(type, account);
-  byId("date-note").textContent = editingId ? "" : farDateNote(byId("transaction-date").value);
+  const day = byId("transaction-date").value;
+  byId("date-note").textContent = [beforeOpeningNote(account, day), editingId ? "" : farDateNote(day)].filter(Boolean).join(" ");
+}
+
+// Hesabın açılışından eski kayıt bütçeye girer ama bakiyeyi değiştirmez; ilk gün eski fişler girilirken şaşırtır.
+function beforeOpeningNote(account, date) {
+  if (!account || !account.track_balance || !account.opening_date || !date || date >= account.opening_date) return "";
+  return `Bu hesabın bakiyesi ${formatDate(account.opening_date)} tarihinden beri izleniyor; daha eski kayıt bakiyeyi değiştirmez.`;
 }
 
 // Yıl ya da ay yanlış yazılınca kayıt görünmeyen bir döneme gider; bir aydan ileri ve geçen yıllardaki tarih söylenir.

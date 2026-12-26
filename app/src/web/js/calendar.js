@@ -15,22 +15,25 @@ function occurrences(rule, until) {
   return dates;
 }
 
-// Son ödeme günü seçilen aya düşen ekstre: { due, cut, from }. Kesim günü girilmemişse ay sonu alınır.
-function statementDueIn(account, month) {
-  if (!account.payment_day) return null;
-  const due = isoDay(month, account.payment_day);
+// Son ödeme günü seçilen aya düşen ekstreler: { due, cut, from }. Kural sunucudaki due_after ile aynıdır:
+// kesimden sonraki ilk ödeme günü. Kısa aylarda bir aya iki ekstre düşebilir ya da hiç düşmeyebilir.
+function statementsDueIn(account, month) {
+  if (!account.payment_day) return [];
   const cutIn = (name) => isoDay(name, account.statement_day || 31);
-  const cutMonth = cutIn(month) < due ? month : monthShift(month, -1);
-  return { due, cut: cutIn(cutMonth), from: cutIn(monthShift(cutMonth, -1)) };
+  return [monthShift(month, -1), month].map((cutMonth) => {
+    const cut = cutIn(cutMonth);
+    const same = isoDay(cutMonth, account.payment_day);
+    const due = same > cut ? same : isoDay(monthShift(cutMonth, 1), account.payment_day);
+    return { due, cut, from: cutIn(monthShift(cutMonth, -1)) };
+  }).filter((statement) => statement.due.slice(0, 7) === month);
 }
 
 // Karttan harcama ayrıca ödeme sayılmaz; parası kart ödemesiyle çıkar.
 const entryKind = (type, accountId) => (type === "income" ? "income" : type === "transfer" ? "move"
   : settings.accounts.find((a) => a.id === accountId)?.kind === "kredi_karti" ? "oncard" : "payment");
 
-function cardPaymentEntry(account, month, today) {
-  const statement = statementDueIn(account, month);
-  if (!statement || statement.cut < account.card.statement_date) return null;
+function cardPaymentEntry(account, statement, today) {
+  if (statement.cut < account.card.statement_date) return null;
   const base = { date: statement.due, title: `${account.name} ödemesi`, kind: "payment", account };
   if (statement.cut === account.card.statement_date) {
     // İleri tarihle girilmiş kart ödemesi listede kendi satırıyla durur.
@@ -68,11 +71,13 @@ function calendarEntries(month) {
   // Her ay kendiliğinden ödenen kart, tekrar eden kuralıyla listededir.
   const covered = new Set((settings.recurring || []).filter((rule) => rule.active && rule.transaction_type === "transfer" && rule.frequency === "monthly").map((rule) => rule.target_account_id));
   settings.accounts.filter((a) => a.card && !covered.has(a.id) && (a.active || owesOnCard(a)) && controlsOwner(a.owner_member_id)).forEach((account) => {
-    const entry = cardPaymentEntry(account, month, today);
-    if (entry) entries.push(entry);
+    const found = statementsDueIn(account, month).map((statement) => cardPaymentEntry(account, statement, today)).filter(Boolean);
+    entries.push(...found);
     // Son ödeme günü önceki ayda kalmış, ödenmemiş ekstre.
-    else if (month === today.slice(0, 7) && account.card.remaining_minor && account.card.due_date && account.card.due_date.slice(0, 7) < month) {
-      entries.push(cardPaymentEntry(account, account.card.due_date.slice(0, 7), today));
+    if (!found.some((entry) => entry.payable) && month === today.slice(0, 7) && account.card.remaining_minor && account.card.due_date && account.card.due_date.slice(0, 7) < month) {
+      const late = statementsDueIn(account, account.card.due_date.slice(0, 7)).find((statement) => statement.cut === account.card.statement_date);
+      const entry = late && cardPaymentEntry(account, late, today);
+      if (entry) entries.push(entry);
     }
   });
   return entries.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, "tr"));

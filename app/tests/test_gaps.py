@@ -1,0 +1,255 @@
+"""2.1.0 incelemesinde bulunan hesap ve ekstre hataları."""
+
+from __future__ import annotations
+
+import itertools
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+from test_review import ReviewCase
+from test_server import clock, config, db
+
+import balances
+import family
+import fields
+import recovery
+import server
+import networth
+import statement
+from access import ApiError
+from writes import apply_write, close_and_move
+
+
+class DirectCase(unittest.TestCase):
+    """Geçici veritabanı; bugünün tarihi testten ayarlanır."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.today = date(2026, 12, 15)
+        for target, name, value in ((config, "DATA_DIR", Path(folder.name)), (config, "DATABASE_PATH", Path(folder.name) / "t.sqlite3"),
+                                    (clock, "today", lambda: self.today)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        db.initialize_database()
+
+    def add(self, connection, resource: str, **payload: object) -> int:
+        return apply_write(connection, "POST", resource, None, payload)[1]["id"]
+
+
+class CardRefundTests(DirectCase):
+    def card(self, connection) -> tuple[int, dict]:
+        self.member = self.add(connection, "members", name="Elif", monthly_income_minor=100_000)
+        card = self.add(connection, "accounts", name="Kart", kind="kredi_karti", owner_member_id=self.member, statement_day=20, payment_day=1,
+                        track_balance=True, opening_date="2026-01-01", opening_balance_minor=0)
+        return card, dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (card,)).fetchone())
+
+    def spend(self, connection, card: int, day: str, amount: int, **extra: object) -> int:
+        category = connection.execute("SELECT id FROM categories WHERE behavior = 'expense'").fetchone()[0]
+        return self.add(connection, "transactions", title="x", transaction_type=extra.pop("kind", "expense"), amount_minor=amount,
+                        transaction_date=day, account_id=card, member_id=self.member, category_id=category, **extra)
+
+    def test_refunded_statement_is_not_overdue(self) -> None:
+        with db.database() as connection:
+            card, row = self.card(connection)
+            first = self.spend(connection, card, "2026-10-10", 10_000)
+            self.spend(connection, card, "2026-10-25", 10_000, kind="refund", refund_of=first)
+            self.spend(connection, card, "2026-11-05", 50_000)
+            summary = balances.card_summary(connection, row, date(2026, 12, 5))
+            self.assertEqual((summary["overdue_minor"], summary["remaining_minor"]), (0, 50_000))
+
+    def test_refund_settles_the_statement_even_with_new_spending(self) -> None:
+        with db.database() as connection:
+            card, row = self.card(connection)
+            first = self.spend(connection, card, "2026-10-10", 10_000)
+            self.spend(connection, card, "2026-10-25", 10_000, kind="refund", refund_of=first)
+            self.spend(connection, card, "2026-10-26", 50_000)
+            summary = balances.card_summary(connection, row, date(2026, 10, 28))
+            self.assertEqual((summary["statement_minor"], summary["remaining_minor"]), (10_000, 0))
+
+
+class ClosedYearIncomeTests(DirectCase):
+    def family(self, connection) -> int:
+        member = self.add(connection, "members", name="Elif", monthly_income_minor=100_000)
+        apply_write(connection, "PUT", "members", member, {"monthly_income_minor": 200_000, "income_from": "2026-03"})
+        self.today = date(2026, 12, 31)
+        close_and_move(connection, 2026, {}, None)
+        return member
+
+    def months(self, connection) -> list[tuple]:
+        return [tuple(row) for row in connection.execute(
+            "SELECT member_id, effective_month, monthly_income_minor FROM member_incomes WHERE effective_month <= '2026-12' ORDER BY 1, 2")]
+
+    def test_no_income_change_reaches_a_closed_year(self) -> None:
+        with db.database() as connection:
+            member = self.family(connection)
+        for change in ({"remove_income_from": "2026-03"}, {"monthly_income_minor": 999_999, "income_from": "2000-01"},
+                       {"monthly_income_minor": 999_999}):
+            with self.subTest(change=change), self.assertRaises(ApiError) as refused, db.database() as connection:
+                before = self.months(connection)
+                apply_write(connection, "PUT", "members", member, change)
+            self.assertEqual(refused.exception.status, 409)
+            with db.database() as connection:
+                self.assertEqual(self.months(connection), before)
+
+    def test_new_member_and_next_year_leave_closed_months_alone(self) -> None:
+        with db.database() as connection:
+            member = self.family(connection)
+            new = self.add(connection, "members", name="Deniz", monthly_income_minor=50_000)
+            self.assertEqual([row for row in self.months(connection) if row[0] == new and row[2]], [])
+            apply_write(connection, "PUT", "members", member, {"monthly_income_minor": 300_000, "income_from": "2027-01"})
+            apply_write(connection, "PUT", "members", member, {"name": "Elif Y"})
+
+
+class HouseholdTests(DirectCase):
+    def test_retired_card_debt_stays_in_net_worth(self) -> None:
+        with db.database() as connection:
+            member = self.add(connection, "members", name="Elif", monthly_income_minor=100_000)
+            tracked = {"track_balance": True, "opening_date": "2026-01-01", "owner_member_id": member}
+            self.add(connection, "accounts", name="Banka", kind="banka", opening_balance_minor=100_000, **tracked)
+            card = self.add(connection, "accounts", name="Kart", kind="kredi_karti", opening_balance_minor=-40_000, **tracked)
+            apply_write(connection, "PUT", "accounts", card, {"active": False})
+            last = networth.net_worth(connection, "2026-12-15")["all"][-1]
+            self.assertEqual(last["total_minor"], 60_000)
+
+    def test_cash_asset_follows_the_household_currency(self) -> None:
+        with db.database() as connection:
+            self.add(connection, "members", name="Elif", monthly_income_minor=100_000)
+            asset = self.add(connection, "assets", name="Nakit", asset_type="nakit")
+            family.save_household(connection, {"currency": "USD"})
+            self.assertEqual(connection.execute("SELECT currency FROM assets WHERE id = ?", (asset,)).fetchone()[0], "USD")
+
+
+class StatementFormatTests(ReviewCase):
+    numbers = itertools.count()
+
+    def rows(self, text: str) -> list[tuple[str, int]]:
+        account = self.add("accounts", {"name": f"Ekstre {next(self.numbers)}", "kind": "banka", "owner_member_id": 1})["id"]
+        with db.database() as connection:
+            return [(row["date"], row["amount_minor"]) for row in statement.preview(connection, None, text.encode(), account)["rows"]]
+
+    def test_capital_english_headings_do_not_take_the_balance(self) -> None:
+        for head in ("DATE,DESCRIPTION,DEBIT,CREDIT,BALANCE", "Date,Description,Paid out,Paid in,Balance"):
+            with self.subTest(head=head):
+                self.assertEqual(self.rows(f"{head}\n2026-12-01,RENT,900.00,,5100.00\n2026-12-02,SALARY,,2000.00,7100.00\n"),
+                                 [("2026-12-01", -90_000), ("2026-12-02", 200_000)])
+
+    def test_balance_column_is_not_guessed_as_amount_without_headings(self) -> None:
+        self.assertEqual(self.rows("x;y;z;Balance\n01.12.2026;A;;100,00\n02.12.2026;B;-5,00;95,00\n03.12.2026;C;;95,00\n"),
+                         [("2026-12-02", -500)])
+
+    def test_american_and_named_months(self) -> None:
+        self.assertEqual(self.rows("Date,Description,Amount\n12/03/2026,A,-1.00\n12/25/2026,B,-2.00\n"),
+                         [("2026-12-03", -100), ("2026-12-25", -200)])
+        self.assertEqual(self.rows('Date,Description,Amount\n03/12/2026,C,-3.00\n25/11/2026,D,-4.00\n'),
+                         [("2026-12-03", -300), ("2026-11-25", -400)])
+        self.assertEqual(self.rows('Date,Description,Amount\n15 Jan 2026,E,-5.00\n"Jan 16, 2026",F,-6.00\n17-Apr-2026,G,-7.00\n18 Aralık 2025,H,-8.00\n'),
+                         [("2026-01-15", -500), ("2026-01-16", -600), ("2026-04-17", -700), ("2025-12-18", -800)])
+
+
+class RecoveryTests(DirectCase):
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("problem", "offer_backups", "restart", "code"):
+            patch = mock.patch.object(recovery, name, getattr(recovery, name))
+            patch.start()
+            self.addCleanup(patch.stop)
+        recovery.restart = lambda: None
+
+    def test_damaged_file_with_a_valid_header_reaches_the_recovery_page(self) -> None:
+        db.create_backup("elle")
+        config.DATABASE_PATH.write_bytes(b"SQLite format 3\x00" + bytes(range(256)) * 32)
+        recovery.open_records(db.initialize_database)
+        self.assertIsNotNone(recovery.problem)
+        self.assertTrue(recovery.offer_backups)
+
+    def test_disk_error_is_reported_instead_of_crashing(self) -> None:
+        def full() -> None:
+            raise OSError("disk full")
+        recovery.open_records(full)
+        self.assertIn(recovery.BLOCKED, recovery.problem)
+
+    def test_network_service_needs_the_code_from_the_log(self) -> None:
+        db.create_backup("elle")
+        config.DATABASE_PATH.unlink()
+        with mock.patch.object(config, "HOST", "0.0.0.0"), mock.patch.object(config, "INGRESS_PROXY", ""):
+            recovery.open_records(db.initialize_database)
+        name = db.backup_files()[0].name
+        self.assertIn(b'name="kod"', recovery.page())
+        with self.assertRaises(ApiError) as refused:
+            recovery.return_to(name, "yanlis")
+        self.assertEqual(refused.exception.status, 403)
+        self.assertFalse(config.DATABASE_PATH.exists())
+        recovery.return_to(name, recovery.code)
+        self.assertTrue(config.DATABASE_PATH.exists())
+
+    def test_page_speaks_english_to_an_english_browser(self) -> None:
+        recovery.report(recovery.BROKEN, False)
+        self.assertIn(b"Your records could not be opened", recovery.page(english=True))
+        self.assertIn(b"appears to be damaged", recovery.page(english=True))
+
+
+class DurabilityTests(DirectCase):
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("problem", "offer_backups", "restart", "code"):
+            patch = mock.patch.object(recovery, name, getattr(recovery, name))
+            patch.start()
+            self.addCleanup(patch.stop)
+        recovery.restart = lambda: None
+
+    def test_leftover_journal_is_not_applied_to_the_restored_backup(self) -> None:
+        backup = db.create_backup("elle")
+        config.DATABASE_PATH.unlink()
+        journal = config.DATABASE_PATH.with_name(config.DATABASE_PATH.name + "-journal")
+        journal.write_bytes(b"eski yazma")
+        recovery.open_records(db.initialize_database)
+        recovery.return_to(backup.name)
+        self.assertFalse(journal.exists())
+        self.assertEqual(len(list(config.DATA_DIR.glob("acilamayan-*-journal"))), 1)
+
+    def test_damaged_pages_reach_the_recovery_page(self) -> None:
+        db.create_backup("elle")
+        content = bytearray(config.DATABASE_PATH.read_bytes())
+        content[100:4096] = b"\x5a" * 3996
+        config.DATABASE_PATH.write_bytes(content)
+        recovery.open_records(db.initialize_database)
+        self.assertIsNotNone(recovery.problem)
+        self.assertTrue(recovery.offer_backups)
+
+    def test_repeated_updates_keep_the_first_backup_of_each_version(self) -> None:
+        folder = db.backup_dir()
+        folder.mkdir(parents=True)
+        names = ["aile-butcesi-20260101-000000-goc-oncesi-v25.sqlite3"]
+        names += [f"aile-butcesi-202602{day:02d}-000000-goc-oncesi-v37.sqlite3" for day in range(1, 9)]
+        for name in names:
+            (folder / name).write_bytes(b"x")
+        db.prune_backups()
+        left = {path.name for path in folder.iterdir()}
+        self.assertIn(names[0], left)
+        self.assertIn(names[1], left)  # v37'nin ilk yedeği
+        self.assertEqual(len(left), 7)
+
+    def test_broken_demo_data_does_not_touch_the_family_records(self) -> None:
+        db.demo_folder().mkdir(parents=True)
+        db.demo_path().write_bytes(b"bozuk" * 1000)
+        db.demo_marker().touch()
+        with mock.patch.object(server, "daily_backup", lambda: None), mock.patch.object(config, "INGRESS_PROXY", ""):
+            server.prepare()
+        self.assertFalse(db.demo_active())
+
+
+class NameTests(unittest.TestCase):
+    def test_invisible_characters_cannot_imitate_a_name(self) -> None:
+        for name in ("Elif\u200b", "\u202efilE", "El\u2060if"):
+            with self.subTest(name=ascii(name)), self.assertRaises(ApiError):
+                fields.clean_name(name, "Ad")
+        self.assertEqual(fields.clean_name("Aile \U0001f468\u200d\U0001f469", "Ad"), "Aile \U0001f468\u200d\U0001f469")
+
+
+if __name__ == "__main__":
+    unittest.main()

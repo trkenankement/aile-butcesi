@@ -240,7 +240,8 @@ async function saveSetupMembers() {
     }
     const body = { name, monthly_income_minor: Math.round(income * 100) };
     // Geliri ilk kez yazılan üyede tutar bütün yıl için geçerlidir; yoksa yıllık plan yalnız bu aydan sayardı.
-    if (id && !hasIncomeHistory(id)) body.income_from = "2000-01";
+    // Kapatılmış yıl varsa geçmiş aylar değişmez; gelir bu aydan yazılır.
+    if (id && !hasIncomeHistory(id) && !(settings.closings || []).length) body.income_from = "2000-01";
     pending.push({ row, id, body });
   }
   if (!pending.length && !(settings.members || []).some((member) => member.active)) throw new Error("En az bir üye ekleyin.");

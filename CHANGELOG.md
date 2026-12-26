@@ -1,5 +1,39 @@
 # Değişiklik geçmişi
 
+## 2.1.0 (26 Aralık 2026)
+
+Uygulama baştan sona yeniden incelendi; bulunan hatalar testleriyle birlikte düzeltildi.
+
+**Para hesapları**
+
+- **Ekstre aktarma:** büyük harfli ya da "Paid out / Paid in" başlıklı İngilizce dökümlerde bakiye sütunu tutar sanılıyordu. Amerikan tarih sırası (ay/gün/yıl) gün/ay diye okunuyor, İngilizce ay adları hiç okunmuyordu.
+- **Kredi kartı:** iade edilmiş bir ekstre gecikmiş borç olarak isteniyor ya da ödenmemiş görünüyordu.
+- **Kapatılan yıl:** gelir geçmişini silmek ya da eski bir aydan yazmak kapatılmış ayları değiştirebiliyordu.
+- Kullanımdan kaldırılan borçlu kart net varlıktan düşmüyordu.
+- Ödeme takviminde 28-31 arası kesim ve ödeme günlerinde son ödeme tarihi Genel Bakış'tan farklı çıkabiliyordu.
+- Para birimi değişince nakit ve mevduat varlıkları eski birimde kalıp değersiz görünüyordu.
+
+**Güvenlik ve dayanıklılık**
+
+- Kayıt dosyası bozulunca ya da disk dolunca kurtarma sayfası yerine uygulama kapanıyordu.
+- Bir yedeğe dönerken eski dosyanın yarım kalmış günlüğü de ayrılır; dönülen yedeği bozabiliyordu.
+- İçi bozulmuş kayıt dosyası ve bozuk anahtar dosyası artık kurtarma sayfasını açar. Bozuk demo verisi ailenin kayıtlarını kurtarma ekranına düşürmez.
+- Yineleyen başarısız güncelleme, güncelleme öncesi ilk yedeği silemez. Disk doluyken yarım yedek dosyaları birikmez.
+- Ağa açık kurulumda kurtarma sayfasından yedeğe dönmek için sunucu günlüğüne yazılan kod istenir. Kurtarma sayfası tarayıcının diline göre İngilizce de açılır.
+- Home Assistant'ta bir kişinin yanlış PIN denemeleri artık herkesi birden bekletmez.
+- Giriş kodu doğrulanmadan yavaş şifre hesabı yapılmaz.
+- Görünmez ya da yön değiştiren karakterlerle başka üyenin adı taklit edilemez.
+- Başkasının özel hedefinin adı hata iletisinde görünmez.
+
+**Ekranlar**
+
+- İngilizce arayüzde kaydetme hataları, onay soruları ve alan uyarıları Türkçe kalıyordu.
+- "Vazgeç" de × gibi, yazılan kaydedilmediyse sorar.
+- Süre dolunca yapılan otomatik çıkışta yarım kalan işlem saklanır; form doldurulurken oturum düşmez.
+- Yaklaşan ödemelerde düzeltilen tutar liste yenilenince eski haline dönmez.
+- Hesabın açılış tarihinden eski bir kayıt girilirken bakiyenin değişmeyeceği söylenir.
+- Sunucuya ulaşılamazken "Çıkış" hata bildirir; varlık eklerken ikinci "Kaydet" yanlış "zaten var" hatası vermez; aile kasasını açamayan üyeye "Hesap ekle" düğmesi gösterilmez.
+
 ## 2.0.0 (26 Aralık 2026)
 
 - Taksit önizlemesi, bölünmeyen kuruşları ilk ödemeye ekleyerek ilk ve sonraki taksitleri ayrı gösterir.

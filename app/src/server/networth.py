@@ -25,7 +25,8 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
         account["movements"] = account_movements(connection, account, today)
         balance = account["opening_balance_minor"] + sum(account["movements"].values())
         # Kapatılmış hesap geçmişi için sayılır; içinde para kalmış pasif hesap bakiye toplamlarında da yoktur.
-        if not account["active"] and balance:
+        # Borcu süren pasif kart ise ekrandaki toplamda olduğu gibi burada da sayılır.
+        if not account["active"] and balance and not (account["kind"] == "kredi_karti" and balance < 0):
             continue
         account["start"] = (account["opening_date"] or min(account["movements"], default=today))[:7]
         if account["start"] <= today[:7]:

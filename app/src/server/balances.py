@@ -85,14 +85,20 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dic
         statement = max(0, -card["opening_balance_minor"])
     else:
         statement = max(0, spent(previous, last))
-    paid = total("((transaction_type = 'transfer' AND target_account_id = ?) OR (transaction_type = 'income' AND account_id = ?))"
-                 " AND transaction_date > ? AND transaction_date <= ?", card["id"], card["id"], last.isoformat(), today.isoformat())
+    def credited(after: date) -> int:
+        """Karta o günden sonra giren para: ödeme ve gelir. Bakiyesi izlenen kartta iade de borcu kapatır."""
+        money = total("((transaction_type = 'transfer' AND target_account_id = ?) OR (transaction_type = 'income' AND account_id = ?))"
+                      " AND transaction_date > ? AND transaction_date <= ?", card["id"], card["id"], after.isoformat(), today.isoformat())
+        if not tracked:
+            return money
+        return money - total("account_id = ? AND transaction_type = 'expense' AND amount_minor < 0 AND transaction_date > ?"
+                             " AND transaction_date <= ?", card["id"], after.isoformat(), today.isoformat())
+
+    paid = credited(last)
     # Önceki ekstrenin son ödeme günü geçtiği halde ödenmeyen kısmı, yeni ekstrenin içinde gecikmiş borçtur.
     overdue, earlier_due = 0, due_after(previous, card["payment_day"])
     if tracked and earlier_due and earlier_due < today and (card["opening_date"] or "") <= previous.isoformat():
-        settled = total("((transaction_type = 'transfer' AND target_account_id = ?) OR (transaction_type = 'income' AND account_id = ?))"
-                        " AND transaction_date > ? AND transaction_date <= ?", card["id"], card["id"], previous.isoformat(), today.isoformat())
-        overdue = max(0, -account_balance(connection, card, previous.isoformat()) - settled)
+        overdue = max(0, -account_balance(connection, card, previous.isoformat()) - credited(previous))
     paid = min(paid, statement)
     if tracked:
         # Kesimden sonra karta gelen iade de borcu kapatır; güncel borçtan fazlası istenmez.

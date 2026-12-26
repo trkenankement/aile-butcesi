@@ -1,4 +1,4 @@
-# Aile Bütçesi 2.0
+# Aile Bütçesi 2.1
 
 Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama. Home Assistant eklentisi, Linux'ta
 Docker servisi ya da Windows programı olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır. Arayüz
@@ -70,7 +70,7 @@ Telefondan erişim, kayıtların yeri ve güncelleme: [Windows belgesi](https://
 - **Raporlar:** yıllık gelir-gider, aylık grafik, kategori bazında plan ve önceki yılla karşılaştırma, üyeler, en büyük harcamalar, CSV indirme.
 - **Senaryolar:** ailenin ya da tek bir üyenin geliri düşerse hangi kategorilerin korunacağı, kısılacağı ya da duracağı; birikimin kaç ay yeteceği. Devreye alınan senaryoda bu ayın harcaması sınırla karşılaştırılır.
 
-Tutarlar Türkçe biçimde girilir (`1.234,56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" ile girilir; gider olarak iki kez sayılmaz.
+Tutarlar arayüzün diline göre girilir (Türkçede `1.234,56`, İngilizcede `1,234.56`). Kredi kartı ekstre ödemesi ve hesaplar arası aktarım "Hesap transferi" ile girilir; gider olarak iki kez sayılmaz.
 
 ## Kullanıcılar, roller ve paylaşım
 
@@ -125,6 +125,8 @@ Bu gizlilik uygulama içindir: şifreleme kapalıyken bilgisayardaki veritabanı
 - Kaynak koddan çalıştırırken önce `python -m pip install --only-binary=:all: --require-hashes -r app/requirements.txt` gerekir; hazır paketlerde kitaplıklar vardır.
 
 ## Kayıtlar
+
+Kayıt dosyası açılamazsa uygulama yedekleri gösteren bir kurtarma sayfası açar. Ağa açık kurulumda (Docker, ağ kipi) bir yedeğe dönmek için sunucu günlüğüne yazılan kurtarma kodu da istenir.
 
 Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dosyasındadır; Windows paketinde
 `%LOCALAPPDATA%\AileButcesi` klasöründe; kaynak koddan çalıştırınca `local-data/aile-butcesi.sqlite3` dosyasında. Uygulama açılışta, açık kaldığı sürece her gün ve şema

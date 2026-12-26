@@ -88,7 +88,8 @@ document.addEventListener("cancel", (event) => {
   event.stopImmediatePropagation();
 }, true);
 document.addEventListener("click", (event) => {
-  if (!event.target.closest?.("dialog .btn-close") || mayDiscard(event.target.closest("dialog"))) return;
+  // ×, "Vazgeç" ve "Kapat" aynı soruyu sorar.
+  if (!event.target.closest?.('dialog .btn-close, dialog [id$="cancel"], #cancel-dialog') || mayDiscard(event.target.closest("dialog"))) return;
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);

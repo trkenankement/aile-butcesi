@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sqlite3
@@ -17,6 +18,7 @@ from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
 from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version
 from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, require_object, turkish_fold
+from plan import keep_old_limits
 
 # Bu tablolar eski dışa aktarma dosyalarında bulunmayabilir; öteki eksik tablo dosyanın yarım olduğunu gösterir.
 OPTIONAL_TABLES = {"member_incomes", "member_shares"}
@@ -52,6 +54,18 @@ def check_restored(connection: sqlite3.Connection) -> None:
         raise ApiError(400, "Dosyada birbirine bağlanamayan kayıtlar var (üye, hesap ya da kategori eksik)")
     if connection.execute("PRAGMA user_version").fetchone()[0] != latest_version():
         raise ApiError(400, "Dosya bu uygulamanın sürümüne taşınamadı")
+    with contextlib.closing(sqlite3.connect(":memory:", isolation_level=None)) as fresh:
+        apply_migrations(fresh)
+        for table in DATA_TABLES:
+            # Tek baytı değişmiş dosya bütünlük denetiminden geçebilir; eksik sütun ya da yanlış türde değer uygulamayı açılmaz kılardı.
+            declared = {row[1]: "integer" if "INT" in row[2].upper() else "text" for row in fresh.execute(f"PRAGMA table_info({table})")}
+            found = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if set(declared) - found or connection.execute(
+                    f"SELECT 1 FROM {table} WHERE " + " OR ".join(f"typeof({c}) NOT IN ('{kind}', 'null')" for c, kind in declared.items())).fetchone():
+                raise ApiError(400, "Dosyanın içindeki tablolar uygulamanınkiyle uyuşmuyor; dosya bozulmuş olabilir")
+    # Toplamı 64 bite sığmayan tutarlar burada hata verir; yüklenseydi hiçbir sayfa açılmazdı.
+    connection.execute("SELECT SUM(ABS(amount_minor)) FROM transactions").fetchone()
+    connection.execute("SELECT SUM(ABS(amount_minor)) FROM goal_entries").fetchone()
     for table in DATA_TABLES:
         for column in [row[1] for row in connection.execute(f"PRAGMA table_info({table})")]:
             if column.endswith(("_date", "_month")) and not all(
@@ -193,13 +207,15 @@ def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = No
         # Senaryo kuralı yalnız harcama kategorilerine ait olabilir; elle düzenlenmiş dosyadaki gelir kuralları atılır.
         work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")
         check_restored(work)
-    except vault.DatabaseError:
+        counts(work)  # her tablonun sayfaları okunabiliyor mu
+        work.row_factory = sqlite3.Row if key is None else vault.sqlcipher.Row
+        keep_old_limits(work)
+    except (*vault.DatabaseError, UnicodeDecodeError):
         work.close()
         raise ApiError(400, "Dosya okunamadı ya da kurallara uymayan kayıt içeriyor") from None
     except BaseException:
         work.close()
         raise
-    work.row_factory = sqlite3.Row if key is None else vault.sqlcipher.Row
     return work
 
 

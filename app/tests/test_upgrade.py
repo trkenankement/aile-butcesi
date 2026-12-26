@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 SERVER_DIR = Path(__file__).resolve().parents[1] / "src" / "server"
 sys.path.insert(0, str(SERVER_DIR))
@@ -57,7 +58,8 @@ class UnpublishedUpgradeTests(unittest.TestCase):
         unpublished_database(config.DATABASE_PATH)
         with closing(sqlite3.connect(config.DATABASE_PATH)) as old:
             old.row_factory = sqlite3.Row
-            data = backup.export_data(old)
+            with mock.patch.object(backup, "DATA_TABLES", tuple(t for t in config.DATA_TABLES if t != "plan_limits")):
+                data = backup.export_data(old)
         self.assertEqual(data["schema_version"], 37)
         with closing(sqlite3.connect(config.DATA_DIR / "yeni.sqlite3", isolation_level=None)) as work:
             backup.build_from_export(data, work)

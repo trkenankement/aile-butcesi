@@ -73,7 +73,7 @@ local-data/         yerel kayıtlar; depoya girmez
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 39)
+## Uygulanan veri modeli (şema sürümü 40)
 
 37 numaralı göç yatırım satışının aktarmasıdır, 38 numaralı göç para birimidir. Yayınlanmamış yerel 1.18.0'da para birimi 37
 numarayı almıştı; böyle bir veritabanı ya da dışa aktarma dosyası tanınır, eksik kalan 37 numaralı adım uygulanır ve 38 sayılır
@@ -92,6 +92,7 @@ numarayı almıştı; böyle bir veritabanı ya da dışa aktarma dosyası tanı
 | `year_closings` | yıl, kapanış zamanı, gerçekleşen gelir, harcama ve bağış tahsisi, harcanan, kalan, `moved_minor`, hedef kategori | Kalan = Σ(yılın geliri × oran − harcama), aşımlar dahil. Sonraki yıla hiçbir tutar geçmez. Kapanmadan önce `remaining`, sağlık ve yatırım payından henüz ayrılmamış tutarı (yatırıma harcama bütçesinden kalan eklenir, aşım düşülür) verir; `POST /api/years/{yıl}/close` gövdesinde `source_account_id` ve `items` gelirse bunlar 31 Aralık tarihli transfer olarak yazılır ve toplamı `moved_minor` olur. `transfer_minor` eski sürümlerden kalmıştır, kullanılmaz. Kapalı yıla işlem eklenemez, düzenlenemez, silinemez; yıl yeniden açılabilir |
 | `kasa_expectations` | üye, geçerli olduğu ay, aylık beklenen kasa katkısı (0: serbest) | Tutar değişince önceki aylar o günkü tutarla karşılaştırılır |
 | `member_limits` | üye, kategori, geçerli olduğu ay, tutar | Kişisel kategoride üyeye özel sabit aylık sınır (`PUT /api/members/{id}` gövdesinde `limits`). Bütçenin kalanı öteki üyelere eşit bölünür; boş tutar yeniden eşit pay demektir |
+| `plan_limits` | yıl, ay, üye, kategori, tutar | Kapanışta o yılın kişisel harcama sınırları saklanır (üye boşsa eşit pay). Sonradan eklenen üye ya da aileye çevrilen kategori kapalı yılı değiştirmez |
 | `plan_rates` | yıl, kategori, oran | Kapanışta etkin kategorilerin oranları dondurulur (pasifler 0). Kapalı yılın ayları ve planı bu oranlarla gösterilir; sonradan oran değişse de değişmez |
 | `assets` | ad, sembol, tür (hisse, fon, etf, altin, doviz, kripto, tahvil, diger), para birimi (TRY, USD, EUR, GBP), sahibi, bağlı hesap, etkin | İşlemi ya da fiyatı olan varlığın para birimi, işlemi olan varlığın hesabı değiştirilemez. Kredi kartına bağlanamaz |
 | `investment_trades` | varlık, tür (buy, sell, dividend, fee), tarih, adet (milyonda bir), birim fiyat, tutar, masraf, kur (milyonda bir), satış parasının aktarma kaydı (`transfer_id`) | Alım ve satışta adet × fiyat, temettü ve masrafta tutar kullanılır. Satış, o tarihe kadar eldeki adetten fazla olamaz. Yabancı para biriminde işlem günü kuru zorunludur. Kapalı yıla işlem girilemez, silinemez |

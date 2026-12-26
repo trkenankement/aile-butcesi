@@ -1,5 +1,17 @@
 # Değişiklik geçmişi
 
+## 2.1.2 (27 Aralık 2026)
+
+Uygulama bilerek bozulmaya çalışıldı: yıllara yayılan rastgele işlemler, ani kapanma, dolu disk, bozuk dosyalar, yanlış saat, aynı anda gelen istekler. Bulunan hatalar testleriyle düzeltildi. Yeni özellik yoktur.
+
+- **Çok büyük tutarlar:** en büyük tutarla girilen binden fazla kayıt uygulamayı açılmaz kılıyordu. Tek tutarın üst sınırı artık 10 milyardır.
+- **Kapatılan yıl:** kişisel harcama sınırları kapanışta saklanır. Önceden kategoriyi "aile" ya da "kişisel" yapmak ve kapanış ayında yeni üye eklemek kapalı yılın sınırlarını değiştiriyordu; 31 Aralık'ta kapatılan yılınki de ertesi gün değişebiliyordu.
+- **Bozuk yedek:** içindeki tablo tanımı bozulmuş yedek yüklenebiliyor, ardından uygulama açılmıyordu. Böyle dosya artık reddedilir.
+- **Ekstre:** zararlı hazırlanmış 5 MB'lık bir dosya sunucuyu yarım dakika meşgul edebiliyordu.
+- Diskte yer kalmadığında ya da klasöre yazılamadığında nedeni söylenir.
+- Boşluksuz çok uzun ad ve başlıklar telefonda sayfayı yana taşırmaz.
+- Şema 40: `plan_limits` tablosu. Güncellemeden önce yedek kendiliğinden alınır.
+
 ## 2.1.1 (26 Aralık 2026)
 
 Kod baştan sona yeniden okundu; bulunan 13 hata testleriyle birlikte düzeltildi. Yeni özellik yoktur.

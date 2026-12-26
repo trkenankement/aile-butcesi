@@ -14,7 +14,7 @@ const fixedLimit = (memberId, month, categoryId) => settings.fixed_limits?.[mont
 const memberLimit = (memberId, month, categoryId) => fixedLimit(memberId, month, categoryId) ?? settings.limits?.[month]?.[categoryId];
 function personalLimits(member, month = selectedMonth) {
   const since = `${month.slice(0, 4)}-01`;
-  return categories.filter((category) => !category.is_family && memberLimit(member.id, month, category.id) !== undefined).map((category) => {
+  return categories.filter((category) => memberLimit(member.id, month, category.id) !== undefined).map((category) => {
     const yearly = category.behavior === "personal_goal";
     const months = yearly ? yearMonths(Number(month.slice(0, 4))).filter((m) => m <= month) : [month];
     const limit = months.reduce((sum, m) => sum + (memberLimit(member.id, m, category.id) || 0), 0) / 100;

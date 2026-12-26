@@ -178,6 +178,9 @@ def initialize_database() -> None:
         if current < latest_version() and has_data_tables(connection) and current_path() != demo_path():
             create_backup(f"goc-oncesi-v{current}", connection)
         apply_migrations(connection)
+        if current < 40:
+            from plan import keep_old_limits  # döngüsel yükleme olmasın
+            keep_old_limits(connection)
 
 
 def backup_dir() -> Path:

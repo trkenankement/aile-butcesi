@@ -107,7 +107,7 @@ def personal_limits(connection: sqlite3.Connection, today: str) -> tuple[dict[st
     gündeki aile esas alınır."""
     people = connection.execute("SELECT id, substr(created_at, 1, 7) AS joined, active, inactive_from FROM members").fetchall()
     personal = connection.execute("SELECT id, active, inactive_from FROM categories WHERE behavior <> 'income' AND is_family = 0").fetchall()
-    if not people or not personal:
+    if not people:
         return {}, {}
     history: dict[tuple[int, int], list[tuple[str, int | None]]] = {}
     for row in connection.execute("SELECT * FROM member_limits ORDER BY effective_month"):
@@ -124,7 +124,17 @@ def personal_limits(connection: sqlite3.Connection, today: str) -> tuple[dict[st
     bases = monthly_bases(connection, years, today)
     limits: dict[str, dict[str, int]] = {}
     fixed: dict[str, dict[str, dict[str, int]]] = {}
+    kept: dict[int, list[sqlite3.Row]] = {}  # kapanışta saklananlar
+    for row in connection.execute("SELECT * FROM plan_limits"):
+        kept.setdefault(row["year"], []).append(row)
     for year in years:
+        if year in kept:
+            limits.update({f"{year}-{number:02d}": {} for number in range(1, 13)})
+            for row in kept[year]:
+                month, key = row["limit_month"], str(row["category_id"])
+                target = limits[month] if row["member_id"] is None else fixed.setdefault(month, {}).setdefault(str(row["member_id"]), {})
+                target[key] = row["amount_minor"]
+            continue
         frozen = {row[0]: row[1] for row in connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,))}
         rates = effective_rates(connection, year)
         for month in (f"{year}-{number:02d}" for number in range(1, 13)):
@@ -141,6 +151,22 @@ def personal_limits(connection: sqlite3.Connection, today: str) -> tuple[dict[st
                     shares[key] = round(max(0, bases[month] * rate / 10000 - sum(own.values())) / (len(present) - len(own)))
             limits[month] = shares
     return limits, fixed
+
+
+def keep_limits(connection: sqlite3.Connection, year: int) -> None:
+    """Kapatılan yılın sınırlarını saklar; sonradan eklenen üye ya da türü değişen kategori o yılı değiştirmez."""
+    limits, fixed = personal_limits(connection, f"{year + 1:04d}-01-01")
+    rows = [(month, None, shares) for month, shares in limits.items()] \
+        + [(month, member_id, shares) for month, people in fixed.items() for member_id, shares in people.items()]
+    connection.executemany("INSERT INTO plan_limits (year, limit_month, member_id, category_id, amount_minor) VALUES (?, ?, ?, ?, ?)",
+                           [(year, month, member_id and int(member_id), int(category_id), amount) for month, member_id, shares in rows
+                            if month[:4] == f"{year:04d}" for category_id, amount in shares.items()])
+
+
+def keep_old_limits(connection: sqlite3.Connection) -> None:
+    """2.1.2'den önce kapatılmış yılların sınırlarını da saklar."""
+    for row in connection.execute("SELECT year FROM year_closings WHERE year NOT IN (SELECT year FROM plan_limits)").fetchall():
+        keep_limits(connection, row["year"])
 
 
 def check_rate_totals(connection: sqlite3.Connection, from_year: int | None) -> None:
@@ -412,12 +438,14 @@ def close_year(connection: sqlite3.Connection, year: int, moved: int = 0) -> dic
         "INSERT INTO plan_rates (year, category_id, rate_bp) VALUES (?, ?, ?)",
         [(year, row["id"], rates[row["id"]] if in_use(row, year) else 0)
          for row in connection.execute("SELECT id, active, inactive_from FROM categories WHERE behavior != 'income'").fetchall()])
+    keep_limits(connection, year)
     return year_summary(connection, year)
 
 
 def reopen_year(connection: sqlite3.Connection, year: int) -> dict[str, object]:
     if not connection.execute("SELECT 1 FROM year_closings WHERE year = ?", (year,)).fetchone():
         raise ApiError(404, f"{year} yılı kapatılmamış")
+    connection.execute("DELETE FROM plan_limits WHERE year = ?", (year,))
     connection.execute("DELETE FROM plan_rates WHERE year = ?", (year,))
     connection.execute("DELETE FROM year_closings WHERE year = ?", (year,))
     return year_summary(connection, year)

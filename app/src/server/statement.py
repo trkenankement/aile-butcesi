@@ -21,6 +21,7 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_UNPACKED_BYTES = 40 * 1024 * 1024
 MAX_ROWS = 1000
 MAX_COLUMNS = 40
+MAX_TAGS = 300_000  # 1.000 satırlık HTML ekstre bunun çok altındadır
 MAX_IMPORT_BYTES = 1024 * 1024
 NEAR_DAYS = 3  # banka işlemi birkaç gün sonra yazabilir
 UNREADABLE = "Dosya okunamadı. Bankanızdan CSV ya da Excel (.xlsx) olarak indirip yeniden deneyin"
@@ -51,6 +52,8 @@ def table_of(body: bytes) -> list[list[object]]:
         raise ApiError(400, "PDF okunamıyor. Bankanızdan CSV ya da Excel (.xlsx) olarak indirin")
     text = decode(body)
     if re.search(r"<t(able|r)\b", text[:200_000], re.IGNORECASE):
+        if text.count("<") > MAX_TAGS:
+            raise ApiError(413, "Dosya çok büyük; daha kısa bir dönem indirin")
         reader = HtmlTable()
         reader.feed(text)
         return reader.rows
@@ -71,10 +74,10 @@ def read_csv(text: str) -> list[list[object]]:
     best_score = 0
     for delimiter in ";\t,|":
         try:
-            rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+            rows = [row[:MAX_COLUMNS] for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)]
         except csv.Error:
             continue
-        score = sum(1 for row in rows if len(row) >= 3 and any(to_date(cell) or to_date(cell, True) for cell in row))
+        score = sum(1 for row in rows[:MAX_ROWS * 3] if len(row) >= 3 and any(to_date(cell) or to_date(cell, True) for cell in row))
         if score > best_score:
             best, best_score = rows, score
     return best
@@ -115,10 +118,10 @@ def read_xlsx(body: bytes) -> list[list[object]]:
             if sum(info.file_size for info in wanted) > MAX_UNPACKED_BYTES:
                 raise ApiError(413, "Dosya çok büyük; daha kısa bir dönem indirin")
             parts = {info.filename: parse_xml(archive.read(info)) for info in wanted}
-    except (zipfile.BadZipFile, ElementTree.ParseError, KeyError, RuntimeError, NotImplementedError, OSError, EOFError):
+        strings = [text_of(item) for item in parts.pop("xl/sharedStrings.xml", [])]
+        sheets = [sheet_rows(root, strings) for _, root in sorted(parts.items())]
+    except (zipfile.BadZipFile, ElementTree.ParseError, KeyError, RuntimeError, OSError, EOFError):  # aşırı iç içe hücre de RuntimeError'dır
         raise ApiError(400, UNREADABLE) from None
-    strings = [text_of(item) for item in parts.pop("xl/sharedStrings.xml", [])]
-    sheets = [sheet_rows(root, strings) for _, root in sorted(parts.items())]
     return max(sheets, key=len, default=[])
 
 

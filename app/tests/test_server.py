@@ -120,7 +120,7 @@ class TransactionApiTests(unittest.TestCase):
         with mock.patch.object(web, "apply_write", side_effect=RuntimeError):
             self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 500)
         with mock.patch.object(web, "database", self.failing_commit):
-            self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 500)
+            self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 507)
         self.assertEqual(len(json.loads(self.request("GET", "/api/transactions")[1])), 3)
         self.assertEqual(self.request("POST", "/api/transactions", self.valid_transaction(), retry)[0], 201)
         self.assertEqual(len(json.loads(self.request("GET", "/api/transactions")[1])), 4)
@@ -819,6 +819,7 @@ class TransactionApiTests(unittest.TestCase):
             row.pop("outside_budget")
             row.pop("split_group"), row.pop("refund_of")
             row.pop("installment_group"), row.pop("installment_no"), row.pop("installment_count")
+        data["tables"].pop("plan_limits")
         for table in ("transactions", "categories", "recurring"):
             for row in data["tables"][table]:
                 row.pop("is_family")

@@ -1767,6 +1767,8 @@ window.EN_TEXT = {
 "Geçersiz JSON": "Invalid JSON",
 "Bu ayarı yalnız yönetici değiştirir": "Only the administrator changes this setting",
 "Uygulama meşgul; birkaç saniye sonra yeniden deneyin. Kayıt değişmedi.": "The app is busy; try again in a few seconds. The record did not change.",
+"Kayıt yazılamadı: diskte yer kalmamış ya da kayıt klasörüne yazılamıyor. Önceki kayıtlar duruyor.": "Could not save: the disk is full or the data folder is not writable. Earlier records are intact.",
+"Dosyanın içindeki tablolar uygulamanınkiyle uyuşmuyor; dosya bozulmuş olabilir": "The tables in the file do not match the app; the file may be damaged",
 "İstek beklenen biçimde değil": "The request is not in the expected format",
 "İstek işlenemedi; kayıt değişmedi": "The request could not be processed; the record did not change",
 "Katılma isteklerini yalnız yönetici onaylar": "Only the administrator approves join requests",

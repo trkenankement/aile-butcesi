@@ -96,6 +96,9 @@ def guarded(handler):
             if isinstance(error, vault.OperationalError) and "locked" in str(error):
                 self.send_json(503, {"error": "Uygulama meşgul; birkaç saniye sonra yeniden deneyin. Kayıt değişmedi."})
                 return
+            if isinstance(error, OSError) or (isinstance(error, vault.OperationalError) and re.search("full|readonly|unable to open|disk", str(error))):
+                self.send_json(507, {"error": "Kayıt yazılamadı: diskte yer kalmamış ya da kayıt klasörüne yazılamıyor. Önceki kayıtlar duruyor."})
+                return
             wrong_shape = isinstance(error, (TypeError, OverflowError)) \
                 or (isinstance(error, vault.BindingError) and "binding parameter" in str(error))
             self.send_json(400 if wrong_shape else 500,
@@ -1190,7 +1193,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def log_request(self, code: object = "-", size: object = "-") -> None:
         # Kabın 30 saniyede bir yaptığı sağlık denetimi günlüğü doldurmasın.
-        if (self.command, self.path, code, self.client_address[0]) != ("GET", "/api/session", 200, "127.0.0.1"):
+        if (self.command, getattr(self, "path", None), code, self.client_address[0]) != ("GET", "/api/session", 200, "127.0.0.1"):
             super().log_request(code, size)
 
     def log_message(self, format: str, *args: object) -> None:

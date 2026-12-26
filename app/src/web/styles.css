@@ -547,6 +547,10 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .report-top { list-style: none; margin: 0; padding: 0; }
 .report-top li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .report-top li:last-child { border-bottom: 0; }
+/* Boşluksuz uzun ad ya da başlık telefonda sayfayı yana taşırmasın. */
+.report-top li > span, .balance-row > span, .member-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.toolbar > .toolbar-actions { min-width: 0; }
+#scenario-select { max-width: 100%; min-width: 0; }
 .report-top small { display: block; color: var(--muted); font-size: 12.5px; }
 
 /* ---- Yatırımlar ---- */

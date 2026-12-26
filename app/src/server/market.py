@@ -20,7 +20,7 @@ import vault
 from access import ApiError
 from config import APP_VERSION
 from db import database
-from fields import MAX_AMOUNT_MINOR, div_round, require_object
+from fields import MAX_SCALED, div_round, require_object
 
 # ---- Yatırımlar ----
 PRICE_SOURCES = {"elle", "tefas", "yahoo", "coingecko"}
@@ -151,7 +151,7 @@ def parse_tcmb(body: bytes) -> tuple[str, dict[str, int]]:
         if unit <= 0 or not value.is_finite() or value <= 0:
             continue
         micro = int((value * MICRO / unit).to_integral_value())
-        if 0 < micro <= MAX_AMOUNT_MINOR:
+        if 0 < micro <= MAX_SCALED:
             rates[code] = micro
     if not rates:
         raise ValueError("kur dosyasında USD, EUR ya da GBP bulunamadı")

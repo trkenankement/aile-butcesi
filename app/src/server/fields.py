@@ -43,7 +43,13 @@ EXPENSE_BEHAVIORS = {"expense", "donation", "personal_goal"}
 SAVING_BEHAVIORS = {"reserve", "investment_allocation"}
 
 
-MAX_AMOUNT_MINOR = 9_000_000_000_000_000
+# Tek tutarın üst sınırı (10 milyar). Daha büyüğüne izin verilseydi binlerce kayıtta SQLite'ın 64 bitlik toplamı taşar
+# ve hiçbir sayfa açılmazdı.
+MAX_AMOUNT_MINOR = 1_000_000_000_000
+
+
+# Adet, birim fiyat ve kur gibi ölçekli sayıların üst sınırı; bunlar SQL'de toplanmaz.
+MAX_SCALED = 9_000_000_000_000_000
 
 
 TRANSACTION_QUERY = """

@@ -7,7 +7,7 @@ from datetime import date
 
 import access
 from access import ApiError
-from fields import (MAX_AMOUNT_MINOR, TEXT_LIMITS, clean_active, clean_date, clean_int, clean_name, div_round,
+from fields import (MAX_AMOUNT_MINOR, MAX_SCALED, TEXT_LIMITS, clean_active, clean_date, clean_int, clean_name, div_round,
     ensure_year_open, optional_ref, require_object, turkish_fold)
 from market import CURRENCIES, MICRO, PRICE_E10_MAX, PRICE_E10_PER_MINOR, base_currency, clean_price_source, prices_status, tcmb_status
 
@@ -85,8 +85,8 @@ def clean_unit_price(payload: dict, minor: object, scaled: object) -> tuple[int,
     if payload.get("price_e10") is None and "price_minor" in payload:
         scaled = None
     if scaled is None:
-        return clean_int(minor, "Birim fiyat", 0, MAX_AMOUNT_MINOR), None
-    scaled = clean_int(scaled, "Birim fiyat", 1, min(PRICE_E10_MAX, MAX_AMOUNT_MINOR * PRICE_E10_PER_MINOR))
+        return clean_int(minor, "Birim fiyat", 0, MAX_SCALED), None
+    scaled = clean_int(scaled, "Birim fiyat", 1, min(PRICE_E10_MAX, MAX_SCALED * PRICE_E10_PER_MINOR))
     return div_round(scaled, PRICE_E10_PER_MINOR), scaled
 
 
@@ -166,12 +166,12 @@ def validate_trade(connection: sqlite3.Connection, payload: object, current: sql
         "asset_id": asset_id,
         "trade_type": trade_type,
         "trade_date": clean_date(get("trade_date"), "Tarih", future_ok=True),
-        "quantity_micro": clean_int(get("quantity_micro", 0), "Adet", 0, MAX_AMOUNT_MINOR),
+        "quantity_micro": clean_int(get("quantity_micro", 0), "Adet", 0, MAX_SCALED),
         "price_minor": price_minor,
         "price_e10": price_e10,
         "amount_minor": clean_int(get("amount_minor", 0), "Tutar", 0, MAX_AMOUNT_MINOR),
         "fee_minor": clean_int(get("fee_minor", 0), "Masraf", 0, MAX_AMOUNT_MINOR),
-        "fx_rate_micro": MICRO if asset["currency"] == base_currency(connection) or trade_type in SPLITS else clean_int(get("fx_rate_micro"), "Döviz kuru", 1, MAX_AMOUNT_MINOR),
+        "fx_rate_micro": MICRO if asset["currency"] == base_currency(connection) or trade_type in SPLITS else clean_int(get("fx_rate_micro"), "Döviz kuru", 1, MAX_SCALED),
         "note": clean_name(get("note"), "Not", TEXT_LIMITS["title"]) if get("note") not in (None, "") else None,
     }
     ensure_year_open(connection, values["trade_date"])
@@ -199,6 +199,8 @@ def validate_trade(connection: sqlite3.Connection, payload: object, current: sql
             values["fee_minor"] = 0
         elif values["fee_minor"] > values["amount_minor"]:
             raise ApiError(400, "Temettü masrafı temettü tutarından büyük olamaz")
+    if any(to_try(amount, values["fx_rate_micro"]) > MAX_AMOUNT_MINOR for amount in (trade_gross_minor(values), values["amount_minor"], values["fee_minor"])):
+        raise ApiError(400, "Tutar izin verilen üst sınırı aşıyor")
     others = [dict(row) for row in connection.execute("SELECT * FROM investment_trades WHERE asset_id = ? AND id IS NOT ?",
                                                       (asset_id, current["id"] if current is not None else None))]
     check_positions(others + [{**values, "id": current["id"] if current is not None else 1 << 62}])
@@ -232,7 +234,7 @@ def upsert_fx(connection: sqlite3.Connection, payload: object) -> dict[str, obje
     if currency not in CURRENCIES - {base_currency(connection)}:
         raise ApiError(400, "Kur, ailenin para biriminden farklı bir para birimi (TRY, USD, EUR, GBP) için girilir")
     rate_date = clean_date(payload.get("rate_date"), "Kur tarihi", future_ok=False)
-    rate = clean_int(payload.get("rate_micro"), "Kur", 1, MAX_AMOUNT_MINOR)
+    rate = clean_int(payload.get("rate_micro"), "Kur", 1, MAX_SCALED)
     connection.execute(
         "INSERT INTO fx_rates (currency, rate_date, rate_micro, source) VALUES (?, ?, ?, 'elle')"
         " ON CONFLICT (currency, rate_date) DO UPDATE SET rate_micro = excluded.rate_micro, source = excluded.source", (currency, rate_date, rate))

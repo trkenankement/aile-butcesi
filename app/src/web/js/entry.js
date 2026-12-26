@@ -310,23 +310,23 @@ function farDateNote(date) {
 
 // Yatırım ve birikim hesabından ödeme: yalnız hesapta nakit duran para harcanabilir.
 function payingFromSavings(type, account) {
+  const amountMinor = Math.round(parseAmount(byId("transaction-amount").value) * 100);
   if (account && account.kind === "kredi_karti" && type === "expense" && !editingId
       && account.track_balance && typeof account.credit_limit_minor === "number") {
     const available = account.credit_limit_minor + account.balance_minor;
-    return parseAmount(byId("transaction-amount").value) * 100 > available
+    return amountMinor > available
       ? `Kartta kullanılabilir limit ${formatMoneySigned(available / 100)}; bu harcama limiti aşar.` : "";
   }
   if (!account || account.kind === "kredi_karti" || !["expense", "transfer", "saving"].includes(type)) return "";
   if (!["yatirim", "birikim"].includes(account.kind)) {
     // Günlük hesaplarda yalnız hesap eksiye düşecekse uyarılır.
     const short = !editingId && account.track_balance && typeof account.balance_minor === "number"
-      && parseAmount(byId("transaction-amount").value) * 100 > account.balance_minor;
+      && amountMinor > account.balance_minor;
     return short ? `Bu hesapta ${formatMoneySigned(account.balance_minor / 100)} görünüyor; kaydederseniz hesap eksiye düşer.` : "";
   }
   const parts = [];
   if (account.track_balance && typeof account.balance_minor === "number") {
-    const amount = parseAmount(byId("transaction-amount").value);
-    parts.push(`Bu hesapta ${formatMoneySigned(account.balance_minor / 100)} nakit var${!editingId && amount * 100 > account.balance_minor ? "; tutar bundan fazla" : ""}.`);
+    parts.push(`Bu hesapta ${formatMoneySigned(account.balance_minor / 100)} nakit var${!editingId && amountMinor > account.balance_minor ? "; tutar bundan fazla" : ""}.`);
   }
   if (portfolioData.assets.some((asset) => asset.account_id === account.id && asset.quantity_micro)) {
     parts.push("Para fonda, hissede ya da altındaysa önce Yatırımlar sayfasında satışı girin; satış tutarı bu hesaba geçer, sonra ödemeyi buradan yaparsınız.");
@@ -344,13 +344,23 @@ function toggleInstallments() {
   updateInstallmentHint();
 }
 
+function installmentHint(amount, count) {
+  if (count < 2) return "";
+  if (!(amount > 0)) return "Tutar alanına alışverişin toplamını girin.";
+  // ledger.py gibi, bölünmeyen kuruşları ilk taksite ekle.
+  const total = Math.round(amount * 100);
+  if (total < count) return "Tutar taksit sayısına bölünemeyecek kadar küçük";
+  const each = Math.floor(total / count);
+  const first = each + total % count;
+  if (first !== each) return inLanguage("İlk taksit seçilen tarihte {0}, sonraki taksitler birer ay arayla {1}.", formatMoney(first / 100), formatMoney(each / 100));
+  return `Tutar alışverişin toplamıdır. Ayda ${formatMoney(each / 100)}; ilk taksit seçilen tarihte, sonrakiler birer ay arayla.`;
+}
+
 function updateInstallmentHint() {
   const count = installmentCount();
   const type = byId("transaction-type").value;
   const amount = parseAmount(byId("transaction-amount").value);
-  byId("installment-hint").textContent = count < 2 ? ""
-    : amount > 0 ? `Tutar alışverişin toplamıdır. Ayda ${formatMoney(amount / count)}; ilk taksit seçilen tarihte, sonrakiler birer ay arayla.`
-      : "Tutar alanına alışverişin toplamını girin.";
+  byId("installment-hint").textContent = installmentHint(amount, count);
   byId("split-toggle").hidden = type !== "expense" || splitActive || count > 1;
   byId("repeat-field").hidden = Boolean(editingId) || type === "refund" || splitActive || count > 1;
 }
@@ -378,13 +388,23 @@ function setSplitMode(on, parts) {
   toggleInstallments();
 }
 
+// İadeleri her harcama için yeniden taramak yerine kuruş olarak tek geçişte topla.
+function refundTotals(selfId) {
+  const totals = new Map();
+  for (const t of transactions) {
+    if (!t.refundOf || t.id === selfId) continue;
+    totals.set(t.refundOf, (totals.get(t.refundOf) || 0) - Math.round(t.amount * 100));
+  }
+  return totals;
+}
+
 function fillRefundOptions(selectedId, selfId) {
   const select = byId("transaction-refund-of");
   select.replaceChildren(new Option("Bağımsız iade", ""));
-  const refunded = (id) => -transactions.filter((t) => t.refundOf === id && t.id !== selfId).reduce((sum, t) => sum + t.amount, 0);
+  const refunded = refundTotals(selfId);
   const choices = transactions
     .filter((t) => t.type === "expense" && t.amount > 0 && t.id && !t.private && controlsAccount(t.accountId) && (canManage() || t.memberId === viewerId()) && t.id !== selfId && (!t.installmentGroup || t.id === t.installmentGroup)
-      && (t.id === selectedId || refunded(t.id) < purchaseTotal(t)))
+      && (t.id === selectedId || !refunded.has(t.id) || refunded.get(t.id) < Math.round(purchaseTotal(t) * 100)))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   // Seçili harcama ne kadar eski olursa olsun listede kalır; yoksa kaydederken iadenin bağı kopardı.
   choices.filter((t, index) => index < 300 || t.id === selectedId)
@@ -400,8 +420,8 @@ function applyRefundOriginal() {
   if (original.accountId && controlsAccount(original.accountId)) byId("transaction-account").value = String(original.accountId);
   describeEntry();
   if (!byId("transaction-description").value.trim()) byId("transaction-description").value = inLanguage("{0} iadesi", original.title).slice(0, 80);
-  const left = purchaseTotal(original) + transactions.filter((t) => t.refundOf === original.id && t.id !== editingId).reduce((sum, t) => sum + t.amount, 0);
-  if (!byId("transaction-amount").value.trim() && left > 0) byId("transaction-amount").value = formatSigned(left);
+  const left = Math.round(purchaseTotal(original) * 100) - (refundTotals(editingId).get(original.id) || 0);
+  if (!byId("transaction-amount").value.trim() && left > 0) byId("transaction-amount").value = formatSigned(left / 100);
 }
 
 function currentDateValue() {

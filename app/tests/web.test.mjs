@@ -171,3 +171,49 @@ test("İngilizce çeviri: kayıt adı sözcüğün ortasından korunmaz", async 
   assert.equal(vm.runInContext('inLanguage("{0} iadesi", "Market")', english), "Refund: Market");
   assert.equal(run('inLanguage("{0} iadesi", "Market")'), "Market iadesi");
 });
+
+function entryPage(language, amount = "") {
+  const context = vm.createContext({
+    document: new Proxy(emptyDocument, { get: (target, key) => key === "getElementById"
+      ? (id) => id === "transaction-amount" ? { value: amount } : stub() : target[key] }),
+    navigator: { language }, window: { fetch: stub(), confirm: stub(), alert: stub(), prompt: stub() }, NodeFilter: stub(), Node: stub(), Option: stub(),
+    localStorage: { getItem: () => null }, MutationObserver: class { observe() {} },
+    formatMoneySigned: String
+  });
+  for (const file of ["en.js", "i18n.js", "js/core.js", "js/budget.js", "js/entry.js", "js/transactions.js"]) {
+    vm.runInContext(readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8"), context, { filename: file });
+  }
+  return (code) => vm.runInContext(code, context);
+}
+
+test("tutar aramasında binlik ayırıcı isteğe bağlıdır", () => {
+  for (const [language, text] of [["en", "1234.56"], ["tr", "1234,56"]]) {
+    const evaluate = entryPage(language);
+    assert.equal(evaluate(`transactions = [{ type: "expense", amount: 1234.56, date: selectedMonth + "-01" }];
+      txFilter.text = "${text}"; filteredTransactions().length`), 1);
+  }
+});
+
+test("bakiyeye veya limite eşit harcama aşım sayılmaz", () => {
+  const evaluate = entryPage("tr", "0,07");
+  for (const kind of ["kredi_karti", "banka", "birikim"]) {
+    const warning = (balance) => evaluate(`payingFromSavings("expense", { kind: "${kind}", track_balance: true, credit_limit_minor: 0, balance_minor: ${balance} })`);
+    assert.doesNotMatch(warning(7), /aşar|eksiye|fazla/);
+    assert.match(warning(6), /aşar|eksiye|fazla/);
+  }
+});
+
+test("taksit önizlemesinde kalan kuruşlar ilk taksite eklenir", () => {
+  const evaluate = entryPage("tr");
+  assert.match(evaluate("installmentHint(100, 3)"), /33,34.*33,33/);
+  assert.match(evaluate("installmentHint(99, 3)"), /Ayda .*33,00/);
+  assert.match(evaluate("installmentHint(0.02, 3)"), /çok küçük|kadar küçük/);
+  assert.match(entryPage("en")("setCurrency('USD'); installmentHint(100, 3)"), /first instalment.*33\.34.*33\.33/i);
+});
+
+test("kısmi iadeler kuruş olarak toplanır, düzenlenen iade hariç tutulur", () => {
+  const evaluate = entryPage("tr");
+  evaluate("transactions = [{id: 1, amount: 0.8}, {id: 2, refundOf: 1, amount: -0.7}, {id: 3, refundOf: 1, amount: -0.1}]");
+  assert.equal(evaluate("refundTotals(null).get(1)"), 80);
+  assert.equal(evaluate("refundTotals(3).get(1)"), 70);
+});

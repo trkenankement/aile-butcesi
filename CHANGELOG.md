@@ -1,14 +1,11 @@
 # Değişiklik geçmişi
 
-## Henüz yayımlanmadı
+## 2.0.0 (26 Aralık 2026)
 
 - Taksit önizlemesi, bölünmeyen kuruşları ilk ödemeye ekleyerek ilk ve sonraki taksitleri ayrı gösterir.
 - Bakiye veya kart limitinin tamamı kullanıldığında yuvarlama nedeniyle yanlış aşım uyarısı çıkmaz.
 - İade listesi kısmi iadeleri kuruş üzerinden tek geçişte toplar. Tamamı iade edilen harcamalar yeni iade seçeneklerinden çıkar.
 - İngilizce arayüzde işlem araması, 1234.56 gibi binlik ayırıcı olmadan yazılan tutarları da bulur.
-
-## 2.0.0 (26 Aralık 2026)
-
 - **İngilizce arayüz:** uygulama Türkçe ve İngilizce kullanılabilir. Dil giriş ekranından, kurulumun ilk adımından ya da Ayarlar'dan seçilir; her cihaz kendi dilini hatırlar. İngilizcede sayılar 1,234.56 biçiminde yazılır. Sizin yazdığınız adlar ve açıklamalar çevrilmez.
 - **Para birimi:** ailenin para birimi Türk lirası, ABD doları, euro ya da sterlin olabilir. Tutarlar çevrilmez; Merkez Bankası kurları seçilen birime göre hesaplanır. Yatırım işlemi girilmişken para birimi değiştirilemez.
 - Kredi kartı: hesap kesiminden sonra karta gelen iade artık ödenecek ekstreden düşülür; borç kalmadıysa ödeme istenmez.

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from datetime import date
 
 import access
 import clock
@@ -14,48 +13,21 @@ from access import ApiError
 from balances import account_balance, card_summary, investment_flow, kasa_summary, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
-from investments import asset_kind, linked_transfer, portfolio, to_try, trade_cash_minor
+from investments import asset_kind, linked_transfer, to_try, trade_cash_minor
 from market import CURRENCIES, TCMB_STATE
 from plan import personal_limits, plan_years
-from records import goal_summary, shaped_past
-from writes import RESOURCES, apply_write
+from records import shaped_past, summarize_goals
+from writes import RESOURCES, apply_write, used_ids
 
 # Yöneticinin menüden kaldırabildiği sayfalar; kaldırmak hiçbir kaydı silmez.
 OPTIONAL_PAGES = ("cards", "calendar", "kasa", "investments", "goals", "scenarios", "reports")
 SESSION_CHOICES = (15, 60, 720, 10080)  # dakika
 
 
-# Her kaynak için kullanımda olan kimlikler tek sorguda toplanır (satır başına ayrı sorgu yapılmaz).
-USED_IDS_SQL = {
-    "roles": "SELECT DISTINCT role_id FROM members WHERE role_id IS NOT NULL",
-    "members": "SELECT member_id FROM transactions WHERE member_id IS NOT NULL"
-               " UNION SELECT owner_member_id FROM accounts WHERE owner_member_id IS NOT NULL"
-               " UNION SELECT member_id FROM recurring WHERE member_id IS NOT NULL"
-               " UNION SELECT owner_member_id FROM assets WHERE owner_member_id IS NOT NULL"
-               " UNION SELECT member_id FROM goals WHERE member_id IS NOT NULL"
-               " UNION SELECT member_id FROM scenarios WHERE member_id IS NOT NULL",
-    "accounts": "SELECT account_id FROM transactions WHERE account_id IS NOT NULL"
-                " UNION SELECT target_account_id FROM transactions WHERE target_account_id IS NOT NULL"
-                " UNION SELECT account_id FROM recurring WHERE account_id IS NOT NULL"
-                " UNION SELECT target_account_id FROM recurring WHERE target_account_id IS NOT NULL"
-                " UNION SELECT account_id FROM assets WHERE account_id IS NOT NULL"
-                " UNION SELECT account_id FROM goals WHERE account_id IS NOT NULL",
-    "categories": "SELECT category_id FROM transactions WHERE category_id IS NOT NULL"
-                  " UNION SELECT category_id FROM recurring WHERE category_id IS NOT NULL"
-                  " UNION SELECT category_id FROM plan_rates WHERE category_id IS NOT NULL"
-                  " UNION SELECT target_category_id FROM year_closings WHERE target_category_id IS NOT NULL"
-                  " UNION SELECT saving_category_id FROM accounts WHERE saving_category_id IS NOT NULL",
-    "recurring": "SELECT DISTINCT recurring_id FROM transactions WHERE recurring_id IS NOT NULL",
-    "assets": "SELECT DISTINCT asset_id FROM investment_trades",
-    "goals": "SELECT DISTINCT goal_id FROM goal_entries",
-}
-
-
 def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None = None) -> dict[str, object]:
     result = {}
-    today = clock.today().isoformat()
-    today_date = date.fromisoformat(today)
-    portfolio_data = None
+    today_date = clock.today()
+    today = today_date.isoformat()
     scenario_rules: dict[int, dict[str, int]] = {}
     for rule in connection.execute("SELECT scenario_id, category_id, cut_bp FROM scenario_rules"):
         scenario_rules.setdefault(rule["scenario_id"], {})[str(rule["category_id"])] = rule["cut_bp"]
@@ -64,13 +36,12 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                  "investment_trades": "trade_date DESC, id DESC", "assets": "active DESC, name",
                  "scenarios": "id", "goals": "active DESC, target_date IS NULL, target_date, id",
                  "goal_entries": "entry_date DESC, id DESC"}.get(table, "id")
-        used_sql = USED_IDS_SQL.get(key)
-        used_ids = {r[0] for r in connection.execute(used_sql)} if used_sql else set()
+        used = used_ids(connection, key)
         rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
         for row in rows:
             if "active" in row:
                 row["active"] = bool(row["active"])
-            row["used"] = row["id"] in used_ids
+            row["used"] = row["id"] in used
             created = row.pop("created_at", None)
             if table == "members":
                 row["used"] = row["used"] or shaped_past(connection, row["id"])
@@ -92,10 +63,6 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row["due"] = bool(row["active"]) and row["next_date"] <= today
             if table == "scenarios":
                 row["rules"] = scenario_rules.get(row["id"], {})
-            if table == "goals":
-                if row["account_id"] is not None and portfolio_data is None:
-                    portfolio_data = portfolio(connection, today)
-                row.update(goal_summary(connection, row, today_date, portfolio_data))
             if table == "investment_trades":
                 row["cash_try_minor"] = to_try(trade_cash_minor(row), row["fx_rate_micro"])
                 transfer = linked_transfer(connection, row)
@@ -107,6 +74,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 if row["kind"] == "kredi_karti":
                     row["card"] = card_summary(connection, row, today_date)
         result[key] = rows
+    summarize_goals(connection, result, today_date)
     result["member_incomes"] = [dict(row) for row in connection.execute(
         "SELECT member_id, effective_month, monthly_income_minor FROM member_incomes ORDER BY member_id, effective_month")]
     result["kasa_expectations"] = [dict(row) for row in connection.execute("SELECT * FROM kasa_expectations ORDER BY member_id, effective_month")]

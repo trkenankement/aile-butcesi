@@ -1,5 +1,11 @@
 # Değişiklik geçmişi
 
+## 2.1.7 (27 Aralık 2026)
+
+- Genel Bakış ve Aile Kasası aynı aylık planı kullanır. Kalan kuruşlar en büyük kesirlerden başlayarak dağıtılır. Oranlar toplamı %100 ise kategori tutarları toplamı aylık gelire eşittir.
+- Ayarlar açılırken kullanım bilgileri ve senaryo kuralları topluca okunur. Hedefler mevcut bakiyeleri kullanır. İlgili yatırım varsa portföy bir kez hesaplanır.
+- Veri biçimi değişmedi. Güncellemeden önce Ayarlar üzerinden yedek alabilirsiniz.
+
 ## 2.1.6 (27 Aralık 2026)
 
 Çok kullanılan bütçe uygulamalarının (Actual Budget, Firefly III, ezBookkeeping, Sure, Spliit, Cashew, Money Manager EX, Wallos) herkese açık hata kayıtları ve güvenlik duyuruları okundu, aynı sorunlar burada denendi. Çıkan hataların hepsi ekstre aktarmadaydı ve testleriyle düzeltildi. Yeni özellik yoktur.

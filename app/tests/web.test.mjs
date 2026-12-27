@@ -396,3 +396,21 @@ test("Tarayıcı saklamayı engellerse betikler yine çalışır", () => {
     });
   }
 });
+
+test("aylık paylarda kuruş kaybolmaz, bütçe dışı gelir ve pasif kategori eklenmez", () => {
+  run(`selectedMonth = "2026-12"; members = []; regularIncome = new Set();
+    settings = { today: "2026-12-01", member_incomes: [] };
+    categories = ["expense", "donation", "reserve", "expense"].map((behavior, i) =>
+      ({ id: i + 1, behavior, active: i < 3, rate: [33.33, 33.33, 33.34, 50][i] }));
+    transactions = [{ type: "income", amount: 100.01, date: "2026-12-02" },
+      { type: "income", amount: 500, date: "2026-12-03", outsideBudget: true }];`);
+  const plan = () => JSON.parse(run(`(() => {
+    const { targets, spendable, reserved } = monthlyAllocation();
+    return JSON.stringify([[1,2,3,4].map(id => targets.get(id)), spendable, reserved]);
+  })()`));
+  assert.deepEqual(plan(), [[3333,3333,3335,0], 66.66, 33.35]);
+  run('transactions[0].amount = 0.01; settings.plan_rates = { 2026: { 1: 5000, 3: 5000 } }');
+  assert.deepEqual(plan(), [[1,0,0,0], 0.01, 0]);
+  run('transactions[0].amount = 20; settings.plan_rates = { 2026: { 2: 2500 } }');
+  assert.deepEqual(plan(), [[0,500,0,0], 5, 0]);
+});

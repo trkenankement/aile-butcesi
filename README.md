@@ -1,8 +1,8 @@
 # Aile Bütçesi 2.1
 
 Aile bütçesini kendi cihazınızda, bankaya ve buluta bağlanmadan tutan uygulama. Home Assistant eklentisi, Linux'ta
-Docker servisi ya da Windows programı olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır. Arayüz
-Arayüzü Türkçe ve İngilizcedir; para birimi Türk lirası, ABD doları, euro ya da sterlin olabilir.
+Docker servisi ya da Windows programı olarak çalışır; telefondan ve bilgisayardan tarayıcıyla açılır.
+Arayüz Türkçe ve İngilizcedir; para birimi Türk lirası, ABD doları, euro ya da sterlin olabilir.
 Tüm işlemler elle girilir; internet yalnız döviz kuru ve fiyat almak için kullanılır.
 
 ## Kurulum

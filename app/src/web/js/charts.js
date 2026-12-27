@@ -120,7 +120,7 @@ function renderSpendChart() {
   } else {
     summary.replaceChildren(`${monthWord(month)} ayında `, strong, hasBefore ? ` harcandı; ${monthWord(before)} ayında ${formatMoney(previous[previous.length - 1])}.` : " harcandı.");
   }
-  const budget = spendableAllocated();
+  const budget = monthlyAllocation().spendable;
   const key = (cls, label) => {
     const item = makeElement("span");
     item.append(makeElement("i", `swatch line ${cls}`), label);

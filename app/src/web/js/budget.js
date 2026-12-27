@@ -26,18 +26,32 @@ function rateFor(category, year = monthYear()) {
   // Sonradan pasifleştirilen kategorinin önceki yıllardaki payı değişmez.
   return category.active || (category.inactive_from && year < category.inactive_from) ? yearRate(category, year) : 0;
 }
-// Kategorinin aylık planı: o ayın geliri × oran.
-function monthTarget(category, month = selectedMonth, base = budgetBase(month).amount) {
+// Yıllık plandaki share_out gibi kalan kuruşları en büyük kesirlerden başlayarak dağıt.
+// Eşitlikte kategori sırası korunur. Yüzde 100 ayrıldığında toplam gelire tam eşittir.
+function monthlyAllocation(month = selectedMonth) {
+  const basis = budgetBase(month);
+  const income = Math.round(basis.amount * 100);
   const year = Number(month.slice(0, 4));
-  return Math.round(base * rateFor(category, year)) / 100;
-}
-function spendableAllocated() {
-  const base = budgetBase().amount;
-  return categories.filter(isSpending).reduce((sum, category) => sum + base * rateFor(category) / 100, 0);
-}
-function reservedAllocated() {
-  const base = budgetBase().amount;
-  return categories.filter((category) => !isSpending(category)).reduce((sum, category) => sum + monthTarget(category, selectedMonth, base), 0);
+  let totalRate = 0, assigned = 0;
+  const shares = categories.map((category) => {
+    const rate = Math.round(rateFor(category, year) * 100);
+    totalRate += rate;
+    // Büyük tutarlarda gelir ile oranı doğrudan çarpmak güvenli tamsayı sınırını aşabilir.
+    const fraction = (income % 10000) * rate;
+    const minor = Math.floor(income / 10000) * rate + Math.floor(fraction / 10000);
+    assigned += minor;
+    return { category, minor, remainder: fraction % 10000 };
+  });
+  const total = Math.floor(income / 10000) * totalRate + Math.round((income % 10000) * totalRate / 10000);
+  shares.sort((a, b) => b.remainder - a.remainder);
+  const targets = new Map();
+  let spending = 0;
+  shares.forEach(({ category, minor }, index) => {
+    const amount = minor + (index < total - assigned ? 1 : 0);
+    targets.set(category.id, amount);
+    if (isSpending(category)) spending += amount;
+  });
+  return { basis, targets, spendable: spending / 100, reserved: (total - spending) / 100 };
 }
 const totalSpent = () => transactionsForSelectedMonth()
   .filter((transaction) => transaction.type === "expense")
@@ -67,10 +81,9 @@ function addCell(row, text, className) {
   return cell;
 }
 
-function renderBudget() {
+function renderBudget(targets) {
   const list = byId("budget-list");
   list.replaceChildren();
-  const base = budgetBase().amount;
   const groups = new Map();
   budgetCategories().forEach((category) => {
     if (!groups.has(category.group)) groups.set(category.group, []);
@@ -78,9 +91,9 @@ function renderBudget() {
   });
   groups.forEach((items, group) => {
     const head = makeElement("div", "budget-head", group);
-    head.appendChild(makeElement("span", "", formatMoney(items.reduce((sum, item) => sum + monthTarget(item, selectedMonth, base), 0))));
+    head.appendChild(makeElement("span", "", formatMoney(items.reduce((sum, item) => sum + targets.get(item.id), 0) / 100)));
     list.appendChild(head);
-    items.forEach((category) => list.appendChild(budgetRow(category, monthTarget(category, selectedMonth, base))));
+    items.forEach((category) => list.appendChild(budgetRow(category, targets.get(category.id) / 100)));
   });
   // Kategorisiz ya da sonradan birikime çevrilmiş kategorideki harcamalar; satırların toplamı harcanana eşit kalır.
   const other = transactionsForSelectedMonth().filter((t) => t.type === "expense" && !categories.some((c) => isSpending(c) && c.name === t.category))

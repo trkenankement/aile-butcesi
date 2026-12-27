@@ -240,28 +240,34 @@ def validate_goal_entry(connection: sqlite3.Connection, payload: object, current
     }
 
 
-def invested_value(connection: sqlite3.Connection, account: dict, today: str, portfolio_data: dict | None = None) -> int:
-    """Hesabın parasıyla alınmış varlıkların bugünkü değeri (fiyatı yoksa maliyeti). Hesaptan hisse almak birikimi
-    azaltmaz. Başka sahibi olan varlık sayılmaz; ortak hesaba bağlı kişisel yatırımın tutarı hedeften okunamaz."""
-    linked = {row[0] for row in connection.execute("SELECT id FROM assets WHERE account_id = ? AND owner_member_id IS ?",
-                                                   (account["id"], account["owner_member_id"]))}
-    if not linked:
-        return 0
-    snapshot = portfolio(connection, today) if portfolio_data is None else portfolio_data
-    return sum(row["cost_minor"] if row["value_minor"] is None else row["value_minor"]
-               for row in snapshot["assets"] if row["asset_id"] in linked)
+def summarize_goals(connection: sqlite3.Connection, settings: dict, today: date) -> None:
+    """Yüklenmiş bakiyeleri ve hedef kayıtlarını kullan. Gerekiyorsa portföyü istek başına bir kez hesapla."""
+    goals = settings["goals"]
+    if not goals:
+        return
+    entries: dict[int, int] = {}
+    for entry in settings["goal_entries"]:
+        key = entry["goal_id"]
+        entries[key] = entries.get(key, 0) + entry["amount_minor"]
+
+    linked = {goal["account_id"] for goal in goals}
+    accounts = {a["id"]: a for a in settings["accounts"] if a["id"] in linked and a["kind"] != "kredi_karti"
+                and a["balance_minor"] is not None}
+    balances = {key: account["balance_minor"] for key, account in accounts.items()}
+    # Ortak hesaba bağlı kişisel yatırımı aile hedefine ekleme.
+    assets = {a["id"] for a in settings["assets"] if a["account_id"] in accounts
+              and a["owner_member_id"] == accounts[a["account_id"]]["owner_member_id"]}
+    if assets:
+        for row in portfolio(connection, today.isoformat())["assets"]:
+            if row["asset_id"] in assets:
+                balances[row["account_id"]] += row["cost_minor"] if row["value_minor"] is None else row["value_minor"]
+    for goal in goals:
+        saved = entries.get(goal["id"], 0) if goal["account_id"] is None else balances.get(goal["account_id"])
+        goal.update(goal_summary(goal, today, saved))
 
 
-def goal_summary(connection: sqlite3.Connection, goal: dict, today: date, portfolio_data: dict | None = None) -> dict[str, object]:
+def goal_summary(goal: dict, today: date, saved: int | None) -> dict[str, object]:
     """Hedefte biriken, kalan ve hedef tarihine yetişmek için ayda ayrılması gereken tutar."""
-    if goal["account_id"] is None:
-        saved = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ?",
-                                   (goal["id"],)).fetchone()[0]
-    else:
-        account = dict(connection.execute("SELECT * FROM accounts WHERE id = ?", (goal["account_id"],)).fetchone())
-        saved = None if account["kind"] == "kredi_karti" else account_balance(connection, account, today.isoformat())
-        if saved is not None:
-            saved += invested_value(connection, account, today.isoformat(), portfolio_data)
     remaining = None if saved is None else max(0, goal["target_minor"] - saved)
     months_left = monthly = None
     overdue = False

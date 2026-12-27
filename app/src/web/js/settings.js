@@ -173,9 +173,10 @@ function openSettingsDialog(kind, row, defaults = {}) {
 // Sabit sınırlar kategorinin aylık bütçesini aşarsa öteki üyelere pay kalmaz; kaydetmeden önce söylenir.
 function limitWarning(memberId, limits) {
   const month = (settings.today || currentDateValue()).slice(0, 7);
+  const { targets } = monthlyAllocation(month);
   const lines = Object.entries(limits).filter(([, amount]) => amount !== null).map(([key, amount]) => {
     const category = categories.find((c) => c.id === Number(key));
-    const budget = Math.round(monthTarget(category, month) * 100);
+    const budget = targets.get(category.id);
     const total = amount + settings.members.filter((m) => m.active && m.id !== memberId).reduce((sum, m) => sum + (fixedLimit(m.id, month, category.id) || 0), 0);
     return total > budget ? `${category.name}: aylık bütçe ${formatMoney(budget / 100)}, sabit sınırların toplamı ${formatMoney(total / 100)}` : "";
   }).filter(Boolean);

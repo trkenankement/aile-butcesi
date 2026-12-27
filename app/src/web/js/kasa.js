@@ -171,7 +171,7 @@ function boxAssets(category) {
   });
 }
 
-function savingBox(category) {
+function savingBox(category, plan) {
   const month = selectedMonth;
   const year = month.slice(0, 4);
   const accounts = boxAccounts(category);
@@ -179,7 +179,6 @@ function savingBox(category) {
   const assets = boxAssets(category);
   const assetTotal = assets.reduce((sum, asset) => sum + asset.value_minor, 0);
   const saved = savedIn(category, month);
-  const plan = monthTarget(category);
 
   const box = makeElement("div", "saving-box");
   const head = makeElement("div", "saving-head");
@@ -223,7 +222,8 @@ function savingBox(category) {
 function renderSavings() {
   const boxes = savingCategories();
   byId("savings-card").hidden = !boxes.length;
-  byId("savings-boxes").replaceChildren(...boxes.map(savingBox));
+  const { targets } = monthlyAllocation();
+  byId("savings-boxes").replaceChildren(...boxes.map((category) => savingBox(category, targets.get(category.id) / 100)));
 }
 
 // Dağıtım seçili aya yazılır: içinde bulunulan ayda bugün, gelecek ayda ayın ilk, geçmiş ayda ayın son günü.
@@ -289,8 +289,9 @@ function renderDistributeRows() {
   const month = (byId("distribute-date").value || distributeDate()).slice(0, 7);
   const current = (settings.today || currentDateValue()).slice(0, 7);
   byId("distribute-month").textContent = month === current ? "" : `Dikkat: para ${formatMonth(month)} ayına yazılacak, bu aya değil.`;
+  const { targets } = monthlyAllocation(month);
   byId("distribute-rows").replaceChildren(...savingCategories().map((category) => {
-    const plan = monthTarget(category, month);
+    const plan = targets.get(category.id) / 100;
     const saved = savedIn(category, month);
     const rest = Math.max(0, Math.round((plan - saved) * 100) / 100);
     const row = makeElement("fieldset", "distribute-row");

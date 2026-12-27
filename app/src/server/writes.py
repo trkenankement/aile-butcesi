@@ -18,30 +18,38 @@ from plan import check_rate_totals, close_year, set_year_rate
 from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, closed_incomes, keep_closed_incomes, shaped_past, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
 
+# Aynı bağlantılar hem Ayarlar'daki "kullanılıyor" bilgisi hem silme kararı için geçerlidir.
 RESOURCES = {
-    "roles": ("roles", validate_role, "SELECT COUNT(*) FROM members WHERE role_id = :id"),
-    "members": ("members", validate_member,
-                "SELECT (SELECT COUNT(*) FROM transactions WHERE member_id = :id) + (SELECT COUNT(*) FROM accounts WHERE owner_member_id = :id)"
-                " + (SELECT COUNT(*) FROM recurring WHERE member_id = :id) + (SELECT COUNT(*) FROM assets WHERE owner_member_id = :id)"
-                " + (SELECT COUNT(*) FROM goals WHERE member_id = :id) + (SELECT COUNT(*) FROM scenarios WHERE member_id = :id)"),
-    "accounts": ("accounts", validate_account,
-                 "SELECT (SELECT COUNT(*) FROM transactions WHERE account_id = :id OR target_account_id = :id)"
-                 " + (SELECT COUNT(*) FROM recurring WHERE account_id = :id OR target_account_id = :id)"
-                 " + (SELECT COUNT(*) FROM assets WHERE account_id = :id) + (SELECT COUNT(*) FROM goals WHERE account_id = :id)"),
-    "categories": ("categories", validate_category,
-                   "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = :id) + (SELECT COUNT(*) FROM recurring WHERE category_id = :id)"
-                   " + (SELECT COUNT(*) FROM plan_rates WHERE category_id = :id) + (SELECT COUNT(*) FROM year_closings WHERE target_category_id = :id)"
-                   " + (SELECT COUNT(*) FROM accounts WHERE saving_category_id = :id)"),
-    "recurring": ("recurring", validate_recurring,
-                  "SELECT COUNT(*) FROM transactions WHERE recurring_id = :id"),
-    "assets": ("assets", validate_asset,
-               # Yalnız fiyatı olan varlık kullanılmış sayılmaz; silinince fiyatları da gider.
-               "SELECT COUNT(*) FROM investment_trades WHERE asset_id = :id"),
-    "trades": ("investment_trades", validate_trade, "SELECT 0"),
-    "scenarios": ("scenarios", validate_scenario, "SELECT 0"),
-    "goals": ("goals", validate_goal, "SELECT COUNT(*) FROM goal_entries WHERE goal_id = :id"),
-    "goal_entries": ("goal_entries", validate_goal_entry, "SELECT 0"),
+    "roles": ("roles", validate_role, (("members", "role_id"),)),
+    "members": ("members", validate_member, (
+        ("transactions", "member_id"), ("accounts", "owner_member_id"), ("recurring", "member_id"),
+        ("assets", "owner_member_id"), ("goals", "member_id"), ("scenarios", "member_id"))),
+    "accounts": ("accounts", validate_account, (
+        ("transactions", "account_id"), ("transactions", "target_account_id"),
+        ("recurring", "account_id"), ("recurring", "target_account_id"), ("assets", "account_id"), ("goals", "account_id"))),
+    "categories": ("categories", validate_category, (
+        ("transactions", "category_id"), ("recurring", "category_id"), ("plan_rates", "category_id"),
+        ("year_closings", "target_category_id"), ("accounts", "saving_category_id"))),
+    "recurring": ("recurring", validate_recurring, (("transactions", "recurring_id"),)),
+    # Yalnız fiyatı olan varlık kullanılmış sayılmaz. Silinince fiyatları da gider.
+    "assets": ("assets", validate_asset, (("investment_trades", "asset_id"),)),
+    "trades": ("investment_trades", validate_trade, ()),
+    "scenarios": ("scenarios", validate_scenario, ()),
+    "goals": ("goals", validate_goal, (("goal_entries", "goal_id"),)),
+    "goal_entries": ("goal_entries", validate_goal_entry, ()),
 }
+
+
+def used_ids(connection: sqlite3.Connection, resource: str, item_id: int | None = None) -> set[int]:
+    """Liste için bütün kimlikleri tek sorguda al. Silmede yalnız seçili kaydın ilk bağlantısını ara."""
+    references = RESOURCES[resource][2]
+    if not references:
+        return set()
+    condition = "IS NOT NULL" if item_id is None else "= :id"
+    query = " UNION ALL ".join(f"SELECT {column} FROM {table} WHERE {column} {condition}" for table, column in references)
+    if item_id is not None:
+        query += " LIMIT 1"
+    return {row[0] for row in connection.execute(query, {"id": item_id})}
 
 
 # Formu açan kişi, kaydın o andaki sürümünü geri gönderir; arada başkası değiştirdiyse onun düzeltmesi silinmez.
@@ -118,10 +126,10 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
     if method == "DELETE" and resource == "roles":
         if item_id == access.DEFAULT_ROLE_ID:
             raise ApiError(409, "Yeni üyelere verilen rol silinmez; adını ve izinlerini değiştirebilirsiniz")
-        if connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]:
+        if used_ids(connection, resource, item_id):
             raise ApiError(409, "Bu rol kullanılıyor; önce o üyelere başka bir rol verin")
     if method == "DELETE":
-        used = resource not in ("transactions", "roles") and connection.execute(RESOURCES[resource][2], {"id": item_id}).fetchone()[0]
+        used = resource not in ("transactions", "roles") and bool(used_ids(connection, resource, item_id))
         if used or (resource == "members" and shaped_past(connection, item_id)):
             used = True
             # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.

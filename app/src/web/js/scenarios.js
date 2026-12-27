@@ -358,8 +358,8 @@ function renderSummary() {
 function drawSummary() {
   const monthTransactions = transactionsForSelectedMonth();
   const spent = totalSpent();
-  const allocated = spendableAllocated();
-  const remaining = allocated - spent;
+  const { basis, targets, spendable: allocated, reserved } = monthlyAllocation();
+  const remaining = Math.round((allocated - spent) * 100) / 100;
   byId("income-value").textContent = formatMoney(monthlyIncome());
   const incomeTransactions = monthTransactions.filter((transaction) => transaction.type === "income");
   const incomeMembers = new Set(incomeTransactions.map((transaction) => transaction.member));
@@ -371,7 +371,6 @@ function drawSummary() {
     : futureMonth || Math.abs(difference) < 0.005
       ? `Beklenen düzenli gelir ${formatMoney(expected)}`
       : `Düzenli gelir beklenenden ${formatMoney(Math.abs(difference))} ${difference > 0 ? "fazla" : "eksik"}`;
-  const basis = budgetBase();
   byId("budget-note").textContent = !basis.amount
     ? "Bu ay ne girilmiş ne de beklenen gelir var; bütçe, gelir girilince hesaplanır. Aşağıda yalnız harcananlar görünür."
     : basis.planned
@@ -390,7 +389,7 @@ function drawSummary() {
   byId("investment-value").closest(".stat").hidden = !sees("investments") && !portfolioData.assets.length;
   byId("investment-value").textContent = formatMoney(totalInvestments());
   byId("pool-allocated").textContent = formatMoney(allocated);
-  byId("pool-reserved").textContent = formatMoney(reservedAllocated());
+  byId("pool-reserved").textContent = formatMoney(reserved);
   byId("remaining-value").classList.toggle("negative", remaining < 0);
   byId("pool-remaining").textContent = formatMoney(remaining);
   byId("pool-progress").style.width = `${allocated ? Math.max(0, Math.min(100, spent / allocated * 100)) : 0}%`;
@@ -399,7 +398,7 @@ function drawSummary() {
   byId("cost-total").textContent = formatMoney(totalCost());
   byId("overview-notices").replaceChildren(...[backupNotice(), missingYearNotice(monthYear()), openYearNotice(), investmentNotice(false)].filter(Boolean));
   renderWhoSpent();
-  renderBudget();
+  renderBudget(targets);
   renderTransactions("recent-transactions", 5);
   fillFilterOptions();
   renderFiltered();

@@ -15,6 +15,7 @@ import test_server
 from test_server import access, clock, config, db, market, source_now
 
 import balances
+import records
 import recovery
 
 
@@ -879,13 +880,23 @@ class FiveMemberAccessTests(unittest.TestCase):
             "name": "Test Fon", "asset_type": "fon", "currency": "TRY", "account_id": inv_acc,
             "first_trade": {"trade_date": "2026-01-02", "quantity_micro": 1_000_000, "price_minor": 30_000},
         }, cookie)[1]["id"]
-        g1 = self.call("POST", "/api/goals", {"name": "Yatırım Hedefi", "target_minor": 100_000, "account_id": inv_acc}, cookie)[1]["id"]
         g2 = self.call("POST", "/api/goals", {"name": "Nakit Hedef", "target_minor": 100_000, "account_id": bank_acc}, cookie)[1]["id"]
-        body = self.call("GET", "/api/settings", None, cookie)[1]
+        with mock.patch.object(records, "portfolio", wraps=records.portfolio) as snapshot:
+            self.assertEqual(self.call("GET", "/api/settings", None, cookie)[0], 200)
+            snapshot.assert_not_called()
+        g1 = self.call("POST", "/api/goals", {"name": "Yatırım Hedefi", "target_minor": 100_000, "account_id": inv_acc}, cookie)[1]["id"]
+        old = self.call("POST", "/api/goals", {
+            "name": "Eski hedef", "target_minor": 80_000, "account_id": inv_acc, "active": False,
+        }, cookie)[1]["id"]
+        with mock.patch.object(records, "portfolio", wraps=records.portfolio) as snapshot:
+            body = self.call("GET", "/api/settings", None, cookie)[1]
+            snapshot.assert_called_once()
         by_id = lambda key: {row["id"]: row for row in body[key]}
         self.assertFalse(by_id("roles")[unused_role]["used"])
         self.assertTrue(by_id("assets")[asset]["used"])
         self.assertFalse(by_id("goals")[unused_goal]["used"])
+        self.assertTrue(by_id("accounts")[bank_acc]["used"])
+        self.assertEqual(by_id("goals")[old]["saved_minor"], 50_000)
         self.assertEqual((by_id("goals")[g1]["saved_minor"], by_id("goals")[g2]["saved_minor"]), (50_000, 20_000))
 
 

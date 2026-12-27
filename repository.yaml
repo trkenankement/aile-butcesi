@@ -1,0 +1,3 @@
+# Home Assistant bu dosyayla depoyu eklenti deposu olarak tanır (config.yaml ve Dockerfile da bu yüzden köktedir).
+name: "Aile Bütçesi"
+url: "https://github.com/trkenankement/aile-butcesi"

@@ -1,0 +1,11 @@
+# Home Assistant eklentisi depo kökünden derlenir; imaj için gerekmeyenler derlemeye gönderilmez.
+.git
+local-data
+docs
+deployment
+app/tests
+.github
+**/__pycache__
+**/*.sqlite3
+# Geliştirici deneme başlatıcısı kurulu uygulamaya girmez (demo verisi girer).
+app/src/server/demo.py

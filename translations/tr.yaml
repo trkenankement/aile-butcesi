@@ -1,0 +1,7 @@
+configuration:
+  yonetici_sifirla:
+    name: Yönetici hesabını sıfırla
+    description: >-
+      Yönetici şifresini unuttuysanız açın ve eklentiyi yeniden başlatın. Eklentinin Günlük (Log) sekmesinde
+      6 haneli bir kod yazar. Giriş ekranında yöneticinin adına dokunun, kodu yazıp yeni şifreyi belirleyin.
+      Sonra bu ayarı kapatın. Kayıtlar silinmez.

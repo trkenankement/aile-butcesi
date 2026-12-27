@@ -1,0 +1,34 @@
+﻿AİLE BÜTÇESİ - WINDOWS
+
+Bilgisayara Python ya da başka bir şey kurmanız gerekmez.
+
+AÇMAK
+  Zip indirdiyseniz önce tamamını bir klasöre çıkarın; zip penceresinin içinden çalışmaz.
+  "Aile Butcesi" dosyasına çift tıklayın. Siyah bir pencere açılır ve uygulama tarayıcıda görünür.
+  Pencere açık kaldığı sürece uygulama çalışır; kapatmak için pencereyi kapatın.
+
+  Windows "bilgisayarınızı korudu" diye uyarırsa: "Ek bilgi" > "Yine de çalıştır".
+  (Paket dijital olarak imzalı olmadığı için bu uyarı çıkar.)
+
+TELEFONDAN DA AÇMAK
+  Önce açık pencereyi kapatın, sonra "Aile Butcesi - telefondan da ac" dosyasını çalıştırın.
+  Windows Güvenlik Duvarı sorarsa yalnız "Özel ağlar" için izin verin. Telefonda, pencerede yazan
+  adresi tarayıcıya yazın. Telefon bilgisayarla aynı ev ağında olmalı ve bilgisayar açık kalmalı.
+
+KAYITLARINIZ
+  Kayıtlar program klasöründe değil, %LOCALAPPDATA%\AileButcesi klasöründedir
+  (bu yazıyı Dosya Gezgini'nin adres çubuğuna yapıştırın).
+  Her gün oraya otomatik yedek alınır. Bu klasörü ara sıra başka bir diske ya da USB belleğe kopyalayın.
+
+ESKİ KAYITLARI TAŞIMAK
+  Uygulamayı daha önce kaynak koddan ya da başka bir cihazda kullandıysanız paket ilk açılışta boş görünür;
+  eski kayıtlarınız silinmez. Eski uygulamada Ayarlar > "Dışa aktar (JSON)" deyin ve onu kapatın.
+  Burada ilk kurulumdan sonra Ayarlar > "Dosyadan geri yükle" ile o dosyayı seçin.
+
+GÜNCELLEMEK
+  Uygulamayı kapatın, yeni sürümü indirip eskisinin yerine açın (ya da yeni kurulum programını çalıştırın).
+  Kayıtlarınız olduğu yerde kalır; veritabanı yeni sürüme taşınmadan önce yedeklenir.
+
+ŞİFRE UNUTULURSA
+  "Yonetici sifresini sifirla" dosyasını çalıştırın; pencerede 6 haneli bir kod yazar. Uygulamayı yeniden açın,
+  giriş ekranında yönetici adına dokunup kodu yazın ve yeni şifre belirleyin. Kayıtlar silinmez.

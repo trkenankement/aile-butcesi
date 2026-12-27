@@ -1,0 +1,185 @@
+"""Sınır değerler ve yuvarlama kuralları."""
+
+from __future__ import annotations
+
+import unittest
+
+import test_server
+from test_review import ReviewCase
+from test_server import access, clock, db
+
+
+class EdgeTests(ReviewCase):
+    def category(self, behavior: str) -> int:
+        return next(c["id"] for c in self.settings()["categories"] if c["behavior"] == behavior)
+
+    def card(self) -> int:
+        return self.add("accounts", {"name": "Kart", "kind": "kredi_karti", "statement_day": 5, "payment_day": 15})["id"]
+
+    def test_dates_are_accepted_only_in_one_form(self) -> None:
+        asset = self.add("assets", {"name": "Fon", "asset_type": "fon"})["id"]
+        for day in ("20260105", "2026-W02-1", "2026-1-5", "2026-02-30", "1999-12-31", "2101-01-01", 20260105, None, ""):
+            self.add("prices", {"asset_id": asset, "price_date": day, "price_minor": 100}, 400)
+            self.add("transactions", self.valid_transaction(transaction_date=day), 400)
+        self.assertEqual(self.json_request("GET", "/api/transactions")[1], [])
+
+    def test_smallest_instalment_is_one_kurus(self) -> None:
+        purchase = {"title": "Küçük", "transaction_type": "expense", "transaction_date": "2026-01-05", "account_id": self.card(),
+                    "member_id": self.settings()["members"][0]["id"], "category_id": self.category("expense"), "installments": 3}
+        self.add("transactions", {**purchase, "amount_minor": 2}, 400)
+        self.assertEqual(len(self.add("transactions", {**purchase, "amount_minor": 3})["ids"]), 3)
+        self.assertEqual([t["amount_minor"] for t in self.json_request("GET", "/api/transactions")[1]], [1, 1, 1])
+
+    def test_recurring_day_is_between_1_and_31(self) -> None:
+        rule = {"title": "Kira", "transaction_type": "expense", "amount_minor": 100, "frequency": "monthly", "next_date": "2026-01-31",
+                "member_id": self.settings()["members"][0]["id"], "account_id": self.settings()["accounts"][0]["id"], "category_id": self.category("expense")}
+        for day in (0, 32):
+            self.add("recurring", {**rule, "anchor_day": day}, 400)
+        self.add("recurring", {**rule, "anchor_day": 31})
+
+    def test_price_of_the_trade_day_wins_over_the_trade(self) -> None:
+        asset = self.add("assets", {"name": "Fon", "asset_type": "fon"})["id"]
+        self.add("trades", {"asset_id": asset, "trade_type": "buy", "trade_date": "2026-01-05", "quantity_micro": 10_000_000, "price_minor": 1000})
+        value = lambda: self.json_request("GET", "/api/portfolio")[1]
+        self.add("prices", {"asset_id": asset, "price_date": "2026-01-04", "price_minor": 3000}, 200)
+        self.assertIn("10000", str(value()))
+        self.assertNotIn("30000", str(value()))
+        self.add("prices", {"asset_id": asset, "price_date": "2026-01-05", "price_minor": 2000}, 200)
+        self.assertIn("20000", str(value()))
+
+    def test_zero_dividend_and_fee_are_refused(self) -> None:
+        asset = self.add("assets", {"name": "Fon", "asset_type": "fon"})["id"]
+        self.add("trades", {"asset_id": asset, "trade_type": "buy", "trade_date": "2026-01-05", "quantity_micro": 10_000_000, "price_minor": 1000})
+        for kind in ("dividend", "fee"):
+            self.add("trades", {"asset_id": asset, "trade_type": kind, "trade_date": "2026-01-06", "amount_minor": 0}, 400)
+
+    def test_year_end_money_does_not_leave_a_card_or_a_box(self) -> None:
+        saving = self.category("reserve")
+        box = self.add("accounts", {"name": "Kutu", "kind": "birikim", "saving_category_id": saving})["id"]
+        items = [{"category_id": saving, "account_id": box, "amount_minor": 100}]
+        for source in (self.card(), box):
+            status, body = self.json_request("POST", "/api/years/2025/close", {"source_account_id": source, "items": items})
+            self.assertEqual(status, 400, body)
+            self.assertIn("aktarılır", body["error"])
+        self.assertEqual(self.json_request("GET", "/api/transactions")[1], [])
+
+    def test_switching_off_a_passive_category_again_keeps_its_last_year(self) -> None:
+        category = self.named("categories", "Mutfak")["id"]
+        self.add("transactions", self.valid_transaction(category="Mutfak", transaction_date="2025-06-01"))
+        self.assertEqual(self.request("DELETE", f"/api/categories/{category}")[0], 200)
+        with db.database() as connection:
+            connection.execute("UPDATE categories SET inactive_from = 2024 WHERE id = ?", (category,))
+        self.assertEqual(self.request("DELETE", f"/api/categories/{category}")[0], 200)
+        with db.database() as connection:
+            self.assertEqual(connection.execute("SELECT inactive_from FROM categories WHERE id = ?", (category,)).fetchone()[0], 2024)
+
+    def test_closed_year_messages_name_the_next_year(self) -> None:
+        self.assertEqual(self.json_request("POST", "/api/years/2025/close", {})[0], 200)
+        member = self.settings()["members"][0]["id"]
+        for body in ({"incomes": {"2025": [1] * 12}}, {"monthly_income_minor": 5, "income_from": "2025-12"}):
+            self.assertIn("en erken Ocak 2026", self.change(f"members/{member}", body, 409)["error"])
+        self.change(f"members/{member}", {"incomes": {"2026": [1] * 12}})
+
+    def test_new_year_does_not_take_a_passive_category(self) -> None:
+        category = self.named("categories", "Mutfak")["id"]
+        self.add("transactions", self.valid_transaction(category="Mutfak", transaction_date="2025-06-01"))
+        self.request("DELETE", f"/api/categories/{category}")
+        year = clock.today().year + 3
+        self.assertEqual(self.json_request("POST", "/api/years", {"year": year, "rates": {str(category): 100}})[0], 400)
+        self.assertEqual(self.json_request("POST", "/api/years", {"year": year})[0], 201)
+        with db.database() as connection:
+            self.assertIsNone(connection.execute("SELECT 1 FROM year_rates WHERE year = ? AND category_id = ?", (year, category)).fetchone())
+
+    def test_report_compares_years_and_counts_investments(self) -> None:
+        for day, amount in (("2023-12-31", 1), ("2024-01-01", 10_000), ("2024-12-31", 5_000), ("2025-01-01", 40_000)):
+            self.add("transactions", self.valid_transaction(category="Mutfak", transaction_date=day, amount_minor=amount))
+        asset = self.add("assets", {"name": "Fon", "asset_type": "fon"})["id"]
+        trade = {"asset_id": asset, "trade_type": "buy", "trade_date": "2025-02-01", "quantity_micro": 10_000_000, "price_minor": 1000, "fee_minor": 50}
+        self.add("trades", trade)
+        self.add("trades", {**trade, "trade_type": "sell", "trade_date": "2025-03-01", "quantity_micro": 4_000_000, "price_minor": 2000, "fee_minor": 30})
+        self.add("trades", {"asset_id": asset, "trade_type": "dividend", "trade_date": "2025-04-01", "amount_minor": 700})
+        with db.database() as connection:
+            connection.execute("INSERT INTO inflation_rates (year, rate_bp) VALUES (2025, 5000)")
+        report = self.json_request("GET", "/api/reports/2025")[1]
+        self.assertEqual((report["expense_minor"], report["previous_expense_minor"], report["previous_has_records"]), (40_000, 15_000, True))
+        self.assertFalse(self.json_request("GET", "/api/reports/2023")[1]["previous_has_records"])
+        self.assertEqual((report["investments"]["buy_minor"], report["investments"]["sell_minor"]), (10_050, 7_970))
+        status, table = self.request("GET", "/api/reports/2025.csv")
+        self.assertEqual(status, 200)
+        row = next(line for line in table.decode("utf-8-sig").splitlines() if line.startswith("Mutfak"))
+        self.assertTrue(row.endswith("150,00;225,00"), row)
+
+    def test_joining_needs_an_administrator(self) -> None:
+        with db.database() as connection:
+            connection.execute("DELETE FROM admin_account")
+            connection.execute("UPDATE members SET pin_hash = NULL")
+        status, body = self.json_request("POST", "/api/join", {"name": "Yabancı", "pin": "1234"})
+        self.assertEqual(status, 409, body)
+        with db.database() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM join_requests").fetchone()[0], 0)
+
+    def test_last_instalment_stays_inside_the_calendar(self) -> None:
+        purchase = {"title": "Uzak", "transaction_type": "expense", "transaction_date": "2100-11-05", "account_id": self.card(), "amount_minor": 900,
+                    "member_id": self.settings()["members"][0]["id"], "category_id": self.category("expense")}
+        self.add("transactions", {**purchase, "installments": 3}, 400)
+        self.add("transactions", {**purchase, "installments": 2})
+        single = self.add("transactions", {**purchase, "installments": 1})  # tek çekim taksitli sayılmaz
+        row = next(t for t in self.json_request("GET", "/api/transactions")[1] if t["id"] == single["id"])
+        self.assertIsNone(row["installment_group"])
+
+    def test_moving_a_trade_never_leaves_a_sale_uncovered(self) -> None:
+        first, second = (self.add("assets", {"name": name, "asset_type": "fon"})["id"] for name in ("Bir", "İki"))
+        trade = {"asset_id": first, "trade_type": "buy", "trade_date": "2026-01-05", "quantity_micro": 10_000_000, "price_minor": 1000}
+        entry = self.add("trades", trade)["id"]
+        sale = self.add("trades", {**trade, "trade_type": "sell", "trade_date": "2026-01-07", "quantity_micro": 4_000_000})["id"]
+        self.change(f"trades/{entry}", {**trade, "asset_id": second}, 400)  # satış karşılıksız kalırdı
+        self.change(f"trades/{entry}", {**trade, "price_minor": 1100})
+        self.assertEqual(self.request("DELETE", f"/api/trades/{sale}")[0], 200)
+        self.change(f"trades/{entry}", {**trade, "asset_id": second})
+        self.add("trades", {"asset_id": second, "trade_type": "bonus", "trade_date": "2026-01-06", "quantity_micro": 0}, 400)
+
+    def test_changing_one_limit_leaves_the_others(self) -> None:
+        member = self.settings()["members"][0]["id"]
+        first, second = (str(self.named("categories", name)["id"]) for name in ("Harçlık", "Kişisel Bakım"))
+        self.change(f"members/{member}", {"limits": {first: 7000, second: 9000}})
+        self.change(f"members/{member}", {"limits": {first: 8000}})
+        with db.database() as connection:
+            rows = {str(row[0]): row[1] for row in connection.execute("SELECT category_id, amount_minor FROM member_limits WHERE member_id = ?", (member,))}
+        self.assertEqual(rows, {first: 8000, second: 9000})
+
+
+class LimitedViewTests(unittest.TestCase):
+    setUp = test_server.PrivacyTests.setUp
+    tearDown = test_server.TransactionApiTests.tearDown
+    call = test_server.PrivacyTests.call
+    login = test_server.PrivacyTests.login
+
+    def test_limited_member_sees_only_their_own_expected_contribution(self) -> None:
+        with db.database() as connection:
+            connection.execute("INSERT INTO members (id, name, role_id) VALUES (3, 'Deniz', 3)")
+            connection.executemany("INSERT INTO kasa_expectations (member_id, effective_month, amount_minor) VALUES (?, '2026-01', ?)", ((1, 111), (3, 333)))
+        seen = self.call("GET", "/api/settings", cookie=self.login(3))[1]["kasa_expectations"]
+        self.assertEqual({row["member_id"] for row in seen}, {3})
+
+    def test_personal_investment_move_stays_hidden_from_other_members(self) -> None:
+        with db.database() as connection:
+            connection.execute("INSERT INTO members (id, name, role_id) VALUES (3, 'Tam', 1)")
+            connection.execute("UPDATE members SET sharing = 1 WHERE id = 1")
+            connection.execute("INSERT INTO accounts (id, name, kind, owner_member_id) VALUES (50, 'Elif yatırım', 'yatirim', 1)")
+        move = {"title": "Yatırıma", "transaction_date": "2026-01-05", "amount_minor": 70_000, "transaction_type": "transfer", "member_id": 1, "account_id": 2, "target_account_id": 50}
+        self.assertEqual(self.call("POST", "/api/transactions", move, self.elif_cookie)[0], 201)
+        titles = lambda cookie: [row["title"] for row in self.call("GET", "/api/transactions", cookie=cookie)[1]]
+        self.assertIn("Yatırıma", titles(self.elif_cookie))
+        self.assertNotIn("Yatırıma", titles(self.login(3)))
+
+    def test_own_net_worth_counts_only_own_assets(self) -> None:
+        with db.database() as connection:
+            for number, owner, price in ((60, 1, 1000), (61, None, 5000)):
+                connection.execute("INSERT INTO assets (id, name, asset_type, owner_member_id) VALUES (?, ?, 'fon', ?)", (number, f"Fon {number}", owner))
+                connection.execute("INSERT INTO investment_trades (asset_id, trade_type, trade_date, quantity_micro, price_minor) VALUES (?, 'buy', '2026-01-05', 1000000, ?)", (number, price))
+        worth = self.call("GET", "/api/net-worth", cookie=self.elif_cookie)[1]
+        self.assertEqual((worth["own"][-1]["savings_minor"], worth["all"][-1]["savings_minor"]), (1000, 6000))
+
+
+if __name__ == "__main__":
+    unittest.main()

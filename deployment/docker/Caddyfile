@@ -1,0 +1,12 @@
+{
+	# Yalnız HTTPS portu dinlenir; sertifikayı sunucunun kendi yerel yetkilisi üretir.
+	auto_https disable_redirects
+	skip_install_trust
+	admin off
+	default_sni {$AILE_AD}
+}
+
+https://{$AILE_AD} {
+	tls internal
+	reverse_proxy aile-butcesi:8765
+}

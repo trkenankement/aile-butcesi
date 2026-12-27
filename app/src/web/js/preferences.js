@@ -68,15 +68,14 @@ async function switchDemo(open) {
     ? "Demo verisi açılsın mı? Kendi kayıtlarınız olduğu gibi durur. Örnek üyelerin hepsine sizin şifrenizle girilir."
     : "Demo verisi silinsin mi? Demoda yaptığınız değişiklikler kaybolur, kendi kayıtlarınız geri gelir. Yeniden giriş yapmanız istenir.";
   if (!window.confirm(question)) return;
-  const buttons = document.querySelectorAll(".demo-switch");
-  buttons.forEach((button) => { button.disabled = true; });
+  const release = holdButtons(...document.querySelectorAll(".demo-switch"));
   if (open) showToast("Örnek aile hazırlanıyor…");
   try {
     await sessionRequest(open ? "POST" : "DELETE", "api/demo");
     reloadPage();
   } catch (error) {
     showToast(error.message);
-    buttons.forEach((button) => { button.disabled = false; });
+    release();
   }
 }
 

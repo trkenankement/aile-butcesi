@@ -232,7 +232,7 @@ function englishPage(extra = {}) {
   const context = vm.createContext({ document: emptyDocument, NodeFilter: stub(), Node: stub(), navigator: { language: "en" }, window,
     localStorage: { getItem: () => null }, MutationObserver: class { observe() {} } });
   for (const file of ["en.js", "i18n.js"]) vm.runInContext(readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8"), context, { filename: file });
-  return { window, shown };
+  return { window, shown, context };
 }
 
 test("İngilizcede hata, onay ve alan uyarıları Türkçe kalmaz", () => {
@@ -248,6 +248,138 @@ test("İngilizcede hata, onay ve alan uyarıları Türkçe kalmaz", () => {
   new Input().setCustomValidity("Tutarı 1.234,56 biçiminde, sıfırdan büyük girin.");
   new Input().setCustomValidity("");
   assert.deepEqual([/[çğışİ]/.test(said[0]), said[1]], [false, ""]);
+});
+
+// Giriş ekranını sahte öğelerle açar; üyenin adına dokunulduktan sonra hangi panelin göründüğünü söyler.
+function loginPage(info) {
+  const elements = new Map();
+  const element = (id = "") => {
+    const node = { id, hidden: true, value: "", textContent: "", children: [], listeners: {}, reset() {}, focus() {}, select() {}, setAttribute() {},
+      append: (...items) => node.children.push(...items), replaceChildren: (...items) => { node.children = items; },
+      addEventListener: (name, action) => { node.listeners[name] = action; }, querySelector: () => null, querySelectorAll: () => [] };
+    return node;
+  };
+  const byId = (id) => elements.get(id) || elements.set(id, element(id)).get(id);
+  const document = { getElementById: byId, createElement: () => element(), querySelector: () => element(), querySelectorAll: () => [] };
+  const sent = [];
+  const listeners = {};
+  const location = { hash: "", reloaded: 0, reload() { location.reloaded += 1; } };
+  const context = vm.createContext({ document, window: { fetch: stub(), addEventListener: (name, action) => { listeners[name] = action; } },
+    tabStore: { getItem: () => null, setItem() {} }, location, Option: stub(),
+    localStorage: { setItem() {} }, info, sent, console });
+  vm.runInContext(readFileSync(new URL("../src/web/session.js", import.meta.url), "utf8"), context, { filename: "session.js" });
+  vm.runInContext("session = info; enter = async (body) => { sent.push(body); }; showLogin();", context);
+  return { byId, sent, listeners, location, touch: (index) => byId("login-members").children[index].listeners.click() };
+}
+
+test("giriş ekranı açıkken açılan giriş bağlantısı sayfayı yeniler", () => {
+  const { listeners, location } = loginPage({ family: "Aile", has_admin: true, admin: null, members: [] });
+  location.hash = "#raporlar";
+  listeners.hashchange();
+  assert.equal(location.reloaded, 0);
+  location.hash = "#giris/2/123456";
+  listeners.hashchange();
+  assert.equal(location.reloaded, 1);
+});
+
+test("penceredeki hata yazısı görünür yere kaydırılır", () => {
+  const box = { hidden: true, textContent: "", scrolled: 0, scrollIntoView() { box.scrolled += 1; } };
+  page.document = new Proxy(emptyDocument, { get: (target, key) => (key === "getElementById" ? () => box : target[key]) });
+  try {
+    run("setupError('Aile adını yazın.')");
+    assert.deepEqual([box.textContent, box.hidden, box.scrolled], ["Aile adını yazın.", false, 1]);
+    run("setupError('')");
+    assert.deepEqual([box.hidden, box.scrolled], [true, 1]);
+  } finally {
+    page.document = emptyDocument;
+  }
+  // Pencerelerin hata kutusuna yazı yalnız bu ortak işlevle konur.
+  for (const file of order) {
+    const code = readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(code, /byId\("[a-z-]+-error"\)\.textContent = (?!messages)/, file);
+  }
+});
+
+test("bekleyen düğme açılınca klavye odağı geri gelir", () => {
+  const body = {};
+  const button = (name) => ({ name, disabled: false, focus() { page.document.activeElement = this; } });
+  const [save, skip, other] = ["kaydet", "atla", "başka"].map(button);
+  page.document = new Proxy({ ...emptyDocument, body, activeElement: save }, { get: (target, key) => target[key] ?? emptyDocument[key] });
+  try {
+    let release = run("holdButtons")(save, skip);
+    assert.deepEqual([save.disabled, skip.disabled], [true, true]);
+    page.document.activeElement = body; // tarayıcı kapanan düğmenin odağını düşürür
+    release();
+    assert.deepEqual([save.disabled, skip.disabled, page.document.activeElement.name], [false, false, "kaydet"]);
+    release = run("holdButtons")(save);
+    other.focus(); // istek sürerken başka yere geçildiyse odak alınmaz
+    release();
+    assert.equal(page.document.activeElement.name, "başka");
+  } finally {
+    page.document = emptyDocument;
+  }
+  // Düğmeler yalnız bu ortak işlevle kapatılır.
+  for (const file of order.filter((name) => !name.endsWith("forms.js"))) {
+    assert.doesNotMatch(readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8"), /\.disabled = true/, file);
+  }
+  const css = readFileSync(new URL("../src/web/styles.css", import.meta.url), "utf8");
+  assert.match(css, /^:root \{ scroll-behavior: auto; \}/m); // sayfa geçişi Tabler'ın kaydırma animasyonunu beklemez
+});
+
+test("giriş kodu istenen üyeye kod kutusu her kurulumda açılır", () => {
+  const member = { id: 1, name: "Ada", has_pin: false, password: false, admin: false, needs_code: true };
+  for (const has_admin of [true, false]) {
+    const page = loginPage({ family: "Aile", has_admin, admin: null, members: [member] });
+    page.touch(0);
+    assert.deepEqual([page.byId("login-setpin").hidden, page.byId("setpin-code-field").hidden, page.byId("setpin-code").required, page.sent.length],
+      [false, false, true, 0], `yönetici ${has_admin}`);
+    assert.equal(page.byId("login-intro").textContent.includes("Yöneticiden aldığınız"), has_admin);
+  }
+  // Yöneticisi ve PIN'i olmayan kurulumda üye sorulmadan girer.
+  const open = loginPage({ family: "Aile", has_admin: false, admin: null, members: [{ ...member, needs_code: false }] });
+  open.touch(0);
+  assert.equal(JSON.stringify(open.sent), '[{"member_id":1}]');
+});
+
+test("İngilizcede her cümle kalıbı bütünüyle çevrilir", () => {
+  const { window, shown } = englishPage();
+  const fill = (text) => text.replace(/\{(\d+)\}/g, (_, key) => ["₺1,234.50", "17", "2027"][key % 3]);
+  for (const [turkish, english] of Object.entries(window.EN_TEXT)) {
+    // Kaydetme hatası bir cümle taşır; üstteki testte gerçek iletiyle denenir. Harfi olmayan kalıp kullanılmaz.
+    if (!/\{\d+\}/.test(turkish) || turkish.startsWith("Kaydedilemedi") || turkish.replace(/\{\d+\}|[^\p{L}]/gu, "").length < 2) continue;
+    window.confirm(fill(turkish));
+    assert.equal(shown.at(-1), fill(english).replace(/%(\d+(?:[.,]\d+)?)/g, "$1%"), turkish);
+  }
+});
+
+test("İngilizcede birleşik yazılarda Türkçe kalmaz", () => {
+  const { window, shown, context } = englishPage();
+  for (const [turkish, english] of [
+    ["Son fiyat 05/01/2026, 2 varlığın fiyatı ya da kuru eski", "Latest price 05/01/2026, price or rate of 2 asset(s) is old"],
+    ["Bu ay harcanan ₺5,00, sınır aşıldı", "Spent this month ₺5,00, over the limit"],
+    ["Kişisel harcamadır: Ada için ayrılan sınırdan düşer. Birikmiş paydan ₺5,00 kaldı.",
+      "Personal spending: comes out of the limit set aside for Ada. ₺5,00 left of the accumulated share."],
+    ["Kasadan alınan ₺5,00 dahil; Aileden alınan ₺7,00 dahil; kişisel harcama ve aile katkısı düşülünce",
+      "Includes ₺5,00 taken from the fund and ₺7,00 received from family; after personal spending and family contribution"],
+    ["2027 yılı plana eklenmedi. Kategorilerin başlangıç oranları geçici olarak kullanılıyor.",
+      "2027 has not been added to the plan. The starting rates of the categories are used for now."],
+    ["Bu kategori kapatılan 2025 yılında kullanıldı; türü değiştirilemez. Yeni bir kategori ekleyip bunu pasifleştirin.",
+      "This category was used in the closed year 2025; its type cannot change. Add a new category and deactivate this one."],
+    ["PDF okunamıyor. Bankanızdan CSV ya da Excel (.xlsx) olarak indirin.", "PDF cannot be read. Download it from your bank as CSV or Excel (.xlsx)."],
+    ["ekstre: kategori", "ekstre: category"],
+    ["Ada (pasif)", "Ada (inactive)"],
+  ]) {
+    window.confirm(turkish);
+    assert.equal(shown.at(-1), english);
+  }
+  // Bütün kayıtları değiştiren geri yükleme sorusu: sayılar ve iki uyarı da çevrilir. data.js uygulamayı başlattığı için parçası okunur.
+  const code = readFileSync(new URL("../src/web/js/data.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  vm.runInContext(/const RESTORE_COUNTS[\s\S]*?\nfunction countsText[\s\S]*?\n}\n/.exec(code)[0], context);
+  const current = Object.fromEntries(vm.runInContext("RESTORE_COUNTS.map(([key]) => key)", context).map((key) => [key, 2]));
+  const [counts, missing, admins] = vm.runInContext("[countsText, missingText, newAdminsText]", context);
+  window.confirm(`“a.json” dosyası içinde ${counts(current)} var.${missing({}, current)}${admins(["Ada"])}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Şifreler, PIN'ler ve paylaşım tercihleri de o günkü haline döner. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`);
+  assert.equal(current.year_closings, 2);
+  assert.doesNotMatch(shown.at(-1), /[çğışÇĞİŞ]|Dikkat|hesap|senaryo|kategori|hedef|yönetici/);
 });
 
 test("Tarayıcı saklamayı engellerse betikler yine çalışır", () => {

@@ -5,10 +5,7 @@ let statementData = null;
 let statementRequest = 0;
 const STATEMENT_COLUMNS = [["date", "Tarih"], ["text", "Açıklama"], ["amount", "Tutar"], ["out", "Çıkan (borç)"], ["in", "Giren (alacak)"]];
 
-function statementError(message) {
-  byId("statement-error").textContent = message;
-  byId("statement-error").hidden = !message;
-}
+const statementError = (message) => showProblem("statement-error", message);
 
 function openStatement() {
   byId("statement-form").reset();
@@ -169,7 +166,7 @@ async function submitStatement(event) {
     return { date, title, amount_minor, ...(line.select.value.startsWith("h") ? { other_account_id: id } : { category_id: id }) };
   });
   statementError("");
-  byId("statement-save").disabled = true;
+  const release = holdButtons(byId("statement-save"));
   try {
     const { ids } = await sessionRequest("POST", "api/statement/import", { account_id: Number(byId("statement-account").value),
       member_id: Number(byId("statement-member").value), rows });
@@ -183,6 +180,7 @@ async function submitStatement(event) {
     await refreshAfterSettingsChange();
   } catch (error) {
     statementError(sentence(error.message));
+    release();
     updateStatementCount();
   }
 }

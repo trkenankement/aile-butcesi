@@ -166,8 +166,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     body.splits = [{ category_id: body.category_id, amount_minor: amountMinor }];
   }
 
-  const saveButton = formElement.querySelector('button[type="submit"]');
-  saveButton.disabled = true;
+  const release = holdButtons(formElement.querySelector('button[type="submit"]'));
   try {
     const editing = editingId;
     if (editing && editingTransaction) body.version = editingTransaction.version;
@@ -197,7 +196,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     console.error(error);
     showToast(`Kaydedilemedi: ${sentence(error.message)} Bilgiler formda korundu.`);
   } finally {
-    saveButton.disabled = false;
+    release();
   }
 });
 

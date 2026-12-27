@@ -88,7 +88,7 @@ async function submitEncryption(event) {
     byId("encrypt-dialog").close();
     return;
   }
-  button.disabled = true;
+  const release = holdButtons(button);
   byId("encrypt-error").hidden = true;
   try {
     if (encryptStep === "confirm") {
@@ -110,10 +110,9 @@ async function submitEncryption(event) {
     await refreshAfterSettingsChange();
     loadBackups();
   } catch (error) {
-    byId("encrypt-error").textContent = error.message;
-    byId("encrypt-error").hidden = false;
+    showProblem("encrypt-error", error.message);
   } finally {
-    button.disabled = false;
+    release();
   }
 }
 

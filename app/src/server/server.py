@@ -137,7 +137,7 @@ def reset_pin(name: str) -> None:
         code = None
         if row is not None:
             access.store_secret(connection, row["id"], None)
-            if access.has_admin(connection):
+            if access.has_admin(connection) or access.is_locked(connection):
                 code = access.new_login_code(connection, row["id"])
     print(f"{name} adlı üye bulunamadı." if row is None else f"{name} adlı üyenin PIN'i kaldırıldı." + (f" Yeni girişte istenecek kod: {code}" if code else ""))
 

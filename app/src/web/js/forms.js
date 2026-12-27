@@ -25,6 +25,25 @@ function showToast(message, action) {
 }
 document.getElementById("toast").addEventListener("click", (event) => event.currentTarget.classList.remove("show"));
 
+// Penceredeki hata yazısı formun sonundadır; telefonda düğme şeridinin altında kalıp düğme çalışmıyor sandırmasın.
+function showProblem(id, message) {
+  const box = byId(id);
+  box.textContent = message;
+  box.hidden = !message;
+  if (message) box.scrollIntoView({ block: "center" });
+}
+
+// İstek sürerken düğme kapatılır; dönen işlev açar. Kapanan düğme odağı düşürür: klavyeyle kullanan, hatadan sonra
+// pencerenin başına dönmesin diye odak geri verilir.
+function holdButtons(...buttons) {
+  const focused = buttons.find((button) => button === document.activeElement);
+  buttons.forEach((button) => { button.disabled = true; });
+  return () => {
+    buttons.forEach((button) => { button.disabled = false; });
+    if (focused && document.activeElement === document.body) focused.focus();
+  };
+}
+
 // ---- Panoya kopyalama ----
 // Ev ağında http ile açılınca tarayıcı panoya izin vermez; o zaman metin seçilip eski yolla kopyalanır.
 async function copyText(text) {

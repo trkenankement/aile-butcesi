@@ -161,7 +161,7 @@ function showLogin(mode) {
     if (member.has_pin) {
       askSecret(`${member.name}, ${member.password ? "şifrenizi" : "PIN'inizi"} girin`,
         member.admin ? "admin" : member.password ? "password" : "member");
-    } else if (session.has_admin) {
+    } else if (session.has_admin || member.needs_code) {
       el("login-setpin").reset();
       el("setpin-label").textContent = member.admin ? "Yeni şifre (en az 6 karakter)" : "Yeni PIN (4-8 rakam)";
       el("setpin-again-label").textContent = member.admin ? "Şifre tekrar" : "PIN tekrar";
@@ -173,7 +173,7 @@ function showLogin(mode) {
       el("setpin-code").required = Boolean(member.needs_code);
       el("setpin-code").value = JSON.parse(tabStore.getItem("reset-codes") || "{}")[member.name] || "";
       show("login-setpin", `${member.name}, ${word} belirleyin`, member.needs_code
-        ? `${member.admin ? "Size verilen (şifre sıfırlandıysa sıfırlama adımında yazan)" : "İlk girişiniz. Yöneticiden aldığınız"} 6 haneli kodu yazın; bundan sonra belirlediğiniz ${word} ile girersiniz.`
+        ? `${member.admin || !session.has_admin ? "Size verilen (şifre sıfırlandıysa sıfırlama adımında yazan)" : "İlk girişiniz. Yöneticiden aldığınız"} 6 haneli kodu yazın; bundan sonra belirlediğiniz ${word} ile girersiniz.`
         : `İlk girişiniz. Bundan sonra bu ${word} ile gireceksiniz.`);
     } else {
       enter({ member_id: member.id }).catch(fail);
@@ -285,6 +285,8 @@ function showLogin(mode) {
       "Kurulum bir kez yapılır. Ailenin yöneticisi siz olursunuz: kullanıcıları yönetir ve bütün kayıtları görürsünüz. Eşinizi ya da başka bir üyeyi sonra ikinci yönetici yapabilirsiniz.");
   } else {
     home();
+    // Giriş ekranı açıkken aynı sekmede açılan giriş bağlantısı yalnız adresi değiştirir; sayfa kendiliğinden yenilenmez.
+    window.addEventListener("hashchange", () => { if (location.hash.startsWith("#giris/")) location.reload(); });
     // Yöneticinin verdiği QR ya da bağlantı kişiyi ve kodu taşır; kod adreste ve geçmişte bırakılmaz.
     const [, id, code] = location.hash.match(/^#giris\/(\d+)\/(\d{6})$/) || [];
     if (id) history.replaceState(null, "", location.pathname + location.search);

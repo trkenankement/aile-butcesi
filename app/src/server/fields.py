@@ -109,6 +109,8 @@ def clean_new_name(connection: sqlite3.Connection, table: str, value: object, fi
 
 def clean_int(value: object, field: str, minimum: int, maximum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        if maximum >= MAX_AMOUNT_MINOR and isinstance(value, int) and abs(value) > maximum:
+            raise ApiError(400, f"{field} izin verilen üst sınırı aşıyor")  # kuruş cinsinden sınır aileye bir şey anlatmaz
         raise ApiError(400, f"{field} {minimum}-{maximum} aralığında tam sayı olmalıdır")
     return value
 

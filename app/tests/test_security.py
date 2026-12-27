@@ -404,6 +404,19 @@ class SecondAttackTests(unittest.TestCase):
             self.assertEqual([name for name, _ in codes], ["Elif"])
             self.assertEqual(self.call("POST", "/api/session", {"member_id": 1, "new_pin": "5678", "code": codes[0][1]})[0], 200)
 
+    def test_removed_pin_can_be_set_again_without_an_admin(self) -> None:
+        self.sql("UPDATE members SET role_id = 1, pin_hash = ?", access.hash_pin("4321"))
+        for host in ("127.0.0.1", "0.0.0.0"):
+            with self.subTest(host=host), mock.patch.object(config, "HOST", host):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    server.reset_pin("Elif")
+                code = re.search(r"kod: (\d{6})", output.getvalue())
+                self.assertIsNotNone(code, output.getvalue())
+                self.assertTrue(self.call("GET", "/api/session")[1]["members"][0]["needs_code"])
+                self.assertEqual(self.call("POST", "/api/session", {"member_id": 1})[0], 409)
+                self.assertEqual(self.call("POST", "/api/session", {"member_id": 1, "new_pin": "5678", "code": code[1]})[0], 200)
+
     def test_recovery_page_lets_the_browser_say_where_the_form_is_from(self) -> None:
         def policy() -> str:
             connection = http.client.HTTPConnection("127.0.0.1", self.port)

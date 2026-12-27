@@ -63,7 +63,7 @@ local-data/         yerel kayıtlar; depoya girmez
 - Dışa aktarma dosyasındaki giriş bilgileri okunmaz; yükleme onayı, dosyada yönetici olup bugün olmayanları adıyla yazar.
 - Ağa açık serviste ve Home Assistant'ta hiçbir yönetici giremiyorsa (giriş bilgisi çıkarılmış yedekle yeni kurulum) giriş kodu sunucu günlüğüne yazılır.
 - Ağa açık servis (Docker): `AILE_BUTCESI_HOST` döngü adresi değilse veri istekleri PIN olmasa da oturum ister; `Host` başlığında IP adresi ya da `AILE_BUTCESI_ALLOWED_HOSTS` içindeki ad kabul edilir.
-- Komut satırı: `--yonetici-sifirla` eski hesabı kaldırır ve yönetici üyelerin şifresini siler (yöneticisi olmayan eski kurulumda ilk üyeye giriş kodu verir), `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.
+- Komut satırı: `--yonetici-sifirla` eski hesabı kaldırır ve yönetici üyelerin şifresini siler (yöneticisi olmayan eski kurulumda ilk üyeye giriş kodu verir), `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır ve yeni PIN için giriş kodu verir.
 
 ## Birikim kutuları (şema sürümü 19)
 

@@ -294,10 +294,7 @@ function openScenarioDialog(scenario) {
   byId("scenario-dialog").showModal();
 }
 
-function scenarioError(message) {
-  byId("scenario-error").textContent = message;
-  byId("scenario-error").hidden = false;
-}
+const scenarioError = (message) => showProblem("scenario-error", message);
 
 async function submitScenario(event) {
   event.preventDefault();

@@ -37,8 +37,7 @@ document.getElementById("report-inflation-form").addEventListener("submit", save
 
 const MONTH_NAMES = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 async function fetchInflation() {
-  const button = byId("report-inflation-fetch");
-  button.disabled = true;
+  const release = holdButtons(byId("report-inflation-fetch"));
   try {
     const result = await sessionRequest("POST", "api/inflation/fetch", { year: reportData.year });
     await loadReport();
@@ -48,7 +47,7 @@ async function fetchInflation() {
   } catch (error) {
     showToast(error.message);
   } finally {
-    button.disabled = false;
+    release();
   }
 }
 document.getElementById("report-inflation-fetch").addEventListener("click", fetchInflation);

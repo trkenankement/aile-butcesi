@@ -101,7 +101,7 @@
   --tblr-border-color: var(--line);
 }
 
-html { scroll-behavior: auto; }
+:root { scroll-behavior: auto; } /* "html" yazılırsa Tabler'ın :root kuralı baskın çıkar */
 body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--tblr-font-sans-serif); font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }
 h1, h2, p { margin: 0; }
@@ -718,6 +718,7 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .assets-table > * > tr > *, .recurring-table > * > tr > *, .trades-table > * > tr > * { padding-left: 8px; padding-right: 8px; }
   .assets-table td, .recurring-table td:first-child, .trades-table td:nth-child(2) { white-space: normal; }
   .assets-table td:first-child { min-width: 130px; }
+  button.text-action { min-height: 28px; } /* parmakla alttaki satıra basılmasın */
   /* 16 pikselden küçük yazıda iPhone, dokunulan alana yakınlaşır. */
   .app-dialog input:not([type="checkbox"]), .app-dialog select, .login-box input { font-size: 16px; }
   .app-shell { display: block; background: var(--page); }

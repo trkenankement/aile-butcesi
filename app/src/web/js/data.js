@@ -159,7 +159,7 @@ function updateCloseTotal() {
 }
 
 async function submitCloseYear(transfer) {
-  const problem = (text) => { byId("close-year-error").textContent = text; byId("close-year-error").hidden = false; };
+  const problem = (text) => showProblem("close-year-error", text);
   const items = [];
   if (transfer) {
     for (const box of closeRows()) {
@@ -172,8 +172,7 @@ async function submitCloseYear(transfer) {
       items.push({ category_id: Number(box.dataset.category), account_id: Number(box.querySelector("select").value), amount_minor: Math.round(amount * 100) });
     }
   }
-  const buttons = [byId("close-year-save"), byId("close-year-skip")];
-  buttons.forEach((button) => { button.disabled = true; });
+  const release = holdButtons(byId("close-year-save"), byId("close-year-skip"));
   const year = closingYear;
   try {
     await saveYearClose(year, "POST", items.length ? { source_account_id: Number(byId("close-year-source").value), items } : {});
@@ -182,7 +181,7 @@ async function submitCloseYear(transfer) {
   } catch (error) {
     problem(error.message);
   } finally {
-    buttons.forEach((button) => { button.disabled = false; });
+    release();
   }
 }
 
@@ -252,11 +251,11 @@ async function loadBackups() {
 }
 
 const RESTORE_COUNTS = [["members", "üye"], ["accounts", "hesap"], ["categories", "kategori"], ["transactions", "işlem"], ["recurring", "tekrar eden kural"],
-  ["goals", "hedef"], ["assets", "yatırım varlığı"], ["investment_trades", "yatırım işlemi"], ["scenarios", "senaryo"]];
+  ["goals", "hedef"], ["assets", "yatırım varlığı"], ["investment_trades", "yatırım işlemi"], ["scenarios", "senaryo"], ["year_closings", "kapatılmış yıl"]];
 
 // Bugün kaydı olup dosyada hiç olmayan türler ayrıca söylenir: geri yükleyince silinirler.
 function missingText(counts, current) {
-  const gone = RESTORE_COUNTS.filter(([key]) => current?.[key] && !counts[key]).map(([key, label]) => `${current[key]} ${label}`);
+  const gone = RESTORE_COUNTS.filter(([key]) => current?.[key] && !counts[key]).map(([key, label]) => `${current[key]} ${inLanguage(label)}`);
   return gone.length ? `\n\nDikkat: şu an kayıtlı olan ${gone.join(", ")} bu dosyada yok; geri yükleyince silinir.` : "";
 }
 
@@ -266,8 +265,7 @@ function newAdminsText(names) {
 }
 
 function countsText(counts) {
-  const closed = counts.year_closings ? `, ${counts.year_closings} kapatılmış yıl` : ", kapatılmış yıl yok";
-  return `${RESTORE_COUNTS.map(([key, label]) => `${counts[key] || 0} ${label}`).join(", ")}${closed}`;
+  return RESTORE_COUNTS.map(([key, label]) => `${counts[key] || 0} ${inLanguage(label)}`).join(", ");
 }
 
 // Başka anahtarla şifrelenmiş yedeğin şifresi; yazılan ekranda açık görünmez. Vazgeçilirse boş döner.
@@ -316,7 +314,7 @@ async function restoreData(url, body, contentType, label, key = "") {
 }
 
 byId("backup-now").addEventListener("click", async (event) => {
-  event.currentTarget.disabled = true;
+  const release = holdButtons(event.currentTarget);
   try {
     const response = await fetch("api/backups", { method: "POST" });
     if (!response.ok) throw new Error();
@@ -325,7 +323,7 @@ byId("backup-now").addEventListener("click", async (event) => {
   } catch {
     showToast("Yedek alınamadı.");
   } finally {
-    byId("backup-now").disabled = false;
+    release();
   }
 });
 

@@ -346,8 +346,7 @@ async function submitDistribute(event) {
     showToast("Dağıtılacak bir tutar girin.");
     return;
   }
-  const button = byId("distribute-save");
-  button.disabled = true;
+  const release = holdButtons(byId("distribute-save"));
   try {
     const response = await fetch("api/kasa/distribute", {
       method: "POST",
@@ -364,6 +363,6 @@ async function submitDistribute(event) {
   } catch (error) {
     showToast(`Kaydedilemedi: ${error.message}`);
   } finally {
-    button.disabled = false;
+    release();
   }
 }

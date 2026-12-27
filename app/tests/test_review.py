@@ -490,6 +490,15 @@ class ScreenReviewTests(ReviewCase):
 
 
 class RobustnessTests(ReviewCase):
+    def test_too_large_amount_is_explained_without_kurus(self) -> None:
+        huge = 10**15
+        for path, body, field in (("members", {"name": "Zengin", "monthly_income_minor": huge}, "Aylık gelir"),
+                                  ("accounts", {"name": "Kart", "kind": "kredi_karti", "track_balance": True, "opening_balance_minor": -huge,
+                                                "opening_date": "2026-01-01"}, "Açılış bakiyesi"),
+                                  ("goals", {"name": "Ev", "target_minor": huge}, "Hedef tutar")):
+            with self.subTest(path=path):
+                self.assertEqual(self.add(path, body, 400)["error"], f"{field} izin verilen üst sınırı aşıyor")
+
     def raw(self, method: str, path: str, body: bytes = b"", **headers: str) -> tuple[int, dict, bytes]:
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         connection.request(method, path, body or None, {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in headers.items()}})

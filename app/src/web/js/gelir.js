@@ -21,8 +21,7 @@ function plannedIncome(year, index) {
 const yearIncomes = (year) => Array.from({ length: 12 }, (_, index) => plannedIncome(year, index));
 
 function incomeError(message) {
-  byId("income-error").textContent = message;
-  byId("income-error").hidden = !message;
+  showProblem("income-error", message);
   if (message) byId("income-pasted").textContent = "";
 }
 

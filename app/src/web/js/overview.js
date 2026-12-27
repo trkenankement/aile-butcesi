@@ -47,13 +47,9 @@ function payCard(card) {
 
 async function submitCardPayment(event) {
   event.preventDefault();
-  const error = byId("pay-card-error");
   const amount = toMinor(byId("pay-card-amount").value);
-  error.hidden = amount > 0;
-  if (!(amount > 0)) {
-    error.textContent = "Ödediğiniz tutarı yazın.";
-    return;
-  }
+  showProblem("pay-card-error", amount > 0 ? "" : "Ödediğiniz tutarı yazın.");
+  if (!(amount > 0)) return;
   const payer = settings.members.find((m) => m.active && m.id === payingCard.owner_member_id) || settings.members.find((m) => m.id === viewerId()) || settings.members.find((m) => m.active);
   try {
     await sessionRequest("POST", "api/transactions", { title: `${payingCard.name} borç ödemesi`, transaction_type: "transfer", amount_minor: amount,
@@ -63,8 +59,7 @@ async function submitCardPayment(event) {
     showToast(`${payingCard.name}: ${formatMoney(amount / 100)} ödendi. Harcama toplamı değişmedi.`);
     await refreshAfterSettingsChange();
   } catch (problem) {
-    error.textContent = sentence(problem.message);
-    error.hidden = false;
+    showProblem("pay-card-error", sentence(problem.message));
   }
 }
 document.getElementById("pay-card-form").addEventListener("submit", submitCardPayment);

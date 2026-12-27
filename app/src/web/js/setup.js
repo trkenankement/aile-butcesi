@@ -47,10 +47,7 @@ function showTitle() {
 let setupStep = 1;
 let setupMode = "wizard";
 
-function setupError(message) {
-  byId("setup-error").textContent = message;
-  byId("setup-error").hidden = !message;
-}
+const setupError = (message) => showProblem("setup-error", message);
 
 function setupRow(container, fields) {
   const row = makeElement("div", "setup-row");
@@ -302,8 +299,7 @@ async function saveSetupAccounts() {
 
 async function submitSetup(event) {
   event.preventDefault();
-  const button = byId("setup-next");
-  button.disabled = true;
+  const release = holdButtons(byId("setup-next"));
   try {
     if (setupStep === 1) {
       const name = byId("setup-family").value.trim();
@@ -327,6 +323,7 @@ async function submitSetup(event) {
       reloadPage();
       return;
     }
+    release();  // giriş kutusu olmayan son adımda odak bu düğmeye verilir
     showSetupStep(setupStep + 1);
   } catch (error) {
     await loadSettings().catch(() => {});
@@ -336,7 +333,7 @@ async function submitSetup(event) {
     if (setupStep === 3) fillExisting("setup-accounts-existing", (settings.accounts || []).filter((a) => a.active), (a) => `${a.name}, ${ACCOUNT_KIND_LABELS[a.kind] || a.kind}`);
     setupError(error.message);
   } finally {
-    button.disabled = false;
+    release();
   }
 }
 

@@ -125,10 +125,9 @@ function applyPriceSource(fillCode) {
 }
 
 async function checkAssetPrice() {
-  const button = byId("asset-check-button");
   const result = byId("asset-check-result");
   const currency = byId("asset-currency").value;
-  button.disabled = true;
+  const release = holdButtons(byId("asset-check-button"));
   result.className = "";
   result.textContent = "Deneniyor…";
   try {
@@ -144,7 +143,7 @@ async function checkAssetPrice() {
     result.className = "over-text";
     result.textContent = error.message;
   } finally {
-    button.disabled = false;
+    release();
   }
 }
 
@@ -228,9 +227,8 @@ async function postMarket(path, automatic) {
 let marketFetches = 0;
 
 async function fetchMarket(automatic) {
-  const button = byId("fx-refresh");
   marketFetches += 1;
-  button.disabled = true;  // kendiliğinden alım sürerken ikinci istek gönderilmez
+  const release = holdButtons(byId("fx-refresh"));  // kendiliğinden alım sürerken ikinci istek gönderilmez
   const messages = [];
   let changed = false;
   try {
@@ -265,7 +263,7 @@ async function fetchMarket(automatic) {
     if (!automatic && messages.length) showToast(messages.join(" "));
   } finally {
     marketFetches -= 1;
-    if (!marketFetches) button.disabled = false;
+    if (!marketFetches) release();
   }
 }
 
@@ -700,11 +698,7 @@ function updatePriceSummary() {
     : `Birim fiyat ${unitText(value)} ${asset && asset.currency !== familyCurrency ? asset.currency : curName()} olarak kaydedilir.`;
 }
 
-function investError(message) {
-  const box = byId("invest-error");
-  box.textContent = message;
-  box.hidden = false;
-}
+const investError = (message) => showProblem("invest-error", message);
 
 const INVEST_FIELDS = { quantity_micro: ["Adet", 6], price_minor: ["Birim fiyat", 10], amount_minor: ["Tutar", 2], fee_minor: ["Masraf", 2], fx_rate_micro: ["Kur", 6] };
 // Okunamayan ilk alanı adıyla söyler.
@@ -753,9 +747,8 @@ async function submitInvest(event) {
       // Kaynağı yeni seçilen varlığın fiyatı beklemeden alınır; alınamazsa neden Yatırımlar'da yazar.
       if (body.price_source !== "elle" && (!before || before.price_source !== body.price_source || before.price_code !== body.price_code)) {
         // Pencere açık beklerken ikinci kez "Kaydet", kaydedilen varlığı "zaten var" diye reddettirirdi.
-        const button = event.submitter;
-        if (button) button.disabled = true;
-        await postMarket(`api/prices/fetch?auto=1&asset=${saved.id}`, false).catch(() => {}).finally(() => { if (button) button.disabled = false; });
+        const release = holdButtons(...[event.submitter].filter(Boolean));
+        await postMarket(`api/prices/fetch?auto=1&asset=${saved.id}`, false).catch(() => {}).finally(release);
       }
     } else if (mode === "trade") {
       const asset = selectedTradeAsset();

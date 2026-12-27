@@ -41,7 +41,7 @@ if (LANG === "en") {
     const anchor = literals.reduce((a, b) => (b.length > a.length ? b : a), "");
     if (literals.join("").replace(/[^A-Za-zÇĞİÖŞÜçğıöşü]/g, "").length < 2) return;
     const order = [...turkish.matchAll(/\{(\d+)\}/g)].map((match) => match[1]);
-    patterns.push({ anchor, order, english, size: literals.join("").length, regex: new RegExp(`^${literals.map(escape).join("([\\s\\S]*?)")}$`) });
+    patterns.push({ anchor, order, english, size: literals.join("").length, several: literals.some((part) => /[.!?] /.test(part)), regex: new RegExp(`^${literals.map(escape).join("([\\s\\S]*?)")}$`) });
   });
   patterns.sort((a, b) => b.size - a.size);
   const cache = new Map();
@@ -58,10 +58,9 @@ if (LANG === "en") {
       if (wrapper) return wrapper.replace("{0}", () => translate(prefixed[2], depth + 1));
       if (exact.has(prefixed[1])) return `${exact.get(prefixed[1])}: ${translate(prefixed[2], depth + 1)}`;
     }
-    if (/[^.]\.$/.test(text) && !/[.!?] /.test(text)) {
-      const bare = find(text.slice(0, -1), depth + 1);
-      if (bare) return `${bare}.`;
-    }
+    const bare = /[^.]\.$/.test(text) ? text.slice(0, -1) : null;
+    const single = bare !== null && !/[.!?] /.test(text);
+    if (bare !== null && exact.has(bare)) return `${exact.get(bare)}.`;
     // "Ocak 2026", "31 Ocak 2026"
     const dated = /^(\d{1,2} )?(\p{Lu}\p{Ll}+) (\d{4})$/u.exec(text);
     if (dated && MONTHS.has(dated[2])) return `${dated[1] || ""}${exact.get(dated[2])} ${dated[3]}`;
@@ -69,10 +68,16 @@ if (LANG === "en") {
     for (const pattern of patterns) {
       if (!text.includes(pattern.anchor)) continue;
       const match = pattern.regex.exec(text);
-      if (!match) continue;
+      const short = match || bare === null || !(single || pattern.several) ? null : pattern.regex.exec(bare);
+      if (!match && !short) continue;
       const values = {};
-      pattern.order.forEach((key, index) => { values[key] = translate(match[index + 1], depth + 1); });
-      return pattern.english.replace(/\{(\d+)\}/g, (whole, key) => values[key] ?? "");
+      pattern.order.forEach((key, index) => { values[key] = translate((match || short)[index + 1], depth + 1); });
+      return pattern.english.replace(/\{(\d+)\}/g, (whole, key) => values[key] ?? "") + (short ? "." : "");
+    }
+    // Bütün cümleye uyan kalıp yoksa noktasız haline bakılır; önce bakılsaydı cümle virgülden bölünüp yarım çevrilirdi.
+    if (single) {
+      const found = find(bare, depth + 1);
+      if (found) return `${found}.`;
     }
     // Sözlükteki birkaç cümlelik yazının ardına başka cümle eklenmiş olabilir.
     for (const end of text.matchAll(/[.!?] /g)) {

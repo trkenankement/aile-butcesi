@@ -260,8 +260,7 @@ async function submitYear(event) {
     await refreshAfterSettingsChange();
     showToast(`${year} yılı plana eklendi.`);
   } catch (error) {
-    byId("year-error").textContent = error.message;
-    byId("year-error").hidden = false;
+    showProblem("year-error", error.message);
   }
 }
 
@@ -302,8 +301,7 @@ async function saveGroup(body, done) {
     await refreshAfterSettingsChange();
     showToast(typeof done === "function" ? done(result) : done);
   } catch (error) {
-    byId("group-error").textContent = error.message;
-    byId("group-error").hidden = false;
+    showProblem("group-error", error.message);
   }
 }
 

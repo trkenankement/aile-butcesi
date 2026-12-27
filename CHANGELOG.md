@@ -1,5 +1,17 @@
 # Değişiklik geçmişi
 
+## 2.1.5 (27 Aralık 2026)
+
+Bütün denetimler yeni açılardan yinelendi: sızma denemeleri, telefon ve yalnız klavyeyle kullanım, yılbaşı geçişi, eski sürümlerden yükseltme, eski yedekler ve İngilizce ekran. Güvenlik açığı bulunmadı; kullanımda çıkan hatalar testleriyle düzeltildi. Yeni özellik yoktur.
+
+- **Giriş kodu:** yöneticisi olmayan eski kurulumda `--yonetici-sifirla` komutundan sonra kod yazılacak kutu açılmıyor, uygulamaya girilemiyordu. `--pin-sifirla` da bu kurulumda kod vermiyordu.
+- **Davet bağlantısı:** giriş ekranı açık duran sekmede açılan bağlantı hiçbir şey yapmıyor, kod adres çubuğunda kalıyordu.
+- **Telefon:** pencerelerdeki hata yazısı düğmelerin altında kalıp görünmüyordu; artık görünür yere kaydırılır. Satır içindeki küçük düğmeler parmakla basmaya uygun yüksekliğe getirildi.
+- **Klavye:** "Kaydet"e Enter ile basılıp hata alınınca odak kayboluyordu; kurulumun son adımı da Enter'a yanıt vermiyordu.
+- **Hata yazısı:** sınırı aşan tutarda üst sınır kuruş olarak yazılıyordu. Geri yükleme sorusundaki bozuk cümle düzeltildi.
+- **İngilizce ekran:** geri yükleme sorusu, hesap ve yatırım notları ve bazı hata iletileri Türkçe ya da yarı Türkçe kalıyordu; 40'tan çok yazı tamamlandı.
+- Sayfa geçişi kaydırma animasyonunu beklemez.
+
 ## 2.1.4 (27 Aralık 2026)
 
 Bütün kod güvenlik gözüyle baştan incelendi ve yerel bir kopyaya içeriden ve dışarıdan sızılmaya çalışıldı. Bulunanlar testleriyle düzeltildi. **Güncellemeniz önerilir.** Yeni özellik yoktur.

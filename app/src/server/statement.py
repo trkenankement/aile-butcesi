@@ -15,6 +15,7 @@ from xml.etree import ElementTree
 import access
 from access import ApiError
 from fields import MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_int, require_object, turkish_fold, visible
+from market import base_currency
 from writes import apply_write
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -39,6 +40,13 @@ HEADERS = {
     "in": ("alacak", "giren", "yatan", "credit", "paid in", "money in", "deposit"),
     "amount": ("işlem tutarı", "tutar", "miktar", "amount"),
 }
+CURRENCY_MARKS = {"TRY": "TL|TRY|₺", "USD": r"USD|\$", "EUR": "EURO?|€", "GBP": "GBP|£"}
+CURRENCY_HEADINGS = ("para birimi", "döviz", "currency", "pb", "ccy")
+# Harcamanın yapıldığı paradaki ilk tutar; yanında asıl tutar sütunu varsa o okunur.
+ORIGINAL_HEADINGS = ("döviz", "orijinal", "orjinal", "yurt dışı", "yurtdışı", "yabancı", "original", "foreign")
+# Tutarı işaretsiz yazan ekstrede yönü gösteren ayrı sütunun değerleri.
+MONEY_OUT = ("b", "borç", "d", "dr", "debit", "çıkan", "çıkış", "giden", "gider")
+MONEY_IN = ("a", "alacak", "c", "cr", "credit", "giren", "giriş", "gelen", "gelir")
 
 
 # ---- Dosyayı satırlara çevirme ----
@@ -70,17 +78,22 @@ def decode(body: bytes) -> str:
 
 
 def read_csv(text: str) -> list[list[object]]:
-    best: list[list[object]] = []
-    best_score = 0
+    tables = []
     for delimiter in ";\t,|":
         try:
-            rows = [row[:MAX_COLUMNS] for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)]
+            tables.append([row[:MAX_COLUMNS] for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)])
         except csv.Error:
             continue
-        score = sum(1 for row in rows[:MAX_ROWS * 3] if len(row) >= 3 and any(to_date(cell) or to_date(cell, True) for cell in row))
-        if score > best_score:
-            best, best_score = rows, score
-    return best
+
+    def score(rows: list[list[object]], width: int) -> int:
+        return sum(1 for row in rows[:MAX_ROWS * 3] if len(row) >= width and any(to_date(cell) or to_date(cell, True) for cell in row)
+                   and (width > 2 or any(to_minor(cell) is not None for cell in row)))
+    # Açıklaması olmayan iki sütunlu dosya, ancak daha geniş bir tablo çıkmıyorsa kabul edilir.
+    for width in (3, 2):
+        best = max(tables, key=lambda rows: score(rows, width), default=[])
+        if score(best, width):
+            return best
+    return []
 
 
 class HtmlTable(HTMLParser):
@@ -189,6 +202,9 @@ def heading(value: object) -> str:
     return turkish_fold(str(value)).replace("ı", "i").strip()
 
 
+DIRECTIONS = {**{heading(word): -1 for word in MONEY_OUT}, **{heading(word): 1 for word in MONEY_IN}}
+
+
 def month_first(table: list[list[object]]) -> bool:
     """Eğik çizgili tarihler ay/gün/yıl mı yazılmış? Dosyada ikinci sayı 12'yi aşıyor ve ilki hiç aşmıyorsa öyledir."""
     second = False
@@ -207,16 +223,16 @@ def to_date(cell: object, us_order: bool = False) -> date | None:
             found = date(1899, 12, 30) + timedelta(days=int(cell)) if 36526 <= cell < 73416 else None
         else:
             text = str(cell).strip()[:40]
-            if match := re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)", text):
+            if match := re.match(r"(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?!\d)", text) or re.fullmatch(r"(\d{4})(\d\d)(\d\d)", text):
                 found = date(*map(int, match.groups()))
             elif match := re.match(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)", text):
                 day, month, year = map(int, match.groups())
                 if us_order and "/" in match[0]:
                     day, month = month, day
                 found = date(year if year > 99 else 2000 + year, month, day)
-            elif match := re.match(r"(\d{1,2})[\s-]+([^\W\d_]{3,})\.?[\s-]+(\d{4})(?!\d)", text):
-                name = turkish_fold(match[2])[:3]
-                found = date(int(match[3]), MONTHS[name if name in MONTHS else name.replace("ı", "i")], int(match[1]))
+            elif match := re.match(r"(\d{1,2})[\s-]+([^\W\d_]{3,})\.?[\s-]+(\d{4}|\d{2})(?![\d:.])", text):
+                name, year = turkish_fold(match[2])[:3], int(match[3])
+                found = date(year if year > 99 else 2000 + year, MONTHS[name if name in MONTHS else name.replace("ı", "i")], int(match[1]))
             elif match := re.match(r"([^\W\d_]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})(?!\d)", text):
                 name = turkish_fold(match[1])[:3]
                 found = date(int(match[3]), MONTHS[name if name in MONTHS else name.replace("ı", "i")], int(match[2]))
@@ -228,23 +244,55 @@ def to_date(cell: object, us_order: bool = False) -> date | None:
 
 
 def to_minor(cell: object) -> int | None:
-    """Tutar, kuruş olarak. "1.234,56", "1,234.56", "-50,00 TL", "50,00-" ve "(50,00)" anlaşılır."""
+    """Tutar, kuruş olarak. "1.234,56", "1,234.56", "-50,00 TL", "50,00-", "(50,00)" ve "50,00 B" anlaşılır.
+    Binlik mi ondalık mı olduğu anlaşılmayan yazım ("1.234,567") tahmin edilmez."""
     if isinstance(cell, float):
         minor = round(cell * 100)
     else:
-        text = re.sub(r"\s|₺|\$|€|£|TL|TRY|USD|EUR|GBP", "", str(cell), flags=re.IGNORECASE).replace("−", "-")
-        match = re.fullmatch(r"(\()?([+-])?(\d[\d.,]*)([+-])?(\))?", text)
+        text = re.sub(r"\s|['’]|₺|\$|€|£|TL|TRY|USD|EUR|GBP", "", str(cell), flags=re.IGNORECASE).translate({0x2212: "-", 0x2013: "-"})
+        side = re.search(r"(?<=[.,]\d\d)\(?(B|A|DR|CR)\)?$", text, re.IGNORECASE)  # "50,00 B": borç, "50,00 (A)": alacak
+        match = re.fullmatch(r"(\()?([+-])?(\d[\d.,]*|[.,]\d{1,2})([+-])?(\))?", text[:side.start()] if side else text)
         if not match:
             return None
         digits = match[3]
         tail = re.search(r"[.,](\d{1,2})$", digits)
         whole = digits[:tail.start()] if tail else digits
-        if not re.fullmatch(r"\d+|\d{1,3}([.,]\d{3})+", whole):
+        if not re.fullmatch(r"\d*|[1-9]\d{0,2}(\.\d{3})+|[1-9]\d{0,2}(,\d{3})+", whole) or (tail and tail[0][0] in whole):
             return None
-        minor = int(re.sub(r"\D", "", whole)) * 100 + (int(tail[1].ljust(2, "0")) if tail else 0)
-        if match[1] or "-" in (match[2], match[4]):
+        minor = int(re.sub(r"\D", "", whole) or 0) * 100 + (int(tail[1].ljust(2, "0")) if tail else 0)
+        if side:
+            minor = -minor if direction_of(side[1]) == -1 else minor
+        elif match[1] or "-" in (match[2], match[4]):
             minor = -minor
     return minor if abs(minor) <= MAX_AMOUNT_MINOR else None
+
+
+def direction_of(cell: object) -> int | None:
+    """"B", "Borç", "Debit": hesaptan çıkan (-1); "A", "Alacak", "Credit": hesaba giren (1)."""
+    return DIRECTIONS.get(heading(cell).strip(" ()."))
+
+
+def direction_column(lines: list[list[object]], names: list[str], others: list[int], headed: bool) -> int | None:
+    """Her satırda yönü söyleyen sütun. Tek harfler (A, B, C, D) şube ya da sınıf da olabilir: sütunun başlığı yönü
+    anlatmalı; başlığı boş bırakılmışsa iki yön de geçmelidir."""
+    untitled = None
+    for i in others:
+        cells = [line[i] for line in lines]
+        found = {direction_of(cell) for cell in cells}
+        if None in found:
+            continue
+        if all(len(str(cell).strip(" ().")) > 2 for cell in cells) \
+                or re.search(r"borç|alacak|debit|credit|[bd] ?/ ?[ac]\b|[ac] ?/ ?[bd]\b|yön|tip|tür|type", heading(names[i])):
+            return i
+        if headed and not names[i] and len(found) == 2 and untitled is None:
+            untitled = i
+    return untitled
+
+
+def currency_of(cell: object) -> str | None:
+    """Hücrede yazan para birimi; yazmıyorsa ya da birden çok yazıyorsa None."""
+    found = [code for code, marks in CURRENCY_MARKS.items() if re.search(rf"(?<![^\W\d_])(?:{marks})(?![^\W\d_])", str(cell), re.IGNORECASE)]
+    return found[0] if len(found) == 1 else None
 
 
 def simple(title: str) -> str:
@@ -262,27 +310,36 @@ def card_payment(title: str, incoming: bool, on_card: bool) -> bool:
     return re.search(r"(kredi kart|\bkart|\bkk\b|k\.kart).*(odeme|borc|tahsilat)|ekstre.*odeme|odeme.*kredi kart", text) is not None
 
 
-def guess_columns(table: list[list[object]], us_order: bool = False) -> tuple[int, dict[str, int]]:
-    """Başlık satırının sırası (yoksa -1) ve hangi sütunun ne olduğu."""
+def guess_columns(table: list[list[object]], us_order: bool = False, currency: str = "TRY") -> tuple[int, dict[str, int]]:
+    """Başlık satırının sırası (yoksa -1) ve hangi sütunun ne olduğu. "Döviz Tutarı" ancak başka tutar sütunu yoksa seçilir."""
+    undated = None  # tarih sütununun başlığı tanınmayan tablo: tarihi içerikten bulunur
+    dated = [row for row in table if any(to_date(cell, us_order) for cell in row)][:50]
     for index, row in enumerate(table[:60]):
         names = [heading(cell) for cell in row]
         found: dict[str, int] = {}
         for key, words in HEADERS.items():
-            for word in map(heading, words):
-                place = next((i for i, name in enumerate(names) if word in name and len(name) < 40 and not is_balance(name)
-                              and i not in found.values()), None)
-                if place is not None:
-                    found[key] = place
-                    break
+            places = [(currency_of(name) not in (None, currency) or is_original(name), order, i)
+                      for order, word in enumerate(map(heading, words)) for i, name in enumerate(names)
+                      if word in name and len(name) < 40 and not is_balance(name) and i not in found.values()
+                      and not (key in ("out", "in") and "borç" in name and "alacak" in name)]  # "Borç/Alacak" yönü söyler
+            if places:
+                found[key] = min(places)[2]
         if "in" in found and "out" in found:
             found.pop("amount", None)
         elif "amount" in found:
             found.pop("in", None)
             found.pop("out", None)
-        if "date" in found and ("amount" in found or ("in" in found and "out" in found)):
+        money = [found[key] for key in ("amount", "out", "in") if key in found]
+        if "date" in found and ("amount" in found or len(money) == 2):
             return index, found
+        if undated is None and dated and ("amount" in found or len(money) == 2):
+            place = next((i for i in range(len(row)) if i not in found.values() and all(i < len(line) and to_date(line[i], us_order) for line in dated)), None)
+            if place is not None and all(any(i < len(line) and to_minor(line[i]) is not None for i in money) for line in dated):
+                undated = index, {**found, "date": place}
+    if undated is not None:
+        return undated
     # Başlık yoksa içeriğe bakılır: en çok tarih, en çok tutar ve en uzun yazı.
-    sample = [row for row in table if any(to_date(cell, us_order) for cell in row)][:50]
+    sample = dated
     if not sample:
         return -1, {}
     width = max(len(row) for row in sample)
@@ -298,6 +355,10 @@ def guess_columns(table: list[list[object]], us_order: bool = False) -> tuple[in
     return -1, {key: place for key, place in (("date", when), ("amount", amount), ("text", text)) if place is not None}
 
 
+def is_original(name: str) -> bool:
+    return any(heading(word) in name for word in ORIGINAL_HEADINGS)
+
+
 def is_balance(name: str) -> bool:
     return "bakiye" in name or "balance" in name
 
@@ -308,17 +369,19 @@ def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: 
     account = own_account(connection, viewer, account_id)
     table = [row[:MAX_COLUMNS] for row in table_of(body) if any(str(cell).strip() for cell in row)]
     us_order = month_first(table)
-    head, guessed = guess_columns(table, us_order)
+    currency = base_currency(connection)
+    head, guessed = guess_columns(table, us_order, currency)
     chosen = columns or guessed
     if not table or not chosen:
         raise ApiError(400, "Dosyada tarih ve tutar içeren satır bulunamadı")
     width = max(len(row) for row in table)
+    chosen = {key: place for key, place in chosen.items() if place < width}
     names = [str(table[head][i]).strip()[:40] if head >= 0 and i < len(table[head]) else "" for i in range(width)]
 
     def cell(row: list[object], key: str) -> object:
         place = chosen.get(key)
         return row[place] if place is not None and place < len(row) else ""
-    rows, skipped = [], 0
+    lines, skipped = [], 0
     for row in table[head + 1:]:
         when = to_date(cell(row, "date"), us_order)
         if "amount" in chosen:
@@ -329,10 +392,22 @@ def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: 
         if when is None or not amount:
             skipped += 1
             continue
-        title = " ".join("".join(" " if unicodedata.category(c) == "Cc" else c for c in visible(str(cell(row, "text")))).split())[:80].strip()
-        rows.append({"date": when.isoformat(), "title": title or "Ekstre kaydı", "amount_minor": amount})
-        if len(rows) > MAX_ROWS:
+        lines.append((row + [""] * (width - len(row)), when, amount))
+        if len(lines) > MAX_ROWS:
             raise ApiError(413, f"Dosyada {MAX_ROWS} satırdan fazla işlem var; daha kısa bir dönem indirin")
+    others = [i for i in range(width) if i not in chosen.values()]
+    abroad = foreign_lines([line[0] for line in lines], names, [chosen[key] for key in ("amount", "out", "in") if key in chosen], others, currency)
+    foreign, lines = sum(abroad), [line for line, other in zip(lines, abroad) if not other]
+    # Bütün tutarlar işaretsizse yönü "B/A" ya da "Borç/Alacak" sütunu söyler.
+    side = direction_column([line[0] for line in lines], names, others, head >= 0) \
+        if lines and "amount" in chosen and all(line[2] > 0 for line in lines) else None
+    if side is not None:
+        flip = bool(flip)
+    rows = []
+    for row, when, amount in lines:
+        title = " ".join("".join(" " if unicodedata.category(c) == "Cc" else c for c in visible(str(cell(row, "text")))).split())[:80].strip()
+        rows.append({"date": when.isoformat(), "title": title or "Ekstre kaydı",
+                     "amount_minor": amount if side is None else amount * direction_of(row[side])})
     # Kart ekstresinde harcama artı yazılır; hesap özetinde eksi.
     if flip is None:
         flip = "amount" in chosen and account["kind"] == "kredi_karti" and sum(1 if row["amount_minor"] > 0 else -1 for row in rows) > 0
@@ -340,7 +415,31 @@ def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: 
         for row in rows:
             row["amount_minor"] = -row["amount_minor"]
     compare(connection, viewer, account, rows)
-    return {"names": names, "columns": chosen, "flip": flip, "rows": rows, "skipped": skipped}
+    return {"names": names, "columns": chosen, "flip": flip, "rows": rows, "skipped": skipped, "foreign": foreign}
+
+
+def foreign_lines(lines: list[list[object]], names: list[str], places: list[int], others: list[int], currency: str) -> list[bool]:
+    """Hangi satırlar ailenin para biriminde değil: 50 dolarlık harcama 50 lira diye yazılmasın. Birim tutarın yanında,
+    tutar sütununun başlığında ("TL Tutarı") ya da ayrı bir sütunda yazar."""
+    def unit(cell: object) -> str | None:
+        text = str(cell).strip().upper()
+        return currency_of(text) or text or None
+    if not lines or not places:
+        return []
+    titles = {currency_of(names[i]) for i in places} - {None}
+    # Ayrı bir "Döviz Tutarı" sütunu varsa para birimi sütunu okunan tutarı değil onu anlatır.
+    paired = not any(is_original(heading(names[i])) for i in places) and any(
+        is_original(heading(names[i])) and any(to_minor(line[i]) is not None for line in lines) for i in others)
+    units = []
+    for i in others if not titles and not paired else ():
+        cells = {str(line[i]).strip() for line in lines} - {""}
+        titled = any(heading(word) in heading(names[i]) for word in CURRENCY_HEADINGS) and all(re.fullmatch(r"[^\W\d_]{2,4}|[₺$€£]", c) for c in cells)
+        beside = min(abs(i - place) for place in places) == 1 and all(len(c) < 5 and currency_of(c) for c in cells)
+        if titled or beside:
+            units.append(i)
+    # Önce tutarın yanında yazana, sonra ayrı sütuna, en son başlığa bakılır.
+    written = [({currency_of(line[i]) for i in places} - {None}) or ({unit(line[i]) for i in units} - {None}) or titles for line in lines]
+    return [found not in (set(), {currency}) for found in written]
 
 
 def own_account(connection: sqlite3.Connection, viewer: access.Viewer | None, account_id: object) -> sqlite3.Row:
@@ -419,8 +518,10 @@ def import_rows(connection: sqlite3.Connection, viewer: access.Viewer | None, pa
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
         raise ApiError(400, "Aktarılacak satır seçilmedi")
     ids = []
-    for number, row in enumerate(rows, 1):
-        row = require_object(row)
+    lines = [(number, require_object(row)) for number, row in enumerate(rows, 1)]
+    if str(lines[0][1].get("date")) > str(lines[-1][1].get("date")):
+        lines.reverse()  # yeniden eskiye sıralı ekstre: aynı günün işlemleri listede bankadaki sırayla dursun
+    for number, row in lines:
         amount = clean_int(row.get("amount_minor"), "Tutar", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
         record = {"title": row.get("title"), "transaction_date": row.get("date"), "amount_minor": abs(amount),
                   "member_id": data.get("member_id"), "account_id": account_id}

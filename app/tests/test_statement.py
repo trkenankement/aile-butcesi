@@ -45,12 +45,89 @@ class StatementTests(ReviewCase):
         for text, value in {"1.234,56": 123456, "1,234.56": 123456, "-50,00 TL": -5000, "50,00-": -5000, "(50,00)": -5000, "1.234": 123400,
                             "1500": 150000, "+12,5": 1250, "₺ 20": 2000, "0,00": 0}.items():
             self.assertEqual(statement.to_minor(text), value, text)
-        for text in ("", "abc", "12.34.56", "1,2,3", "05.11.2026", "9" * 30):
+        for text, value in {"1.055,00 ": 105500, "\u22121.234,56": -123456, "\u201350,00": -5000, "1\u202f234,56": 123456, "1'234.56": 123456,
+                            "'50,00": 5000, ",50": 50, "50,00 B": -5000, "50,00 A": 5000, "50,00 TL (B)": -5000, "50.00 CR": 5000}.items():
+            self.assertEqual(statement.to_minor(text), value, text)
+        # Binlik mi ondalık mı belli olmayan yazım bin kat büyük okunmasın.
+        for text in ("", "abc", "12.34.56", "1,2,3", "05.11.2026", "9" * 30, "1.234,567", "0,500", "1.234.56", "5 B", "."):
             self.assertIsNone(statement.to_minor(text), text)
-        for text in ("05.11.2026", "5/11/2026 13:45", "2026-11-05", "05.11.26", "5 Kasım 2026", "5 KAS 2026", 46331.0):
+        for text in ("05.11.2026", "5/11/2026 13:45", "2026-11-05", "05.11.26", "5 Kasım 2026", "5 KAS 2026", 46331.0,
+                     "2026/11/05", "2026.11.05", "20261105", "5-Kas-26"):
             self.assertEqual(str(statement.to_date(text)), "2026-11-05", text)
-        for text in ("31.02.2026", "13/13/2026", "", "1234", 12.0):
+        for text in ("31.02.2026", "13/13/2026", "", "1234", 12.0, "10 Mar 15:30", "20261345"):
             self.assertIsNone(statement.to_date(text), text)
+
+    def amounts(self, text: str, account: int) -> list[int]:
+        status, body = self.read(text.encode(), account)
+        self.assertEqual(status, 200, body)
+        return [row["amount_minor"] for row in body["rows"]]
+
+    def test_direction_column_gives_the_sign(self) -> None:
+        bank, card = self.account(), self.account("kredi_karti", "Ekstre kartı")
+        for title, out, into in (("B/A", "B", "A"), ("Borç/Alacak", "Borç", "Alacak"), ("Type", "Debit", "Credit"), ("", "(B)", "(A)"), ("İşlem Tipi", "Giden", "Gelen")):
+            text = f"Tarih;Açıklama;Tutar;{title}\n10.06.2026;MARKET;100,00;{out}\n11.06.2026;MAAŞ;5.000,00;{into}\n12.06.2026;FIRIN;20,00;{out}\n"
+            for account in (bank, card):
+                self.assertEqual(self.amounts(text, account), [-10000, 500000, -2000], title)
+        # Tutar işaretliyse ya da harfler başka bir şeyi anlatıyorsa yön sütunu sayılmaz.
+        self.assertEqual(self.amounts("Tarih;Açıklama;Tutar;B/A\n10.06.2026;İPTAL;-100,00;A\n11.06.2026;X;5,00;B\n", bank), [-10000, 500])
+        self.assertEqual(self.amounts("Tarih;Açıklama;Tutar;Şube\n10.06.2026;MAAŞ;100,00;B\n11.06.2026;X;5,00;A\n", bank), [10000, 500])
+        self.assertEqual(self.amounts("Tarih;Açıklama;Tutar;\n10.06.2026;MAAŞ;100,00;B\n11.06.2026;X;5,00;B\n", bank), [10000, 500])
+
+    def test_rows_in_another_currency_are_not_read_as_family_money(self) -> None:
+        account = self.account()
+        for text in ("Tarih;Açıklama;Tutar;Para Birimi\n10.06.2026;MARKET;-100,00;TL\n11.06.2026;OTEL;-50,00;USD\n12.06.2026;OTEL;-50,00;CHF\n",
+                     "PB;Tarih;Tutar;Açıklama\nTL;10.06.2026;-100,00;MARKET\nUSD;11.06.2026;-50,00;OTEL\nEUR;12.06.2026;-50,00;OTEL\n",
+                     "Tarih;Açıklama;Tutar\n10.06.2026;MARKET;-100,00 TL\n11.06.2026;OTEL;-50,00 USD\n12.06.2026;OTEL;€ -50,00\n",
+                     "Tarih;Açıklama;Tutar;Bakiye;Döviz Cinsi\n10.06.2026;MARKET;-100,00;900,00;TRY\n11.06.2026;OTEL;-50,00;1,00;EUR\n12.06.2026;OTEL;-50,00;1,00;EUR\n"):
+            status, body = self.read(text.encode(), account)
+            self.assertEqual((status, [r["amount_minor"] for r in body["rows"]], body["foreign"], body["skipped"]), (200, [-10000], 2, 0), text)
+        # Dövizli tutarın yanında TL karşılığı varsa o okunur; bütünü döviz olan dosyadan satır gelmez.
+        both = "Tarih;Açıklama;Döviz Tutarı;Döviz Cinsi;TL Tutarı\n11.06.2026;OTEL;-50,00;USD;-1.625,00\n"
+        self.assertEqual(self.amounts(both, account), [-162500])
+        for title, unit in (("Döviz Tutarı", "Döviz Cinsi"), ("Orijinal Tutar", "Para Birimi"), ("Original Amount", "Currency"), ("Yurt Dışı Tutar", "Döviz")):
+            for order in (("Tutar", title, unit), (title, unit, "Tutar")):
+                cells = {"Tutar": ("-1.625,00", "-100,00"), title: ("-50,00", ""), unit: ("USD", "")}
+                text = "\n".join(";".join(("10.06.2026", "OTEL", *(cells[name][i] for name in order))) for i in (0, 1))
+                self.assertEqual(self.amounts(";".join(("Tarih", "Açıklama", *order)) + "\n" + text, account), [-162500, -10000], order)
+        self.assertEqual(self.read("Tarih;Açıklama;Tutar (USD)\n11.06.2026;OTEL;-50,00\n".encode(), account)[1]["foreign"], 1)
+        # Açıklamada para birimi geçmesi satırı düşürmez.
+        self.assertEqual(self.amounts("Tarih;Açıklama;Tutar\n11.06.2026;USD ALIŞ 50 $;-1.625,00\n", account), [-162500])
+        with db.database() as connection:
+            connection.execute("INSERT INTO household (id, name, currency) VALUES (1, 'Aile', 'USD') ON CONFLICT (id) DO UPDATE SET currency = 'USD'")
+        self.assertEqual(self.amounts("Date,Description,Amount\n2026-06-10,SHOP,-$100.00\n2026-06-11,MARKET,-50.00 TL\n", account), [-10000])
+
+    def test_two_columns_and_an_unknown_date_heading(self) -> None:
+        account = self.account()
+        self.assertEqual(self.amounts("Tarih;Tutar\n10.06.2026;-10,00\n11.06.2026;-1.020,00\n", account), [-1000, -102000])
+        # Tarih sütununun başlığı tanınmasa da çıkan ve giren ayrı okunur.
+        self.assertEqual(self.amounts("Valör;Açıklama;Borç;Alacak;Bakiye\n10.06.2026;MARKET;100,00;;900,00\n11.06.2026;MAAŞ;;50,00;950,00\n", account), [-10000, 5000])
+
+    def test_lost_answer_does_not_import_twice(self) -> None:
+        account, market = self.account(), self.named("categories", "Mutfak")["id"]
+        count = lambda: len(self.json_request("GET", "/api/transactions")[1])
+        rows = [{"date": f"2026-06-{day}", "title": f"Market {day}", "amount_minor": -100, "category_id": market} for day in (10, 11, 12)]
+        payload, before = {"account_id": account, "member_id": 1, "rows": rows}, count()
+        send = lambda path, body, key: json.loads(self.request("POST", path, body, {"X-Request-Key": key * 16})[1])
+        first = send("/api/statement/import", payload, "ab")
+        self.assertEqual((send("/api/statement/import", payload, "ab"), count()), (first, before + 3))
+        # Yeni açılan pencerenin anahtarı başkadır: aynı satırlar bilerek yeniden aktarılabilir.
+        second = send("/api/statement/import", payload, "cd")
+        self.assertEqual((second["ids"] == first["ids"], count()), (False, before + 6))
+        self.assertEqual([send("/api/statement/undo", {"ids": second["ids"]}, "ef") for _ in range(2)], [{"removed": 3}] * 2)
+        # Silineni geri alma da aynı yanıtı verir; başarısız istek anahtarını harcamaz.
+        undo = self.json_request("DELETE", f"/api/transactions/{first['ids'][0]}")[1]["undo"]
+        self.assertEqual([send("/api/transactions/undo", {"undo": undo}, "01") for _ in range(2)], [{"ids": [first["ids"][0]]}] * 2)
+        self.assertIn("error", send("/api/statement/import", {**payload, "member_id": 999}, "23"))
+        self.assertIn("ids", send("/api/statement/import", payload, "23"))
+
+    def test_same_day_rows_keep_the_order_of_the_bank(self) -> None:
+        account, market = self.account(), self.named("categories", "Mutfak")["id"]
+        rows = [{"date": day, "title": title, "amount_minor": -100, "category_id": market}
+                for day, title in (("2026-06-12", "Son"), ("2026-06-12", "Orta"), ("2026-06-12", "İlk"), ("2026-06-11", "Önceki"))]
+        for given in (rows, rows[::-1]):
+            ids = self.json_request("POST", "/api/statement/import", {"account_id": account, "member_id": 1, "rows": given})[1]["ids"]
+            listed = [t["title"] for t in self.json_request("GET", "/api/transactions")[1] if t["id"] in ids]
+            self.assertEqual(listed, ["Son", "Orta", "İlk", "Önceki"])
 
     def test_csv_import_marks_what_is_already_there(self) -> None:
         account = self.account()

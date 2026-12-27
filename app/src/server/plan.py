@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import sqlite3
+import unicodedata
 from datetime import date
 
 import access
@@ -400,7 +401,7 @@ def report_csv(report: dict[str, object]) -> bytes:
 
     def text(value: str) -> str:
         # Formül enjeksiyonuna karşı: hücre formül gibi başlıyorsa önüne kesme işareti konur.
-        return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+        return "'" + value if unicodedata.normalize("NFKC", value[:1]) in ("=", "+", "-", "@", "\t", "\r") else value
 
     # Enflasyon girildiyse önceki yılın tutarları bu yılın parasıyla da yazılır.
     rate = report["inflation_bp"]

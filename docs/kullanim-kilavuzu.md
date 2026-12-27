@@ -73,6 +73,7 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ekstre aktar:** bankanızdan indirdiğiniz CSV ya da Excel (.xlsx) dosyasını seçin, hesabı ve kişiyi belirtin. Daha önce
   girilmiş görünen satırların işareti kaldırılmış gelir; siz onaylayana kadar bir şey kaydedilmez. Kart borcu ödemesi tanınır ve
   harcama sayılmaz; kart hazır gelmediyse listeden seçin. Kendi hesaplarınız arasındaki aktarmada da öteki hesabı seçin. PDF ve eski .xls okunmaz.
+  Başka para birimindeki satırlar atlanır ve sayısı yazar; onların karşılığını elle girin.
 
 ### Kartlar
 - **Ne gösterir:** kartın bu dönemki harcaması, son ekstrenin durumu, borç, kalan limit, süren taksitler.

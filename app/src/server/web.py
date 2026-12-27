@@ -38,7 +38,7 @@ from networth import net_worth
 from market import check_price, fetch_inflation, fetch_prices, fetch_tcmb
 from plan import reopen_year, report_csv, year_report, year_summary
 from planning import add_year, change_group, remove_year, set_inflation
-from writes import RESOURCES, apply_write, close_and_move, distribute_savings
+from writes import RESOURCES, apply_write, close_and_move, distribute
 
 # Sayfa yalnız kendi dosyalarını çalıştırır; başka bir site onu çerçeve içine alamaz (Home Assistant aynı adrestedir).
 SECURITY_HEADERS = {
@@ -283,8 +283,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def require_manager(self, connection: sqlite3.Connection) -> access.Viewer | None:
         viewer = self.signed_in(connection)
-        if viewer is not None and not viewer.can_manage:
-            raise ApiError(403, access.NOT_ALLOWED)
+        access.check_manager(viewer)
         return viewer
 
     def budget_hidden(self, connection: sqlite3.Connection) -> bool:
@@ -694,28 +693,35 @@ class RequestHandler(BaseHTTPRequestHandler):
             payload = self.read_json_body()
             if payload is None:
                 return
-        key = None
         try:
-            with database() as connection:
-                connection.execute("BEGIN IMMEDIATE")
-                viewer = self.signed_in(connection)
-                if item_id is None:
-                    key = once.key_of(viewer.id if viewer else None, resource, self.headers.get("X-Request-Key"))
-                saved = once.answer(key)
-                status, body = saved or apply_write(connection, method, resource, item_id, payload, viewer)
-                if saved is None:
-                    once.remember(key, status, body)
+            status, body = self.run_once(resource if item_id is None else None,
+                lambda connection, viewer: apply_write(connection, method, resource, item_id, payload, viewer))
         except ApiError as error:
-            once.forget(key)
             self.send_json(error.status, {"error": str(error)})
             return
         except vault.IntegrityError:
             self.send_json(409, {"error": "Bu adla bir kayıt zaten var"})
             return
+        self.send_json(status, body)
+
+    def run_once(self, address: str | None, action) -> tuple[int, dict]:
+        """`action(connection, viewer)` açık işlem içinde çalışır; durum kodunu ve yanıtı verir. Yanıtı yolda kaybolan
+        istek aynı anahtarla yeniden gelirse iş ikinci kez yapılmaz, ilk yanıt döner."""
+        key = None
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                viewer = self.signed_in(connection)
+                if address is not None:
+                    key = once.key_of(viewer.id if viewer else None, address, self.headers.get("X-Request-Key"))
+                answer = once.answer(key)
+                if answer is None:
+                    answer = action(connection, viewer)
+                    once.remember(key, *answer)
+            return answer
         except Exception:
             once.forget(key)  # yazma geri alındı; aynı istek yeniden denenebilmeli
             raise
-        self.send_json(status, body)
 
     def read_json_body(self, limit: int = MAX_REQUEST_BYTES) -> object | None:
         if self.headers.get_content_type() != "application/json":
@@ -988,16 +994,17 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.data_action(path)
             return
         if path == "/api/kasa/distribute":
-            self.distribute_action()
+            self.once_action(path, distribute, status=201)
             return
         if path == "/api/transactions/undo":
-            self.undo_action()
+            self.once_action(path, lambda connection, viewer, payload: undo.restore(
+                connection, viewer, payload.get("undo") if isinstance(payload, dict) else None))
             return
         if path == "/api/statement/read":
             self.statement_read()
             return
         if path in ("/api/statement/import", "/api/statement/undo"):
-            self.statement_write(statement.import_rows if path.endswith("import") else statement.remove_rows)
+            self.once_action(path, statement.import_rows if path.endswith("import") else statement.remove_rows, statement.MAX_IMPORT_BYTES)
             return
         self.write("POST")
 
@@ -1023,50 +1030,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.send_json(200, result)
 
-    def statement_write(self, action) -> None:
+    def once_action(self, path: str, action, limit: int = MAX_REQUEST_BYTES, status: int = 200) -> None:
+        """Birden çok kaydı birlikte yazan işler: ekstre aktarma, geri alma, birikimlere dağıtma."""
         if not self.host_allowed() or not self.same_origin():
             return
-        payload = self.read_json_body(statement.MAX_IMPORT_BYTES)
+        payload = self.read_json_body(limit)
         if payload is None:
             return
         try:
-            with database() as connection:
-                connection.execute("BEGIN IMMEDIATE")
-                body = action(connection, self.signed_in(connection), payload)
+            _, body = self.run_once(path, lambda connection, viewer: (status, action(connection, viewer, payload)))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
-        self.send_json(200, body)
-
-    def undo_action(self) -> None:
-        if not self.host_allowed() or not self.same_origin():
-            return
-        payload = self.read_json_body()
-        if payload is None:
-            return
-        try:
-            with database() as connection:
-                connection.execute("BEGIN IMMEDIATE")
-                body = undo.restore(connection, self.signed_in(connection), payload.get("undo") if isinstance(payload, dict) else None)
-        except ApiError as error:
-            self.send_json(error.status, {"error": str(error)})
-            return
-        self.send_json(200, body)
-
-    def distribute_action(self) -> None:
-        if not self.host_allowed() or not self.same_origin():
-            return
-        payload = self.read_json_body()
-        if payload is None:
-            return
-        try:
-            with database() as connection:
-                connection.execute("BEGIN IMMEDIATE")
-                body = distribute_savings(connection, payload, self.require_manager(connection))
-        except ApiError as error:
-            self.send_json(error.status, {"error": str(error)})
-            return
-        self.send_json(201, body)
+        self.send_json(status, body)
 
     def backup_secret(self) -> str:
         """Şifreli yedeğin şifresi ya da kurtarma anahtarı; gövde dosyanın kendisi olduğundan başlıkla gelir."""

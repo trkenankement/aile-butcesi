@@ -325,6 +325,11 @@ def close_and_move(connection: sqlite3.Connection, year: int, payload: object, v
     return close_year(connection, year, moved)
 
 
+def distribute(connection: sqlite3.Connection, viewer: access.Viewer | None, payload: object) -> dict[str, object]:
+    access.check_manager(viewer)
+    return distribute_savings(connection, payload, viewer)
+
+
 def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: access.Viewer | None, closing: bool = False) -> dict[str, object]:
     """Kasadaki parayı birikim kutularına ayırır: her kutu için kasa hesabından kutunun hesabına bir transfer.
     Hepsi birlikte kaydedilir; henüz kutusu olmayan hesap o kutuya bağlanır. Yıl kapanırken para kasa dışındaki bir

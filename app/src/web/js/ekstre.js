@@ -57,7 +57,7 @@ async function readStatement(columns, flip) {
 }
 
 function renderStatement() {
-  const { names, columns, rows, skipped, flip } = statementData;
+  const { names, columns, rows, skipped, foreign, flip } = statementData;
   byId("statement-review").hidden = false;
   const split = columns.amount === undefined;
   byId("statement-columns").replaceChildren(...STATEMENT_COLUMNS.filter(([key]) => (split ? key !== "amount" : key !== "out" && key !== "in")).map(([key, label]) => {
@@ -78,7 +78,8 @@ function renderStatement() {
   byId("statement-note").textContent = [`${rows.length} işlem bulundu.`,
     same && `${same} tanesi daha önce girilmiş görünüyor; işaretleri kaldırıldı.`,
     closed && `${closed} tanesi kapalı yılda olduğu için aktarılamaz.`,
-    skipped && `Tarihi ya da tutarı olmayan ${skipped} satır atlandı.`].filter(Boolean).join(" ");
+    skipped && `Tarihi ya da tutarı olmayan ${skipped} satır atlandı.`,
+    foreign && `Başka para biriminde olan ${foreign} satır atlandı; karşılığını elle girin.`].filter(Boolean).join(" ");
   byId("statement-rows").replaceChildren(...rows.map(statementRow));
   const bulk = byId("statement-bulk");
   bulk.replaceChildren(new Option("Kategorisi boş harcamalar için seçin", ""));
@@ -198,8 +199,12 @@ async function undoStatement(ids) {
 }
 
 byId("statement-open").addEventListener("click", openStatement);
-byId("statement-file").addEventListener("change", (event) => {
-  statementFile = event.target.files[0] || null;
+// Dosya belleğe alınır: seçildikten sonra Excel'de kaydedilen dosyayı tarayıcı yeniden gönderemez.
+byId("statement-file").addEventListener("change", async (event) => {
+  const [file] = event.target.files;
+  const content = file && file.size <= 5 * 1024 * 1024 ? await file.arrayBuffer().catch(() => file) : file;
+  if (file !== event.target.files[0]) return;  // bu arada başka dosya seçildi ya da pencere yeniden açıldı
+  statementFile = content || null;
   readStatement();
 });
 byId("statement-account").addEventListener("change", () => { pickStatementMember(); readStatement(); });

@@ -37,6 +37,7 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | | Saldırı denemeleri (strix skill'lerinden uyarlandı): yarış, sahte kaynak, benzer ad, bağlantı kuyruğu | 2.1.3 (`test_security.py`) |
 | | Bütün kodun güvenlik incelemesi ve yerel kopyaya saldırı: yarıda kalan istek, değiştirilmiş yedek, kurtarma düğmesi (8 düzeltme) | 2.1.4 (`test_security.py`) |
 | | Denetimlerin yeni açılardan yinelenmesi: telefon, yalnız klavye, yılbaşı, eski sürüm ve yedekler, İngilizce yazılar | 2.1.5 (`web.test.mjs`) |
+| | Benzer uygulamaların herkese açık hata kayıtları ve güvenlik duyuruları burada denendi; ekstre aktarma hataları düzeltildi | 2.1.6 (`test_statement.py`). Gerçek banka ekstresiyle denenmedi |
 
 ## Sahibinde
 

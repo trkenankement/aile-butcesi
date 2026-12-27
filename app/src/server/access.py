@@ -404,6 +404,11 @@ class Viewer:
         return self.open_to(source_owner or row["member_id"], True)
 
 
+def check_manager(viewer: Viewer | None) -> None:
+    if viewer is not None and not viewer.can_manage:
+        raise ApiError(403, NOT_ALLOWED)
+
+
 FAMILY_ADMIN_ONLY = "Kategorinin aile ya da kişisel oluşunu yalnız yönetici değiştirir"
 
 

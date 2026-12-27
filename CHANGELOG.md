@@ -1,5 +1,19 @@
 # Değişiklik geçmişi
 
+## 2.1.6 (27 Aralık 2026)
+
+Çok kullanılan bütçe uygulamalarının (Actual Budget, Firefly III, ezBookkeeping, Sure, Spliit, Cashew, Money Manager EX, Wallos) herkese açık hata kayıtları ve güvenlik duyuruları okundu, aynı sorunlar burada denendi. Çıkan hataların hepsi ekstre aktarmadaydı ve testleriyle düzeltildi. Yeni özellik yoktur.
+
+- **İki kez yazma (önemli):** ekstre aktarılırken bağlantı kopar ve "Aktar"a yeniden basılırsa bütün satırlar ikinci kez yazılıyordu. Aynı istek artık bir kez işlenir; silineni geri alma ve birikimlere dağıtma da böyledir.
+- **Yön sütunu:** tutarı işaretsiz yazıp yönü ayrı sütunda ("B/A", "Borç/Alacak", "Debit/Credit") veren ekstrede harcamalar gelir olarak okunuyordu.
+- **Başka para birimi:** 50 dolarlık harcama 50 lira olarak okunuyordu. Bu satırlar artık atlanır ve kaç satırın atlandığı yazar. Dosyada hem ilk tutar hem kendi paranızdaki karşılığı varsa karşılığı okunur.
+- **Tutar yazımı:** `1.234,567` bin kat büyük okunuyordu; artık tahmin edilmez, satır atlanır. `1'234.56`, `,50`, uzun çizgili eksi ve `50,00 B` yazımları tanınır.
+- **Tarih yazımı:** `2026/01/15`, `2026.01.15`, `20260115` ve `15-Oca-26` tanınır.
+- Yalnız tarih ve tutar içeren iki sütunlu dosya ile tarih sütununun başlığı tanınmayan dosya da okunur.
+- Yeniden eskiye sıralı ekstrede aynı günün işlemleri listede ters sırada duruyordu.
+- Dosya seçildikten sonra Excel'de kaydedilirse aktarma "Sunucuya ulaşılamıyor" diye duruyordu.
+- Rapor dosyası (CSV), tam genişlikte yazılmış `＝` ve `＋` ile başlayan adları da formül saymaz.
+
 ## 2.1.5 (27 Aralık 2026)
 
 Bütün denetimler yeni açılardan yinelendi: sızma denemeleri, telefon ve yalnız klavyeyle kullanım, yılbaşı geçişi, eski sürümlerden yükseltme, eski yedekler ve İngilizce ekran. Güvenlik açığı bulunmadı; kullanımda çıkan hatalar testleriyle düzeltildi. Yeni özellik yoktur.

@@ -1,7 +1,7 @@
 # Ev sunucusunda servis olarak çalıştırmak için. Derleme bağlamı depo köküdür (compose.yaml bunu ayarlar).
 FROM python:3.13-slim
 
-LABEL org.opencontainers.image.title="Aile Bütçesi" org.opencontainers.image.version="2.1.5"
+LABEL org.opencontainers.image.title="Aile Bütçesi" org.opencontainers.image.version="2.1.6"
 
 ENV AILE_BUTCESI_HOST=0.0.0.0 \
     AILE_BUTCESI_PORT=8765 \

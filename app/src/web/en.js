@@ -222,6 +222,7 @@ window.EN_TEXT = {
 "{0} tanesi daha önce girilmiş görünüyor; işaretleri kaldırıldı.": "{0} of them seem to be entered already; they were unticked.",
 "{0} tanesi kapalı yılda olduğu için aktarılamaz.": "{0} of them are in a closed year and cannot be imported.",
 "Tarihi ya da tutarı olmayan {0} satır atlandı.": "{0} rows without a date or amount were skipped.",
+"Başka para biriminde olan {0} satır atlandı; karşılığını elle girin.": "{0} rows in another currency were skipped; enter their value by hand.",
 "Kategorisi boş harcamalar için seçin": "Choose for spending with no category",
 "Seçin": "Choose",
 "Kendi hesabınızdan aktarma": "Transfer from your own account",

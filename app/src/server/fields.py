@@ -68,8 +68,13 @@ TRANSACTION_QUERY = """
 """
 
 
+UNSEEN_MARKS = re.compile("[\u034f\u180b-\u180f\u200d\ufe00-\ufe0f]")
+
+
 def turkish_fold(value: str) -> str:
-    """Türkçe büyük/küçük harf farkını yok sayarak karşılaştırma anahtarı üretir (İ→i, I→ı)."""
+    """Türkçe büyük/küçük harf farkını yok sayarak karşılaştırma anahtarı üretir (İ→i, I→ı). Aynı görünen farklı
+    yazımlar da eşittir: "Ö" ile "O + iki nokta", tam genişlikte harf, ekranda görünmeyen birleştirme karakteri."""
+    value = unicodedata.normalize("NFKC", UNSEEN_MARKS.sub("", value))
     return value.replace("İ", "i").replace("I", "ı").lower()
 
 

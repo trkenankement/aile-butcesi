@@ -7,8 +7,12 @@ Daha önce denenmemiş 32 testten oluşan bir liste uygulandı: krizli 10 yıll�
 - **Ortak bilgisayar:** bir sekmede çıkış yapılınca aynı tarayıcıda açık duran öbür sekmede kayıtlar ekranda kalıyordu. Artık hepsi giriş ekranına döner; yarım kalan işlem aynı kişi girince geri gelir.
 - **Gizlilik:** göremediğiniz bir kaydın numarası denendiğinde yanıt, olmayan kayıttan farklıydı ve kaydın var olduğu anlaşılıyordu. İkisi artık aynı yanıtı alır.
 - **Aylık gelirler:** başkasının gelirini değiştiremeyen üye pencereyi dolduruyor, kaydederken geri çevriliyordu. Pencere artık ona salt okunur açılır.
-- Sunucu günlüğüne adresin soru işaretinden sonraki kısmı yazılmaz.
-- Rol yetkileri ve sınır değerleri için 27 yeni test eklendi.
+- **Şifre sıfırlama:** yönetici şifreyi ya da PIN'i sıfırlarken tam o sırada eski şifreyle süren giriş tamamlanıp açık kalabiliyordu. Artık tamamlanmaz.
+- **Aynı anda açılış:** birkaç cihaz sayfayı birlikte açınca sunucu bazı bağlantıları geri çeviriyordu.
+- **Benzer ad:** ekranda aynı görünen ama farklı karakterlerle yazılmış ad ("Elif" ile görünmez işaretli "Elif") ikinci kayıt olarak eklenebiliyordu.
+- Ara sunucu arkasında, adresi belli olmayan sayfadan gelen istek (`Origin: null`) her durumda reddedilir.
+- Sunucu günlüğüne adresin soru işaretinden sonraki kısmı yazılmaz; binlerce haneli kayıt numarası sunucu hatası vermez.
+- Rol yetkileri, sınır değerleri ve saldırı denemeleri için 32 yeni test eklendi. Saldırı denemelerinin yöntemi [usestrix/strix](https://github.com/usestrix/strix) skill'lerinden uyarlandı.
 
 ## 2.1.2 (27 Aralık 2026)
 

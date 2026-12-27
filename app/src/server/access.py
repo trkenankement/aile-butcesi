@@ -196,6 +196,15 @@ def admin_account(connection: sqlite3.Connection) -> sqlite3.Row | None:
     return connection.execute("SELECT name, password_hash FROM admin_account WHERE id = 1").fetchone()
 
 
+def current_secret(connection: sqlite3.Connection, member_id: int) -> tuple[str | None] | None:
+    """Üyenin (ya da yönetici hesabının) şu anki giriş özeti, tek elemanlı; üye yoksa ya da pasifse None."""
+    if member_id == ADMIN_ID:
+        row = connection.execute("SELECT password_hash FROM admin_account WHERE id = 1").fetchone()
+    else:
+        row = connection.execute("SELECT pin_hash FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
+    return tuple(row) if row is not None else None
+
+
 def admin_role_id(connection: sqlite3.Connection) -> int:
     return connection.execute("SELECT id FROM roles WHERE is_admin = 1").fetchone()[0]
 

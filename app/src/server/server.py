@@ -52,6 +52,8 @@ def apply_addon_options() -> None:
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    # Sırada bekleyebilen bağlantı. Varsayılanı 5'tir; birkaç cihaz sayfayı birlikte açınca bazı dosyalar inmiyordu.
+    request_queue_size = 128
 
     def handle_error(self, request: object, client_address: object) -> None:
         # Karşı tarafın kopardığı bağlantı bir uygulama hatası değildir; dökümü yazılmaz.

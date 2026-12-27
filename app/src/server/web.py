@@ -326,6 +326,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             data = require_object(payload)
             member_id = data.get("member_id")
+            stored = None  # doğrulanan giriş özeti; oturum açılırken değişmemiş olmalı
             if isinstance(member_id, bool) or not isinstance(member_id, int):
                 raise ApiError(400, "Üye bulunamadı")
             with database() as connection:
@@ -339,13 +340,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if account is None:
                     raise ApiError(400, "Yönetici hesabı kurulmamış")
                 access.SESSIONS.require_pin(member_id, data.get("password"), account["password_hash"], "Şifre yanlış")
-                login = (account["password_hash"], data["password"])
+                stored = account["password_hash"]
+                login = (stored, data["password"])
             elif row is None:
                 raise ApiError(400, "Üye bulunamadı")
             elif row["pin_hash"] is not None:
                 access.SESSIONS.require_pin(member_id, data.get("pin"), row["pin_hash"], "Şifre yanlış" if admin else "PIN yanlış")
+                stored = row["pin_hash"]
                 if admin and data.get("pin"):
-                    login = (row["pin_hash"], data["pin"])
+                    login = (stored, data["pin"])
             elif has_admin:
                 # İlk giriş: üye, yöneticinin verdiği kodla kendi PIN'ini (yönetici ise şifresini) belirler.
                 if data.get("new_pin") is None:
@@ -366,6 +369,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if same is None or access.is_admin_member(connection, member_id) != admin:
                         raise ApiError(409, "Bu üyenin girişi az önce değişti; sayfayı yenileyip yeniden deneyin")
                     access.store_secret(connection, member_id, secret_hash, password=admin)
+                stored = secret_hash
             elif config.network_access() and not locked:
                 # Ağa açık boş kurulumda kimse girişsiz oturum açamaz; önce yönetici kurulur.
                 raise ApiError(403, "Önce yönetici hesabı kurulmalı")
@@ -377,11 +381,20 @@ class RequestHandler(BaseHTTPRequestHandler):
             vault.prepare(*login)
             with database() as connection:
                 vault.sync(connection)
-        self.start_session(200, member_id)
+        with database() as connection:
+            # Şifre doğrulanırken yönetici onu sıfırlamış olabilir. Oturum yazma sırası beklenerek açılır: değişiklik
+            # önce bittiyse burada görülür, sonra başlarsa bu oturumu da kapatır.
+            connection.execute("BEGIN IMMEDIATE")
+            same = access.current_secret(connection, member_id) == (stored,)
+            token = access.SESSIONS.create(member_id) if same else None
+        if token is None:
+            self.send_json(409, {"error": "Bu üyenin girişi az önce değişti; sayfayı yenileyip yeniden deneyin"})
+            return
+        self.start_session(200, member_id, token)
 
-    def start_session(self, status: int, member_id: int) -> None:
+    def start_session(self, status: int, member_id: int, token: str | None = None) -> None:
         access.SESSIONS.drop(self.session_token())
-        cookie = self.session_cookie(access.SESSIONS.create(member_id))
+        cookie = self.session_cookie(token or access.SESSIONS.create(member_id))
         with database() as connection:
             row = connection.execute("SELECT session_minutes FROM household WHERE id = 1").fetchone()
         if row is not None and row[0] > 1440:
@@ -604,6 +617,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         hosts = {(self.headers.get("Host") or "").strip().lower()}
         if config.INGRESS_PROXY:
             hosts.add((self.headers.get("X-Forwarded-Host") or "").strip().lower())
+        hosts.discard("")  # gelmeyen başlık, adresi olmayan kaynakla ("null", "file://") eşleşmesin
         if fetch_site in ("cross-site", "same-site") or (origin and urlparse(origin).netloc.lower() not in hosts):
             self.close_connection = True
             self.send_json(403, {"error": "Bu istek uygulamanın kendi sayfasından gelmedi"})
@@ -634,7 +648,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return None
         if len(parts) == 2:
             return parts[1], None
-        if not parts[2].isdecimal() or int(parts[2]) <= 0:
+        if not parts[2].isdecimal() or len(parts[2]) > 18 or int(parts[2]) <= 0:
             self.send_json(400, {"error": "Kimlik pozitif tam sayı olmalıdır"})
             return None
         return (f"recurring/{action}" if action else parts[1]), int(parts[2])

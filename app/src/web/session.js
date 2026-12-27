@@ -108,6 +108,7 @@ async function leaveSession() {
     showToast(problem.message);
     return;
   }
+  shareTab("giren", "");  // açık öbür sekmeler de giriş ekranına döner
   reloadPage();
 }
 

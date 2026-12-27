@@ -110,7 +110,14 @@ let lastUse = Date.now();
 window.addEventListener("storage", (event) => {
   if (event.key === "aile-butcesi-son-kullanim") lastUse = Math.max(lastUse, Number(event.newValue) || 0);
   // Başka sekmede başka biri girdiyse bu sekmede öncekinin kayıtları kalmaz.
-  if (event.key === "aile-butcesi-giren" && event.newValue !== String(session.member_id)) reloadPage();
+  if (event.key !== "aile-butcesi-giren" || event.newValue === String(session.member_id)) return;
+  if (!event.newValue) keepDraft();  // başka sekmede çıkış yapıldı; yarım kalan işlem aynı kişiye geri gelir
+  reloadPage();
+});
+
+// Tarayıcının geri tuşu sayfayı bellekten getirirse, çıkıştan önceki kayıtlar ekranda kalmasın.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) reloadPage();
 });
 
 // Açık bırakılan sayfaya dönülünce kayıtlar yenilenir; ay değiştiyse ve "bu ay" açıktıysa yeni aya geçilir.

@@ -388,6 +388,7 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
         check_personal_account(connection, viewer, method, current, data)
     if viewer.sees_all:
         return
+    check_hidden_references(connection, viewer, resource, data)
     if resource == "roles" and not viewer.is_admin:
         raise ApiError(403, ROLES_ADMIN_ONLY)
     if resource == "categories" and current is not None and not viewer.is_admin \
@@ -463,6 +464,18 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
             raise ApiError(403, SELF_ACTIVE)
 
 
+def check_hidden_references(connection: sqlite3.Connection, viewer: Viewer, resource: str, data: dict) -> None:
+    """Üyenin göremediği kayda başvuru, olmayan kayda başvuruyla aynı yanıtı alır; yoksa numaraları deneyerek
+    gizli kayıtların varlığı öğrenilirdi."""
+    for owner, key, table, message in (("transactions", "refund_of", "transactions", "İadesi yapılan harcama bulunamadı"),
+                                       ("trades", "asset_id", "assets", "Varlık bulunamadı"), ("goal_entries", "goal_id", "goals", "Hedef bulunamadı")):
+        value = data.get(key)
+        if resource == owner and isinstance(value, int) and not isinstance(value, bool):
+            row = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (value,)).fetchone()
+            if row is None or not viewer.sees_record(connection, table, row):
+                raise ApiError(400, message)
+
+
 def check_personal_account(connection: sqlite3.Connection, viewer: Viewer, method: str,
                            current: sqlite3.Row | None, data: dict) -> None:
     """Kendi girişi olan üyenin kartı ve kişisel hesabı yalnız kendisinindir: yönetici de onun adına açamaz,
@@ -483,10 +496,12 @@ def check_price_write(viewer: Viewer | None, asset_id: object) -> None:
     if viewer is None or viewer.sees_all or isinstance(asset_id, bool) or not isinstance(asset_id, int):
         return
     owner = viewer.assets.get(asset_id)
-    if owner is not None and owner != viewer.id:
-        raise ApiError(403, DENIED)
-    if owner is None and not viewer.can_manage:
+    if owner == viewer.id and owner is not None:
+        return
+    if not viewer.can_manage:
         raise ApiError(403, NOT_ALLOWED)
+    if owner is not None:
+        raise ApiError(400, "Varlık bulunamadı")  # olmayan varlıkla aynı yanıt
 
 
 def check_restricted_movement(connection: sqlite3.Connection, viewer: Viewer, resource: str, method: str,

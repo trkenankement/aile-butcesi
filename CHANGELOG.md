@@ -1,5 +1,15 @@
 # Değişiklik geçmişi
 
+## 2.1.3 (27 Aralık 2026)
+
+Daha önce denenmemiş 32 testten oluşan bir liste uygulandı: krizli 10 yıllık kullanım, her rolle her düğme, rastgele tıklama, yedek gidiş dönüşü, koda bilerek konan hatalar. Bulunanlar testleriyle düzeltildi. Yeni özellik yoktur.
+
+- **Ortak bilgisayar:** bir sekmede çıkış yapılınca aynı tarayıcıda açık duran öbür sekmede kayıtlar ekranda kalıyordu. Artık hepsi giriş ekranına döner; yarım kalan işlem aynı kişi girince geri gelir.
+- **Gizlilik:** göremediğiniz bir kaydın numarası denendiğinde yanıt, olmayan kayıttan farklıydı ve kaydın var olduğu anlaşılıyordu. İkisi artık aynı yanıtı alır.
+- **Aylık gelirler:** başkasının gelirini değiştiremeyen üye pencereyi dolduruyor, kaydederken geri çevriliyordu. Pencere artık ona salt okunur açılır.
+- Sunucu günlüğüne adresin soru işaretinden sonraki kısmı yazılmaz.
+- Rol yetkileri ve sınır değerleri için 27 yeni test eklendi.
+
 ## 2.1.2 (27 Aralık 2026)
 
 Uygulama bilerek bozulmaya çalışıldı: yıllara yayılan rastgele işlemler, ani kapanma, dolu disk, bozuk dosyalar, yanlış saat, aynı anda gelen istekler. Bulunan hatalar testleriyle düzeltildi. Yeni özellik yoktur.

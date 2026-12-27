@@ -2254,7 +2254,7 @@ class AdminAccountTests(unittest.TestCase):
         price = {"asset_id": asset_id, "price_date": "2026-01-02", "price_minor": 1000}
         mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
         owner = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
-        self.assertEqual(self.call("POST", "/api/prices", price, mert)[0], 403)
+        self.assertEqual(self.call("POST", "/api/prices", price, mert)[0], 400)  # olmayan varlıkla aynı yanıt
         self.assertEqual(self.call("POST", "/api/prices", price, owner)[0], 200)
 
     def test_admin_survives_restore_of_backup_without_it(self) -> None:

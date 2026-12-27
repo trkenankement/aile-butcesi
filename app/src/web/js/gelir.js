@@ -26,6 +26,9 @@ function incomeError(message) {
   if (message) byId("income-pasted").textContent = "";
 }
 
+// Başka üyenin gelirini yalnız yönetici değiştirir; diğerleri pencereyi salt okunur görür (sunucu da böyle denetler).
+const editsIncomes = () => isAdmin() || incomeMember.id === viewerId();
+
 function openIncomes(memberId) {
   incomeMember = settings.members.find((member) => member.id === memberId);
   incomeDraft = {};
@@ -41,6 +44,8 @@ function openIncomes(memberId) {
   if (!yearClosed(now)) byId("income-change-month").value = today;  // yıl kapandıysa ilk açık ay seçili gelir
   byId("income-change-amount").value = byId("income-change-count").value = "";
   byId("income-change-done").textContent = INCOME_CHANGE_HELP;
+  byId("incomes-save").hidden = byId("incomes-dialog").querySelector(".dialog-note").hidden = byId("incomes-dialog").querySelector(".income-change").hidden = !editsIncomes();
+  byId("incomes-cancel").textContent = editsIncomes() ? "Vazgeç" : "Kapat";
   drawIncomes();
   openDialogBox("incomes-dialog");
 }
@@ -57,7 +62,7 @@ function drawIncomes() {
     const head = makeElement("th", "", name);
     head.scope = "row";
     const cell = document.createElement("td");
-    const input = Object.assign(document.createElement("input"), { type: "text", inputMode: "decimal", autocomplete: "off", value: formatSigned(amounts[index]) });
+    const input = Object.assign(document.createElement("input"), { type: "text", inputMode: "decimal", autocomplete: "off", value: formatSigned(amounts[index]), readOnly: !editsIncomes() });
     input.setAttribute("aria-label", `${name} ${year} net geliri (${curName()})`);
     input.addEventListener("input", totalIncomes);
     input.addEventListener("focus", () => input.select());
@@ -141,6 +146,7 @@ function readPasted(text, start) {
 }
 
 function pasteIncomes(event, index) {
+  if (!editsIncomes()) return;
   const text = event.clipboardData?.getData("text/plain") || "";
   if (!text.trim()) return;
   event.preventDefault();

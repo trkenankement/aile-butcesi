@@ -52,8 +52,9 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
                 viewer: access.Viewer | None = None) -> tuple[int, dict]:
     if resource.startswith("recurring/"):
         rule = connection.execute("SELECT * FROM recurring WHERE id = ?", (item_id,)).fetchone()
-        if rule is not None:
-            access.check_write(connection, viewer, method, resource, rule, payload)
+        if rule is None or (viewer is not None and not viewer.sees_record(connection, "recurring", rule)):
+            raise ApiError(404, "Kayıt bulunamadı")
+        access.check_write(connection, viewer, method, resource, rule, payload)
         return post_recurring(connection, item_id, require_object(payload), resource.endswith("skip"))
     table = "transactions" if resource == "transactions" else RESOURCES[resource][0]
     current = None

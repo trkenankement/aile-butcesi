@@ -33,6 +33,7 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | | Baştan sona ikinci inceleme: ekstre biçimleri, kart iadesi, kapatılan yıl, kurtarma sayfası, İngilizce hata ve onay yazıları | 2.1.0. Home Assistant ara sunucusunun kullanıcı başlığı gerçek cihazda doğrulanmadı |
 | | Üçüncü kod incelemesi: bozuk şifreli dosya, kapatılan yıl, satış aktarmasını geri alma, kart açılış borcu, görünmez karakterler (13 düzeltme) | 2.1.1 (`test_history.py`) |
 | | Bozma testleri: dev tutar, ani kapanma, dolu disk, bozuk yedek, yanlış saat, uzun rastgele işlem | 2.1.2 (`test_break.py`) |
+| | Denenmemiş 32 test: krizli 10 yıl, her rol ve düğme, yedek gidiş dönüşü, bilerek konan hatalar | 2.1.3 (`test_access.py`, `test_edges.py`) |
 
 ## Sahibinde
 

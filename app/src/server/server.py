@@ -79,6 +79,10 @@ def prepare() -> None:
             demo_mode.close_demo()
     if config.INGRESS_PROXY:
         apply_addon_options()
+    if config.INGRESS_PROXY or config.network_access():
+        with using(config.DATABASE_PATH), database() as connection:
+            for name, code in access.codes_for_waiting_admins(connection):
+                print(f"{name} henüz şifre belirlemedi. Giriş ekranında istenecek kod: {code}", flush=True)
     daily_backup()
 
 
@@ -91,8 +95,6 @@ def open_or_wait() -> None:
 
 
 def run() -> None:
-    if os.name != "nt":
-        os.umask(0o077)  # kayıt ve yedek dosyalarını aynı bilgisayardaki başka kullanıcılar okuyamaz
     encryption.after_unlock = prepare
     recovery.restart = lambda: recovery.open_records(open_or_wait)
     recovery.restart()
@@ -156,6 +158,8 @@ def reset_admin() -> None:
 
 
 if __name__ == "__main__":
+    if os.name != "nt":
+        os.umask(0o077)  # kayıt ve yedek dosyalarını aynı bilgisayardaki başka kullanıcılar okuyamaz
     if sys.argv[1:2] == ["--pin-sifirla"] and len(sys.argv) == 3:
         reset_pin(sys.argv[2])
     elif sys.argv[1:] == ["--yonetici-sifirla"]:

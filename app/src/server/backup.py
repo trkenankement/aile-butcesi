@@ -144,6 +144,10 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
     work.execute("COMMIT")
     work.execute("PRAGMA foreign_keys = ON")
     apply_migrations(work)
+    # Uygulama bu dosyaya giriş bilgisi yazmaz; varsa sonradan eklenmiştir ve ekleyene yönetici girişi verirdi.
+    # Bu cihazdaki girişler `keep_admins` ile sürer.
+    work.execute("UPDATE members SET pin_hash = NULL, has_password = 0, login_code_hash = NULL, login_code_date = NULL")
+    work.execute("DELETE FROM admin_account")
 
 
 def open_copy(body: bytes, secret: object, work_path: Path, key: bytes | None) -> None:
@@ -247,6 +251,16 @@ def keep_admins(connection: sqlite3.Connection, work: sqlite3.Connection) -> Non
     work.execute("INSERT INTO admin_account (id, name, password_hash) VALUES (1, ?, ?)", (keep["name"], keep["password_hash"]))
 
 
+def new_admins(connection: sqlite3.Connection, work: sqlite3.Connection) -> list[str]:
+    """Dosyada yönetici olup bugün olmayanların adları: geri yükleyen, kime yetki verdiğini önceden görsün."""
+    def names(source: sqlite3.Connection) -> list[str]:
+        account = access.admin_account(source)
+        return [row["name"] for row in access.admin_members(source)] + ([account["name"]] if account else [])
+
+    today = {turkish_fold(name) for name in names(connection)}
+    return [name for name in names(work) if turkish_fold(name) not in today] if today else []
+
+
 def without_logins(path: Path) -> bytes:
     """İndirilen şifresiz yedek elden ele dolaşabilir: PIN ve şifre özetleri çıkarılır. Geri yüklerken o cihazdaki
     girişler korunur; klasördeki yedek değişmez."""
@@ -286,6 +300,7 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None) -
             if dry_run:
                 with database() as connection:
                     result["current"] = counts(connection)
+                    result["new_admins"] = new_admins(connection, work)
                 return result
             with exclusive():  # güvenlik yedeği ile değişim arasında kimse kayıt giremez
                 result["backup"] = create_backup("geri-yukleme-oncesi", damaged_ok=True).name

@@ -35,6 +35,7 @@ Yapılanların ayrıntısı [CHANGELOG](../CHANGELOG.md) dosyasındadır. Numara
 | | Bozma testleri: dev tutar, ani kapanma, dolu disk, bozuk yedek, yanlış saat, uzun rastgele işlem | 2.1.2 (`test_break.py`) |
 | | Denenmemiş 32 test: krizli 10 yıl, her rol ve düğme, yedek gidiş dönüşü, bilerek konan hatalar | 2.1.3 (`test_access.py`, `test_edges.py`) |
 | | Saldırı denemeleri (strix skill'lerinden uyarlandı): yarış, sahte kaynak, benzer ad, bağlantı kuyruğu | 2.1.3 (`test_security.py`) |
+| | Bütün kodun güvenlik incelemesi ve yerel kopyaya saldırı: yarıda kalan istek, değiştirilmiş yedek, kurtarma düğmesi (8 düzeltme) | 2.1.4 (`test_security.py`) |
 
 ## Sahibinde
 

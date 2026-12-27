@@ -7,13 +7,16 @@ import http.client
 import io
 import json
 import os
+import re
 import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
+from datetime import date
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -25,6 +28,7 @@ import access
 import config
 import db
 import fields
+import recovery
 import server
 import test_server
 import web
@@ -263,6 +267,155 @@ class AttackTests(unittest.TestCase):
 
     def test_many_devices_can_connect_at_once(self) -> None:
         self.assertGreaterEqual(server.Server.request_queue_size, 64)
+
+
+class SecondAttackTests(unittest.TestCase):
+    """2.1.4: bütün kodun güvenlik incelemesinden çıkan sızma denemeleri."""
+    setUp = test_server.PrivacyTests.setUp
+    tearDown = test_server.TransactionApiTests.tearDown
+    call = test_server.PrivacyTests.call
+    login = test_server.PrivacyTests.login
+
+    def sql(self, text: str, *values: object) -> list:
+        with db.database() as connection:
+            return connection.execute(text, values).fetchall()
+
+    def member(self, name: str, role: int, pin: str = "4321") -> tuple[int, str]:
+        self.sql("INSERT INTO members (name, role_id, pin_hash) VALUES (?, ?, ?)", name, role, access.hash_pin(pin))
+        member_id = self.sql("SELECT id FROM members WHERE name = ?", name)[0][0]
+        return member_id, self.login(member_id, pin)
+
+    def admin(self) -> str:
+        """Elif (1) şifreli yönetici olur."""
+        self.sql("UPDATE members SET role_id = (SELECT id FROM roles WHERE is_admin = 1), pin_hash = ?, has_password = 1 WHERE id = 1",
+                 access.hash_password("dogru-sifre"))
+        return self.login(1, "dogru-sifre")
+
+    def manager(self) -> tuple[int, str]:
+        self.sql("INSERT INTO roles (name, see_budget, see_kasa, see_investments, manage_settings) VALUES ('Düzenleyen', 1, 1, 1, 1)")
+        return self.member("Yavuz", self.sql("SELECT id FROM roles WHERE name = 'Düzenleyen'")[0][0])
+
+    def test_signing_out_during_a_request_gives_no_rights(self) -> None:
+        self.admin()
+        member_id, _ = self.member("Deniz", 3)
+        attempts = [("POST", "/api/roles", {"name": "Hepsi", "see_budget": True, "see_kasa": True, "see_investments": True, "manage_settings": True}),
+                    ("PUT", f"/api/members/{member_id}", {"name": "Deniz", "role_id": 1}), ("PUT", "/api/accounts/2", {"owner_member_id": member_id}),
+                    ("PUT", "/api/household", {"name": "Ele geçti"}), ("PUT", "/api/category-groups", {"old": "Yaşam", "new": "Ele geçti"}),
+                    ("POST", "/api/fx", {"currency": "USD", "rate_date": "2026-01-05", "rate_micro": 1_000_000}),
+                    ("POST", "/api/statement/import", {"account_id": 2, "rows": []}), ("POST", "/api/transactions/undo", {"undo": "x"}),
+                    ("PUT", "/api/me", {"sharing": True})]
+        for method, path, payload in attempts:
+            before = [self.sql(f"SELECT * FROM {table} ORDER BY id") for table in ("roles", "members", "accounts", "household", "categories")]
+            cookie, body = self.login(member_id, "4321"), json.dumps(payload).encode()
+            with self.subTest(path=path), socket.create_connection(("127.0.0.1", self.port), timeout=10) as line:
+                line.sendall((f"{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nCookie: {cookie}\r\n"
+                              f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body[:-1])
+                time.sleep(0.2)  # giriş denetimi geçilmiş, gövde bekleniyor
+                self.call("DELETE", "/api/session", cookie=cookie)
+                line.sendall(body[-1:])
+                answer = line.makefile("rb").read()
+                self.assertIn(b" 401 ", answer.split(b"\r\n")[0])
+                self.assertIn(b'"login": true', answer)
+            after = [self.sql(f"SELECT * FROM {table} ORDER BY id") for table in ("roles", "members", "accounts", "household", "categories")]
+            self.assertEqual([[tuple(row) for row in rows] for rows in before], [[tuple(row) for row in rows] for rows in after])
+
+    def test_restore_checks_the_session_again_after_the_upload(self) -> None:
+        cookie = self.admin()
+        body = json.dumps(self.call("GET", "/api/export", cookie=cookie)[1]).encode()
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as line:
+            line.sendall((f"POST /api/restore HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nCookie: {cookie}\r\n"
+                          f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body[:-1])
+            time.sleep(0.2)
+            self.call("DELETE", "/api/session", cookie=cookie)
+            line.sendall(body[-1:])
+            self.assertIn(b" 401 ", line.makefile("rb").read().split(b"\r\n")[0])
+
+    def test_export_file_cannot_bring_a_login(self) -> None:
+        cookie = self.admin()
+        export = self.call("GET", "/api/export", cookie=cookie)[1]
+        tables, admin_role = export["tables"], self.sql("SELECT id FROM roles WHERE is_admin = 1")[0][0]
+        planted = access.hash_password("yabanci-sifre")
+        tables["admin_account"] = [{"id": 1, "name": "Yabancı", "password_hash": planted}]
+        tables["members"].append({**tables["members"][0], "id": 90, "name": "Hayalet", "role_id": admin_role, "pin_hash": planted, "has_password": 1})
+        status, preview, _ = self.call("POST", "/api/restore?dry_run=1", export, cookie)
+        self.assertEqual((status, preview["new_admins"]), (200, ["Hayalet"]))
+        self.assertEqual(self.call("POST", "/api/restore", export, cookie)[0], 200)
+        self.assertNotEqual(self.call("POST", "/api/session", {"member_id": 0, "password": "yabanci-sifre"})[0], 200)
+        self.assertNotEqual(self.call("POST", "/api/session", {"member_id": 90, "pin": "yabanci-sifre"})[0], 200)
+        self.login(1, "dogru-sifre")
+
+    def test_changing_the_kind_back_and_forth_does_not_open_a_category(self) -> None:
+        self.admin()
+        _, cookie = self.manager()
+        self.assertEqual(self.call("PUT", f"/api/categories/{self.personal}", {"behavior": "reserve"}, cookie)[0], 403)
+        self.call("PUT", f"/api/categories/{self.personal}", {"behavior": "expense"}, cookie)
+        self.assertEqual(self.sql("SELECT is_family FROM categories WHERE id = ?", self.personal)[0][0], 0)
+
+    def test_claiming_a_shared_account_does_not_open_hidden_transfers(self) -> None:
+        self.admin()
+        member_id, cookie = self.manager()
+        self.sql("INSERT INTO accounts (name, kind) VALUES ('Köprü', 'banka')")
+        bridge = self.sql("SELECT id FROM accounts WHERE name = 'Köprü'")[0][0]
+        self.assertEqual(self.call("PUT", f"/api/accounts/{bridge}", {"is_kasa": True}, cookie)[0], 200)  # gizli kayıt yokken serbest
+        self.assertEqual(self.call("PUT", f"/api/accounts/{bridge}", {"is_kasa": False}, cookie)[0], 200)
+        transfer = {"title": "Gizli aktarma", "amount_minor": 1000, "transaction_type": "transfer", "member_id": 1, "account_id": 2,
+                    "target_account_id": bridge, "transaction_date": date.today().isoformat()}
+        self.assertEqual(self.call("POST", "/api/transactions", transfer, self.login(1, "dogru-sifre"))[0], 201)
+        box = self.sql("SELECT id FROM categories WHERE behavior = 'reserve'")[0][0]
+        for change in ({"owner_member_id": member_id}, {"is_kasa": True}, {"saving_category_id": box}):
+            with self.subTest(change=change):
+                self.assertEqual(self.call("PUT", f"/api/accounts/{bridge}", change, cookie)[0], 403)
+
+    def test_errors_do_not_name_hidden_accounts(self) -> None:
+        self.admin()
+        member_id, cookie = self.member("Deniz", 3)
+        self.sql("INSERT INTO accounts (name, kind, owner_member_id) VALUES ('Deniz cüzdan', 'nakit', ?)", member_id)
+        own = self.sql("SELECT id FROM accounts WHERE name = 'Deniz cüzdan'")[0][0]
+        status, rule, _ = self.call("POST", "/api/recurring", {"title": "x", "amount_minor": 100, "transaction_type": "transfer", "member_id": member_id,
+                                    "account_id": own, "target_account_id": 2, "frequency": "monthly", "next_date": date.today().isoformat()}, cookie)
+        self.assertEqual(status, 201, rule)
+        self.sql("UPDATE accounts SET active = 0 WHERE id = 2")
+        status, answer, _ = self.call("POST", f"/api/recurring/{rule['id']}/post", {}, cookie)
+        self.assertEqual(status, 409)
+        self.assertNotIn("vadesiz", answer["error"])
+
+    def test_first_password_needs_the_code_from_the_log(self) -> None:
+        self.admin()
+        self.sql("UPDATE members SET pin_hash = NULL, has_password = 0")  # indirilen yedekte giriş bilgisi yoktur
+        output = io.StringIO()
+        with mock.patch.object(config, "HOST", "0.0.0.0"), contextlib.redirect_stdout(output):
+            server.prepare()
+            server.prepare()  # yeniden açılış, yazılmış kodu geçersiz kılmaz
+            codes = re.findall(r"kod: (\d{6})", output.getvalue())
+            self.assertEqual(len(codes), 1)
+            with db.database() as connection:
+                self.assertTrue(access.needs_login_code(connection, 1))
+            given = {"member_id": 1, "new_pin": "yeni-sifre"}
+            self.assertEqual(self.call("POST", "/api/session", {**given, "code": "yanlis"})[0], 401)
+            self.assertEqual(self.call("POST", "/api/session", {**given, "code": codes[0]})[0], 200)
+
+    def test_network_service_without_an_admin_does_not_open_without_a_pin(self) -> None:
+        self.sql("UPDATE members SET role_id = 1, pin_hash = NULL")
+        self.sql("UPDATE members SET pin_hash = ? WHERE id = 2", access.hash_pin("4321"))
+        with mock.patch.object(config, "HOST", "0.0.0.0"):
+            self.assertEqual(self.call("POST", "/api/session", {"member_id": 1})[0], 403)
+            with db.database() as connection:
+                codes = access.clear_admin_secrets(connection)
+            self.assertEqual([name for name, _ in codes], ["Elif"])
+            self.assertEqual(self.call("POST", "/api/session", {"member_id": 1, "new_pin": "5678", "code": codes[0][1]})[0], 200)
+
+    def test_recovery_page_lets_the_browser_say_where_the_form_is_from(self) -> None:
+        def policy() -> str:
+            connection = http.client.HTTPConnection("127.0.0.1", self.port)
+            connection.request("GET", "/")
+            answer = connection.getresponse()
+            answer.read()
+            connection.close()
+            return ", ".join(answer.headers.get_all("Referrer-Policy"))
+
+        self.assertEqual(policy(), "no-referrer")
+        with mock.patch.object(recovery, "problem", recovery.BROKEN):
+            self.assertEqual(policy(), "same-origin")
 
 
 if __name__ == "__main__":

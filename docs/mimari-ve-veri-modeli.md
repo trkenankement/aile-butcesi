@@ -60,8 +60,10 @@ local-data/         yerel kayıtlar; depoya girmez
 - `members.kasa_expected_from`: beklenen kasa katkısının geçerli olduğu ilk ay.
 - Yöneticisi olmayan eski kurulumda en küçük kimlikli etkin üye yönetici sayılır ve PIN isteğe bağlıdır.
 - Geri yüklenen dosyada yönetici yoksa şu anki yöneticiler korunur: adı eşleşen üye rolü ve şifreyi alır, eşleşme yoksa ayrı yönetici hesabı oluşturulur.
+- Dışa aktarma dosyasındaki giriş bilgileri okunmaz; yükleme onayı, dosyada yönetici olup bugün olmayanları adıyla yazar.
+- Ağa açık serviste ve Home Assistant'ta hiçbir yönetici giremiyorsa (giriş bilgisi çıkarılmış yedekle yeni kurulum) giriş kodu sunucu günlüğüne yazılır.
 - Ağa açık servis (Docker): `AILE_BUTCESI_HOST` döngü adresi değilse veri istekleri PIN olmasa da oturum ister; `Host` başlığında IP adresi ya da `AILE_BUTCESI_ALLOWED_HOSTS` içindeki ad kabul edilir.
-- Komut satırı: `--yonetici-sifirla` eski hesabı kaldırır ve yönetici üyelerin şifresini siler, `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.
+- Komut satırı: `--yonetici-sifirla` eski hesabı kaldırır ve yönetici üyelerin şifresini siler (yöneticisi olmayan eski kurulumda ilk üyeye giriş kodu verir), `--pin-sifirla "Ad"` üyenin PIN'ini kaldırır.
 
 ## Birikim kutuları (şema sürümü 19)
 

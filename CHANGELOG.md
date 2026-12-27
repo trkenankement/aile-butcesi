@@ -1,5 +1,16 @@
 # Değişiklik geçmişi
 
+## 2.1.4 (27 Aralık 2026)
+
+Bütün kod güvenlik gözüyle baştan incelendi ve yerel bir kopyaya içeriden ve dışarıdan sızılmaya çalışıldı. Bulunanlar testleriyle düzeltildi. **Güncellemeniz önerilir.** Yeni özellik yoktur.
+
+- **Yetki (önemli):** giriş yapmış bir üye, isteğini yarıda bekletip o sırada çıkış yaparak yetkisi olmayan kayıtları değiştirebiliyordu. Oturumu kapanan istek artık hiçbir şey yapmadan geri çevrilir.
+- **Kurtarma sayfası:** kayıt dosyası açılamadığında çıkan "Bu yedeğe dön" düğmesi tarayıcıda çalışmıyordu; istek "uygulamanın kendi sayfasından gelmedi" diye geri çevriliyordu.
+- **Yedek dosyası:** sonradan değiştirilmiş bir dışa aktarma dosyasıyla gizlice yönetici girişi eklenebiliyordu. Dosyadaki giriş bilgileri artık okunmaz; dosyada bugün yönetici olmayan biri yöneticiyse yükleme onayında adı yazar.
+- **Yeni cihaz:** ağa açık sunucu, indirilen yedekle yeni cihazda açılınca yönetici şifresini ilk gelen belirleyebiliyordu. Artık sunucu günlüğüne yazılan kod istenir. Yöneticisi hiç olmayan eski kurulumlarda da ağdan şifresiz girilemez.
+- **Gizlilik:** ayarları değiştirebilen üye, kişisel bir kategorinin türünü değiştirip geri alarak onu aile kategorisine çevirebiliyor; ortak bir hesabı üstüne alarak, kasa ya da birikim kutusu yaparak başkasının oraya gizli aktarmasını görebiliyordu.
+- **Gizlilik:** pasif hesaba bağlı tekrar eden aktarmanın hata yazısı gizli hesabın adını söylüyordu.
+
 ## 2.1.3 (27 Aralık 2026)
 
 Daha önce denenmemiş 32 testten oluşan bir liste uygulandı: krizli 10 yıllık kullanım, her rolle her düğme, rastgele tıklama, yedek gidiş dönüşü, koda bilerek konan hatalar. Bulunanlar testleriyle düzeltildi. Yeni özellik yoktur.

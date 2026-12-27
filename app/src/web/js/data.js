@@ -260,6 +260,11 @@ function missingText(counts, current) {
   return gone.length ? `\n\nDikkat: şu an kayıtlı olan ${gone.join(", ")} bu dosyada yok; geri yükleyince silinir.` : "";
 }
 
+// Dosyayı başkası değiştirmiş olabilir; geri yükleyen, kimin yönetici olacağını önceden görür.
+function newAdminsText(names) {
+  return names?.length ? `\n\nDikkat: ${names.join(", ")} bu dosyada yönetici; geri yükleyince bütün kayıtları görür ve değiştirir.` : "";
+}
+
 function countsText(counts) {
   const closed = counts.year_closings ? `, ${counts.year_closings} kapatılmış yıl` : ", kapatılmış yıl yok";
   return `${RESTORE_COUNTS.map(([key, label]) => `${counts[key] || 0} ${label}`).join(", ")}${closed}`;
@@ -297,7 +302,7 @@ async function restoreData(url, body, contentType, label, key = "") {
       return;
     }
     if (!preview.ok) throw new Error(previewResult.error || "Dosya okunamadı.");
-    const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Şifreler, PIN'ler ve paylaşım tercihleri de o günkü haline döner. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
+    const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}${newAdminsText(previewResult.new_admins)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Şifreler, PIN'ler ve paylaşım tercihleri de o günkü haline döner. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
     if (!window.confirm(question)) return;
     const response = await fetch(url, options);
     const result = await response.json().catch(() => ({}));

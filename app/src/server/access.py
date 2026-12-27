@@ -27,6 +27,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from datetime import timedelta
 
 # Aileden bağımsız (eski) yönetici hesabının oturum kimliği; üye kimlikleri 1'den başlar.
 ADMIN_ID = 0
@@ -239,7 +240,12 @@ def clear_admin_secrets(connection: sqlite3.Connection) -> list[tuple[str, str]]
     connection.execute("DELETE FROM admin_account")
     connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0"
                        " WHERE role_id IN (SELECT id FROM roles WHERE is_admin = 1)")
-    return [(row["name"], new_login_code(connection, row["id"])) for row in admin_members(connection)]
+    waiting = [(row["id"], row["name"]) for row in admin_members(connection)]
+    if not waiting and is_locked(connection):
+        # Yöneticisi olmayan eski kurulumda ilk yöneticiyi ilk üye kurar; PIN'i yoksa o da kodla girer.
+        waiting = [tuple(row) for row in connection.execute("SELECT id, name FROM members WHERE id = ? AND pin_hash IS NULL",
+                                                            (first_member_id(connection),))]
+    return [(name, new_login_code(connection, member_id)) for member_id, name in waiting]
 
 
 def admin_can_sign_in(connection: sqlite3.Connection) -> bool:
@@ -251,6 +257,17 @@ def needs_login_code(connection: sqlite3.Connection, member_id: int) -> bool:
     Şifresi sıfırlanan yönetici kodu sıfırlama komutundan ya da kilit ekranından alır."""
     waiting = connection.execute("SELECT 1 FROM members WHERE id = ? AND login_code_hash IS NOT NULL", (member_id,)).fetchone()
     return waiting is not None or admin_can_sign_in(connection) or (has_admin(connection) and not is_admin_member(connection, member_id))
+
+
+def codes_for_waiting_admins(connection: sqlite3.Connection) -> list[tuple[str, str]]:
+    """İndirilen yedekte giriş bilgisi yoktur: onunla açılan yeni cihazda yöneticinin şifresini, sayfayı ilk açan
+    belirleyebilirdi. Hiçbir yönetici giremiyorsa ve geçerli kodu yoksa (ad, kod) döner; kod günlüğe yazılır."""
+    if admin_can_sign_in(connection):
+        return []
+    oldest = (clock.today() - timedelta(days=LOGIN_CODE_DAYS)).isoformat()
+    waiting = [(row["id"], row["name"]) for row in admin_members(connection) if connection.execute(
+        "SELECT 1 FROM members WHERE id = ? AND login_code_hash IS NOT NULL AND login_code_date >= ?", (row["id"], oldest)).fetchone() is None]
+    return [(name, new_login_code(connection, member_id)) for member_id, name in waiting]
 
 
 def new_login_code(connection: sqlite3.Connection, member_id: int) -> str:
@@ -387,6 +404,9 @@ class Viewer:
         return self.open_to(source_owner or row["member_id"], True)
 
 
+FAMILY_ADMIN_ONLY = "Kategorinin aile ya da kişisel oluşunu yalnız yönetici değiştirir"
+
+
 def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: str, resource: str,
                 current: sqlite3.Row | None, payload: object) -> None:
     """Başkasına ait kayıt ya da hesap üzerinde değişiklik engellenir."""
@@ -403,7 +423,7 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
     if resource == "categories" and current is not None and not viewer.is_admin \
             and bool(data.get("is_family", current["is_family"])) != bool(current["is_family"]):
         # Aileye çevrilen kategoride paylaşmayan üyelerin sonraki harcamaları da görünür olurdu.
-        raise ApiError(403, "Kategorinin aile ya da kişisel oluşunu yalnız yönetici değiştirir")
+        raise ApiError(403, FAMILY_ADMIN_ONLY)
     if not viewer.can_manage:
         check_family_settings(connection, viewer, method, resource, current, data)
 
@@ -440,11 +460,11 @@ def check_write(connection: sqlite3.Connection, viewer: Viewer | None, method: s
             # Ortak bir hesabı sahiplenmek ya da kasa yapmak, başkasının paylaşmadığı satırlarını açmamalı.
             claims = data.get("owner_member_id") == viewer.id and current["owner_member_id"] != viewer.id
             opens = data.get("is_kasa") is True and not current["is_kasa"]
+            opens = opens or (data.get("saving_category_id") is not None and current["saving_category_id"] is None)
             if claims or opens:
-                rows = connection.execute("SELECT * FROM transactions WHERE account_id = ? AND transaction_type = 'expense'",
-                                          (current["id"],))
+                rows = connection.execute("SELECT * FROM transactions WHERE ? IN (account_id, target_account_id)", (current["id"],))
                 if not all(viewer.sees_movement(row) for row in rows):
-                    raise ApiError(403, "Bu hesapta başka üyelerin paylaşmadığı harcamaları var; sahibi ya da kasa işareti değiştirilemez")
+                    raise ApiError(403, "Bu hesapta başka üyelerin paylaşmadığı kayıtları var; sahibi, kasa ya da birikim kutusu işareti değiştirilemez")
     elif resource == "assets":
         if current is not None and not viewer.owns(viewer.assets.get(current["id"])):
             deny()

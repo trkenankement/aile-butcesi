@@ -55,7 +55,8 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if rule is None or (viewer is not None and not viewer.sees_record(connection, "recurring", rule)):
             raise ApiError(404, "Kayıt bulunamadı")
         access.check_write(connection, viewer, method, resource, rule, payload)
-        return post_recurring(connection, item_id, require_object(payload), resource.endswith("skip"))
+        return post_recurring(connection, item_id, require_object(payload), resource.endswith("skip"),
+                              viewer.hidden_accounts() if viewer is not None else {})
     table = "transactions" if resource == "transactions" else RESOURCES[resource][0]
     current = None
     if item_id is not None:
@@ -145,6 +146,10 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         values = validate_transaction(connection, payload, current)
     else:
         values = RESOURCES[resource][1](connection, payload, current)
+    if resource == "categories" and current is not None and viewer is not None and not viewer.is_admin \
+            and values["is_family"] and not current["is_family"]:
+        # Birikim türleri kendiliğinden aileye aittir: türü değiştirip geri almak da kategoriyi aileye çevirirdi.
+        raise ApiError(403, access.FAMILY_ADMIN_ONLY)
     income_from = values.pop("_income_from", None)
     remove_income_from = values.pop("_remove_income_from", None)
     incomes = values.pop("_incomes", None)

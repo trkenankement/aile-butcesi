@@ -351,7 +351,8 @@ def advance_recurring(connection: sqlite3.Connection, rule: sqlite3.Row) -> dict
     return {"next_date": following.isoformat(), "active": bool(active)}
 
 
-def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, skip: bool) -> tuple[int, dict]:
+def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, skip: bool,
+                   hidden: dict[int, str]) -> tuple[int, dict]:
     """Vadesi gelen tekrarı işleme dönüştürür (ya da atlar) ve sonraki tarihe ilerletir."""
     rule = connection.execute("SELECT * FROM recurring WHERE id = ?", (rule_id,)).fetchone()
     if rule is None:
@@ -371,7 +372,8 @@ def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, 
         for account_id in (rule["account_id"], rule["target_account_id"]):
             account = connection.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
             if account is not None and not account["active"] and not owes(connection, account):
-                raise ApiError(409, f"{account['name']} pasif. İşlemler sayfasındaki Tekrar eden işlemler listesinde bu kaydı açıp hesabını değiştirin")
+                name = hidden.get(account_id, account["name"])  # başkasının paylaşmadığı hesabı adıyla anılmaz
+                raise ApiError(409, f"{name} pasif. İşlemler sayfasındaki Tekrar eden işlemler listesinde bu kaydı açıp hesabını değiştirin")
         values["recurring_id"] = rule_id
         columns = list(values)
         cursor = connection.execute(

@@ -77,7 +77,10 @@ jobs:
           COMPOSE_FILE: deployment/docker/compose.https.yaml
           AILE_AD: localhost
         run: |
+          exec > >(tee adim.log) 2>&1
           docker compose -f deployment/docker/compose.yaml down
+          # Caddy imajı bu adımda ilk kez iner; imaj deposunun anlık hatası denemeyi düşürmesin.
+          for deneme in 1 2 3; do docker compose pull https && break; sleep 15; done
           docker compose up -d --wait --wait-timeout 180
           docker compose cp https:/data/caddy/pki/authorities/local/root.crt kok.crt
           curl --fail --silent --show-error --retry 5 --retry-all-errors --cacert kok.crt https://localhost/api/session | grep -q '"has_admin": true'
@@ -85,7 +88,7 @@ jobs:
           docker compose down
       - name: Sunucu günlüğü
         if: failure()
-        run: docker compose logs > test.log 2>&1; python3 .github/hata_ozeti.py test.log
+        run: docker compose logs > test.log 2>&1; cat adim.log >> test.log || true; python3 .github/hata_ozeti.py test.log
 
   home-assistant:
     name: Home Assistant imajı (${{ matrix.arch }})

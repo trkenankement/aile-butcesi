@@ -74,6 +74,13 @@ def is_ip_address(name: str) -> bool:
     return True
 
 
+SIGN_IN = {"error": "Önce giriş yapın", "login": True}
+
+
+class SignedOut(Exception):
+    """İstek sürerken oturum kapandı. Bilerek ApiError değildir: yazma geri alınır ve yanıtı `guarded` verir."""
+
+
 def guarded(handler):
     """Beklenmeyen girdi ya da hata bağlantıyı yanıtsız koparmasın. Yarım yazma database() bağlamında geri alınır.
     Günlüğe yalnız hatanın türü ve satırı yazılır; kayıt içeriği yazılmaz."""
@@ -88,6 +95,9 @@ def guarded(handler):
         except (ConnectionError, TimeoutError):
             self.close_connection = True
             raise
+        except SignedOut:
+            self.close_connection = True
+            self.send_json(401, SIGN_IN)
         except Exception as error:
             last = traceback.extract_tb(error.__traceback__)[-1]
             print(f"Beklenmeyen hata: {self.command} {ascii(self.path.split('?')[0])[1:-1]}: "
@@ -107,6 +117,7 @@ def guarded(handler):
 
 
 class RequestHandler(BaseHTTPRequestHandler):
+    referrer = SECURITY_HEADERS["Referrer-Policy"]
     timeout = 30  # saniye; yarım kalan bağlantı sunucuda beklemesin (süre her okumada yeniden başlar)
     server_version, sys_version = "AileButcesi", ""  # yanıtlar Python sürümünü duyurmaz
 
@@ -157,6 +168,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        # Düğme düz bir formdur. "no-referrer" ile tarayıcı formu "Origin: null" diye gönderir ve istek geri çevrilir.
+        self.referrer = "same-origin"
         self.end_headers()
         self.wfile.write(body)
 
@@ -211,7 +224,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             data = require_object(payload)
             confirming = path.endswith("/confirm")
             with database() as connection:
-                viewer = self.current_viewer(connection)
+                viewer = self.signed_in(connection)
                 if not confirming:
                     stored = encryption.check_password(connection, viewer, data.get("password"))
                 elif viewer is None or not viewer.is_admin or demo_active():
@@ -236,7 +249,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def end_headers(self) -> None:
         for name, value in SECURITY_HEADERS.items():
-            self.send_header(name, value)
+            self.send_header(name, self.referrer if name == "Referrer-Policy" else value)
         super().end_headers()
 
     def session_token(self) -> str | None:
@@ -259,15 +272,24 @@ class RequestHandler(BaseHTTPRequestHandler):
             return None
         return access.Viewer(connection, member)
 
-    def require_manager(self, connection: sqlite3.Connection) -> access.Viewer | None:
+    def signed_in(self, connection: sqlite3.Connection) -> access.Viewer | None:
+        """Veri yollarında üye. Baştaki giriş denetiminden sonra oturum kapanmış olabilir: gövdesi ağır ağır gönderilen
+        istek sürerken çıkış yapılırsa üye "yok" görünür. Yok, giriş kullanılmayan kurulumda her şeye izin demektir;
+        giriş kullanılıyorsa istek burada durur. None yalnız girişsiz çalışan kurulumda döner."""
         viewer = self.current_viewer(connection)
+        if viewer is None and (access.is_locked(connection) or config.network_access()):
+            raise SignedOut
+        return viewer
+
+    def require_manager(self, connection: sqlite3.Connection) -> access.Viewer | None:
+        viewer = self.signed_in(connection)
         if viewer is not None and not viewer.can_manage:
             raise ApiError(403, access.NOT_ALLOWED)
         return viewer
 
     def budget_hidden(self, connection: sqlite3.Connection) -> bool:
         """Yıl özeti ve raporlar bütün ailenin gelir ve giderini içerir; bütçeyi görmeyen üyeye 403 döner."""
-        viewer = self.current_viewer(connection)
+        viewer = self.signed_in(connection)
         if viewer is None or viewer.sees_budget:
             return False
         self.send_json(403, {"error": access.BUDGET_HIDDEN})
@@ -284,7 +306,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         # Ağa açık serviste veri, hiç PIN yokken de girişsiz verilmez.
         if viewer is None and (locked or config.network_access()):
             self.close_connection = True
-            self.send_json(401, {"error": "Önce giriş yapın", "login": True})
+            self.send_json(401, SIGN_IN)
             return False
         if viewer is None:
             return True
@@ -333,7 +355,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 account = access.admin_account(connection)
                 row = connection.execute("SELECT id, pin_hash, login_code_hash, login_code_date FROM members WHERE id = ? AND active = 1", (member_id,)).fetchone()
                 admin = access.is_admin_member(connection, member_id)
-                has_admin, locked = access.has_admin(connection), access.is_locked(connection)
+                has_admin = access.has_admin(connection)
                 needs_code = row is not None and access.needs_login_code(connection, member_id)
             # Şifre özeti bilerek yavaştır; veritabanı açık tutulmadan hesaplanır ki öteki üyelerin kaydı beklemesin.
             if member_id == access.ADMIN_ID:
@@ -349,7 +371,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 stored = row["pin_hash"]
                 if admin and data.get("pin"):
                     login = (stored, data["pin"])
-            elif has_admin:
+            elif has_admin or row["login_code_hash"] is not None:
                 # İlk giriş: üye, yöneticinin verdiği kodla kendi PIN'ini (yönetici ise şifresini) belirler.
                 if data.get("new_pin") is None:
                     raise ApiError(409, "Önce kendinize bir şifre belirleyin" if admin else "Önce kendinize bir PIN belirleyin")
@@ -370,8 +392,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                         raise ApiError(409, "Bu üyenin girişi az önce değişti; sayfayı yenileyip yeniden deneyin")
                     access.store_secret(connection, member_id, secret_hash, password=admin)
                 stored = secret_hash
-            elif config.network_access() and not locked:
-                # Ağa açık boş kurulumda kimse girişsiz oturum açamaz; önce yönetici kurulur.
+            elif config.network_access():
+                # Ağa açık serviste kimse şifresiz oturum açamaz; önce yönetici kurulur. Yöneticisi olmayan eski
+                # kurulumda PIN'i olmayan ilk üye kodunu yönetici sıfırlama komutundan alır.
                 raise ApiError(403, "Önce yönetici hesabı kurulmalı")
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
@@ -471,7 +494,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if request_id is None:
                     status, body = 201, create_join_request(connection, payload, pin_hash)
                 else:
-                    viewer = self.current_viewer(connection)
+                    viewer = self.signed_in(connection)
                     if viewer is None or not viewer.is_admin:
                         raise ApiError(403, "Katılma isteklerini yalnız yönetici onaylar")
                     if method == "POST":
@@ -496,7 +519,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                viewer = self.current_viewer(connection)
+                viewer = self.signed_in(connection)
                 if viewer is None:
                     raise ApiError(401, "Önce giriş yapın")
                 body = save_me(connection, viewer, payload)
@@ -513,7 +536,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         self.close_connection = True
         with database() as connection:
-            viewer = self.current_viewer(connection)
+            viewer = self.signed_in(connection)
             if viewer is None or not viewer.is_admin:
                 self.send_json(403, {"error": "PIN sıfırlamak yalnız yöneticiye açıktır"})
                 return
@@ -539,7 +562,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.close_connection = True
         try:
             with database() as connection:
-                viewer = self.current_viewer(connection)
+                viewer = self.signed_in(connection)
                 if viewer is None or not viewer.is_admin:
                     raise ApiError(403, "Giriş kodunu yalnız yönetici verir")
                 body = {"id": member_id, "code": access.new_login_code(connection, member_id)}
@@ -675,7 +698,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                viewer = self.current_viewer(connection)
+                viewer = self.signed_in(connection)
                 if item_id is None:
                     key = once.key_of(viewer.id if viewer else None, resource, self.headers.get("X-Request-Key"))
                 saved = once.answer(key)
@@ -733,8 +756,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/transactions":
             with database() as connection:
+                viewer = self.signed_in(connection)
                 rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date DESC, t.id DESC")]
-                viewer = self.current_viewer(connection)
             if viewer is not None:
                 shown, totals, _ = access.hidden_totals(viewer, rows)
                 rows = shown + totals
@@ -742,7 +765,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/settings":
             with database() as connection:
-                body = load_settings(connection, self.current_viewer(connection))
+                body = load_settings(connection, self.signed_in(connection))
             self.send_json(200, body)
             return
         year = self.year_route(path)
@@ -751,7 +774,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if self.budget_hidden(connection):
                     return
                 summary = year_summary(connection, year)
-                viewer = self.current_viewer(connection)
+                viewer = self.signed_in(connection)
                 if viewer is not None and not viewer.can_manage:
                     summary["remaining"] = []  # birikim tutarları kasa bilgisidir; yılı da yalnız yetkili kapatır
                 self.send_json(200, summary)
@@ -765,7 +788,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             with database() as connection:
                 if self.budget_hidden(connection):
                     return
-                report = year_report(connection, report_year, self.current_viewer(connection))
+                report = year_report(connection, report_year, self.signed_in(connection))
             if match.group(2):
                 self.send_download(report_csv(report), "text/csv; charset=utf-8", f"aile-butcesi-rapor-{report_year}.csv")
             else:
@@ -773,11 +796,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/portfolio":
             with database() as connection:
-                self.send_json(200, portfolio(connection, clock.today().isoformat(), self.current_viewer(connection)))
+                self.send_json(200, portfolio(connection, clock.today().isoformat(), self.signed_in(connection)))
             return
         if path == "/api/net-worth":
             with database() as connection:
-                self.send_json(200, net_worth(connection, clock.today().isoformat(), self.current_viewer(connection)))
+                self.send_json(200, net_worth(connection, clock.today().isoformat(), self.signed_in(connection)))
             return
         if path == "/api/export":
             with database() as connection:
@@ -903,7 +926,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 if path == "/api/prices":
-                    access.check_price_write(self.current_viewer(connection), require_object(payload).get("asset_id"))
+                    access.check_price_write(self.signed_in(connection), require_object(payload).get("asset_id"))
                     body = upsert_price(connection, payload)
                 else:
                     self.require_manager(connection)  # kur bütün ailenin değerlemesini değiştirir
@@ -992,7 +1015,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         numbers = {key: int(value) for key, value in query.items() if re.fullmatch(r"[0-9]{1,9}", value)}
         try:
             with database() as connection:
-                result = statement.preview(connection, self.current_viewer(connection), body, numbers.get("account"),
+                result = statement.preview(connection, self.signed_in(connection), body, numbers.get("account"),
                                            {key: numbers[key] for key in statement.HEADERS if key in numbers},
                                            bool(numbers["flip"]) if "flip" in numbers else None)
         except ApiError as error:
@@ -1009,7 +1032,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                body = action(connection, self.current_viewer(connection), payload)
+                body = action(connection, self.signed_in(connection), payload)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
@@ -1024,7 +1047,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                body = undo.restore(connection, self.current_viewer(connection), payload.get("undo") if isinstance(payload, dict) else None)
+                body = undo.restore(connection, self.signed_in(connection), payload.get("undo") if isinstance(payload, dict) else None)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
@@ -1073,6 +1096,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.send_json(413 if length > 0 else 400, {"error": "Dosya boş ya da 50 MB'tan büyük"})
                     return
                 body = self.rfile.read(length)
+                if not self.authorized(path):  # dosya yüklenirken oturum kapanmış ya da yöneticilik alınmış olabilir
+                    return
                 self.send_json(200, restore_from(kinds[content_type], body, dry_run, self.backup_secret()))
                 return
             name = path.split("/")[3]
@@ -1127,7 +1152,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/prices/fetch":
             with database() as connection:
-                body = access.filter_prices(connection, self.current_viewer(connection), body)
+                body = access.filter_prices(connection, self.signed_in(connection), body)
         self.send_json(200, body)
 
     def household_action(self) -> None:

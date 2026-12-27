@@ -49,7 +49,7 @@ class StatementTests(ReviewCase):
                             "'50,00": 5000, ",50": 50, "50,00 B": -5000, "50,00 A": 5000, "50,00 TL (B)": -5000, "50.00 CR": 5000}.items():
             self.assertEqual(statement.to_minor(text), value, text)
         # Binlik mi ondalık mı belli olmayan yazım bin kat büyük okunmasın.
-        for text in ("", "abc", "12.34.56", "1,2,3", "05.11.2026", "9" * 30, "1.234,567", "0,500", "1.234.56", "5 B", "."):
+        for text in ("", "abc", "12.34.56", "1,2,3", "05.11.2026", "9" * 30, "1.234,567", "0,500", "0.500", "1.234.56", "5 B", "."):
             self.assertIsNone(statement.to_minor(text), text)
         for text in ("05.11.2026", "5/11/2026 13:45", "2026-11-05", "05.11.26", "5 Kasım 2026", "5 KAS 2026", 46331.0,
                      "2026/11/05", "2026.11.05", "20261105", "5-Kas-26"):
@@ -68,6 +68,9 @@ class StatementTests(ReviewCase):
             text = f"Tarih;Açıklama;Tutar;{title}\n10.06.2026;MARKET;100,00;{out}\n11.06.2026;MAAŞ;5.000,00;{into}\n12.06.2026;FIRIN;20,00;{out}\n"
             for account in (bank, card):
                 self.assertEqual(self.amounts(text, account), [-10000, 500000, -2000], title)
+        # Kartta gelen para çoğunluktaysa da yönü sütun söyler; tutarlar bir kez daha çevrilmez.
+        text = "Tarih;Açıklama;Tutar;B/A\n10.06.2026;ÖDEME;100,00;A\n11.06.2026;İADE;50,00;A\n12.06.2026;FIRIN;20,00;B\n"
+        self.assertEqual(self.amounts(text, card), [10000, 5000, -2000])
         # Tutar işaretliyse ya da harfler başka bir şeyi anlatıyorsa yön sütunu sayılmaz.
         self.assertEqual(self.amounts("Tarih;Açıklama;Tutar;B/A\n10.06.2026;İPTAL;-100,00;A\n11.06.2026;X;5,00;B\n", bank), [-10000, 500])
         self.assertEqual(self.amounts("Tarih;Açıklama;Tutar;Şube\n10.06.2026;MAAŞ;100,00;B\n11.06.2026;X;5,00;A\n", bank), [10000, 500])
@@ -78,6 +81,7 @@ class StatementTests(ReviewCase):
         for text in ("Tarih;Açıklama;Tutar;Para Birimi\n10.06.2026;MARKET;-100,00;TL\n11.06.2026;OTEL;-50,00;USD\n12.06.2026;OTEL;-50,00;CHF\n",
                      "PB;Tarih;Tutar;Açıklama\nTL;10.06.2026;-100,00;MARKET\nUSD;11.06.2026;-50,00;OTEL\nEUR;12.06.2026;-50,00;OTEL\n",
                      "Tarih;Açıklama;Tutar\n10.06.2026;MARKET;-100,00 TL\n11.06.2026;OTEL;-50,00 USD\n12.06.2026;OTEL;€ -50,00\n",
+                     "Tarih;Açıklama;Tutar;\n10.06.2026;MARKET;-100,00;TL\n11.06.2026;OTEL;-50,00;USD\n12.06.2026;OTEL;-50,00;€\n",
                      "Tarih;Açıklama;Tutar;Bakiye;Döviz Cinsi\n10.06.2026;MARKET;-100,00;900,00;TRY\n11.06.2026;OTEL;-50,00;1,00;EUR\n12.06.2026;OTEL;-50,00;1,00;EUR\n"):
             status, body = self.read(text.encode(), account)
             self.assertEqual((status, [r["amount_minor"] for r in body["rows"]], body["foreign"], body["skipped"]), (200, [-10000], 2, 0), text)
@@ -101,6 +105,8 @@ class StatementTests(ReviewCase):
         self.assertEqual(self.amounts("Tarih;Tutar\n10.06.2026;-10,00\n11.06.2026;-1.020,00\n", account), [-1000, -102000])
         # Tarih sütununun başlığı tanınmasa da çıkan ve giren ayrı okunur.
         self.assertEqual(self.amounts("Valör;Açıklama;Borç;Alacak;Bakiye\n10.06.2026;MARKET;100,00;;900,00\n11.06.2026;MAAŞ;;50,00;950,00\n", account), [-10000, 5000])
+        # "Borç/Alacak" başlığı tutar değil yön sütunudur; çıkan ya da giren sanılmaz.
+        self.assertEqual(self.amounts("Tarih;Açıklama;Borç/Alacak;Borç;Alacak\n10.06.2026;MARKET;B;100,00;\n11.06.2026;MAAŞ;A;;50,00\n", account), [-10000, 5000])
 
     def test_lost_answer_does_not_import_twice(self) -> None:
         account, market = self.account(), self.named("categories", "Mutfak")["id"]

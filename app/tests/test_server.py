@@ -1276,7 +1276,10 @@ class TransactionApiTests(unittest.TestCase):
         self.assertIn("Diğer / kategorisiz", [c["name"] for c in report["categories"]])
         self.assertEqual(self.json_request("PUT", f"/api/categories/{odd}", {"behavior": "expense"})[0], 200)
         import csv as csv_module, io as io_module
+        wide = self.json_request("POST", "/api/categories", {"name": "\uff1dSUM(A1)", "group_name": "\uff0b1", "rate_bp": 0})[1]["id"]
+        tx("Tam genişlikte", "2025-05-02", "expense", 100, b, wide)
         rows = list(csv_module.reader(io_module.StringIO(self.request("GET", "/api/reports/2025.csv")[1].decode("utf-8-sig")), delimiter=";"))
+        self.assertIn(["'\uff1dSUM(A1)", "'\uff0b1"], [r[:2] for r in rows])
         odd_row = next(r for r in rows if r[0].startswith("Okul"))
         self.assertEqual((odd_row[0], odd_row[1], odd_row[6]), ('Okul; servis "A"', "'=Eğitim", "700,00"))
         self.assertTrue(all(len(r) == len(rows[0]) for r in rows))

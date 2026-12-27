@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import json
 import re
 import unittest
 from pathlib import Path
@@ -124,6 +125,34 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(self.call("PUT", f"/api/members/{MEMBER}", {"name": "Üye 4", "new_password": "yeni-sifre"}, self.cookies[1])[0], 400)
         with db.database() as connection:
             self.assertEqual([tuple(row) for row in connection.execute("SELECT * FROM members ORDER BY id")], before)
+
+    def test_bulk_writes_follow_the_role_and_answer_only_their_sender(self) -> None:
+        """Aktarma, geri alma ve dağıtma: yetkisi olmayan yapamaz; aynı anahtarı yollayan başkası ilk yanıtı alamaz."""
+        def send(member: int, path: str, body: dict) -> tuple[int, dict]:
+            connection = http.client.HTTPConnection("127.0.0.1", self.port)
+            connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json", "Cookie": self.cookies[member], "X-Request-Key": "ab" * 16})
+            response = connection.getresponse()
+            answer = response.status, json.loads(response.read())
+            connection.close()
+            return answer
+        with db.database() as connection:
+            category = connection.execute("SELECT id FROM categories WHERE name = 'Mutfak'").fetchone()[0]
+        count = lambda: sum(row[0] == "Ekstre" for row in self.titles())
+        payload = {"account_id": 61, "member_id": 1, "rows": [{"date": DAY, "title": "Ekstre", "amount_minor": -100, "category_id": category}]}
+        first = send(1, "/api/statement/import", payload)
+        self.assertEqual((first[0], send(1, "/api/statement/import", payload), count()), (200, first, 1))
+        self.assertNotEqual(send(MEMBER, "/api/statement/import", {**payload, "account_id": 60 + MEMBER, "member_id": MEMBER}), first)
+        # Aynı anahtar başka işin yanıtını getirmez.
+        self.assertEqual(send(1, "/api/statement/undo", first[1]), (200, {"removed": 1}))
+        items = {"source_account_id": 61, "date": DAY, "items": [{"category_id": category, "account_id": 60 + MEMBER, "amount_minor": 1}]}
+        before = self.snapshot()
+        for member in (MEMBER, LIMITED):
+            self.assertEqual(send(member, "/api/kasa/distribute", items)[0], 403)
+        self.assertEqual(self.snapshot(), before)
+
+    def titles(self) -> list[tuple]:
+        with db.database() as connection:
+            return [tuple(row) for row in connection.execute("SELECT title FROM transactions")]
 
     def test_hidden_record_answers_like_a_missing_one(self) -> None:
         with db.database() as connection:

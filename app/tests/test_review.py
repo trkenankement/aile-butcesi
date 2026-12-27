@@ -865,6 +865,29 @@ class FiveMemberAccessTests(unittest.TestCase):
         self.assertIn("süresi doldu", answer["error"])
         self.assertEqual(self.call("POST", "/api/session", body)[0], 200)
 
+    def test_settings_used_flags_and_shared_goal_portfolio(self) -> None:
+        cookie = self.call("POST", "/api/admin", {"name": "Elif", "password": "gizli123"}, self.elif_cookie)[2]
+        unused_role = self.call("POST", "/api/roles", {"name": "Geçici"}, cookie)[1]["id"]
+        unused_goal = self.call("POST", "/api/goals", {"name": "Manuel", "target_minor": 100_000}, cookie)[1]["id"]
+        inv_acc = self.call("POST", "/api/accounts", {
+            "name": "Yatırım", "kind": "yatirim", "track_balance": True, "opening_balance_minor": 50_000, "opening_date": "2026-01-01",
+        }, cookie)[1]["id"]
+        bank_acc = self.call("POST", "/api/accounts", {
+            "name": "Birikim", "kind": "birikim", "track_balance": True, "opening_balance_minor": 20_000, "opening_date": "2026-01-01",
+        }, cookie)[1]["id"]
+        asset = self.call("POST", "/api/assets", {
+            "name": "Test Fon", "asset_type": "fon", "currency": "TRY", "account_id": inv_acc,
+            "first_trade": {"trade_date": "2026-01-02", "quantity_micro": 1_000_000, "price_minor": 30_000},
+        }, cookie)[1]["id"]
+        g1 = self.call("POST", "/api/goals", {"name": "Yatırım Hedefi", "target_minor": 100_000, "account_id": inv_acc}, cookie)[1]["id"]
+        g2 = self.call("POST", "/api/goals", {"name": "Nakit Hedef", "target_minor": 100_000, "account_id": bank_acc}, cookie)[1]["id"]
+        body = self.call("GET", "/api/settings", None, cookie)[1]
+        by_id = lambda key: {row["id"]: row for row in body[key]}
+        self.assertFalse(by_id("roles")[unused_role]["used"])
+        self.assertTrue(by_id("assets")[asset]["used"])
+        self.assertFalse(by_id("goals")[unused_goal]["used"])
+        self.assertEqual((by_id("goals")[g1]["saved_minor"], by_id("goals")[g2]["saved_minor"]), (50_000, 20_000))
+
 
 if __name__ == "__main__":
     unittest.main()

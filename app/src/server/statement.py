@@ -393,6 +393,12 @@ def card_payment(title: str, incoming: bool, on_card: bool) -> bool:
     return re.search(r"(kredi kart|\bkart|\bkk\b|k\.kart).*(odeme|borc|tahsilat)|ekstre.*odeme|odeme.*kredi kart", text) is not None
 
 
+def into_card(title: str) -> bool:
+    """Kart ekstresinde karta giren para: borç ödemesi, iade ya da iptal. Karttan ödenen fatura harcamadır."""
+    text = turkish_fold(title).translate(str.maketrans("ıöüşçğ", "iouscg"))
+    return re.search(r"\b(iade|iptal|refund)", text) is not None or ("fatura" not in text and card_payment(title, True, True))
+
+
 def guess_columns(table: list[list[object]], us_order: bool = False, currency: str = "TRY") -> tuple[int, dict[str, int]]:
     """Başlık satırının sırası (yoksa -1) ve hangi sütunun ne olduğu. "Döviz Tutarı" ancak başka tutar sütunu yoksa seçilir."""
     undated = None  # tarih sütununun başlığı tanınmayan tablo: tarihi içerikten bulunur
@@ -400,13 +406,17 @@ def guess_columns(table: list[list[object]], us_order: bool = False, currency: s
     for index, row in enumerate(table[:60]):
         names = [heading(cell) for cell in row]
         found: dict[str, int] = {}
+        share = next((i for i, name in enumerate(names) if heading("taksit tutar") in name and len(name) < 40), None)
         for key, words in HEADERS.items():
             places = [(currency_of(name) not in (None, currency) or is_original(name), order, i)
                       for order, word in enumerate(map(heading, words)) for i, name in enumerate(names)
-                      if word in name and len(name) < 40 and not is_balance(name) and i not in found.values()
+                      if word in name and len(name) < 40 and not is_balance(name) and i not in found.values() and i != share
                       and not (key in ("out", "in") and "borç" in name and "alacak" in name)]  # "Borç/Alacak" yönü söyler
             if places:
                 found[key] = min(places)[2]
+        # Taksitli alışverişte o ay ödenen tutar taksittir; tek çekim satırlarında boşsa toplam tutar okunur.
+        if share is not None and ("amount" not in found or (dated and all(share < len(line) and to_minor(line[share]) for line in dated))):
+            found["amount"] = share
         if "in" in found and "out" in found:
             found.pop("amount", None)
         elif "amount" in found:
@@ -491,9 +501,11 @@ def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: 
         title = " ".join("".join(" " if unicodedata.category(c) == "Cc" else c for c in visible(str(cell(row, "text")))).split())[:80].strip()
         rows.append({"date": when.isoformat(), "title": title or "Ekstre kaydı",
                      "amount_minor": amount if side is None else amount * direction_of(row[side])})
-    # Kart ekstresinde harcama artı yazılır; hesap özetinde eksi.
+    # Kart ekstresinde harcama artı yazılır; hesap özetinde eksi. Ödeme ve iade satırları ters yöndedir; kısa ekstrede
+    # harcamalardan çok olabilirler.
     if flip is None:
-        flip = "amount" in chosen and account["kind"] == "kredi_karti" and sum(1 if row["amount_minor"] > 0 else -1 for row in rows) > 0
+        flip = "amount" in chosen and account["kind"] == "kredi_karti" and sum(
+            (1 if row["amount_minor"] > 0 else -1) * (-1 if into_card(row["title"]) else 1) for row in rows) > 0
     if flip and "amount" in chosen:
         for row in rows:
             row["amount_minor"] = -row["amount_minor"]

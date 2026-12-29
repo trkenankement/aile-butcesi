@@ -7,7 +7,7 @@
 - Şema `app/migrations/NNN_*.sql` dosyalarıyla sürümlenir. Sunucu açılışta sırası gelmemiş dosyaları uygular ve sürümü `PRAGMA user_version` alanında tutar; önce yedek alınır. Daha yeni sürümün dosyası açılmaz.
 - `Host` başlığı tanınmayan istek 421 ile reddedilir (DNS rebinding koruması); ek adlar `AILE_BUTCESI_ALLOWED_HOSTS` ile verilir.
 - Ters vekil arkasında cihaz adresi `X-Forwarded-For` başlığının son değeridir; başlığa yalnız `AILE_BUTCESI_TRUSTED_PROXY` ile adı ya da IP adresi verilen vekilden gelen istekte bakılır.
-- Kayıt dosyası açılamazsa sunucu kapanmaz: `recovery.py` sorunu ve eldeki yedekleri gösteren bir sayfa sunar, seçilen yedeğe döner. Açılamayan dosya silinmez, `acilamayan-…` adıyla saklanır.
+- Kayıt dosyası açılamazsa sunucu kapanmaz: `recovery.py` sorunu ve eldeki yedekleri gösteren bir sayfa sunar, seçilen yedeğe döner. Home Assistant'ta ve ağa açık serviste günlüğe yazılan kod istenir. Açılamayan dosya silinmez, `acilamayan-…` adıyla saklanır; şifreleme açıkken yönetici bu dosyaları Ayarlar'dan siler.
 - Veri klasöründeki dosyaları yalnız uygulamayı çalıştıran kullanıcı okuyabilir (Linux'ta `umask 077`).
 - Arayüz dosyaları özetleriyle (`ETag`) verilir ve sıkıştırılır. İşlem listesi de özetlidir: değişmediyse yeniden inmez. Liste ekranda parça parça çizilir; toplamlar tarayıcıda bütün kayıtlardan hesaplanır.
 - Yeni kayıt isteği `X-Request-Key` başlığı taşır. Yanıtı gelmeyen istek aynı anahtarla yeniden gelirse sunucu ilk yanıtı döner, ikinci kayıt yazmaz (`once.py`; anahtarlar 15 dakika yalnız bellekte durur).
@@ -134,7 +134,7 @@ Yazma istekleri (POST, PUT, DELETE) başka bir siteden gelirse (`Origin` ya da `
 ## Yedek ve geri yükleme
 
 - Home Assistant yedeği uygulama açıkken alınır. `config.yaml` içindeki `backup_pre`, `pause.py` ile veritabanına SQLite'ın yazma kilidini koyar, `backup_post` kaldırır; arada okuma sürer, yazma ve yeni giriş isteği 503 alır. `backup_post` gelmezse kilit 10 dakika sonra kendiliğinden kalkar. Dosyanın içi okunmadığından şifreli ve kilitli kayıtlarda da çalışır.
-- Yedekler veri dizinindeki `yedekler/` klasörüne SQLite'ın yedekleme API'siyle alınır: açılışta ve açık kaldıkça saatte bir bakılarak günde bir kez (`gunluk`), şema güncellemesinden önce (`goc-oncesi-vN`), geri yüklemeden önce (`geri-yukleme-oncesi`) ve elle (`elle`). En yeni 30 günlük yedek ve ayrıca her ayın ilki (24 ay) tutulur; elle alınanlar silinmez.
+- Yedekler veri dizinindeki `yedekler/` klasörüne SQLite'ın yedekleme API'siyle alınır: açılışta ve açık kaldıkça saatte bir bakılarak günde bir kez (`gunluk`), şema güncellemesinden önce (`goc-oncesi-vN`), geri yüklemeden önce (`geri-yukleme-oncesi`) ve elle (`elle`). En yeni 30 günlük yedek ve ayrıca her ayın ilki (24 ay) tutulur; elle alınanlar kendiliğinden silinmez, yönetici Ayarlar'daki listeden siler.
 - `GET /api/export` tabloları (bekleyen katılma istekleri ve giriş bilgileri dışında) tek JSON dosyası olarak indirir (`app`, `format`, `schema_version`, `exported_at`, `tables`).
 - `POST /api/restore` JSON ya da `.sqlite3` dosyası alır; `POST /api/backups/{ad}/restore` listedeki yedeği geri yükler. `?dry_run=1` yalnız dosyadaki kayıt sayılarını döndürür.
 - Geri yükleme önce geçici bir veritabanında yapılır: JSON için dosyanın şema sürümüne kadar göç, kayıtlar, sonra kalan göçler; ardından tür, tarih, CHECK, yabancı anahtar ve bütünlük kontrolleri. Dosya geçmezse asıl veriye dokunulmaz ve yedek de alınmaz.

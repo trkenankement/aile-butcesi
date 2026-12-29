@@ -117,7 +117,7 @@ Bu gizlilik uygulama içindir: şifreleme kapalıyken bilgisayardaki veritabanı
 
 ## Kayıtlar
 
-Kayıt dosyası açılamazsa uygulama yedekleri gösteren bir kurtarma sayfası açar. Ağa açık kurulumda (Docker, ağ kipi) bir yedeğe dönmek için sunucu günlüğüne yazılan kurtarma kodu da istenir.
+Kayıt dosyası açılamazsa uygulama yedekleri gösteren bir kurtarma sayfası açar. Home Assistant'ta ve ağa açık kurulumda (Docker, ağ kipi) bir yedeğe dönmek için günlüğe yazılan kurtarma kodu da istenir; Home Assistant'ta günlük, eklentinin **Günlük** sekmesindedir.
 
 Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dosyasındadır; Windows paketinde
 `%LOCALAPPDATA%\AileButcesi` klasöründe; kaynak koddan çalıştırınca `local-data/aile-butcesi.sqlite3` dosyasında. Uygulama açılışta, açık kaldığı sürece her gün ve şema

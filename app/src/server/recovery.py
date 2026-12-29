@@ -21,7 +21,7 @@ from access import ApiError
 problem: str | None = None
 offer_backups = False
 restart = None  # sunucu, açılış adımlarını buraya yazar
-code = ""  # ağa açık serviste yedeğe dönmek için sunucu günlüğüne yazılan tek kullanımlık kod
+code = ""  # ağa açık serviste ve Home Assistant'ta yedeğe dönmek için sunucu günlüğüne yazılan tek kullanımlık kod
 
 NOT_FOUND = "Kayıt dosyası bulunamadı, ama yedekleriniz duruyor."
 BROKEN = "Kayıt dosyası açılamıyor; dosya bozulmuş görünüyor."
@@ -35,8 +35,8 @@ def report(message: str, offer: bool) -> None:
     global problem, offer_backups, code
     problem, offer_backups = message, offer
     print(message, file=sys.stderr)
-    # Sayfa girişsiz açılır; ağa açık serviste evdeki herhangi bir cihaz kayıtları geri sarmasın.
-    code = secrets.token_hex(4) if offer and config.network_access() else ""
+    # Sayfa girişsiz açılır; evdeki herhangi bir cihaz ya da Home Assistant kullanıcısı kayıtları geri sarmasın.
+    code = secrets.token_hex(4) if offer and (config.network_access() or config.INGRESS_PROXY) else ""
     if code:
         print(f"Yedeğe dönmek için kurtarma kodu / recovery code: {code}", file=sys.stderr, flush=True)
 
@@ -142,7 +142,8 @@ def page(error: str = "", english: bool = False) -> bytes:
             label = f"{day[6:]}.{day[4:6]}.{day[:4]} {clock[:2]}:{clock[2:4]}, {kind}{(', encrypted' if english else ', şifreli') if locked else ''}"
             button = "Restore this backup" if english else "Bu yedeğe dön"
             rows.append(f'<li>{html.escape(label)} <button name="yedek" value="{html.escape(path.name)}">{button}</button></li>')
-        label = "Recovery code (in the server log; on Windows, gunluk.log)" if english else "Kurtarma kodu (sunucu günlüğünde; Windows'ta gunluk.log)"
+        label = "Recovery code (in the server log; the Log tab of the add-on in Home Assistant, gunluk.log on Windows)" if english \
+            else "Kurtarma kodu (sunucu günlüğünde; Home Assistant'ta eklentinin Günlük sekmesinde, Windows'ta gunluk.log dosyasında)"
         field = f'<p><label>{label} <input name="kod" autocomplete="off" required></label></p>' if code else ""
         head, note, fresh, none = (
             ("Backups", "Entries made after the backup you choose are not in it. The unreadable file is not deleted; it stays in the data folder.",

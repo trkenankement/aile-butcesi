@@ -1,0 +1,20 @@
+# Kitaplık, Docker tabanı ve iş akışı eylemlerinin yeni sürümlerini haber verir. Güncelleme kendiliğinden birleşmez:
+# bütün testler çalışır, birleştirmeye siz karar verirsiniz. Yeni sürüm bir hafta beklenir; sorunlu çıkan geri çekilebilir.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /app
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      kitapliklar: { patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      eylemler: { patterns: ["*"] }
+  - package-ecosystem: docker
+    directories: [/, /deployment/docker]
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }

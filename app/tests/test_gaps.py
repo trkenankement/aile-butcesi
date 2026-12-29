@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import tempfile
 import unittest
 from datetime import date
@@ -12,7 +13,9 @@ from unittest import mock
 from test_review import ReviewCase
 from test_server import clock, config, db
 
+import backup
 import balances
+import encryption
 import family
 import fields
 import recovery
@@ -187,10 +190,84 @@ class RecoveryTests(DirectCase):
         recovery.return_to(name, recovery.code)
         self.assertTrue(config.DATABASE_PATH.exists())
 
+    def test_home_assistant_asks_for_the_code_too(self) -> None:
+        with mock.patch.object(config, "INGRESS_PROXY", "172.30.32.2"):
+            recovery.report(recovery.BROKEN, True)
+        self.assertTrue(recovery.code)
+        with self.assertRaises(ApiError) as refused:
+            recovery.return_to("aile-butcesi-20260101-000000-elle.sqlite3", "")
+        self.assertEqual(refused.exception.status, 403)
+
     def test_page_speaks_english_to_an_english_browser(self) -> None:
         recovery.report(recovery.BROKEN, False)
         self.assertIn(b"Your records could not be opened", recovery.page(english=True))
         self.assertIn(b"appears to be damaged", recovery.page(english=True))
+
+
+class CalendarEndTests(DirectCase):
+    """Uygulamanın takvimi 2100 sonunda biter; hiçbir kayıt yedeğin geri yüklenmesini engellemez."""
+
+    def rule(self, connection, day: str, repeat: str) -> int:
+        member = self.add(connection, "members", name="Elif")
+        account = self.add(connection, "accounts", name="Banka", kind="banka", owner_member_id=member)
+        category = connection.execute("SELECT id FROM categories WHERE behavior = 'expense'").fetchone()[0]
+        status, body = apply_write(connection, "POST", "transactions", None, {
+            "title": "Kira", "transaction_type": "expense", "amount_minor": 100, "transaction_date": day, "account_id": account,
+            "member_id": member, "category_id": category, "repeat": repeat})
+        return body["recurring_id"]
+
+    def restorable(self) -> None:
+        name = db.create_backup("elle")
+        self.assertIn("counts", backup.restore_from("sqlite", name.read_bytes(), True))
+        with db.database() as connection:
+            data = json.dumps(backup.export_data(connection)).encode()
+        self.assertIn("counts", backup.restore_from("json", data, True))
+
+    def test_repeat_past_the_calendar_is_refused(self) -> None:
+        with db.database() as connection, self.assertRaises(ApiError) as refused:
+            self.rule(connection, "2100-12-31", "monthly")
+        self.assertEqual(refused.exception.status, 400)
+
+    def test_last_occurrence_ends_the_rule(self) -> None:
+        with db.database() as connection:
+            rule = self.rule(connection, "2100-11-30", "monthly")
+            _, body = apply_write(connection, "POST", "recurring/post", rule, {})
+            self.assertEqual((body["next_date"], body["active"]), ("2100-12-30", False))
+        self.restorable()
+
+    def test_backup_of_an_older_version_with_such_a_rule_is_restored(self) -> None:
+        with db.database() as connection:
+            rule = self.rule(connection, "2026-12-01", "monthly")
+            connection.execute("UPDATE recurring SET next_date = '2101-01-31' WHERE id = ?", (rule,))
+        self.restorable()
+
+
+class JoinedMonthTests(DirectCase):
+    def test_member_added_after_midnight_belongs_to_the_new_month(self) -> None:
+        self.today = date(2027, 1, 1)
+        with db.database() as connection:
+            self.add(connection, "members", name="Elif")
+            self.assertEqual(connection.execute("SELECT substr(created_at, 1, 10) FROM members").fetchone()[0], "2027-01-01")
+
+
+class StoredFileTests(DirectCase):
+    def test_only_manual_backups_are_deleted(self) -> None:
+        manual, automatic = db.create_backup("elle"), db.create_backup("gunluk")
+        db.delete_backup(manual.name)
+        self.assertEqual([p.name for p in db.backup_files()], [automatic.name])
+        for name, status in ((automatic.name, 409), (manual.name, 404), ("../t.sqlite3", 404)):
+            with self.assertRaises(ApiError) as refused:
+                db.delete_backup(name)
+            self.assertEqual(refused.exception.status, status, name)
+        self.assertTrue(automatic.exists() and config.DATABASE_PATH.exists())
+
+    def test_set_aside_files_are_counted_and_deleted(self) -> None:
+        for name in ("acilamayan-20260101-010101.sqlite3", "acilamayan-20260101-010101.sqlite3-journal", "acilamayan-notlar.txt"):
+            (config.DATA_DIR / name).write_bytes(b"x")
+        self.assertEqual(encryption.status()["unreadable"], 1)
+        self.assertEqual(db.delete_unreadable(), 2)
+        self.assertEqual([p.name for p in config.DATA_DIR.glob("acilamayan-*")], ["acilamayan-notlar.txt"])
+        self.assertTrue(config.DATABASE_PATH.exists())
 
 
 class DurabilityTests(DirectCase):

@@ -79,6 +79,22 @@ class StatementTests(ReviewCase):
         self.assertEqual(self.amounts("Tarih;Açıklama;Tutar;Şube\n10.06.2026;MAAŞ;100,00;B\n11.06.2026;X;5,00;A\n", bank), [10000, 500])
         self.assertEqual(self.amounts("Tarih;Açıklama;Tutar;\n10.06.2026;MAAŞ;100,00;B\n11.06.2026;X;5,00;B\n", bank), [10000, 500])
 
+    def test_payments_and_refunds_do_not_turn_a_short_card_statement(self) -> None:
+        card = self.account("kredi_karti", "Kısa ekstre")
+        head = "Tarih;Açıklama;Tutar\n"
+        self.assertEqual(self.amounts(head + "10.06.2026;ÖDEME - TEŞEKKÜR EDERİZ;-100,00\n11.06.2026;İADE MAĞAZA;-50,00\n12.06.2026;FIRIN;20,00\n", card), [10000, 5000, -2000])
+        self.assertEqual(self.amounts(head + "10.06.2026;ÖDEME;100,00\n11.06.2026;İADE;50,00\n12.06.2026;FIRIN;-20,00\n", card), [10000, 5000, -2000])
+        self.assertEqual(self.amounts(head + "10.06.2026;ELEKTRİK FATURA ÖDEMESİ;100,00\n11.06.2026;SU FATURASI;50,00\n", card), [-10000, -5000])
+
+    def test_instalment_column_is_read_when_every_row_has_it(self) -> None:
+        card = self.account("kredi_karti", "Taksitli ekstre")
+        for order in (("Toplam Tutar", "Taksit Tutarı"), ("Taksit Tutarı", "Toplam Tutar")):
+            def text(first: str, second: str) -> str:
+                rows = [{"Toplam Tutar": "300,00", "Taksit Tutarı": first}, {"Toplam Tutar": "20,00", "Taksit Tutarı": second}]
+                return "Tarih;Açıklama;" + ";".join(order) + "\n" + "\n".join(f"1{i}.06.2026;MARKET;" + ";".join(row[name] for name in order) for i, row in enumerate(rows))
+            self.assertEqual(self.amounts(text("100,00", "20,00"), card), [-10000, -2000], order)
+            self.assertEqual(self.amounts(text("100,00", ""), card), [-30000, -2000], order)
+
     def test_rows_in_another_currency_are_not_read_as_family_money(self) -> None:
         account = self.account()
         for text in ("Tarih;Açıklama;Tutar;Para Birimi\n10.06.2026;MARKET;-100,00;TL\n11.06.2026;OTEL;-50,00;USD\n12.06.2026;OTEL;-50,00;CHF\n",

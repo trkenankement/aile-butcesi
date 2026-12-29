@@ -242,12 +242,25 @@ async function loadBackups() {
       download.setAttribute("aria-label", `${when} yedeğini indir`);
       actions.appendChild(download);
       actions.appendChild(actionButton("Geri yükle", `${when} yedeğini geri yükle`, () => restoreData(`api/backups/${encodeURIComponent(backup.name)}/restore`, null, null, `${when} yedeği`)));
+      // Otomatik yedekler sınırla temizlenir; elle alınanlar yalnız buradan silinir.
+      if (backup.manual) actions.appendChild(actionButton("Sil", `${when} yedeğini sil`, () => deleteBackup(backup.name, when)));
       row.appendChild(actions);
       body.appendChild(row);
     });
   } catch {
     body.replaceChildren();
   }
+}
+
+async function deleteBackup(name, when) {
+  if (!window.confirm(`${when} yedeği silinsin mi? Silinen yedek geri getirilemez; kayıtlarınız değişmez.`)) return;
+  try {
+    await sessionRequest("DELETE", `api/backups/${encodeURIComponent(name)}`);
+    showToast("Yedek silindi.");
+  } catch (error) {
+    showToast(error.message);
+  }
+  loadBackups();
 }
 
 const RESTORE_COUNTS = [["members", "üye"], ["accounts", "hesap"], ["categories", "kategori"], ["transactions", "işlem"], ["recurring", "tekrar eden kural"],

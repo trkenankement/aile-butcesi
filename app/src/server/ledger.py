@@ -16,6 +16,28 @@ def owes(connection: sqlite3.Connection, account: sqlite3.Row) -> bool:
     return account["kind"] == "kredi_karti" and bool(account["track_balance"]) and account_balance(connection, account, clock.today().isoformat()) < 0
 
 
+def refund_original(connection: sqlite3.Connection, refund_of: object, amount: int, transaction_date: str, existing: sqlite3.Row | None) -> sqlite3.Row:
+    """İadesi yapılan harcama. İade harcamadan önce olamaz; iadeler toplamı harcamayı (taksitlide bütün taksitleri) aşamaz."""
+    original = connection.execute("SELECT * FROM transactions WHERE id = ?", (refund_of,)).fetchone() \
+        if isinstance(refund_of, int) and not isinstance(refund_of, bool) else None
+    if original is None or original["transaction_type"] != "expense" or original["amount_minor"] <= 0 \
+            or (existing is not None and original["id"] == existing["id"]):
+        raise ApiError(400, "İadesi yapılan harcama bulunamadı")
+    cap = original["amount_minor"]
+    if original["installment_group"] is not None:
+        if original["id"] != original["installment_group"]:
+            raise ApiError(400, "Taksitli alışverişin iadesi ilk taksite bağlanır")
+        cap = connection.execute("SELECT SUM(amount_minor) FROM transactions WHERE installment_group = ?", (refund_of,)).fetchone()[0]
+    if transaction_date < original["transaction_date"]:
+        raise ApiError(400, "İade, harcamadan önceki bir tarihe girilemez")
+    refunded = connection.execute(
+        "SELECT COALESCE(SUM(-amount_minor), 0) FROM transactions WHERE refund_of = ? AND id IS NOT ?",
+        (refund_of, existing["id"] if existing is not None else None)).fetchone()[0]
+    if refunded + amount > cap:
+        raise ApiError(400, "İadeler toplamı harcama tutarını aşamaz")
+    return original
+
+
 def validate_transaction(connection: sqlite3.Connection, payload: object, existing: sqlite3.Row | None = None,
                          check_year: bool = True, rule: sqlite3.Row | None = None) -> dict[str, object]:
     """existing düzenlenen işlemdir. rule tekrar eden kuraldır: pasif üye, hesap ve kategorisi korunur,
@@ -93,23 +115,7 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if refund:
         refund_of = payload.get("refund_of")
         if refund_of is not None:
-            original = connection.execute("SELECT * FROM transactions WHERE id = ?", (refund_of,)).fetchone() \
-                if isinstance(refund_of, int) and not isinstance(refund_of, bool) else None
-            if original is None or original["transaction_type"] != "expense" or original["amount_minor"] <= 0 \
-                    or (existing is not None and original["id"] == existing["id"]):
-                raise ApiError(400, "İadesi yapılan harcama bulunamadı")
-            cap = original["amount_minor"]
-            if original["installment_group"] is not None:
-                if original["id"] != original["installment_group"]:
-                    raise ApiError(400, "Taksitli alışverişin iadesi ilk taksite bağlanır")
-                cap = connection.execute("SELECT SUM(amount_minor) FROM transactions WHERE installment_group = ?", (refund_of,)).fetchone()[0]
-            if transaction_date < original["transaction_date"]:
-                raise ApiError(400, "İade, harcamadan önceki bir tarihe girilemez")
-            refunded = connection.execute(
-                "SELECT COALESCE(SUM(-amount_minor), 0) FROM transactions WHERE refund_of = ? AND id IS NOT ?",
-                (refund_of, existing["id"] if existing is not None else None)).fetchone()[0]
-            if refunded + amount > cap:
-                raise ApiError(400, "İadeler toplamı harcama tutarını aşamaz")
+            original = refund_original(connection, refund_of, amount, transaction_date, existing)
     elif payload.get("refund_of") is not None:
         raise ApiError(400, "refund_of yalnız iadede kullanılır")
     if existing is not None:
@@ -347,6 +353,8 @@ def validate_recurring(connection: sqlite3.Connection, payload: object, current:
 def advance_recurring(connection: sqlite3.Connection, rule: sqlite3.Row) -> dict[str, object]:
     following = shift_date(date.fromisoformat(rule["next_date"]), rule["frequency"], rule["anchor_day"])
     active = int(rule["end_date"] is None or following.isoformat() <= rule["end_date"])
+    if following > MAX_DATE:  # uygulamanın takvimi burada biter; daha ileri tarihli kural yedeği geri yüklenemez kılardı
+        following, active = date.fromisoformat(rule["next_date"]), 0
     connection.execute("UPDATE recurring SET next_date = ?, active = ?, version = version + 1 WHERE id = ?", (following.isoformat(), active, rule["id"]))
     return {"next_date": following.isoformat(), "active": bool(active)}
 

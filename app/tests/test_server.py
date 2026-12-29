@@ -443,6 +443,16 @@ class TransactionApiTests(unittest.TestCase):
         status, body, _ = self.raw("POST", "/api/restore", file_body, "application/vnd.sqlite3")
         self.assertEqual(status, 200, body)
         self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), 26)
+        # Elle alınan yedek listeden silinir; geri yüklemeden önce alınan otomatik yedek silinmez.
+        self.assertEqual(self.request("DELETE", f"/api/backups/{name}", None, {"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(self.json_request("DELETE", f"/api/backups/{name}"), (200, {"deleted": 1}))
+        left = self.json_request("GET", "/api/backups")[1]
+        self.assertTrue(left and not any(b["manual"] for b in left))
+        self.assertEqual(self.json_request("DELETE", f"/api/backups/{left[0]['name']}")[0], 409)
+        self.assertEqual(self.json_request("DELETE", "/api/backups/..%2Faile-butcesi.sqlite3")[0], 404)
+        self.assertEqual(self.json_request("GET", "/api/backups")[1], left)
+        (config.DATA_DIR / "acilamayan-20260101-010101.sqlite3").write_bytes(b"x")
+        self.assertEqual(self.json_request("DELETE", "/api/unreadable-files"), (200, {"deleted": 1}))
 
     def test_restore_rejects_bad_files_without_touching_data(self) -> None:
         seed_fixture()
@@ -1358,6 +1368,20 @@ class TransactionApiTests(unittest.TestCase):
             market.read_tcmb_xml = reader
             status, body = self.json_request("POST", "/api/fx/tcmb")
             self.assertEqual(status, 502, body)
+        # Kaynağın verdiği neden kullanıcıya söylenir; başarısız deneme sonraki alımı kilitlemez.
+        for code, reason in ((429, "çok sık istek"), (503, "arızalı (HTTP 503)"), (404, "geri çevirdi (HTTP 404)")):
+            def refused(code=code):
+                raise urllib.error.HTTPError("https://ornek", code, "", None, None)
+            market.read_tcmb_xml = refused
+            status, body = self.json_request("POST", "/api/fx/tcmb")
+            self.assertEqual(status, 502)
+            self.assertIn(reason, body["error"])
+            self.assertFalse(market.TCMB_STATE["running"])
+        with mock.patch.dict(market.TCMB_STATE, {"running": True}):
+            self.assertEqual(self.json_request("POST", "/api/fx/tcmb")[0], 409)
+            self.assertEqual(self.json_request("POST", "/api/fx/tcmb?auto=1")[1]["skipped"], "alım sürüyor")
+        with self.assertRaises(market.PriceError):
+            market.read_within(io.BytesIO(b"x" * 100), 50)
         portfolio = self.json_request("GET", "/api/portfolio")[1]
         self.assertTrue(portfolio["fx_auto"]["last_error"])
         self.assertEqual(portfolio["fx_latest"]["EUR"]["rate_micro"], 3_650_120)
@@ -2000,6 +2024,9 @@ class AdminAccountTests(unittest.TestCase):
         self.assertNotIn("Kuaför", [t["title"] for t in self.call("GET", "/api/transactions", cookie=other)[1]])
         # Yönetici hesabı varken en küçük kimlikli üye yönetici sayılmaz.
         self.assertEqual(self.call("GET", "/api/export", cookie=member)[0], 403)
+        for path in ("/api/unreadable-files", "/api/backups/aile-butcesi-20260101-010101-elle.sqlite3"):
+            self.assertEqual(self.call("DELETE", path, cookie=member)[0], 403)
+            self.assertEqual(self.call("DELETE", path)[0], 401)
         self.assertEqual(self.call("GET", "/api/export", cookie=self.admin)[0], 200)
 
     def test_nobody_adds_a_card_for_a_member_who_signs_in(self) -> None:

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 
 import access
 import undo
 import clock
 from access import ApiError
 from balances import savings_summary
-from fields import SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
+from fields import MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
 from investments import check_positions, linked_transfer, to_try, trade_cash_minor, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
@@ -40,13 +40,17 @@ RESOURCES = {
 }
 
 
+def table_of(resource: str) -> str:
+    return resource if resource == "transactions" else RESOURCES[resource][0]
+
+
 def used_ids(connection: sqlite3.Connection, resource: str, item_id: int | None = None) -> set[int]:
     """Liste için bütün kimlikleri tek sorguda al. Silmede yalnız seçili kaydın ilk bağlantısını ara."""
     references = RESOURCES[resource][2]
     if not references:
         return set()
     condition = "IS NOT NULL" if item_id is None else "= :id"
-    query = " UNION ALL ".join(f"SELECT {column} FROM {table} WHERE {column} {condition}" for table, column in references)
+    query = " UNION ALL ".join(f"SELECT DISTINCT {column} FROM {table} WHERE {column} {condition}" for table, column in references)
     if item_id is not None:
         query += " LIMIT 1"
     return {row[0] for row in connection.execute(query, {"id": item_id})}
@@ -65,10 +69,9 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         access.check_write(connection, viewer, method, resource, rule, payload)
         return post_recurring(connection, item_id, require_object(payload), resource.endswith("skip"),
                               viewer.hidden_accounts() if viewer is not None else {})
-    table = "transactions" if resource == "transactions" else RESOURCES[resource][0]
     current = None
     if item_id is not None:
-        current = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (item_id,)).fetchone()
+        current = connection.execute(f"SELECT * FROM {table_of(resource)} WHERE id = ?", (item_id,)).fetchone()
         if current is None:
             raise ApiError(404, "Kayıt bulunamadı")
         if viewer is not None and not viewer.sees_record(connection, resource, current):
@@ -97,59 +100,10 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
         if not (isinstance(payload, dict) and "splits" in payload):
             raise ApiError(400, "Bölünmüş işlem parçalarıyla birlikte düzenlenir (splits)")
         return next_version(connection, save_split(connection, payload, current), current)
-    if method == "DELETE" and resource == "transactions" and current["installment_group"] is not None:
-        rows = installment_rows(connection, current)
-        for row in rows:
-            ensure_year_open(connection, row["transaction_date"])
-        token = undo.remember(connection, viewer, [row["id"] for row in rows])
-        connection.execute("DELETE FROM transactions WHERE installment_group = ?", (current["installment_group"],))
-        return 200, {"deleted_id": item_id, "deleted_ids": [row["id"] for row in rows], "undo": token}
-    if method == "DELETE" and resource == "transactions" and current["split_group"] is not None:
-        ids = [row[0] for row in connection.execute("SELECT id FROM transactions WHERE split_group = ?", (current["split_group"],))]
-        token = undo.remember(connection, viewer, ids)
-        connection.execute("DELETE FROM transactions WHERE split_group = ?", (current["split_group"],))
-        return 200, {"deleted_id": item_id, "deleted_ids": ids, "undo": token}
-    if method == "DELETE" and resource == "trades":
-        ensure_year_open(connection, current["trade_date"])
-        check_positions([dict(row) for row in connection.execute(
-            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))], removing=True)
-        transfer = linked_transfer(connection, current)
-        if transfer is not None:
-            apply_write(connection, "DELETE", "transactions", transfer["id"], {}, viewer)
-    if method == "DELETE" and resource == "goal_entries":
-        left = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id != ?",
-                                  (current["goal_id"], item_id)).fetchone()[0]
-        if left < 0:
-            raise ApiError(409, "Bu kayıt silinirse hedefteki birikim eksiye düşer; önce sonraki çekimi silin")
     if resource == "roles" and current is not None and current["is_admin"]:
         raise ApiError(409, "Yönetici rolü değiştirilemez ve silinemez")
-    if method == "DELETE" and resource == "roles":
-        if item_id == access.DEFAULT_ROLE_ID:
-            raise ApiError(409, "Yeni üyelere verilen rol silinmez; adını ve izinlerini değiştirebilirsiniz")
-        if used_ids(connection, resource, item_id):
-            raise ApiError(409, "Bu rol kullanılıyor; önce o üyelere başka bir rol verin")
     if method == "DELETE":
-        used = resource not in ("transactions", "roles") and bool(used_ids(connection, resource, item_id))
-        if used or (resource == "members" and shaped_past(connection, item_id)):
-            used = True
-            # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
-            connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
-            if resource == "categories" and current["active"]:
-                connection.execute("UPDATE categories SET inactive_from = ? WHERE id = ?", (clock.today().year, item_id))
-            if resource == "members" and current["active"]:
-                connection.execute("UPDATE members SET inactive_from = ? WHERE id = ?",
-                                   (next_month(clock.today().strftime("%Y-%m")), item_id))
-                sync_member_income(connection, item_id, 0, "", False, was_active=True, active=False)
-                access.SESSIONS.drop_member(item_id)
-        else:
-            token = undo.remember(connection, viewer, [item_id]) if resource == "transactions" else None
-            connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
-            if token:
-                return 200, {"deleted_id": item_id, "undo": token}
-        if resource == "categories":
-            keep_regular_income(connection, current)
-        return 200, {"id": item_id, "deactivated": True} if used else {"deleted_id": item_id}
-
+        return delete_record(connection, resource, item_id, current, viewer)
     if resource == "transactions":
         values = validate_transaction(connection, payload, current)
     else:
@@ -158,88 +112,151 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             and values["is_family"] and not current["is_family"]:
         # Birikim türleri kendiliğinden aileye aittir: türü değiştirip geri almak da kategoriyi aileye çevirirdi.
         raise ApiError(403, access.FAMILY_ADMIN_ONLY)
-    income_from = values.pop("_income_from", None)
-    remove_income_from = values.pop("_remove_income_from", None)
-    incomes = values.pop("_incomes", None)
-    was_active = values.pop("_was_active", True)
-    rules = values.pop("_rules", None)
-    limits = values.pop("_limits", None)
-    year_rate = values.pop("_year_rate", None)
-    rate_year = values.pop("_rate_year", None)
-    columns = list(values)
+    # Kendi tablosunda durmayan değerler (gelir geçmişi, senaryo kuralları, yıl oranı) alt çizgiyle başlar.
+    extras = {key: values.pop(key) for key in list(values) if key.startswith("_")}
+    if current is None:
+        return create_record(connection, resource, payload, values, extras, viewer, secret)
+    return update_record(connection, resource, payload, current, values, extras, viewer, secret)
 
-    def save_rate(category_id: int) -> None:
-        if year_rate is not None:
-            set_year_rate(connection, year_rate[0], category_id, year_rate[1])
-        check_rate_totals(connection, rate_year)
-    if method == "POST":
-        cursor = connection.execute(
-            f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)})", values
-        )
-        result = {"id": cursor.lastrowid}
-        repeat = payload.get("repeat") if resource == "transactions" else None
-        if repeat not in (None, "", "none"):
-            # İlk işlem kaydedilir, sonraki tarihten itibaren tekrar kuralı oluşturulur.
-            if repeat not in FREQUENCIES:
-                raise ApiError(400, "Tekrar sıklığı weekly, monthly ya da yearly olmalıdır")
-            first = date.fromisoformat(values["transaction_date"])
-            rule = {field: values[field] for field in RECURRING_TX_FIELDS}
-            rule.update(frequency=repeat, anchor_day=first.day, next_date=shift_date(first, repeat, first.day).isoformat())
-            rule_cursor = connection.execute(
-                f"INSERT INTO recurring ({', '.join(rule)}) VALUES ({', '.join(':' + c for c in rule)})", rule
-            )
-            connection.execute("UPDATE transactions SET recurring_id = ? WHERE id = ?", (rule_cursor.lastrowid, cursor.lastrowid))
-            result["recurring_id"] = rule_cursor.lastrowid
-        if resource == "assets" and payload.get("first_trade") is not None:
-            # Varlık ve ilk alımı birlikte kaydedilir; alım geçersizse varlık da eklenmez.
-            first_trade = {**require_object(payload["first_trade"]), "asset_id": cursor.lastrowid, "trade_type": "buy"}
-            trade = validate_trade(connection, first_trade, None)
-            trade_cursor = connection.execute(
-                f"INSERT INTO investment_trades ({', '.join(trade)}) VALUES ({', '.join(':' + c for c in trade)})", trade)
-            result["trade_id"] = trade_cursor.lastrowid
-        if resource == "trades":
-            move_proceeds(connection, cursor.lastrowid, payload, None, viewer)
-        if resource == "members":
-            sync_member_income(connection, cursor.lastrowid, values["monthly_income_minor"], income_from, True, new=True, incomes=incomes)
-            keep_closed_incomes(connection, cursor.lastrowid, [])
-            save_member_limits(connection, cursor.lastrowid, limits or {})
-            save_kasa_expectation(connection, cursor.lastrowid, values["kasa_expected_minor"])
-            set_admin_secret(connection, cursor.lastrowid, secret)
-        if rules is not None:
-            save_scenario_rules(connection, cursor.lastrowid, rules)
-        if resource == "categories":
-            save_rate(cursor.lastrowid)
-        return 201, result
+
+def insert(connection: sqlite3.Connection, table: str, values: dict[str, object]) -> int:
+    return connection.execute(f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join(':' + c for c in values)})", values).lastrowid
+
+
+def save_rate(connection: sqlite3.Connection, category_id: int, extras: dict[str, object]) -> None:
+    if extras.get("_year_rate") is not None:
+        year, rate = extras["_year_rate"]
+        set_year_rate(connection, year, category_id, rate)
+    check_rate_totals(connection, extras.get("_rate_year"))
+
+
+def create_record(connection: sqlite3.Connection, resource: str, payload: dict, values: dict[str, object], extras: dict[str, object],
+                  viewer: access.Viewer | None, secret: str | None) -> tuple[int, dict]:
+    item_id = insert(connection, table_of(resource), values)
+    result = {"id": item_id}
+    repeat = payload.get("repeat") if resource == "transactions" else None
+    if repeat not in (None, "", "none"):
+        # İlk işlem kaydedilir, sonraki tarihten itibaren tekrar kuralı oluşturulur.
+        if repeat not in FREQUENCIES:
+            raise ApiError(400, "Tekrar sıklığı weekly, monthly ya da yearly olmalıdır")
+        first = date.fromisoformat(values["transaction_date"])
+        rule = {field: values[field] for field in RECURRING_TX_FIELDS}
+        following = shift_date(first, repeat, first.day)
+        if following > MAX_DATE:
+            raise ApiError(400, "Bu tarihten sonra tekrar oluşturulamaz; yılı kontrol edin")
+        rule.update(frequency=repeat, anchor_day=first.day, next_date=following.isoformat())
+        result["recurring_id"] = insert(connection, "recurring", rule)
+        connection.execute("UPDATE transactions SET recurring_id = ? WHERE id = ?", (result["recurring_id"], item_id))
+    if resource == "assets" and payload.get("first_trade") is not None:
+        # Varlık ve ilk alımı birlikte kaydedilir; alım geçersizse varlık da eklenmez.
+        first_trade = {**require_object(payload["first_trade"]), "asset_id": item_id, "trade_type": "buy"}
+        result["trade_id"] = insert(connection, "investment_trades", validate_trade(connection, first_trade, None))
+    if resource == "trades":
+        move_proceeds(connection, item_id, payload, None, viewer)
+    if resource == "members":
+        # Katıldığı ay yerel tarihtir; veritabanının saati (UTC) ayın ilk gecesinde önceki ayı yazardı.
+        connection.execute("UPDATE members SET created_at = ? WHERE id = ?",
+                           (f"{clock.today().isoformat()} {datetime.now():%H:%M:%S}", item_id))
+        sync_member_income(connection, item_id, values["monthly_income_minor"], extras.get("_income_from"), True, new=True, incomes=extras.get("_incomes"))
+        keep_closed_incomes(connection, item_id, [])
+        save_member_limits(connection, item_id, extras.get("_limits") or {})
+        save_kasa_expectation(connection, item_id, values["kasa_expected_minor"])
+        set_admin_secret(connection, item_id, secret)
+    if extras.get("_rules") is not None:
+        save_scenario_rules(connection, item_id, extras["_rules"])
+    if resource == "categories":
+        save_rate(connection, item_id, extras)
+    return 201, result
+
+
+def update_record(connection: sqlite3.Connection, resource: str, payload: dict, current: sqlite3.Row, values: dict[str, object],
+                  extras: dict[str, object], viewer: access.Viewer | None, secret: str | None) -> tuple[int, dict]:
+    item_id = current["id"]
+    was_active = extras.get("_was_active", True)
     extra = ", updated_at = CURRENT_TIMESTAMP" if resource == "transactions" else ""
     if "version" in current.keys():
         extra += ", version = version + 1"
     transfer = linked_transfer(connection, current) if resource == "trades" else None
     connection.execute(
-        f"UPDATE {table} SET {', '.join(f'{c} = :{c}' for c in columns)}{extra} WHERE id = :id", {**values, "id": item_id}
+        f"UPDATE {table_of(resource)} SET {', '.join(f'{c} = :{c}' for c in values)}{extra} WHERE id = :id", {**values, "id": item_id}
     )
     if resource == "members":
         closed_before = closed_incomes(connection, item_id)
-        sync_member_income(connection, item_id, values["monthly_income_minor"], income_from,
-                           isinstance(payload, dict) and "monthly_income_minor" in payload,
-                           remove_income_from, was_active, bool(values["active"]), incomes=incomes)
+        sync_member_income(connection, item_id, values["monthly_income_minor"], extras.get("_income_from"),
+                           "monthly_income_minor" in payload,
+                           extras.get("_remove_income_from"), was_active, bool(values["active"]), incomes=extras.get("_incomes"))
         keep_closed_incomes(connection, item_id, closed_before)
         if was_active and not values["active"]:
             access.SESSIONS.drop_member(item_id)
-        save_member_limits(connection, item_id, limits or {})
+        save_member_limits(connection, item_id, extras.get("_limits") or {})
         save_kasa_expectation(connection, item_id, values["kasa_expected_minor"])
         set_admin_secret(connection, item_id, secret)
     if resource == "trades":
         move_proceeds(connection, item_id, payload, transfer, viewer)
-    if rules is not None:
-        save_scenario_rules(connection, item_id, rules)
+    if extras.get("_rules") is not None:
+        save_scenario_rules(connection, item_id, extras["_rules"])
     if resource == "categories":
-        save_rate(item_id)
+        save_rate(connection, item_id, extras)
         keep_regular_income(connection, current)
         if current["is_family"] and not values["is_family"]:
             # Kişiye çevrilen kategorinin tekrar eden ödemeleri de artık kişinindir; kasadan ödenen ailede kalır.
             connection.execute("UPDATE recurring SET is_family = 0 WHERE category_id = ?"
                                " AND account_id NOT IN (SELECT id FROM accounts WHERE is_kasa = 1)", (item_id,))
     return 200, {"id": item_id, **({"version": current["version"] + 1} if "version" in current.keys() else {})}
+
+
+def delete_record(connection: sqlite3.Connection, resource: str, item_id: int, current: sqlite3.Row, viewer: access.Viewer | None) -> tuple[int, dict]:
+    """Kullanılmış kayıt silinmez, pasifleştirilir; silinen işlem kısa süre geri alınabilir."""
+    table = table_of(resource)
+    if resource == "transactions" and current["installment_group"] is not None:
+        rows = installment_rows(connection, current)
+        for row in rows:
+            ensure_year_open(connection, row["transaction_date"])
+        token = undo.remember(connection, viewer, [row["id"] for row in rows])
+        connection.execute("DELETE FROM transactions WHERE installment_group = ?", (current["installment_group"],))
+        return 200, {"deleted_id": item_id, "deleted_ids": [row["id"] for row in rows], "undo": token}
+    if resource == "transactions" and current["split_group"] is not None:
+        ids = [row[0] for row in connection.execute("SELECT id FROM transactions WHERE split_group = ?", (current["split_group"],))]
+        token = undo.remember(connection, viewer, ids)
+        connection.execute("DELETE FROM transactions WHERE split_group = ?", (current["split_group"],))
+        return 200, {"deleted_id": item_id, "deleted_ids": ids, "undo": token}
+    if resource == "trades":
+        ensure_year_open(connection, current["trade_date"])
+        check_positions([dict(row) for row in connection.execute(
+            "SELECT * FROM investment_trades WHERE asset_id = ? AND id != ?", (current["asset_id"], item_id))], removing=True)
+        transfer = linked_transfer(connection, current)
+        if transfer is not None:
+            apply_write(connection, "DELETE", "transactions", transfer["id"], {}, viewer)
+    if resource == "goal_entries":
+        left = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id != ?",
+                                  (current["goal_id"], item_id)).fetchone()[0]
+        if left < 0:
+            raise ApiError(409, "Bu kayıt silinirse hedefteki birikim eksiye düşer; önce sonraki çekimi silin")
+    if resource == "roles":
+        if item_id == access.DEFAULT_ROLE_ID:
+            raise ApiError(409, "Yeni üyelere verilen rol silinmez; adını ve izinlerini değiştirebilirsiniz")
+        if used_ids(connection, resource, item_id):
+            raise ApiError(409, "Bu rol kullanılıyor; önce o üyelere başka bir rol verin")
+    used = resource not in ("transactions", "roles") and bool(used_ids(connection, resource, item_id))
+    if used or (resource == "members" and shaped_past(connection, item_id)):
+        used = True
+        # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
+        connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
+        if resource == "categories" and current["active"]:
+            connection.execute("UPDATE categories SET inactive_from = ? WHERE id = ?", (clock.today().year, item_id))
+        if resource == "members" and current["active"]:
+            connection.execute("UPDATE members SET inactive_from = ? WHERE id = ?",
+                               (next_month(clock.today().strftime("%Y-%m")), item_id))
+            sync_member_income(connection, item_id, 0, "", False, was_active=True, active=False)
+            access.SESSIONS.drop_member(item_id)
+    else:
+        token = undo.remember(connection, viewer, [item_id]) if resource == "transactions" else None
+        connection.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
+        if token:
+            return 200, {"deleted_id": item_id, "undo": token}
+    if resource == "categories":
+        keep_regular_income(connection, current)
+    return 200, {"id": item_id, "deactivated": True} if used else {"deleted_id": item_id}
 
 
 def move_proceeds(connection: sqlite3.Connection, trade_id: int, payload: dict, transfer: sqlite3.Row | None,

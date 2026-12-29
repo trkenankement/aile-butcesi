@@ -18,6 +18,7 @@ import vault
 from access import ApiError
 from config import BACKUP_NAME, MIGRATIONS_DIR
 
+UNREADABLE_NAME = re.compile(r"acilamayan-\d{8}-\d{6}[.-]")
 _forced = threading.local()
 _gate = threading.Condition()
 _open = 0
@@ -253,6 +254,29 @@ def create_backup(reason: str, connection: sqlite3.Connection | None = None, dam
 
 def is_manual(path: Path) -> bool:
     return path.stem.endswith("-elle")
+
+
+def delete_backup(name: str) -> None:
+    """Elle alınan yedekler kendiliğinden silinmez; yönetici listeden siler. Otomatik yedekler sınırla temizlenir."""
+    with _backup_lock:
+        path = next((p for p in backup_files() if p.name == name), None)
+        if path is None:
+            raise ApiError(404, "Yedek bulunamadı")
+        if not is_manual(path):
+            raise ApiError(409, "Yalnız elle alınan yedekler silinir; otomatik yedekler eskidikçe kendiliğinden temizlenir")
+        path.unlink()
+
+
+def unreadable_files() -> list[Path]:
+    """Yedeğe dönülürken kenara konan, açılamamış kayıt dosyaları ve günlükleri (bkz. recovery.return_to)."""
+    return [p for p in config.DATA_DIR.glob("acilamayan-*") if p.is_file() and UNREADABLE_NAME.match(p.name)] if config.DATA_DIR.is_dir() else []
+
+
+def delete_unreadable() -> int:
+    files = unreadable_files()
+    for path in files:
+        path.unlink(missing_ok=True)
+    return len(files)
 
 
 def prune_backups(newest: Path | None = None) -> None:

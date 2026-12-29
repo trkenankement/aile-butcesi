@@ -43,6 +43,8 @@ function renderEncryption() {
   byId("encryption-options").querySelectorAll("input, button").forEach((item) => { item.disabled = blocked; });
   byId("encryption-plain").hidden = !(state.on && state.plain_backups);
   byId("encryption-plain").textContent = `${state.plain_backups} eski yedek şifresiz duruyor.`;
+  byId("encryption-unreadable").hidden = !(state.on && state.unreadable);
+  byId("encryption-unreadable-text").textContent = `Yedeğe dönülürken kenara konan ${state.unreadable} bozuk kayıt dosyası veri klasöründe duruyor; şifresiz olabilir.`;
 }
 
 function openEncryptDialog(mode) {
@@ -116,6 +118,16 @@ async function submitEncryption(event) {
   }
 }
 
+byId("encryption-unreadable-delete").addEventListener("click", async () => {
+  if (!window.confirm("Bozuk kayıt dosyaları silinsin mi? Bugünkü kayıtlarınız ve yedekleriniz değişmez; silinen dosyalar geri getirilemez.")) return;
+  try {
+    await sessionRequest("DELETE", "api/unreadable-files");
+    await refreshAfterSettingsChange();
+    showToast("Bozuk kayıt dosyaları silindi.");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
 byId("encryption-open").addEventListener("click", () => openEncryptDialog("open"));
 byId("encryption-close").addEventListener("click", () => openEncryptDialog("close"));
 byId("encryption-recovery").addEventListener("click", () => openEncryptDialog("recovery"));

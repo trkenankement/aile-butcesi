@@ -31,7 +31,8 @@ after_unlock = _prepare_database
 def status() -> dict[str, object]:
     on = vault.encrypted()
     return {"available": vault.sqlcipher is not None, "on": on, "auto_open": on and vault.device_file().exists(),
-            "plain_backups": sum(path.suffix == ".sqlite3" for path in db.backup_files())}
+            "plain_backups": sum(path.suffix == ".sqlite3" for path in db.backup_files()),
+            "unreadable": sum(path.suffix == ".sqlite3" for path in db.unreadable_files())}
 
 
 def check_password(connection, viewer: access.Viewer | None, password: object) -> str:

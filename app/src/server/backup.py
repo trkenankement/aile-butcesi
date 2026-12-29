@@ -210,6 +210,8 @@ def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = No
         work.execute("UPDATE members SET role_id = ? WHERE role_id NOT IN (SELECT id FROM roles)", (access.DEFAULT_ROLE_ID,))
         # Senaryo kuralı yalnız harcama kategorilerine ait olabilir; elle düzenlenmiş dosyadaki gelir kuralları atılır.
         work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")
+        # Eski sürüm, 2100'ün sonundaki tekrarı takvimin dışına taşıyabiliyordu.
+        work.execute("UPDATE recurring SET next_date = ?, active = 0 WHERE next_date LIKE '2101-%'", (MAX_DATE.isoformat(),))
         check_restored(work)
         counts(work)  # her tablonun sayfaları okunabiliyor mu
         work.row_factory = sqlite3.Row if key is None else vault.sqlcipher.Row

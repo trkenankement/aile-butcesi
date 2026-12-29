@@ -32,7 +32,7 @@ from access import ApiError
 from backup import export_data, restore_from, without_logins
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
-from db import backup_dir, backup_files, create_backup, database, demo_active, is_manual
+from db import backup_dir, backup_files, create_backup, database, delete_backup, delete_unreadable, demo_active, is_manual
 from family import (approve_join_request, check_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
@@ -348,7 +348,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return False
         if viewer is None:
             return True
-        data_file = path in ("/api/export", "/api/restore") or path.startswith("/api/backups")
+        data_file = path in ("/api/export", "/api/restore", "/api/unreadable-files") or path.startswith("/api/backups")
         if data_file and not viewer.is_admin:
             self.close_connection = True
             self.send_json(403, {"error": "Yedek ve dışa aktarma yalnız yöneticiye açıktır"})
@@ -1124,6 +1124,21 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
 
+    def file_delete(self, path: str) -> None:
+        """Elle alınan bir yedeği ya da açılamadığı için kenara konmuş kayıt dosyalarını siler."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True  # gövde kullanılmaz
+        try:
+            if path == "/api/unreadable-files":
+                self.send_json(200, {"deleted": delete_unreadable()})
+                return
+            delete_backup(path[len("/api/backups/"):])
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        self.send_json(200, {"deleted": 1})
+
     def inflation_fetch(self) -> None:
         if not self.host_allowed() or not self.same_origin():
             return
@@ -1234,6 +1249,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/demo":
             self.demo_action("DELETE")
+            return
+        if path == "/api/unreadable-files" or path.startswith("/api/backups/"):
+            self.file_delete(path)
             return
         added = re.fullmatch(r"/api/years/([0-9]{4})", path)
         if added:

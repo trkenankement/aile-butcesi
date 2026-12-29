@@ -31,7 +31,9 @@ olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra o do
 
 ## Yedek
 
-- `/data` klasörü Home Assistant yedeklerine girer (**Ayarlar → Sistem → Yedekler**).
+- `/data` klasörü Home Assistant yedeklerine girer (**Ayarlar → Sistem → Yedekler**). Yedek alınırken uygulama açık
+  kalır, açık oturumlar kapanmaz. Yalnız o sırada yeni kayıt eklenemez ve yeni giriş yapılamaz; "Uygulama meşgul"
+  uyarısı çıkarsa biraz sonra yeniden deneyin.
 - Uygulama ayrıca her gün kendi yedeğini alır; **Ayarlar** sayfasında listelenir.
 
 ## Güvenlik

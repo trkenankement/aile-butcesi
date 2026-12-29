@@ -54,6 +54,11 @@ APP_VERSION = "2.1.8"
 INGRESS_PROXY = os.environ.get("AILE_BUTCESI_INGRESS_PROXY", "").strip()
 
 
+# Önünde ters vekil (örn. Caddy) çalışan kurulumda vekilin adı ya da IP adresi; birden çoksa virgülle. Yalnız bu
+# adreslerden gelen isteğin X-Forwarded-For başlığına güvenilir.
+TRUSTED_PROXIES = tuple(name.strip() for name in os.environ.get("AILE_BUTCESI_TRUSTED_PROXY", "").split(",") if name.strip())
+
+
 INGRESS_PATH_PATTERN = re.compile(r"/api/hassio_ingress/[A-Za-z0-9_-]+")
 
 

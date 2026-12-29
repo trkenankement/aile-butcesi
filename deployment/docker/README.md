@@ -119,5 +119,8 @@ yeni şifresini belirler. Kayıtlar silinmez.
 - `compose.yaml` ile bağlantı düz HTTP'dir; şifreli bağlantı için yukarıdaki HTTPS kurulumunu kullanın. Yalnız ev ağında kullanın, modemden bu porta yönlendirme açmayın. Dışarıdan erişim için
   Tailscale gibi bir VPN kullanın.
 - Veriye giriş yapmadan ulaşılamaz; giriş ekranı ağdaki herkese üyelerin adlarını gösterir.
-- Yanlış PIN denemeleri sayılır ve bekleme süresi uzar.
+- Yanlış PIN denemeleri deneyen cihaza sayılır ve bekleme süresi uzar. `compose.https.yaml` bunu Caddy arkasında da sağlar.
+  Uygulamanın önüne kendi ters vekilinizi koyuyorsanız uygulamanın ortamına vekilin adını ya da IP adresini
+  `AILE_BUTCESI_TRUSTED_PROXY` ile yazın; yazılmazsa bütün cihazlar tek cihaz sayılır. Vekil, bağlanan cihazın adresini
+  `X-Forwarded-For` başlığının sonuna eklemelidir.
 - Sunucuyu yöneten kişi dosyaları okuyabilir. **Ayarlar > Şifreleme** açılırsa kayıtlar ve yedekler yönetici şifresi ya da kurtarma anahtarı olmadan okunamaz; kap her yeniden başladığında bir yöneticinin kilidi açması gerekir.

@@ -1,6 +1,6 @@
 # Home Assistant eklentisi. Depo adresiyle kurulumda da paketle.py zip'inde de bu dosya kullanılır.
 # Home Assistant olmadan servis olarak çalıştırmak için: deployment/docker
-FROM ghcr.io/home-assistant/base-python:3.13-alpine3.23
+FROM ghcr.io/home-assistant/base-python:3.15-alpine3.23
 
 ARG BUILD_ARCH
 ARG BUILD_VERSION

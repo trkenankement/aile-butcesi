@@ -7,8 +7,11 @@ import hashlib
 import ipaddress
 import json
 import re
+import socket
 import sqlite3
 import sys
+import threading
+import time
 import traceback
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler
@@ -74,6 +77,33 @@ def is_ip_address(name: str) -> bool:
     return True
 
 
+PROXY_SECONDS = 10
+_proxies: tuple[tuple[str, ...], float, frozenset[str]] = ((), 0.0, frozenset())
+_proxy_lock = threading.Lock()
+
+
+def from_trusted_proxy(address: str) -> bool:
+    """Bağlantı, ayarda adı yazan ters vekilden mi geliyor? Kap yeniden başlayınca adresi değişebildiği için ad
+    en çok 10 saniyede bir yeniden çözülür."""
+    global _proxies
+    names = config.TRUSTED_PROXIES
+    if not names:
+        return False
+    with _proxy_lock:
+        known, checked, addresses = _proxies
+        now = time.monotonic()
+        if known != names or (address not in addresses and now - checked > PROXY_SECONDS):
+            found = set()
+            for name in names:
+                try:
+                    found.update(entry[4][0] for entry in socket.getaddrinfo(name, None, type=socket.SOCK_STREAM))
+                except OSError:
+                    continue
+            addresses = frozenset(found)
+            _proxies = names, now, addresses
+    return address in addresses
+
+
 SIGN_IN = {"error": "Önce giriş yapın", "login": True}
 
 
@@ -137,8 +167,17 @@ class RequestHandler(BaseHTTPRequestHandler):
         # Home Assistant'ta bütün istekler aynı ara sunucudan gelir; yanlış PIN bekletmesi herkesi birden
         # etkilemesin diye ara sunucunun bildirdiği kullanıcı ayrı "cihaz" sayılır (üye başına toplam sınır durur).
         user = (self.headers.get("X-Remote-User-Id") or "").strip()[:64] if config.INGRESS_PROXY else ""
-        access.client.address = f"ha:{user}" if user else self.client_address[0]
+        access.client.address = f"ha:{user}" if user else self.device_address()
         return True
+
+    def device_address(self) -> str:
+        """İsteği gönderen cihaz. Ters vekil arkasında bütün istekler vekilin adresinden gelir; o zaman vekilin
+        X-Forwarded-For'a eklediği son adres geçerlidir. Öncekileri isteği gönderen de yazmış olabilir."""
+        address = self.client_address[0]
+        if config.INGRESS_PROXY or not from_trusted_proxy(address):
+            return address
+        last = ",".join(self.headers.get_all("X-Forwarded-For") or []).rsplit(",", 1)[-1].strip()
+        return last if is_ip_address(last) else address
 
     def recovery_action(self) -> None:
         """Kayıt dosyası açılamadıysa yalnız durumu anlatan sayfa ve yedekten dönüş çalışır."""

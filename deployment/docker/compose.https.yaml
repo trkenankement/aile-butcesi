@@ -15,6 +15,8 @@ services:
     environment:
       TZ: ${AILE_SAAT_DILIMI:-Europe/Istanbul}
       AILE_BUTCESI_ALLOWED_HOSTS: ${AILE_AD:?.env dosyasina AILE_AD yazin}
+      # Yanlış PIN denemeleri vekile değil, deneyen cihaza sayılsın (aşağıdaki servisin adı).
+      AILE_BUTCESI_TRUSTED_PROXY: https
     logging:
       options:
         max-size: "5m"

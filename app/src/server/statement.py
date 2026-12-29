@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import csv
 import io
+import itertools
 import re
 import sqlite3
+import threading
 import unicodedata
 import zipfile
 from datetime import date, timedelta
@@ -19,8 +21,11 @@ from market import base_currency
 from writes import apply_write
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
-MAX_UNPACKED_BYTES = 40 * 1024 * 1024
+MAX_UNPACKED_BYTES = 10 * 1024 * 1024
 MAX_ROWS = 1000
+MAX_LINES = MAX_ROWS * 3  # başlık, toplam ve açıklama satırlarıyla birlikte; boş satır sayılmaz
+MAX_DEPTH = 100
+READ_WAIT_SECONDS = 30
 MAX_COLUMNS = 40
 MAX_TAGS = 300_000  # 1.000 satırlık HTML ekstre bunun çok altındadır
 MAX_IMPORT_BYTES = 1024 * 1024
@@ -49,9 +54,30 @@ MONEY_OUT = ("b", "borç", "d", "dr", "debit", "çıkan", "çıkış", "giden", 
 MONEY_IN = ("a", "alacak", "c", "cr", "credit", "giren", "giriş", "gelen", "gelir")
 
 
+# Dosya okumak bellek ister; küçük cihazda birkaç kişi birlikte yüklese de dosyalar sırayla okunur.
+_reading = threading.Lock()
+
+
 # ---- Dosyayı satırlara çevirme ----
 def table_of(body: bytes) -> list[list[object]]:
     """Dosyanın satırları; hücreler metin, Excel'deki sayılar sayı olarak gelir."""
+    if not _reading.acquire(timeout=READ_WAIT_SECONDS):
+        raise ApiError(503, "Uygulama meşgul; birazdan yeniden deneyin")
+    try:
+        return read_table(body)
+    finally:
+        _reading.release()
+
+
+def too_large() -> ApiError:
+    return ApiError(413, "Dosya çok büyük; daha kısa bir dönem indirin")
+
+
+def filled(row: list[object]) -> bool:
+    return any(str(cell).strip() for cell in row)
+
+
+def read_table(body: bytes) -> list[list[object]]:
     if body[:4] == b"PK\x03\x04":
         return read_xlsx(body)
     if body[:4] == b"\xd0\xcf\x11\xe0":
@@ -61,7 +87,7 @@ def table_of(body: bytes) -> list[list[object]]:
     text = decode(body)
     if re.search(r"<t(able|r)\b", text[:200_000], re.IGNORECASE):
         if text.count("<") > MAX_TAGS:
-            raise ApiError(413, "Dosya çok büyük; daha kısa bir dönem indirin")
+            raise too_large()
         reader = HtmlTable()
         reader.feed(text)
         return reader.rows
@@ -81,17 +107,20 @@ def read_csv(text: str) -> list[list[object]]:
     tables = []
     for delimiter in ";\t,|":
         try:
-            tables.append([row[:MAX_COLUMNS] for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)])
+            rows = (row[:MAX_COLUMNS] for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+            tables.append(list(itertools.islice(filter(filled, rows), MAX_LINES + 1)))
         except csv.Error:
             continue
 
     def score(rows: list[list[object]], width: int) -> int:
-        return sum(1 for row in rows[:MAX_ROWS * 3] if len(row) >= width and any(to_date(cell) or to_date(cell, True) for cell in row)
+        return sum(1 for row in rows if len(row) >= width and any(to_date(cell) or to_date(cell, True) for cell in row)
                    and (width > 2 or any(to_minor(cell) is not None for cell in row)))
     # Açıklaması olmayan iki sütunlu dosya, ancak daha geniş bir tablo çıkmıyorsa kabul edilir.
     for width in (3, 2):
         best = max(tables, key=lambda rows: score(rows, width), default=[])
         if score(best, width):
+            if len(best) > MAX_LINES:
+                raise too_large()
             return best
     return []
 
@@ -126,65 +155,119 @@ class HtmlTable(HTMLParser):
 def read_xlsx(body: bytes) -> list[list[object]]:
     try:
         with zipfile.ZipFile(io.BytesIO(body)) as archive:
-            wanted = [info for info in archive.infolist() if info.filename == "xl/sharedStrings.xml"
-                      or re.fullmatch(r"xl/worksheets/[^/]+\.xml", info.filename)]
-            if sum(info.file_size for info in wanted) > MAX_UNPACKED_BYTES:
-                raise ApiError(413, "Dosya çok büyük; daha kısa bir dönem indirin")
-            parts = {info.filename: parse_xml(archive.read(info)) for info in wanted}
-        strings = [text_of(item) for item in parts.pop("xl/sharedStrings.xml", [])]
-        sheets = [sheet_rows(root, strings) for _, root in sorted(parts.items())]
-    except (zipfile.BadZipFile, ElementTree.ParseError, KeyError, RuntimeError, OSError, EOFError):  # aşırı iç içe hücre de RuntimeError'dır
+            wanted = {info.filename: info for info in archive.infolist() if info.filename == "xl/sharedStrings.xml"
+                      or re.fullmatch(r"xl/worksheets/[^/]+\.xml", info.filename)}
+            if sum(info.file_size for info in wanted.values()) > MAX_UNPACKED_BYTES:
+                raise too_large()
+            shared = wanted.pop("xl/sharedStrings.xml", None)
+            strings = parse_xml(archive.read(shared), SharedStrings()) if shared else []
+            best: list[list[object]] = []
+            for name in sorted(wanted):
+                best = max(best, parse_xml(archive.read(wanted[name]), SheetRows(strings)), key=len)
+            return best
+    except (zipfile.BadZipFile, ElementTree.ParseError, KeyError, RuntimeError, OSError, EOFError):
         raise ApiError(400, UNREADABLE) from None
-    return max(sheets, key=len, default=[])
 
 
-def parse_xml(data: bytes) -> ElementTree.Element:
+def parse_xml(data: bytes, reader: SharedStrings) -> list:
     # Excel bu bildirimleri yazmaz; bellek şişiren iç içe tanımlar buradan gelir.
     if b"\x00" in data[:200] or b"<!DOCTYPE" in data or b"<!ENTITY" in data:
         raise ApiError(400, UNREADABLE)
-    return ElementTree.fromstring(data)
+    parser = ElementTree.XMLParser(target=reader)
+    parser.feed(data)
+    return parser.close()
 
 
-def local(element: ElementTree.Element) -> str:
-    return element.tag.rsplit("}", 1)[-1]
+class SharedStrings:
+    """Excel'in ortak metinleri. Dosya, ağaç kurulmadan baştan sona okunur; bellekte yalnız sonuç kalır."""
+    item = "si"
+
+    def __init__(self) -> None:
+        self.found: list = []
+        self.pieces: list[str] | None = None  # okunan metnin ya da hücrenin parçaları
+        self.wanted = "t"  # metni alınacak etiket
+        self.taking = False
+        self.depth = self.phonetic = 0
+
+    def start(self, tag: str, attributes: dict[str, str]) -> None:
+        name = local(tag)
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise ApiError(400, UNREADABLE)
+        if name == self.item:
+            self.pieces = []
+        elif name == "rPh":  # okunuş yardımı metne katılmaz
+            self.phonetic += 1
+        self.taking = name == self.wanted and self.pieces is not None and not self.phonetic
+
+    def data(self, text: str) -> None:
+        if self.taking:
+            self.pieces.append(text)
+
+    def end(self, tag: str) -> None:
+        name = local(tag)
+        self.depth -= 1
+        self.taking = False
+        if name == "rPh":
+            self.phonetic -= 1
+        elif name == self.item and self.pieces is not None:
+            self.finish("".join(self.pieces))
+            self.pieces = None
+
+    def finish(self, text: str) -> None:
+        self.found.append(text)
+
+    def close(self) -> list:
+        return self.found
 
 
-def text_of(item: ElementTree.Element) -> str:
-    """Hücre metni; okunuş yardımı (rPh) metne katılmaz."""
-    if local(item) == "t":
-        return item.text or ""
-    return "".join(text_of(child) for child in item if local(child) != "rPh")
+class SheetRows(SharedStrings):
+    """Bir sayfanın dolu satırları."""
+    item = "c"
 
+    def __init__(self, strings: list[str]) -> None:
+        super().__init__()
+        self.strings = strings
+        self.row: list[object] | None = None
+        self.kind, self.place, self.past_end = "n", 0, False
 
-def sheet_rows(root: ElementTree.Element, strings: list[str]) -> list[list[object]]:
-    rows: list[list[object]] = []
-    for row in root.iter():
-        if local(row) != "row":
-            continue
-        cells: list[object] = []
-        for cell in row:
-            letters = re.match(r"[A-Z]{1,3}", cell.get("r") or "")
-            index = len(cells)
-            if letters:
-                index = 0
+    def start(self, tag: str, attributes: dict[str, str]) -> None:
+        name = local(tag)
+        if name == "row":
+            self.row, self.past_end = [], False
+        elif name == "c" and self.row is not None:
+            self.kind = attributes.get("t") or "n"
+            self.wanted = "t" if self.kind == "inlineStr" else "v"
+            self.place = len(self.row)
+            if letters := re.match(r"[A-Z]{1,3}", attributes.get("r") or ""):
+                self.place = 0
                 for letter in letters.group():
-                    index = index * 26 + ord(letter) - 64
-                index -= 1
-            if index >= MAX_COLUMNS:
-                break
-            cells += [""] * (index + 1 - len(cells))
-            cells[index] = cell_value(cell, strings)
-        rows.append(cells)
-        if len(rows) > MAX_ROWS * 3:
-            break
-    return rows
+                    self.place = self.place * 26 + ord(letter) - 64
+                self.place -= 1
+        super().start(tag, attributes)
+
+    def end(self, tag: str) -> None:
+        super().end(tag)
+        if local(tag) == "row" and self.row is not None:
+            if filled(self.row):
+                self.found.append(self.row)
+                if len(self.found) > MAX_LINES:
+                    raise too_large()
+            self.row = None
+
+    def finish(self, text: str) -> None:
+        self.past_end = self.past_end or self.place >= MAX_COLUMNS
+        if self.row is None or self.past_end:
+            return
+        self.row += [""] * (self.place + 1 - len(self.row))
+        self.row[self.place] = cell_value(self.kind, text, self.strings)
 
 
-def cell_value(cell: ElementTree.Element, strings: list[str]) -> object:
-    kind = cell.get("t") or "n"
-    if kind == "inlineStr":
-        return text_of(cell)
-    value = next((child.text or "" for child in cell if local(child) == "v"), "")
+def local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def cell_value(kind: str, value: str, strings: list[str]) -> object:
     try:
         if kind == "s":
             return strings[int(value)]
@@ -367,7 +450,7 @@ def is_balance(name: str) -> bool:
 def preview(connection: sqlite3.Connection, viewer: access.Viewer | None, body: bytes, account_id: int,
             columns: dict[str, int] | None = None, flip: bool | None = None) -> dict[str, object]:
     account = own_account(connection, viewer, account_id)
-    table = [row[:MAX_COLUMNS] for row in table_of(body) if any(str(cell).strip() for cell in row)]
+    table = [row[:MAX_COLUMNS] for row in table_of(body) if filled(row)]
     us_order = month_first(table)
     currency = base_currency(connection)
     head, guessed = guess_columns(table, us_order, currency)

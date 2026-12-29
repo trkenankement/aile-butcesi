@@ -253,6 +253,46 @@ class AttackTests(unittest.TestCase):
                 self.assertEqual(connection.getresponse().status, expected, origin)
                 connection.close()
 
+    def test_wrong_tries_behind_a_trusted_proxy_block_only_that_device(self) -> None:
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "2468"}, self.elif_cookie)[0], 200)
+
+        def attempt(forwarded: str, pin: str) -> int:
+            connection = http.client.HTTPConnection("127.0.0.1", self.port)
+            connection.request("POST", "/api/session", json.dumps({"member_id": 1, "pin": pin}),
+                               {"Content-Type": "application/json", "X-Forwarded-For": forwarded})
+            status = connection.getresponse().status
+            connection.close()
+            return status
+
+        # İstemcinin kendi yazdığı ilk adres sayılmaz; vekilin eklediği son adres sayılır.
+        with mock.patch.object(config, "TRUSTED_PROXIES", ("127.0.0.1",)):
+            self.assertEqual([attempt(f"10.9.9.{n}, 192.168.1.50", "0000") for n in range(6)], [401] * 5 + [429])
+            self.assertEqual(attempt("192.168.1.60", "2468"), 200)
+            self.assertEqual(attempt("192.168.1.50", "2468"), 429)
+        access.SESSIONS.clear()
+        # Vekil tanıtılmamışsa ya da istek başka yerden geliyorsa başlığa hiç bakılmaz.
+        for names in ((), ("192.0.2.7",)):
+            with self.subTest(names=names), mock.patch.object(config, "TRUSTED_PROXIES", names):
+                self.assertEqual([attempt(f"192.168.1.{n}", "0000") for n in range(6)], [401] * 5 + [429])
+            access.SESSIONS.clear()
+
+    def test_trusted_proxy_is_found_again_after_its_address_changes(self) -> None:
+        answers = {"https": "172.18.0.3"}
+
+        def resolve(name: str, *_args: object, **_options: object) -> list:
+            if name not in answers:
+                raise socket.gaierror("ad bulunamadı")
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (answers[name], 0))]
+
+        with mock.patch.object(config, "TRUSTED_PROXIES", ("https", "olmayan")), mock.patch.object(web.socket, "getaddrinfo", resolve), \
+                mock.patch.object(web, "_proxies", ((), 0.0, frozenset())):
+            self.assertTrue(web.from_trusted_proxy("172.18.0.3"))
+            answers["https"] = "172.18.0.9"
+            self.assertFalse(web.from_trusted_proxy("172.18.0.9"))  # ad her istekte yeniden sorulmaz
+            with mock.patch.object(web, "PROXY_SECONDS", -1):
+                self.assertTrue(web.from_trusted_proxy("172.18.0.9"))
+            self.assertFalse(web.from_trusted_proxy("172.18.0.3"))
+
     def test_very_long_id_is_a_bad_request(self) -> None:
         for number in ("9" * 19, "9" * 5000):
             self.assertEqual(self.call("DELETE", f"/api/transactions/{number}", cookie=self.elif_cookie)[0], 400)

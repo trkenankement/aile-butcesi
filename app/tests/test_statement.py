@@ -5,8 +5,11 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import threading
+import tracemalloc
 import unittest
 import zipfile
+from unittest import mock
 
 import test_server
 from test_review import ReviewCase
@@ -226,6 +229,71 @@ class StatementTests(ReviewCase):
         for body in (b"", b"merhaba", b"PK\x03\x04bozuk", b"\xd0\xcf\x11\xe0eski", b"%PDF-1.7", bomb, doctype.getvalue(), b"\x00" * 50):
             self.assertEqual(self.read(body, account)[0], 400, body[:20])
         self.assertEqual(self.read(CSV.encode(), 999999)[0], 400)
+
+
+class StatementMemoryTests(unittest.TestCase):
+    """Küçük bir cihazda (Raspberry Pi) tek dosya bütün belleği doldurmasın."""
+
+    def peak(self, body: bytes) -> tuple[float, object]:
+        tracemalloc.start()
+        try:
+            found: object = statement.table_of(body)
+        except statement.ApiError as error:
+            found = error.status
+        finally:
+            peak = tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+        return peak / 1024 / 1024, found
+
+    def test_large_empty_files_stay_small_in_memory(self) -> None:
+        empty = xlsx("<row/>" * 300_000)
+        for name, body in (("boş satırlar", b"\n" * 1_000_000), ("Excel", empty), ("tek satır", xlsx("<row>" + "<c/>" * 300_000 + "</row>"))):
+            with self.subTest(name):
+                used, found = self.peak(body)
+                self.assertEqual(found, [])
+                self.assertLess(used, 20)
+
+    def test_file_with_too_many_lines_is_refused(self) -> None:
+        line = "05.11.2026;KAHVE;-80,00\n"
+        self.assertEqual(len(statement.table_of((line * statement.MAX_LINES).encode())), statement.MAX_LINES)
+        cells = '<row><c t="str"><v>05.11.2026</v></c><c><v>5</v></c></row>'
+        self.assertEqual(len(statement.table_of(xlsx(cells * statement.MAX_LINES))), statement.MAX_LINES)
+        for body in ((line * (statement.MAX_LINES + 1)).encode(), xlsx(cells * (statement.MAX_LINES + 1)),
+                     xlsx("<row/>" * (statement.MAX_UNPACKED_BYTES // 6))):
+            with self.assertRaises(statement.ApiError) as refused:
+                statement.table_of(body)
+            self.assertEqual(refused.exception.status, 413)
+
+    def test_empty_lines_do_not_hide_the_records(self) -> None:
+        rows = '<row><c s="1"/></row>' * 5000 + '<row><c t="str"><v>05.11.2026</v></c><c><v>-45.5</v></c></row>'
+        self.assertEqual(statement.table_of(xlsx(rows)), [["05.11.2026", -45.5]])
+        self.assertEqual(statement.table_of(b";;\n" * 5000 + b"05.11.2026;Kasap;-90,00\n"), [["05.11.2026", "Kasap", "-90,00"]])
+
+    def test_files_are_read_one_at_a_time(self) -> None:
+        running, most, lock = 0, 0, threading.Lock()
+        original = statement.read_table
+
+        def watched(body: bytes) -> list[list[object]]:
+            nonlocal running, most
+            with lock:
+                running += 1
+                most = max(most, running)
+            try:
+                return original(body)
+            finally:
+                with lock:
+                    running -= 1
+
+        with mock.patch.object(statement, "read_table", watched):
+            threads = [threading.Thread(target=statement.table_of, args=(CSV.encode() * 50,)) for _ in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(most, 1)
+        with statement._reading, mock.patch.object(statement, "READ_WAIT_SECONDS", 0.05), self.assertRaises(statement.ApiError) as busy:
+            statement.table_of(CSV.encode())
+        self.assertEqual(busy.exception.status, 503)
 
 
 class StatementAccessTests(unittest.TestCase):

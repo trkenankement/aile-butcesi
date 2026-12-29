@@ -2,6 +2,7 @@
 
     python app/tests/smoke.py http://adres:port          boş kurulumda yönetici, hesap ve harcama ekler, şifrelemeyi açar
     python app/tests/smoke.py http://adres:port --oku    yeniden başlatmadan sonra kayıt duruyor mu
+    python app/tests/smoke.py http://adres:port --yedekte    Home Assistant yedeği sürerken okunuyor, yazma bekliyor mu
     python app/tests/smoke.py http://adres:port --reddedilmeli   bu adresten bağlantı kabul edilmemeli
 
 Kayıt eklediği için yalnız boş bir deneme kurulumunda çalışır; yöneticisi olan bir kurulumda durur."""
@@ -118,6 +119,14 @@ def read_back(base: str) -> None:
     check(any(row["title"] == TITLE and row["amount_minor"] == 12345 for row in rows), "harcama yerinde, Türkçe harfler bozulmamış")
 
 
+def during_backup(base: str) -> None:
+    session = json.loads(call(base, "GET", "/api/session")[1])
+    member = next((m for m in session["members"] if m["name"] == NAME), None)
+    check(member and not session.get("sealed"), "yedek sürerken şifreli kayıtlar açık ve okunuyor")
+    status = call(base, "POST", "/api/session", {"member_id": member["id"], "pin": PASSWORD})[0]
+    check(status == 503, f"yedek sürerken yazma bekletiliyor ({status})")
+
+
 def main(arguments: list[str]) -> None:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
@@ -127,6 +136,9 @@ def main(arguments: list[str]) -> None:
         return
     wait_for(base)
     check_pages(base)
+    if "--yedekte" in arguments:
+        during_backup(base)
+        return
     if "--oku" in arguments and "--acik" not in arguments:  # --acik: aynı çalışma ikinci bir adresten okunuyor
         unlock(base)
     (read_back if "--oku" in arguments else first_run)(base)

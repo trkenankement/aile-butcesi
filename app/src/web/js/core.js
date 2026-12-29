@@ -141,14 +141,18 @@ function formatMonth(value) {
 }
 
 function compareNewestFirst(a, b) {
-  const byDate = normalizeDate(b.date).localeCompare(normalizeDate(a.date));
-  return byDate || (b.id || 0) - (a.id || 0);
+  // Tarihler liste yüklenirken YYYY-AA-GG biçimine çevrilmiştir; düz karşılaştırma uzun listede çok daha hızlıdır.
+  return a.date < b.date ? 1 : a.date > b.date ? -1 : (b.id || 0) - (a.id || 0);
 }
 
+// Seçili ayın kayıtları. Bir çizimde her kategori için yeniden istenir; liste ya da ay değişmedikçe bir kez süzülür.
+let monthList = { source: null, month: "", rows: [] };
 function transactionsForSelectedMonth() {
-  return transactions
-    .filter((transaction) => normalizeDate(transaction.date).slice(0, 7) === selectedMonth)
-    .sort(compareNewestFirst);
+  if (monthList.source !== transactions || monthList.month !== selectedMonth) {
+    monthList = { source: transactions, month: selectedMonth,
+      rows: transactions.filter((transaction) => transaction.date.slice(0, 7) === selectedMonth).sort(compareNewestFirst) };
+  }
+  return monthList.rows;
 }
 
 // Üyenin o ay geçerli düzenli geliri (TL): gelir geçmişindeki o aya kadarki son kayıt.

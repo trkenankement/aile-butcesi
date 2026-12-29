@@ -132,6 +132,14 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date) -> dic
     }
 
 
+def monthly_transfers(connection: sqlite3.Connection, today: str) -> list[sqlite3.Row]:
+    """Bugüne kadarki transferler: ay, kaynak hesap, hedef hesap ve üye başına toplam."""
+    return connection.execute(
+        "SELECT substr(transaction_date, 1, 7) AS month, account_id, target_account_id, member_id, SUM(amount_minor) AS amount_minor"
+        " FROM transactions WHERE transaction_type = 'transfer' AND transaction_date <= ?"
+        " GROUP BY month, account_id, target_account_id, member_id", (today,)).fetchall()
+
+
 def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, object]]:
     """Aile kasasının ay ay dökümü, ilk kasa hareketinden bu aya.
 
@@ -146,9 +154,13 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
         return []
     ids = [account["id"] for account in kasa]
     marks = ", ".join("?" * len(ids))
+    # Aynı ayın aynı türden hareketleri veritabanında toplanır; yıllar sonra da her kayıt tek tek okunmaz.
     rows = connection.execute(
-        "SELECT t.*, COALESCE(c.name, t.category) AS category_name FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
-        f" WHERE t.transaction_date <= ? AND (t.account_id IN ({marks}) OR t.target_account_id IN ({marks}))",
+        "SELECT substr(t.transaction_date, 1, 7) AS month, t.transaction_type, t.account_id, t.target_account_id, t.member_id,"
+        " COALESCE(c.name, t.category) AS category_name, SUM(t.amount_minor) AS amount_minor"
+        " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
+        f" WHERE t.transaction_date <= ? AND (t.account_id IN ({marks}) OR t.target_account_id IN ({marks}))"
+        " GROUP BY month, t.transaction_type, t.account_id, t.target_account_id, t.member_id, category_name",
         (today, *ids, *ids)).fetchall()
     months: dict[str, dict] = {}
 
@@ -161,7 +173,7 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
         totals[key] = totals.get(key, 0) + amount
 
     for row in rows:
-        entry = month_entry(row["transaction_date"][:7])
+        entry = month_entry(row["month"])
         amount, source, target = row["amount_minor"], row["account_id"], row["target_account_id"]
         if row["transaction_type"] == "income" and source in ids:
             add(entry["contributions"], str(row["member_id"] or 0), amount)
@@ -187,11 +199,11 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
             else:
                 entry["moved_minor"] += amount
 
-    for row in connection.execute("SELECT * FROM transactions WHERE transaction_type = 'transfer' AND transaction_date <= ?", (today,)):
+    for row in monthly_transfers(connection, today):
         source, target = row["account_id"], row["target_account_id"]
         if source in ids or target in ids or (source in boxes) == (target in boxes):
             continue
-        entry = month_entry(row["transaction_date"][:7])
+        entry = month_entry(row["month"])
         if target in boxes:
             add(entry["contributions"], str(accounts.get(source, {}).get("owner_member_id") or row["member_id"] or 0), row["amount_minor"])
             add(entry["saved"], str(accounts[target]["saving_category_id"]), row["amount_minor"])
@@ -207,11 +219,11 @@ def kasa_summary(connection: sqlite3.Connection, today: str) -> list[dict[str, o
 
     # Üyenin kendi hesabından ya da kartından ödediği aile harcaması (kasaya katkıdan ayrı gösterilir).
     for row in connection.execute(
-            "SELECT t.transaction_date, t.amount_minor, COALESCE(a.owner_member_id, t.member_id) AS payer"
+            "SELECT substr(t.transaction_date, 1, 7) AS month, SUM(t.amount_minor) AS amount_minor, COALESCE(a.owner_member_id, t.member_id) AS payer"
             " FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id"
-            " WHERE t.transaction_type = 'expense' AND t.is_family = 1 AND COALESCE(a.is_kasa, 0) = 0 AND t.transaction_date <= ?",
-            (today,)):
-        add(month_entry(row["transaction_date"][:7])["family_paid"], str(row["payer"] or 0), row["amount_minor"])
+            " WHERE t.transaction_type = 'expense' AND t.is_family = 1 AND COALESCE(a.is_kasa, 0) = 0 AND t.transaction_date <= ?"
+            " GROUP BY month, payer", (today,)):
+        add(month_entry(row["month"])["family_paid"], str(row["payer"] or 0), row["amount_minor"])
 
     # Ay sonu bakiyeleri her ay baştan toplanmaz; aylık hareketler sırayla eklenir.
     movements = {a["id"]: account_movements(connection, a, today) for a in kasa if a["track_balance"]}
@@ -278,13 +290,11 @@ def savings_summary(connection: sqlite3.Connection, today: str) -> dict[str, dic
     aktarım sayılmaz; kutudan yapılan harcama bakiyeyi düşürür ama "ayrılan" tutarı değiştirmez."""
     boxes = {row["id"]: row["saving_category_id"] for row in connection.execute("SELECT id, saving_category_id FROM accounts")}
     months: dict[str, dict[str, int]] = {}
-    for row in connection.execute(
-            "SELECT transaction_date, amount_minor, account_id, target_account_id FROM transactions"
-            " WHERE transaction_type = 'transfer' AND transaction_date <= ?", (today,)):
+    for row in monthly_transfers(connection, today):
         source, target = boxes.get(row["account_id"]), boxes.get(row["target_account_id"])
         if source == target:
             continue
-        month = months.setdefault(row["transaction_date"][:7], {})
+        month = months.setdefault(row["month"], {})
         for box, amount in ((source, -row["amount_minor"]), (target, row["amount_minor"])):
             if box is not None:
                 month[str(box)] = month.get(str(box), 0) + amount

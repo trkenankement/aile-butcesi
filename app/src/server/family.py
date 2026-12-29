@@ -120,9 +120,11 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result["hidden_daily"] = []
     if viewer is not None:
         access.filter_settings(viewer, result, access.own_categories(connection, viewer))
-        rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " WHERE t.transaction_type = 'expense'")]
-        daily = access.spread_evenly(access.hidden_totals(viewer, rows)[2], today)
-        result["hidden_daily"] = [{"date": day, "amount_minor": daily[day]} for day in sorted(daily)]
+        # Her şeyi görenin gizli harcaması, bütçeyi görmeyenin de toplamı yoktur; bütün giderler boşuna okunmaz.
+        if viewer.sees_budget and not viewer.sees_all:
+            rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " WHERE t.transaction_type = 'expense'")]
+            daily = access.spread_evenly(access.hidden_totals(viewer, rows)[2], today)
+            result["hidden_daily"] = [{"date": day, "amount_minor": daily[day]} for day in sorted(daily)]
     return result
 
 

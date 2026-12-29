@@ -33,6 +33,18 @@ test("adet, fiyat ve kur yazımı", () => {
   assert.equal(run('toRate("42.123")'), 42123000);
 });
 
+test("seçili ayın listesi", () => {
+  const titles = () => run("transactionsForSelectedMonth().map((t) => t.title).join()");
+  run(`selectedMonth = "2026-11"; transactions = [{ id: 1, date: "2026-11-02", title: "a" }, { id: 2, date: "2026-12-01", title: "b" },
+    { id: 3, date: "2026-11-05", title: "c" }, { id: 4, date: "2026-11-02", title: "d" }];`);
+  assert.equal(titles(), "c,d,a");
+  assert.equal(run("transactionsForSelectedMonth() === transactionsForSelectedMonth()"), true);
+  run('selectedMonth = "2026-12"');
+  assert.equal(titles(), "b");
+  run('transactions = transactions.filter((t) => t.id !== 2)');  // silinen kayıt eski listeden okunmaz
+  assert.equal(titles(), "");
+});
+
 test("ay yazımı", () => {
   for (const text of ["2026-11", "11/2026", "11.2026", "Kasım 2026", "kas 2026"]) assert.equal(run(`parseMonth(${JSON.stringify(text)})`), "2026-11", text);
   for (const text of ["", "13/2026", "Kasım", "2026"]) assert.equal(run(`parseMonth(${JSON.stringify(text)})`), "", text);

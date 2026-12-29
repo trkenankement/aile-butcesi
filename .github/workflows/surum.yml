@@ -34,8 +34,8 @@ jobs:
           - { os: windows-2025, python: "3.14" }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -60,7 +60,7 @@ jobs:
     env:
       COMPOSE_FILE: deployment/docker/compose.yaml
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Derle ve başlat
         run: docker compose up -d --build --wait --wait-timeout 180
       - name: Dene; kabı silip yeniden kurunca kayıt kalmalı
@@ -105,7 +105,7 @@ jobs:
           - { runner: ubuntu-24.04-arm, arch: aarch64 }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: İmajı derle
         run: docker build --build-arg BUILD_ARCH=${{ matrix.arch }} -t aile-ha .
       - name: Home Assistant'ın ara sunucusu gibi bağlanıp dene
@@ -136,8 +136,8 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - name: Paketleri hazırla
@@ -157,7 +157,7 @@ jobs:
       - name: Kurulum programını dene (kur, güncelle, kaldır)
         shell: pwsh
         run: .github\windows-dene.ps1 -Kip kurulum
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: paketler
           path: |
@@ -184,7 +184,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ETIKET: ${{ github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Derle ve gönder
         run: |
           imaj="ghcr.io/${GITHUB_REPOSITORY,,}:${ETIKET#v}-${{ matrix.arch }}"

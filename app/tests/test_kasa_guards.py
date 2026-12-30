@@ -43,9 +43,9 @@ class TransferGuardTests(unittest.TestCase):
     def test_card_payment_owner_and_explicit_shared_source(self):
         with db.database() as c:
             c.execute("UPDATE accounts SET owner_member_id=1 WHERE id=1")
-            c.execute("UPDATE accounts SET owner_member_id=2 WHERE id=2")
-            c.execute("UPDATE accounts SET is_kasa=1 WHERE id=3")
-            c.execute("INSERT INTO accounts(id,name,kind,owner_member_id) VALUES(10,'Kart','kredi_karti',2)")
+            c.execute("UPDATE accounts SET owner_member_id=2, track_balance=1, opening_date='2000-01-01', opening_balance_minor=100 WHERE id=2")
+            c.execute("UPDATE accounts SET is_kasa=1, track_balance=1, opening_date='2000-01-01', opening_balance_minor=100 WHERE id=3")
+            c.execute("INSERT INTO accounts(id,name,kind,owner_member_id,track_balance,opening_date,opening_balance_minor) VALUES(10,'Kart','kredi_karti',2,1,'2000-01-01',-100)")
         def send(source,member,**kw):
             return self.call("POST","/api/transactions", {"title":"Test ödeme","transaction_type":"transfer","transaction_date":date.today().isoformat(),
                 "amount_minor":1,"member_id":member,"account_id":source,"target_account_id":10,**kw})[0]
@@ -54,6 +54,73 @@ class TransferGuardTests(unittest.TestCase):
         self.assertEqual(send(2,2,card_payment=True),201)
         self.assertEqual(send(3,2,card_payment=True),201)
         self.assertEqual(send(1,1),201) # açık ayrı hesap transferi
+
+    def test_dedicated_card_payment_rejects_overpay_and_insufficient_sources(self):
+        today = date.today().isoformat()
+        with db.database() as c:
+            c.execute("UPDATE accounts SET owner_member_id=1, track_balance=1, opening_date='2000-01-01', opening_balance_minor=1000 WHERE id=1")
+            c.execute("UPDATE accounts SET owner_member_id=1, track_balance=1, opening_date='2000-01-01', opening_balance_minor=0 WHERE id=2")
+            c.execute("UPDATE accounts SET track_balance=1, opening_date='2000-01-01', opening_balance_minor=99 WHERE id=3")
+            c.execute("INSERT INTO accounts(id,name,kind,owner_member_id,track_balance,opening_date,opening_balance_minor) VALUES(10,'Kart','kredi_karti',1,1,'2000-01-01',-1000)")
+            c.execute("INSERT INTO accounts(id,name,kind,owner_member_id) VALUES(11,'İzlenmeyen','nakit',1),(12,'İzlenmeyen kart','kredi_karti',1)")
+        def payload(source=1, amount=1, target=10, **kw):
+            return {"title":"Kart ödemesi testi","transaction_type":"transfer","transaction_date":today,
+                    "member_id":1,"account_id":source,"target_account_id":target,"amount_minor":amount,
+                    "card_payment":True,**kw}
+        def send(source=1, amount=1, target=10, **kw):
+            return self.call("POST","/api/transactions",payload(source,amount,target,**kw))
+        def state():
+            with db.database() as c:
+                get=lambda id:account_balance(c,c.execute("SELECT * FROM accounts WHERE id=?",(id,)).fetchone(),today)
+                return (c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],get(1),get(2),get(3),get(10))
+        before=state()
+        for test in ((1,1001,10),(2,1,10),(3,100,10),(11,1,10),(1,1,12)):
+            self.assertEqual(send(*test)[0],400,test)
+            self.assertEqual(state(),before)
+        # Legitimate partial payments with distinct requests remain supported.
+        self.assertEqual(send(amount=300)[0],201)
+        self.assertEqual(send(amount=200)[0],201)
+        self.assertEqual(state(),(2,500,0,99,-500))
+        self.assertEqual(send(amount=501)[0],400)
+        self.assertEqual(state(),(2,500,0,99,-500))
+        self.assertEqual(send(amount=500)[0],201)
+        self.assertEqual(state(),(3,0,0,99,0))
+        # A duplicate separate request cannot create credit after the card is paid.
+        self.assertEqual(send(source=3,amount=1)[0],400)
+        self.assertEqual(state(),(3,0,0,99,0))
+        # Explicit generic transfer permits deliberate additional credit independently.
+        self.assertEqual(send(source=3,amount=1,card_payment=False)[0],201)
+        self.assertEqual(state(),(4,0,0,98,1))
+        self.assertEqual(send(source=3,amount=1)[0],400)
+        self.assertEqual(state(),(4,0,0,98,1))
+
+    def test_dedicated_card_payment_idempotency_and_dated_balance(self):
+        import json
+        import http.client
+        from concurrent.futures import ThreadPoolExecutor
+        today=date.today().isoformat()
+        with db.database() as c:
+            c.execute("UPDATE accounts SET owner_member_id=1, track_balance=1, opening_date='2000-01-01', opening_balance_minor=1000 WHERE id=1")
+            c.execute("INSERT INTO accounts(id,name,kind,owner_member_id,track_balance,opening_date,opening_balance_minor) VALUES(10,'Kart','kredi_karti',1,1,'2000-01-02',-1000)")
+        base={"title":"Kart borcu","transaction_type":"transfer","transaction_date":today,"member_id":1,
+              "account_id":1,"target_account_id":10,"amount_minor":100,"card_payment":True}
+        self.assertEqual(self.call("POST","/api/transactions",{**base,"transaction_date":"2000-01-01"})[0],400)
+        def request(_):
+            conn=http.client.HTTPConnection("127.0.0.1",self.port)
+            try:
+                conn.request("POST","/api/transactions",json.dumps(base),{"Content-Type":"application/json","X-Request-Key":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeee0001"})
+                r=conn.getresponse()
+                return r.status,json.loads(r.read())
+            finally:
+                conn.close()
+        with ThreadPoolExecutor(max_workers=2) as group:
+            result=list(group.map(request,range(2)))
+        self.assertEqual(result[0],result[1])
+        self.assertEqual(result[0][0],201)
+        with db.database() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],1)
+            get=lambda id:account_balance(c,c.execute("SELECT * FROM accounts WHERE id=?",(id,)).fetchone(),today)
+            self.assertEqual((get(1),get(10)),(900,-900))
 
     def test_distribution_checks_total_before_linking_targets(self):
         today=date.today().isoformat()

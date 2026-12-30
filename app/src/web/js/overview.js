@@ -23,6 +23,10 @@ let payingCard = null;
 const cardDebt = (card) => (card.track_balance ? Math.max(0, -card.balance_minor) : card.card.remaining_minor) / 100;
 
 function payCard(card) {
+  if (!card.track_balance) {
+    showToast("Kart borcu izlenmiyor; önce bakiyesini tanımlayın veya hesap transferi kullanın.");
+    return;
+  }
   const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer")
     && (a.owner_member_id === card.owner_member_id || (!a.owner_member_id && canManage())));
   if (!sources.length) {
@@ -32,9 +36,10 @@ function payCard(card) {
   payingCard = card;
   // En son hangi hesaptan ödendiyse o; ilk ödemede kart sahibinin hesabı.
   const last = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === card.id).sort((a, b) => b.date.localeCompare(a.date))[0];
-  const source = sources.find((a) => a.owner_member_id && a.id === last?.accountId) || sources.find((a) => a.owner_member_id && a.owner_member_id === card.owner_member_id);
+  const source = sources.find((a) => a.track_balance && a.owner_member_id && a.id === last?.accountId)
+    || sources.find((a) => a.track_balance && a.owner_member_id && a.owner_member_id === card.owner_member_id);
   byId("pay-card-source").replaceChildren(new Option("Ödeme kaynağı seçin", ""), ...sources.map((a) =>
-    new Option(a.owner_member_id ? a.name : a.name + " (ortak hesap)", String(a.id))));
+    new Option((a.owner_member_id ? a.name : a.name + " (ortak hesap)") + (a.track_balance ? "" : " (" + inLanguage("Bakiyesi izlenmiyor") + ")"), String(a.id))));
   byId("pay-card-source").value = source ? String(source.id) : "";
   const statement = card.card.remaining_minor / 100;
   const debt = cardDebt(card);
@@ -56,7 +61,25 @@ async function submitCardPayment(event) {
     showProblem("pay-card-error", "Kart sahibinin hesabını veya yetkili ortak hesabı seçin. Başka üyenin ödemesini hesap transferi olarak kaydedin.");
     return;
   }
+  if (!source.track_balance) {
+    showProblem("pay-card-error", "Kaynak hesabın bakiyesi izlenmiyor; önce bakiyeyi tanımlayın.");
+    return;
+  }
+  // Yalnız bugünkü görünen tutarları önceden denetle. Geçmiş/gelecek tarihte ve eşzamanlı
+  // değişikliklerde sunucu gerçek tarihli defteri yeniden okur; işlem orada atomik doğrulanır.
+  const day = byId("pay-card-date").value;
+  if (day === settings.today && amount > Math.max(0, -payingCard.balance_minor)) {
+    showProblem("pay-card-error", "Ödeme kalan kart borcunu aşamaz; fazla kredi yüklemek için hesap transferi kullanın.");
+    return;
+  }
+  if (day === settings.today && amount > source.balance_minor) {
+    showProblem("pay-card-error", "Kaynak hesabın bakiyesi bu aktarım için yetersiz.");
+    return;
+  }
   const payer = settings.members.find((m) => m.active && m.id === payingCard.owner_member_id) || settings.members.find((m) => m.id === viewerId()) || settings.members.find((m) => m.active);
+  const submit = byId("pay-card-form").querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  const release = holdButtons(submit);
   try {
     await sessionRequest("POST", "api/transactions", { title: `${payingCard.name} borç ödemesi`, transaction_type: "transfer", amount_minor: amount,
       card_payment: true, transaction_date: byId("pay-card-date").value, member_id: payer.id, account_id: Number(byId("pay-card-source").value), target_account_id: payingCard.id });
@@ -66,6 +89,8 @@ async function submitCardPayment(event) {
     await refreshAfterSettingsChange();
   } catch (problem) {
     showProblem("pay-card-error", sentence(problem.message));
+  } finally {
+    release();
   }
 }
 document.getElementById("pay-card-form").addEventListener("submit", submitCardPayment);

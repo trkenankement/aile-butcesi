@@ -16,13 +16,9 @@ def owes(connection: sqlite3.Connection, account: sqlite3.Row) -> bool:
     return account["kind"] == "kredi_karti" and bool(account["track_balance"]) and account_balance(connection, account, clock.today().isoformat()) < 0
 
 
-def require_transfer_funds(connection: sqlite3.Connection, account: sqlite3.Row, day: str, amount: int,
-                           existing: sqlite3.Row | None = None) -> None:
-    """Kasaya aktarılacak izlenen nakdi kayıt tarihindeki bakiyeyle karşılaştır."""
-    if not account["track_balance"]:
-        raise ApiError(400, "Kaynak hesabın bakiyesi izlenmiyor; önce bakiyeyi tanımlayın")
-    if account["opening_date"] and day < account["opening_date"]:
-        raise ApiError(400, "Aktarım tarihi kaynak hesabın bakiye izleme tarihinden önce")
+def balance_without_transfer(connection: sqlite3.Connection, account: sqlite3.Row, day: str,
+                             existing: sqlite3.Row | None = None) -> int:
+    """İzlenen bakiyeyi, varsa düzenlenen eski transferin etkisi olmadan döndür."""
     available = account_balance(connection, account, day)
     if existing is not None and existing["transaction_type"] == "transfer" and existing["transaction_date"] <= day and (
             not account["opening_date"] or existing["transaction_date"] >= account["opening_date"]):
@@ -30,8 +26,32 @@ def require_transfer_funds(connection: sqlite3.Connection, account: sqlite3.Row,
             available += existing["amount_minor"]
         if existing["target_account_id"] == account["id"]:
             available -= existing["amount_minor"]
-    if available < amount:
+    return available
+
+
+def require_transfer_funds(connection: sqlite3.Connection, account: sqlite3.Row, day: str, amount: int,
+                           existing: sqlite3.Row | None = None) -> None:
+    """İzlenen kaynak nakdini kayıt tarihindeki bakiyeyle karşılaştır."""
+    if not account["track_balance"]:
+        raise ApiError(400, "Kaynak hesabın bakiyesi izlenmiyor; önce bakiyeyi tanımlayın")
+    if account["opening_date"] and day < account["opening_date"]:
+        raise ApiError(400, "Aktarım tarihi kaynak hesabın bakiye izleme tarihinden önce")
+    if balance_without_transfer(connection, account, day, existing) < amount:
         raise ApiError(400, "Kaynak hesabın bakiyesi bu aktarım için yetersiz")
+
+
+def require_card_payment(connection: sqlite3.Connection, source: sqlite3.Row, card: sqlite3.Row,
+                         day: str, amount: int, existing: sqlite3.Row | None = None) -> None:
+    """Özel borç ödeme işlemi gerçek izlenen borç ve nakit ile sınırlıdır.
+    Fazla kredi yüklemek veya izlenmeyen hesabı muhasebeleştirmek açıkça ayrı hesap transferidir."""
+    if not card["track_balance"]:
+        raise ApiError(400, "Kart borcu izlenmiyor; önce bakiyesini tanımlayın veya hesap transferi kullanın")
+    if card["opening_date"] and day < card["opening_date"]:
+        raise ApiError(400, "Ödeme tarihi kartın bakiye izleme tarihinden önce")
+    debt = max(0, -balance_without_transfer(connection, card, day, existing))
+    if amount > debt:
+        raise ApiError(400, "Ödeme kalan kart borcunu aşamaz; fazla kredi yüklemek için hesap transferi kullanın")
+    require_transfer_funds(connection, source, day, amount, existing)
 
 
 def refund_original(connection: sqlite3.Connection, refund_of: object, amount: int, transaction_date: str, existing: sqlite3.Row | None) -> sqlite3.Row:
@@ -129,6 +149,8 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
         if payload.get("card_payment") and (not card_payment or account["kind"] == "kredi_karti" or account["saving_category_id"] is not None or not account["active"] or
                 (account["owner_member_id"] is not None and account["owner_member_id"] != target["owner_member_id"])):
             raise ApiError(400, "Kart ödemesi için kart sahibinin hesabını veya yetkili ortak hesabı seçin")
+        if payload.get("card_payment") and check_year:
+            require_card_payment(connection, account, target, transaction_date, amount, existing)
         if contribution and check_year and (account["owner_member_id"] is not None or account["track_balance"]):
             require_transfer_funds(connection, account, transaction_date, amount, existing)
         if payload.get("category_id") is not None:

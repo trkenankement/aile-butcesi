@@ -29,6 +29,7 @@ import undo
 import vault
 from access import ApiError
 from backup import export_data, restore_from, without_logins
+from xlsx_export import MIME as XLSX_MIME, financial_workbook
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
 from db import backup_dir, backup_files, create_backup, database, delete_backup, delete_unreadable, demo_active, is_manual, size_of
@@ -347,7 +348,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return False
         if viewer is None:
             return True
-        data_file = path in ("/api/export", "/api/restore", "/api/unreadable-files") or path.startswith("/api/backups")
+        data_file = path in ("/api/export", "/api/export.xlsx", "/api/restore", "/api/unreadable-files") or path.startswith("/api/backups")
         if data_file and not viewer.is_admin:
             self.close_connection = True
             self.send_json(403, {"error": "Yedek ve dışa aktarma yalnız yöneticiye açıktır"})
@@ -845,6 +846,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/net-worth":
             with database() as connection:
                 self.send_json(200, net_worth(connection, clock.today().isoformat(), self.signed_in(connection)))
+            return
+        if path == "/api/export.xlsx":
+            with database() as connection:
+                body = financial_workbook(connection)
+            self.send_download(body, XLSX_MIME, f"aile-butcesi-{clock.today().isoformat()}.xlsx")
             return
         if path == "/api/export":
             with database() as connection:

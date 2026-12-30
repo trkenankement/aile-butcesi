@@ -34,7 +34,7 @@ function renderEncryption() {
   byId("encryption-state").classList.toggle("ok-tag", state.on);
   byId("encryption-note").textContent = settings.demo ? "Demo verisi açıkken şifreleme değiştirilemez."
     : !state.available ? "Bu kurulumda şifreleme kitaplığı yok. Hazır paketlerde (Home Assistant, Docker, Windows) bulunur."
-    : state.on ? "Kayıtlar ve yeni yedekler şifreli. Dışa aktarılan JSON ve CSV dosyaları şifrelenmez."
+    : state.on ? "Kayıtlar ve yeni yedekler şifreli. Dışa aktarılan JSON, CSV ve XLSX dosyaları şifrelenmez."
     : "Kayıt dosyası ve yedekler şimdi şifresiz; dosyalara erişen kişi okuyabilir. Açarsanız yönetici şifresi ya da kurtarma anahtarı olmadan okunamaz.";
   byId("encryption-open").hidden = state.on;
   byId("encryption-open").disabled = blocked;

@@ -847,7 +847,7 @@ class TransactionApiTests(unittest.TestCase):
             # O sürümlerde hazır kategorinin adı yanlış yazılmıştı.
             row["name"] = row["name"].replace("Dışarıda Yemek", "Dışarda Yemek")
         for row in data["tables"]["accounts"]:
-            row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
+            row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id"), row.pop("interest_rule")
         for row in data["tables"]["members"]:
             row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("login_code_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
             row.pop("has_password"), row.pop("inactive_from"), row.pop("login_code_date")

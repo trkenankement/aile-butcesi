@@ -18,3 +18,6 @@ updates:
     directories: [/, /deployment/docker]
     schedule: { interval: monthly }
     cooldown: { default-days: 7 }
+    # Yeni Python sürümüne elle geçilir: app/requirements.txt içindeki özetler o sürümün dosyalarını da kapsamalıdır.
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major", "version-update:semver-minor"] }

@@ -1934,7 +1934,7 @@ class SavingsBoxTests(unittest.TestCase):
     def boxes(self) -> tuple[dict, dict]:
         """(kategori adı -> kimlik, hesap adı -> kimlik)"""
         with db.database() as connection:
-            connection.execute("UPDATE accounts SET is_kasa = 1, track_balance = 1, opening_balance_minor = 1_000_000, opening_date = '2000-01-01' WHERE name = 'Ortak hesap'")
+            connection.execute("UPDATE accounts SET is_kasa = 1, track_balance = 1, opening_balance_minor = ?, opening_date = '2000-01-01' WHERE name = 'Ortak hesap'", (1_000_000,))
             for name in ("Acil birikim", "Aracı kurum"):
                 connection.execute("INSERT INTO accounts (name, kind) VALUES (?, 'birikim')", (name,))
             categories = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM categories")}
@@ -2103,7 +2103,7 @@ class AdminAccountTests(unittest.TestCase):
         self.assertEqual(self.call("PUT", "/api/members/1", {"monthly_income_minor": 5_000_000}, self.admin)[0], 200)
         # Bu senaryoda katkı gerçek, bakiyesi izlenen nakitten karşılanır.
         with db.database() as connection:
-            connection.execute("UPDATE accounts SET opening_balance_minor = 10_000_000 WHERE id = 2")
+            connection.execute("UPDATE accounts SET opening_balance_minor = ? WHERE id = 2", (10_000_000,))
         elif_cookie = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
         self.assertEqual(self.call("PUT", "/api/me", {"sharing": True}, elif_cookie)[0], 200)
         own = {"member_id": 1, "account_id": 2}

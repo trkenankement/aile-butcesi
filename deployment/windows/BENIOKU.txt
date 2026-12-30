@@ -7,8 +7,10 @@ AÇMAK
   "Aile Butcesi" dosyasına çift tıklayın. Siyah bir pencere açılır ve uygulama tarayıcıda görünür.
   Pencere açık kaldığı sürece uygulama çalışır; kapatmak için pencereyi kapatın.
 
-  Windows "bilgisayarınızı korudu" diye uyarırsa: "Ek bilgi" > "Yine de çalıştır".
-  (Paket dijital olarak imzalı olmadığı için bu uyarı çıkar.)
+ÇEVRİMDIŞI KULLANIM
+  Normal açılışta uygulamaya yalnız bu bilgisayardan ulaşılır. Piyasa verileri internetten alınmaz.
+  Kur, fiyat ve enflasyonu elle girebilirsiniz. İnternet izni yalnız --piyasa ile başlatıldığında verilir.
+  Uygulama açıkken ikinci kez çalıştırmak bağlantı ayarlarını değiştirmez.
 
 TELEFONDAN DA AÇMAK
   Önce açık pencereyi kapatın, sonra "Aile Butcesi - telefondan da ac" dosyasını çalıştırın.

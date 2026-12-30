@@ -12,7 +12,20 @@ Yönetici izni istemez, yalnız kuran kullanıcıya kurulur.
 | `aile-butcesi-…-windows-kurulum.exe` | Başlat menüsüne ve masaüstüne kısayol koyar; isterseniz telefondan erişimi ve açılışta başlamayı ayarlar; "Uygulamalar" sayfasından kaldırılır |
 | `aile-butcesi-…-windows.zip` | Kurulum yok: zip'in tamamını bir klasöre çıkarın, **Aile Butcesi** dosyasına çift tıklayın |
 
-Paket dijital olarak imzalı olmadığından Windows SmartScreen uyarabilir: **Ek bilgi → Yine de çalıştır**.
+Paket dijital imza taşımaz. İndirdiğiniz dosyanın SHA-256 özetini GitHub sürüm sayfasındaki değerle karşılaştırın.
+
+## Çevrimdışı kullanım
+
+Standart kısayol yalnız bu bilgisayarda, `127.0.0.1` adresinde çalışır. Uygulama kur, fiyat ve enflasyon sorgusu göndermez.
+Aile ayarlarınızda günlük yenileme daha önce açılmış olsa da bu tercih korunur. Değerleri elle girebilirsiniz.
+**Telefondan erişim** ayrı bir seçenektir ve piyasa verisi izni vermez.
+
+Yalnız internetten piyasa verisi almak istediğinizde açık uygulamayı kapatıp program klasöründe
+`.\python\python.exe -I -B -X utf8 baslat.py --piyasa` komutunu çalıştırın.
+Bu izin o çalıştırma boyunca geçerlidir. Günlük yenileme açıksa girişten sonra döviz kurları ve seçilen
+varlık fiyatları istenir. Yönetici enflasyonu rapor ekranından isteyebilir. TCMB, TEFAS, Yahoo Finance ve
+CoinGecko sorguları kaynağa göre tarih, varlık kodu ve para birimi içerebilir. Banka bilgileri, işlem listesi
+ve bakiyeler bu sorgulara eklenmez.
 
 ## Kullanım
 

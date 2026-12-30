@@ -7,10 +7,11 @@ import sqlite3
 
 import access
 import clock
+import config
 import db
 import encryption
 from access import ApiError
-from balances import account_balance, card_summary, investment_flow, kasa_summary, savings_summary
+from balances import card_summary, investment_flow, kasa_summary, movement_history, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
 from investments import asset_kind, linked_transfer, to_try, trade_cash_minor
@@ -38,6 +39,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                  "goal_entries": "entry_date DESC, id DESC"}.get(table, "id")
         used = used_ids(connection, key)
         rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY {order}")]
+        if table == "accounts":
+            movements, _ = movement_history(connection, [a for a in rows if a["track_balance"]], today)
         for row in rows:
             if "active" in row:
                 row["active"] = bool(row["active"])
@@ -68,11 +71,11 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 transfer = linked_transfer(connection, row)
                 row["moved_to_account_id"] = transfer["target_account_id"] if transfer is not None else None
             if table == "accounts":
-                row["balance_minor"] = account_balance(connection, row, today)
+                row["balance_minor"] = row["opening_balance_minor"] + sum(movements[row["id"]].values()) if row["track_balance"] else None
                 row["track_balance"] = bool(row["track_balance"])
                 row["is_kasa"] = bool(row["is_kasa"])
                 if row["kind"] == "kredi_karti":
-                    row["card"] = card_summary(connection, row, today_date)
+                    row["card"] = card_summary(connection, row, today_date, row["balance_minor"])
         result[key] = rows
     summarize_goals(connection, result, today_date)
     result["member_incomes"] = [dict(row) for row in connection.execute(
@@ -105,6 +108,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         result["backup_problem"] = db.backup_problem
     result["today"] = today
     result["app_version"] = APP_VERSION
+    result["market_enabled"] = config.MARKET_ENABLED
     result["viewer_id"] = viewer.id if viewer else None
     result["is_admin"] = viewer.is_admin if viewer else True
     result["sees_all"] = viewer.sees_all if viewer else True

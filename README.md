@@ -1,8 +1,8 @@
-# Aile Bütçesi 2.1
+# Aile Bütçesi 2.2
 
 Gelir, gider, kart borcu ve birikimlerinizi tek yerde izleyin. Kayıtlar uygulamayı çalıştırdığınız cihazda kalır.
-İşlemleri elle girebilir veya CSV ve XLSX ekstrelerinden aktarabilirsiniz. Uygulama banka hesabınıza bağlanmaz.
-Döviz kurları ve yatırım fiyatlarını güncellemek için internet bağlantısı kullanır.
+İşlemleri elle girebilir ve düzenli ödemeler için tekrar kuralı tanımlayabilirsiniz. Uygulama banka hesabınıza bağlanmaz.
+Windows paketi varsayılan olarak çevrimdışı çalışır. [İnternet ve ev ağı seçenekleri](deployment/windows/README.md) birbirinden bağımsızdır.
 
 [Windows sürümünü indir](https://github.com/trkenankement/aile-butcesi/releases/latest) · [Kullanım kılavuzu](docs/kullanim-kilavuzu.md) · [Sürüm notları](CHANGELOG.md)
 
@@ -63,7 +63,7 @@ Telefondan erişim, kayıtların yeri ve güncelleme: [Windows belgesi](https://
 4. **Yıllık Plan** sayfasında kategori paylarını kontrol edin. **İşlem ekle** ile ilk gelirinizi veya harcamanızı kaydedin.
 
 **Genel Bakış** ay içinde ne kadar harcayabileceğinizi gösterir. **Aile Kasası** ortak katkıları ve birikim paylarını izler.
-Kart ödemeleri, taksitler, ekstre aktarma, hedefler ve raporlar için [kullanım kılavuzuna](docs/kullanim-kilavuzu.md) bakın.
+Kart ödemeleri, taksitler, hedefler ve raporlar için [kullanım kılavuzuna](docs/kullanim-kilavuzu.md) bakın.
 
 ## Kullanıcılar, roller ve paylaşım
 

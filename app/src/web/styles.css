@@ -596,10 +596,6 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .inflation-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .inflation-form input { width: 120px; }
 .inflation-form p { flex-basis: 100%; margin: 0; }
-.table.statement-table .statement-title { white-space: normal; }
-.statement-table td { vertical-align: middle; }
-.statement-title { min-width: 180px; overflow-wrap: anywhere; }
-.statement-title small { display: block; color: var(--note-ink); }
 .scenario-runway { padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .scenario-row, .scenario-head { display: grid; grid-template-columns: minmax(160px, 1fr) 140px 90px 130px; gap: 12px; align-items: center; padding: 7px 16px; border-bottom: 1px solid var(--line); }
 .scenario-head { background: var(--soft); color: var(--muted); font-size: 12.5px; font-weight: 600; }
@@ -617,7 +613,6 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 
 /* ---- Pencereler ---- */
 .app-dialog { overscroll-behavior: contain; width: min(500px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 18px 48px rgb(15 23 42 / .28); color: var(--ink); background: var(--surface); overflow: auto; }
-.app-dialog.statement-dialog { width: min(920px, calc(100vw - 24px)); }
 .app-dialog.incomes-dialog { width: min(820px, calc(100vw - 24px)); }
 .income-columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
 .app-dialog .income-year { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -639,18 +634,6 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .income-notes li + li { margin-top: 4px; }
 .income-change { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
 .income-change legend { float: none; width: auto; margin: 0; padding: 0 6px; font-size: 14px; font-weight: 600; }
-.statement-settings { margin-bottom: 10px; }
-.statement-settings summary { margin-bottom: 8px; }
-.app-dialog .statement-table select { min-width: 200px; margin: 0; }
-@media (max-width: 700px) {
-  .statement-table thead { display: none; }
-  .statement-table tr { display: grid; grid-template-columns: 36px 1fr auto; gap: 4px 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .statement-table > tbody > tr > td { padding: 0; border: 0; min-width: 0; white-space: normal; }
-  .statement-table > tbody > tr > td:first-child { grid-row: 1 / 4; }
-  .statement-table > tbody > tr > td:nth-child(2) { color: var(--muted); }
-  .statement-table > tbody > tr > td:nth-child(3), .statement-table > tbody > tr > td:nth-child(5) { grid-column: 2 / 4; }
-  .statement-table > tbody > tr > td:nth-child(4) { grid-column: 3; grid-row: 1; }
-}
 .app-dialog::backdrop { background: rgb(15 23 42 / .48); }
 .setup-dialog { width: min(660px, calc(100vw - 24px)); }
 .dialog-heading { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }

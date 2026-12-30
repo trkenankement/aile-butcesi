@@ -37,6 +37,8 @@ function renderSettingsPage() {
   }));
   byId("session-minutes").value = String(household.session_minutes);
   byId("settings-currency").value = household.currency;
+  byId("settings-auto-fx").closest("li").hidden = settings.market_enabled === false;
+  byId("settings-offline").hidden = settings.market_enabled !== false;
   byId("settings-auto-fx").checked = household.auto_fx;
   renderEncryption();
   const demo = Boolean(settings.demo);

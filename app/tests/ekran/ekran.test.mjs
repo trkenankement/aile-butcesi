@@ -105,30 +105,12 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
     assert.equal(await count(), before);
   });
 
-  await step("ekstre", async () => {
-    const before = await count();
-    await page.press("statement-open");
-    page.fill("statement-account", card);
-    const day = (await page.api("/api/settings")).today.split("-").reverse().join(".");
-    const content = new TextEncoder().encode(`Tarih;Açıklama;Tutar\n${day};MARKET A;-250,75\n${day};BENZİNLİK;-900,00\n${day};MARKET A;-10,00\n`);
-    const input = page.get("statement-file");
-    Object.defineProperty(input, "files", { value: [{ name: "ekstre.csv", size: content.length, arrayBuffer: async () => content }] });
-    input.dispatchEvent(new page.dom.window.Event("change", { bubbles: true }));
-    await page.settle();
-    const choices = page.all("#statement-rows select");
-    assert.equal(choices.length, 3, page.get("statement-error").textContent);
-    page.fill(choices[0], `c${food}`);
-    assert.equal(choices[2].value, `c${food}`);  // aynı işyeri aynı kategoriyi alır
-    page.fill(choices[1], `c${bills}`);
-    await page.submit("statement-form");
-    assert.equal(await count(), before + 3);
-    await page.press("statement-undo");
-    assert.equal(await count(), before);
-    await page.press("statement-close");
-  });
-
   await step("yedek ve geri yükleme", async () => {
     await page.show("settings");
+    assert.equal((await page.api("/api/settings")).market_enabled, false);
+    assert.equal(page.get("settings-offline").hidden, false);
+    assert.equal(page.get("settings-auto-fx").closest("li").hidden, true);
+    assert.equal(page.all("#statement-open, #statement-dialog").length, 0);
     await page.press("backup-now");
     const kept = await count();
     await entry({ amount: "50", category: food, account: cash });

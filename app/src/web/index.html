@@ -35,7 +35,6 @@
   <script src="js/me.js" defer></script>
   <script src="js/charts.js" defer></script>
   <script src="js/entry.js" defer></script>
-  <script src="js/ekstre.js" defer></script>
   <script src="js/qr.js" defer></script>
   <script src="js/settings.js" defer></script>
   <script src="js/gelir.js" defer></script>
@@ -245,7 +244,7 @@
           </div>
         </div>
         <section class="card">
-          <div class="card-header"><h2 class="card-title" id="transactions-heading"></h2><div class="card-actions"><span class="card-meta" id="transaction-data-source" aria-live="polite">Yükleniyor</span><button type="button" class="btn btn-sm" id="statement-open"><span data-icon="upload" class="icon-start"></span>Ekstre aktar</button></div></div>
+          <div class="card-header"><h2 class="card-title" id="transactions-heading"></h2><div class="card-actions"><span class="card-meta" id="transaction-data-source" aria-live="polite">Yükleniyor</span></div></div>
           <div class="table-wrap"><table class="ledger ledger-full">
             <thead><tr><th scope="col">İşlem</th><th scope="col">Üye</th><th scope="col">Hesap</th><th scope="col" class="align-right">Tutar</th><th scope="col"><span class="visually-hidden">Düzenle ve sil</span></th></tr></thead>
             <tbody id="all-transactions"></tbody>
@@ -459,7 +458,7 @@
           <div class="table-wrap" tabindex="0" role="region" aria-label="Ay ay yatırım"><table class="table table-vcenter flow-table"><thead><tr><th scope="col">Ay</th><th scope="col" class="align-right">Ayrılan</th><th scope="col" class="align-right">Varlığa dönen</th><th scope="col" class="align-right">Diğer giriş / çıkış</th><th scope="col" class="align-right">Bekleyen</th></tr></thead><tbody id="invest-flow-rows"></tbody></table></div>
         </section>
         <section class="card">
-          <div class="card-header"><h2 class="card-title">Kurlar ve fiyatlar</h2><div class="card-actions"><label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" id="fx-auto"><span class="form-check-label">Her gün kendiliğinden al</span></label><button type="button" class="btn btn-sm" id="fx-refresh"><span data-icon="refresh" class="icon-start"></span>Şimdi al</button></div></div>
+          <div class="card-header"><h2 class="card-title">Kurlar ve fiyatlar</h2><span class="card-meta" id="fx-offline" hidden>Çevrimdışı mod</span><div class="card-actions" id="fx-actions"><label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" id="fx-auto"><span class="form-check-label">Her gün kendiliğinden al</span></label><button type="button" class="btn btn-sm" id="fx-refresh"><span data-icon="refresh" class="icon-start"></span>Şimdi al</button></div></div>
           <div class="fx-list" id="fx-list"></div>
           <p class="notice danger" id="fx-error" hidden role="status"></p>
         </section>
@@ -503,6 +502,7 @@
             <li><label class="toggle-text" for="settings-language">Dil / Language</label><select class="form-select form-select-sm lang-select" id="settings-language"><option value="tr">Türkçe</option><option value="en">English</option></select></li>
             <li><label class="toggle-text" for="settings-currency">Para birimi<small class="card-muted">Tutarlar çevrilmez, yalnız birimi değişir</small></label><select class="form-select form-select-sm" id="settings-currency"><option value="TRY">Türk lirası (₺)</option><option value="USD">ABD doları ($)</option><option value="EUR">Euro (€)</option><option value="GBP">İngiliz sterlini (£)</option></select></li>
             <li><label class="toggle-text" for="session-minutes">Kullanılmayan oturum kapansın<small class="card-muted">Süre dolunca yeniden PIN ya da şifre istenir</small></label><select class="form-select form-select-sm" id="session-minutes"><option value="15">15 dakika</option><option value="60">1 saat</option><option value="720">12 saat</option><option value="10080">7 gün</option></select></li>
+            <li id="settings-offline" hidden><span class="toggle-text">Çevrimdışı mod<small class="card-muted">Kur, fiyat ve enflasyon bilgilerini elle girebilirsiniz.</small></span></li>
             <li><label class="toggle-text" for="settings-auto-fx">Kurları ve fiyatları her gün al<small class="card-muted">Merkez Bankası, TEFAS, Yahoo Finance ve CoinGecko'dan</small></label><span class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="settings-auto-fx"></span></li>
           </ul>
         </section>
@@ -1031,30 +1031,6 @@
         <p class="notice danger" id="setup-error" hidden role="alert"></p>
       </div>
       <div class="dialog-actions"><button type="button" class="btn" id="setup-skip">Sonra</button><span class="spacer"></span><button type="button" class="btn" id="setup-back">Geri</button><button type="submit" class="btn btn-primary" id="setup-next">İleri</button></div>
-    </form>
-  </dialog>
-  <dialog id="statement-dialog" class="app-dialog statement-dialog" aria-labelledby="statement-title">
-    <form id="statement-form">
-      <div class="dialog-heading"><h2 id="statement-title">Ekstre aktar</h2><button type="button" class="btn-close" id="statement-close" aria-label="Kapat"></button></div>
-      <div class="dialog-body">
-        <div id="statement-setup">
-          <p class="dialog-note">Bankanızın internet şubesinden hesap ya da kart hareketlerini CSV veya Excel (.xlsx) olarak indirip buradan seçin. Onaylayana kadar hiçbir şey kaydedilmez.</p>
-          <div class="form-row"><label>Ekstrenin hesabı ya da kartı<select id="statement-account" required></select></label><label>Üye<select id="statement-member" required></select></label></div>
-          <label>Dosya<input type="file" id="statement-file" accept=".csv,.txt,.xlsx,.xls"></label>
-        </div>
-        <p class="notice danger" id="statement-error" role="alert" hidden></p>
-        <div id="statement-review" hidden>
-          <details class="statement-settings"><summary>Sütunlar yanlışsa düzeltin</summary>
-            <div class="form-row" id="statement-columns"></div>
-            <label class="checkbox-label" id="statement-flip-field"><input type="checkbox" class="form-check-input" id="statement-flip">Dosyada harcamalar artı yazılmış</label>
-          </details>
-          <p id="statement-note" role="status"></p>
-          <label>Toplu seçim<select id="statement-bulk"></select></label>
-          <div class="table-wrap" tabindex="0" role="region" aria-label="Ekstredeki işlemler"><table class="table table-vcenter statement-table"><thead><tr><th scope="col"><span class="visually-hidden">Aktar</span></th><th scope="col">Tarih</th><th scope="col">Açıklama</th><th scope="col" class="align-right">Tutar</th><th scope="col">Kategori</th></tr></thead><tbody id="statement-rows"></tbody></table></div>
-        </div>
-        <div class="notice notice-action" id="statement-done" role="status" hidden><span id="statement-done-text"></span><button type="button" class="btn btn-sm" id="statement-undo">Aktarmayı geri al</button></div>
-      </div>
-      <div class="dialog-actions"><span class="over-text" id="statement-missing" aria-live="polite"></span><span class="spacer"></span><button type="button" class="btn" id="statement-cancel">Kapat</button><button type="submit" class="btn btn-primary" id="statement-save" disabled>Aktar</button></div>
     </form>
   </dialog>
   <div id="toast" class="app-toast" role="status" aria-live="polite"></div>

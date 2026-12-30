@@ -105,7 +105,7 @@ function renderReport() {
   byId("report-inflation").value = realRate() === null ? "" : localNumber(String(realRate() / 100).replace(".", ","));
   byId("report-inflation").disabled = !canManage();
   byId("report-inflation-save").hidden = !canManage();
-  byId("report-inflation-fetch").hidden = familyCurrency !== "TRY" || !canManage();
+  byId("report-inflation-fetch").hidden = settings.market_enabled === false || familyCurrency !== "TRY" || !canManage();
   byId("report-real-head").hidden = realRate() === null;
   renderReportChart(report);
   const monthsBody = byId("report-months");

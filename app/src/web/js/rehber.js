@@ -12,7 +12,6 @@ const GUIDES = {
     "PIN'inizi ya da şifrenizi buradan değiştirirsiniz."]],
   transactions: () => ["Para hareketlerinin tamamı: harcama, gelir, hesaplar arası aktarma ve iade.", [
     "Yeni kayıt için üstteki \"İşlem ekle\" düğmesini kullanın.",
-    "Bankadan indirdiğiniz CSV ya da Excel dosyasını \"Ekstre aktar\" ile topluca alabilirsiniz; daha önce girilenler işaretsiz gelir.",
     "Kredi kartı borcunu Kartlar sayfasındaki \"Borcu ödedim\" ile girin; harcama olarak girerseniz aynı para iki kez sayılır.",
     "Her ay yinelenen ödemede \"Tekrarla\" alanını doldurun; günü gelince onayınız istenir."]],
   cards: () => ["Kredi kartlarınızın bu dönemki harcaması, borcu ve kalan limiti.", [
@@ -29,7 +28,7 @@ const GUIDES = {
     "Uygulama bankanıza bağlı değildir; gerçek transferi bankanızdan ayrıca yapın."]],
   investments: () => ["Fon, hisse, altın, döviz ve kripto varlıklarınızın bugünkü değeri ve kazancı.", [
     "Varlığı ilk alımıyla birlikte ekleyin; sonraki alım, satım ve temettüyü \"Alım gir\" ile yazın.",
-    "Fon, hisse, ETF ve kripto fiyatı internetten alınır. Altın fiyatını siz girersiniz.",
+    settings.market_enabled === false ? "Kur, fiyat ve enflasyon bilgilerini elle girebilirsiniz." : "Fon, hisse, ETF ve kripto fiyatı internetten alınır. Altın fiyatını siz girersiniz.",
     "Varlığı bir hesaba bağlarsanız alım parası o hesaptan düşer; aynı para iki kez sayılmaz."]],
   goals: () => ["Tatil, araba, acil durum gibi birikim hedefleri.", [
     "Hedefe tutar ve tarih yazın; her ay ne kadar ayırmanız gerektiği hesaplanır.",

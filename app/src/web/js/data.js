@@ -417,7 +417,7 @@ byId("asset-type").addEventListener("change", () => {
   applyAssetType();
   // Yeni varlıkta kaynak elle seçilmediyse türe uygun kaynak önerilir.
   if (byId("asset-price-source").dataset.touched) return;
-  byId("asset-price-source").value = DEFAULT_PRICE_SOURCE[byId("asset-type").value] || "elle";
+  byId("asset-price-source").value = defaultPriceSource();
   applyPriceSource(true);
 });
 byId("asset-symbol").addEventListener("change", () => applyPriceSource(true));

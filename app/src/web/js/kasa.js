@@ -171,7 +171,7 @@ function boxAssets(category) {
   });
 }
 
-function savingBox(category, plan) {
+function savingBox(category, plan, yearPlan) {
   const month = selectedMonth;
   const year = month.slice(0, 4);
   const accounts = boxAccounts(category);
@@ -214,7 +214,6 @@ function savingBox(category, plan) {
   track.appendChild(fill);
 
   const yearSaved = yearMonths(year).reduce((sum, m) => sum + savedIn(category, m), 0);
-  const yearPlan = expectedAnnualIncome(Number(year)) * rateFor(category) / 100;
   box.append(progress, track, makeElement("small", "card-muted", `${year}: ${formatMoney(yearSaved)} ayrıldı${sees("budget") ? `, yıllık plan ${formatMoney(yearPlan)}` : ""}`));
   return box;
 }
@@ -223,7 +222,9 @@ function renderSavings() {
   const boxes = savingCategories();
   byId("savings-card").hidden = !boxes.length;
   const { targets } = monthlyAllocation();
-  byId("savings-boxes").replaceChildren(...boxes.map((category) => savingBox(category, targets.get(category.id) / 100)));
+  const annual = categoryAllocation(expectedAnnualIncome(monthYear()), monthYear());
+  byId("savings-boxes").replaceChildren(...boxes.map((category) =>
+    savingBox(category, targets.get(category.id) / 100, annual.targets.get(category.id) / 100)));
 }
 
 // Dağıtım seçili aya yazılır: içinde bulunulan ayda bugün, gelecek ayda ayın ilk, geçmiş ayda ayın son günü.

@@ -45,6 +45,10 @@ const PRICE_SOURCE_HINTS = {
   coingecko: "CoinGecko'daki kimlik, örneğin bitcoin, ethereum. Fiyat varlığın para biriminde alınır."
 };
 const COINGECKO_IDS = { BTC: "bitcoin", ETH: "ethereum", USDT: "tether", BNB: "binancecoin", SOL: "solana", XRP: "ripple", ADA: "cardano", DOGE: "dogecoin", AVAX: "avalanche-2", USDC: "usd-coin" };
+function defaultPriceSource() {
+  return settings.market_enabled === false ? "elle" : DEFAULT_PRICE_SOURCE[byId("asset-type").value] || "elle";
+}
+
 const DEFAULT_PRICE_SOURCE = { fon: "tefas", hisse: "yahoo", etf: "yahoo", kripto: "coingecko" };
 
 function suggestedPriceCode(source) {
@@ -96,7 +100,8 @@ function applyAssetType() {
     byId("first-price").value = "";
   }
   byId("asset-currency").disabled = cash || used;
-  ["asset-source-row", "asset-source-note", "first-price-field", "first-fee-field"].forEach((id) => { byId(id).hidden = cash; });
+  byId("asset-source-row").hidden = cash || settings.market_enabled === false;
+  ["asset-source-note", "first-price-field", "first-fee-field"].forEach((id) => { byId(id).hidden = cash; });
   byId("first-title").textContent = cash ? "Nakit tutulan tutar" : "İlk alım";
   byId("first-quantity-label").textContent = cash ? `Tutar (${curName()})` : "Adet";
   byId("first-help").textContent = cash ? "Yatırım hesabında duran ve şimdilik nakit kalacak parayı girin."
@@ -120,7 +125,11 @@ function applyPriceSource(fillCode) {
   byId("asset-source-note").textContent = source === "elle" && byId("asset-type").value === "altin"
     ? "Altın için otomatik fiyat kaynağı yoktur (Altın S1 sertifikası Yahoo Finance'te bulunmuyor). Fiyatı bankanızdan ya da aracı kurumunuzdan bakıp \"Fiyat / kur gir\" ile haftada bir güncelleyin. Bir Altın S1 sertifikası 0,01 gramdır."
     : PRICE_SOURCE_HINTS[source];
-  byId("asset-price-check").hidden = source === "elle";
+  byId("asset-price-check").hidden = source === "elle" || settings.market_enabled === false;
+  if (settings.market_enabled === false) {
+    byId("asset-source-row").hidden = true;
+    byId("asset-source-note").textContent = "Kur, fiyat ve enflasyon bilgilerini elle girebilirsiniz.";
+  }
   byId("asset-check-result").textContent = "";
 }
 
@@ -205,6 +214,8 @@ function renderFx() {
     item.appendChild(makeElement("small", "", rate ? `${formatDate(rate.rate_date)}, ${rate.source === "TCMB" ? "Merkez Bankası" : "elle"}` : "henüz kur yok"));
     return item;
   }));
+  byId("fx-actions").hidden = settings.market_enabled === false;
+  byId("fx-offline").hidden = settings.market_enabled !== false;
   byId("fx-auto").disabled = !canManage();
   byId("fx-auto").checked = !settings.household || settings.household.auto_fx !== false;
   const status = portfolioData.fx_auto || {};
@@ -227,6 +238,7 @@ async function postMarket(path, automatic) {
 let marketFetches = 0;
 
 async function fetchMarket(automatic) {
+  if (settings.market_enabled === false) return;
   marketFetches += 1;
   const release = holdButtons(byId("fx-refresh"));  // kendiliğinden alım sürerken ikinci istek gönderilmez
   const messages = [];
@@ -518,7 +530,7 @@ function openInvestDialog(mode, row) {
     byId("asset-owner").value = asset ? String(asset.owner_member_id || "") : canManage() ? "" : String(viewerId());
     byId("asset-account").value = asset && asset.account_id ? String(asset.account_id) : "";
     byId("asset-active").checked = asset ? Boolean(asset.active) : true;
-    byId("asset-price-source").value = asset ? asset.price_source || "elle" : DEFAULT_PRICE_SOURCE[byId("asset-type").value] || "elle";
+    byId("asset-price-source").value = asset ? asset.price_source || "elle" : defaultPriceSource();
     byId("asset-price-code").value = asset && asset.price_code ? asset.price_code : "";
     byId("asset-price-code").dataset.suggested = "";
     byId("asset-price-source").dataset.touched = asset ? "1" : "";
@@ -745,7 +757,7 @@ async function submitInvest(event) {
       const before = (settings.assets || []).find((item) => item.id === id);
       const saved = await sendSettings(id ? "PUT" : "POST", "assets", id, body);
       // Kaynağı yeni seçilen varlığın fiyatı beklemeden alınır; alınamazsa neden Yatırımlar'da yazar.
-      if (body.price_source !== "elle" && (!before || before.price_source !== body.price_source || before.price_code !== body.price_code)) {
+      if (settings.market_enabled !== false && body.price_source !== "elle" && (!before || before.price_source !== body.price_source || before.price_code !== body.price_code)) {
         // Pencere açık beklerken ikinci kez "Kaydet", kaydedilen varlığı "zaten var" diye reddettirirdi.
         const release = holdButtons(...[event.submitter].filter(Boolean));
         await postMarket(`api/prices/fetch?auto=1&asset=${saved.id}`, false).catch(() => {}).finally(release);

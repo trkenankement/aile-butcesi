@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import date
 
 import access
@@ -241,84 +243,128 @@ def upsert_fx(connection: sqlite3.Connection, payload: object) -> dict[str, obje
     return {"currency": currency, "rate_date": rate_date}
 
 
-def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer | None = None) -> dict[str, object]:
-    """Ortalama maliyet yöntemiyle varlık bazında adet, maliyet, değer ve kâr/zarar (TL).
-    Geçmiş bir gün verilirse o günkü adet ve fiyat kullanılır. İleri tarihli işlemler, hesap bakiyesinde olduğu gibi, günü gelince sayılır."""
-    today_date = date.fromisoformat(today)
-    base = base_currency(connection)
-    rows = []
-    for asset in connection.execute("SELECT * FROM assets ORDER BY active DESC, name"):
-        if viewer is not None and not viewer.sees_asset(asset["id"]):
-            continue
-        quantity = cost = realized = income = fees = 0
-        last_trade_price = last_trade_date = last_trade_fx = None
-        splits = []  # (tarih, önceki adet, sonraki adet): daha eski fiyatlar bu oranda düzeltilir
-        trades = connection.execute("SELECT * FROM investment_trades WHERE asset_id = ? ORDER BY trade_date, id", (asset["id"],)).fetchall()
-        for trade in (row for row in trades if row["trade_date"] <= today):
-            fx = trade["fx_rate_micro"]
-            kind = trade["trade_type"]
-            if kind == "buy":
-                quantity += trade["quantity_micro"]
-                cost += to_try(-trade_cash_minor(trade), fx)
-            elif kind == "sell":
-                removed = div_round(cost * trade["quantity_micro"], quantity) if quantity else 0
-                quantity -= trade["quantity_micro"]
-                cost -= removed
-                realized += to_try(trade_cash_minor(trade), fx) - removed
-            elif kind == "dividend":
-                income += to_try(trade_cash_minor(trade), fx)
-            elif kind in SPLITS:
-                before = quantity
-                quantity += trade["quantity_micro"] * (1 if kind == "bonus" else -1)
-                splits.append((trade["trade_date"], before, quantity))
-                if last_trade_price:
-                    last_trade_price = max(1, div_round(last_trade_price * before, quantity))
-            else:
-                fees += to_try(trade["amount_minor"], fx)
-            if kind in ("buy", "sell"):
-                last_trade_price, last_trade_date, last_trade_fx = unit_price_e10(trade), trade["trade_date"], fx
-        price_row = connection.execute(
-            "SELECT price_date, price_minor, price_e10, source FROM asset_prices WHERE asset_id = ? AND price_date <= ? ORDER BY price_date DESC LIMIT 1",
-            (asset["id"], today)).fetchone()
-        if price_row is not None and (last_trade_date is None or price_row["price_date"] >= last_trade_date):
+@dataclass
+class _Position:
+    """Bir varlığın son işlenen güne kadarki durumu. Yalnız bu hesaplama boyunca yaşar."""
+
+    asset: sqlite3.Row
+    quantity: int = 0
+    cost: int = 0
+    realized: int = 0
+    income: int = 0
+    fees: int = 0
+    last_trade_price: int | None = None
+    last_trade_date: str | None = None
+    last_trade_fx: int | None = None
+    # Son alım satımdan sonraki bölünmeler: tarih, önceki ve sonraki adet.
+    splits: list[tuple[str, int, int]] = field(default_factory=list)
+
+    def apply(self, trade: sqlite3.Row) -> None:
+        fx = trade["fx_rate_micro"]
+        kind = trade["trade_type"]
+        if kind == "buy":
+            self.quantity += trade["quantity_micro"]
+            self.cost += to_try(-trade_cash_minor(trade), fx)
+        elif kind == "sell":
+            removed = div_round(self.cost * trade["quantity_micro"], self.quantity) if self.quantity else 0
+            self.quantity -= trade["quantity_micro"]
+            self.cost -= removed
+            self.realized += to_try(trade_cash_minor(trade), fx) - removed
+        elif kind == "dividend":
+            self.income += to_try(trade_cash_minor(trade), fx)
+        elif kind in SPLITS:
+            before = self.quantity
+            self.quantity += trade["quantity_micro"] * (1 if kind == "bonus" else -1)
+            self.splits.append((trade["trade_date"], before, self.quantity))
+            if self.last_trade_price:
+                self.last_trade_price = max(1, div_round(self.last_trade_price * before, self.quantity))
+        else:
+            self.fees += to_try(trade["amount_minor"], fx)
+        if kind in ("buy", "sell"):
+            self.splits.clear()
+            self.last_trade_price, self.last_trade_date, self.last_trade_fx = unit_price_e10(trade), trade["trade_date"], fx
+
+    def snapshot(self, today: str, base: str, price_row: sqlite3.Row | None, fx_row: sqlite3.Row | None) -> dict:
+        asset = self.asset
+        today_date = date.fromisoformat(today)
+        if price_row is not None and (self.last_trade_date is None or price_row["price_date"] >= self.last_trade_date):
             price_e10, price_date, price_source = unit_price_e10(price_row), price_row["price_date"], price_row["source"]
-            for split_date, before, after in splits:
+            for split_date, before, after in self.splits:
                 if price_date < split_date:
                     price_e10 = max(1, div_round(price_e10 * before, after))
         else:
-            price_e10, price_date, price_source = last_trade_price, last_trade_date, "son işlem"
+            price_e10, price_date, price_source = self.last_trade_price, self.last_trade_date, "son işlem"
         if asset["is_cash"]:
             price_e10, price_date, price_source = 100 * PRICE_E10_PER_MINOR, today, None
         price = div_round(price_e10, PRICE_E10_PER_MINOR) if price_e10 is not None else None
         fx_rate, fx_date = MICRO, None
         if asset["currency"] != base:
-            fx_row = connection.execute("SELECT rate_date, rate_micro FROM fx_rates WHERE currency = ? AND rate_date <= ? ORDER BY rate_date DESC LIMIT 1",
-                                        (asset["currency"], today)).fetchone()
-            if fx_row is not None and (last_trade_date is None or fx_row["rate_date"] >= last_trade_date):
+            if fx_row is not None and (self.last_trade_date is None or fx_row["rate_date"] >= self.last_trade_date):
                 fx_rate, fx_date = fx_row["rate_micro"], fx_row["rate_date"]
-            elif last_trade_fx is not None:
-                fx_rate, fx_date = last_trade_fx, last_trade_date
-            elif fx_row is not None:
-                fx_rate, fx_date = fx_row["rate_micro"], fx_row["rate_date"]
+            elif self.last_trade_fx is not None:
+                fx_rate, fx_date = self.last_trade_fx, self.last_trade_date
             else:
                 fx_rate = None
         value = None
         if price is not None and fx_rate is not None:
-            value = to_try(div_round(quantity * price_e10, MICRO * PRICE_E10_PER_MINOR), fx_rate)
+            value = to_try(div_round(self.quantity * price_e10, MICRO * PRICE_E10_PER_MINOR), fx_rate)
         old = lambda day: bool(day) and (today_date - date.fromisoformat(day)).days > STALE_PRICE_DAYS
         # Kasadaki dövizin birim fiyatı hep 1'dir; yalnız kuru eskir.
         unit = asset["asset_type"] == "doviz" and price_e10 == 100 * PRICE_E10_PER_MINOR
-        old_price, old_fx = bool(quantity) and not unit and old(price_date), bool(quantity) and old(fx_date)
-        stale = bool(quantity) and (value is None or old_price or old_fx)
-        rows.append({
+        old_price, old_fx = bool(self.quantity) and not unit and old(price_date), bool(self.quantity) and old(fx_date)
+        stale = bool(self.quantity) and (value is None or old_price or old_fx)
+        return {
             "asset_id": asset["id"], "name": asset["name"], "symbol": asset["symbol"], "asset_type": asset_kind(asset),
             "currency": asset["currency"], "owner_member_id": asset["owner_member_id"], "account_id": asset["account_id"],
-            "active": bool(asset["active"]), "quantity_micro": quantity, "cost_minor": cost, "value_minor": value,
-            "unrealized_minor": value - cost if value is not None else None, "realized_minor": realized,
-            "income_minor": income, "fees_minor": fees, "price_minor": price, "price_e10": price_e10, "price_date": price_date, "price_source": price_source,
+            "active": bool(asset["active"]), "quantity_micro": self.quantity, "cost_minor": self.cost, "value_minor": value,
+            "unrealized_minor": value - self.cost if value is not None else None, "realized_minor": self.realized,
+            "income_minor": self.income, "fees_minor": self.fees, "price_minor": price, "price_e10": price_e10, "price_date": price_date, "price_source": price_source,
             "auto_source": asset["price_source"], "price_code": asset["price_code"],
-            "fx_rate_micro": fx_rate, "fx_date": fx_date, "stale": stale, "stale_price": old_price, "stale_fx": old_fx, "trade_count": len(trades),
-        })
+            "fx_rate_micro": fx_rate, "fx_date": fx_date, "stale": stale, "stale_price": old_price, "stale_fx": old_fx,
+            "trade_count": asset["trade_count"],
+        }
+
+
+def portfolio_history(connection: sqlite3.Connection, days: list[str], viewer: access.Viewer | None = None
+                      ) -> Iterator[tuple[str, list[dict], dict[str, sqlite3.Row]]]:
+    """Tek gün veya sıralı ay sonları. Her işlem bir kez uygulanır, her gün kendi fiyat ve kurunu kullanır."""
+    if not days:
+        return
+    base = base_currency(connection)
+    # Kayıt sayısı ileri tarihli emirleri de kapsar, değerleme yalnız günü gelen işlemleri.
+    assets = connection.execute(
+        "SELECT a.*, (SELECT COUNT(*) FROM investment_trades WHERE asset_id = a.id) AS trade_count"
+        " FROM assets a ORDER BY active DESC, name")
+    positions = {a["id"]: _Position(a) for a in assets if viewer is None or viewer.sees_asset(a["id"])}
+    # (varlık, tarih) ve (para birimi, tarih) dizinlerinden yalnız istenen günlerin son kaydını seç.
+    dates = "WITH days(day) AS (VALUES " + ",".join("(?)" for _ in days) + ") "
+    prices = {(r["day"], r["asset_id"]): r for r in connection.execute(
+        dates + "SELECT d.day, p.* FROM days d CROSS JOIN assets a JOIN asset_prices p ON p.id = ("
+        "SELECT id FROM asset_prices WHERE asset_id = a.id AND price_date <= d.day ORDER BY price_date DESC LIMIT 1)", days)
+        if r["asset_id"] in positions}
+    rates: dict[str, dict[str, sqlite3.Row]] = {day: {} for day in days}
+    currencies = ",".join("(?)" for _ in CURRENCIES)
+    for row in connection.execute(
+            dates + f", currencies(code) AS (VALUES {currencies}) "
+            "SELECT d.day, f.* FROM days d CROSS JOIN currencies c JOIN fx_rates f ON f.id = ("
+            "SELECT id FROM fx_rates WHERE currency = c.code AND rate_date <= d.day ORDER BY rate_date DESC LIMIT 1)",
+            (*days, *sorted(CURRENCIES))):
+        rates[row["day"]][row["currency"]] = row
+    trades = connection.execute("SELECT * FROM investment_trades WHERE trade_date <= ? ORDER BY trade_date, id", (days[-1],))
+    trade = next(trades, None)
+    for day in days:
+        while trade is not None and trade["trade_date"] <= day:
+            if trade["asset_id"] in positions:
+                positions[trade["asset_id"]].apply(trade)
+            trade = next(trades, None)
+        rows = [position.snapshot(day, base, prices.get((day, key)), rates[day].get(position.asset["currency"]))
+                for key, position in positions.items()]
+        yield day, rows, rates[day]
+
+
+def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer | None = None) -> dict[str, object]:
+    """Ortalama maliyet, değer ve kâr/zarar, ailenin para biriminde."""
+    _, rows, rates = next(portfolio_history(connection, [today], viewer))
     held = [row for row in rows if row["quantity_micro"]]
     return {
         "assets": rows,
@@ -332,20 +378,7 @@ def portfolio(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
         "latest_price_date": max((row["price_date"] for row in held if row["price_date"]), default=None),
         "stale_days": STALE_PRICE_DAYS,
         "fx_latest": {row["currency"]: {"rate_micro": row["rate_micro"], "rate_date": row["rate_date"], "source": row["source"]}
-                      for row in connection.execute(
-                          "SELECT f.currency, f.rate_micro, f.rate_date, f.source FROM fx_rates f WHERE f.rate_date ="
-                          " (SELECT MAX(rate_date) FROM fx_rates g WHERE g.currency = f.currency)")},
+                      for row in rates.values()},
         "fx_auto": tcmb_status(),
         "prices_auto": access.filter_prices(connection, viewer, prices_status()),
     }
-
-
-def investment_cash(connection: sqlite3.Connection, account_id: int, start: str, today: str) -> dict[str, int]:
-    """Hesaba bağlı varlıkların alım, satım, temettü ve masraflarının hesaptaki TL etkisi, ay ay."""
-    months: dict[str, int] = {}
-    for trade in connection.execute(
-            "SELECT t.* FROM investment_trades t JOIN assets a ON a.id = t.asset_id"
-            " WHERE a.account_id = ? AND t.trade_date >= ? AND t.trade_date <= ?", (account_id, start, today)):
-        month = trade["trade_date"][:7]
-        months[month] = months.get(month, 0) + to_try(trade_cash_minor(trade), trade["fx_rate_micro"])
-    return months

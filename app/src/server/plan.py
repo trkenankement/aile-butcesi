@@ -41,13 +41,27 @@ def in_use(category: sqlite3.Row, year: int) -> bool:
     return bool(category["active"]) or (category["inactive_from"] is not None and year < category["inactive_from"])
 
 
-def share_out(total: int, rates: list[int]) -> list[int]:
+def share_out(total: int, rates: list[int], *, allocated: int | None = None) -> list[int]:
     """Tutarı oranlara göre kuruş kuruş böler; yuvarlama yüzünden payların toplamı geliri aşmaz."""
     shares = [total * rate // 10000 for rate in rates]
     order = sorted(range(len(rates)), key=lambda index: -(total * rates[index] % 10000))
-    for index in order[:div_round(total * sum(rates), 10000) - sum(shares)]:
+    target = div_round(total * sum(rates), 10000) if allocated is None else allocated
+    for index in order[:max(0, target - sum(shares))]:
         shares[index] += 1
     return shares
+
+
+def category_weights(connection: sqlite3.Connection, year: int, categories: list[sqlite3.Row]) -> dict[int, int]:
+    """Kuruş eşitliğinde arayüzle aynı kategori sırasını koru. Kapalı yılda oranları dondur."""
+    frozen = dict(connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,)))
+    if frozen:
+        return {c["id"]: frozen.get(c["id"], 0) for c in categories}
+    rates = effective_rates(connection, year)
+    return {c["id"]: rates[c["id"]] if in_use(c, year) else 0 for c in categories}
+
+
+def allocate_categories(total: int, weights: dict[int, int]) -> dict[int, int]:
+    return dict(zip(weights, share_out(total, list(weights.values()))))
 
 
 def keep_following_year(connection: sqlite3.Connection, year: int, category_ids: list[int]) -> None:
@@ -107,7 +121,9 @@ def personal_limits(connection: sqlite3.Connection, today: str) -> tuple[dict[st
     ayrılan ya da katılan üye geçmiş ayları değiştirmez. Uygulamaya ilk üyenin eklenmesinden önceki aylarda o ilk
     gündeki aile esas alınır."""
     people = connection.execute("SELECT id, substr(created_at, 1, 7) AS joined, active, inactive_from FROM members").fetchall()
-    personal = connection.execute("SELECT id, active, inactive_from FROM categories WHERE behavior <> 'income' AND is_family = 0").fetchall()
+    categories = connection.execute("SELECT id, active, inactive_from, is_family FROM categories"
+                                    " WHERE behavior <> 'income' ORDER BY sort_order, id").fetchall()
+    personal = [c for c in categories if not c["is_family"]]
     if not people:
         return {}, {}
     history: dict[tuple[int, int], list[tuple[str, int | None]]] = {}
@@ -136,10 +152,10 @@ def personal_limits(connection: sqlite3.Connection, today: str) -> tuple[dict[st
                 target = limits[month] if row["member_id"] is None else fixed.setdefault(month, {}).setdefault(str(row["member_id"]), {})
                 target[key] = row["amount_minor"]
             continue
-        frozen = {row[0]: row[1] for row in connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,))}
-        rates = effective_rates(connection, year)
+        weights = category_weights(connection, year, categories)
         for month in (f"{year}-{number:02d}" for number in range(1, 13)):
             shares = {}
+            allocations = allocate_categories(bases[month], weights)
             present = [row["id"] for row in people if row["joined"] <= max(month, first)
                        and (row["active"] or (row["inactive_from"] is not None and month < row["inactive_from"]))]
             for category in personal:
@@ -147,9 +163,9 @@ def personal_limits(connection: sqlite3.Connection, today: str) -> tuple[dict[st
                 own = {member: amount for member in present if (amount := fixed_for(member, category["id"], month)) is not None}
                 for member, amount in own.items():
                     fixed.setdefault(month, {}).setdefault(str(member), {})[key] = amount
-                rate = frozen.get(category["id"], 0) if frozen else (rates[category["id"]] if in_use(category, year) else 0)
-                if rate and len(present) > len(own):
-                    shares[key] = round(max(0, bases[month] * rate / 10000 - sum(own.values())) / (len(present) - len(own)))
+                if weights[category["id"]] and len(present) > len(own):
+                    remaining = max(0, allocations[category["id"]] - sum(own.values()))
+                    shares[key] = div_round(remaining, len(present) - len(own))
             limits[month] = shares
     return limits, fixed
 
@@ -193,7 +209,6 @@ def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]
     Hiçbir tutar sonraki yıla geçmez; `remaining` kapanmadan önce bu yılın birikimlerine aktarılacak paradır."""
     start, end = f"{year:04d}-01-01", f"{year:04d}-12-31"
     closing = connection.execute("SELECT * FROM year_closings WHERE year = ?", (year,)).fetchone()
-    frozen = {row["category_id"]: row["rate_bp"] for row in connection.execute("SELECT category_id, rate_bp FROM plan_rates WHERE year = ?", (year,))}
     income, outside = connection.execute(
         "SELECT COALESCE(SUM(amount_minor * (1 - outside_budget)), 0), COALESCE(SUM(amount_minor * outside_budget), 0)"
         " FROM transactions WHERE transaction_type = 'income' AND transaction_date BETWEEN ? AND ?",
@@ -203,18 +218,23 @@ def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]
         "SELECT category_id, SUM(amount_minor) FROM transactions WHERE transaction_type = 'expense' AND transaction_date BETWEEN ? AND ? GROUP BY category_id",
         (start, end),
     )}
-    planned = []
-    rates = effective_rates(connection, year)
-    for category in connection.execute(
+    # Harcama ve birikim ayrı yuvarlanırsa aynı kuruş iki defa ayrılabilir.
+    categories = connection.execute(
         "SELECT id, name, group_name, behavior, active, inactive_from FROM categories"
-        " WHERE behavior IN ('expense', 'donation', 'personal_goal') ORDER BY sort_order, id"
-    ):
-        # Kapalı yılda yalnız dondurulan oranlar geçerlidir; açık yılda pasif kategorinin payı yoktur.
-        rate = frozen.get(category["id"], 0) if closing else (rates[category["id"]] if in_use(category, year) else 0)
-        if rate or spent_by.get(category["id"], 0):
-            planned.append((category, rate))
+        " WHERE behavior <> 'income' ORDER BY sort_order, id").fetchall()
+    weights = category_weights(connection, year, categories)
+    allocations = allocate_categories(income, weights)
+    planned = [c for c in categories if c["behavior"] in ("expense", "donation", "personal_goal")
+               and (weights[c["id"]] or spent_by.get(c["id"], 0))]
+    if closing:
+        # Eski yuvarlama veya değişen kategori sırası kapanışın harcama toplamını değiştiremez.
+        ids = [c["id"] for c in planned if c["behavior"] != "personal_goal"]
+        if sum(allocations[key] for key in ids) != closing["allocated_minor"]:
+            shares = share_out(income, [weights[key] for key in ids], allocated=closing["allocated_minor"])
+            allocations.update(zip(ids, shares))
     rows = []
-    for (category, rate), allocated in zip(planned, share_out(income, [rate for _, rate in planned])):
+    for category in planned:
+        rate, allocated = weights[category["id"]], allocations[category["id"]]
         spent = spent_by.pop(category["id"], 0)
         rows.append({"category_id": category["id"], "name": category["name"], "group": category["group_name"], "rate_bp": rate,
                      "personal_goal": category["behavior"] == "personal_goal", "allocated_minor": allocated, "spent_minor": spent, "leftover_minor": allocated - spent})
@@ -235,11 +255,10 @@ def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]
             if month[:4] == start[:4]:
                 for key, amount in boxes.items():
                     saved[key] = saved.get(key, 0) + amount
-        for category in connection.execute("SELECT id, name, behavior, active, inactive_from FROM categories"
-                                           " WHERE behavior IN ('reserve', 'investment_allocation') ORDER BY sort_order, id"):
-            if not in_use(category, year):
+        for category in categories:
+            if category["behavior"] not in ("reserve", "investment_allocation") or not in_use(category, year):
                 continue
-            plan, kept = div_round(income * rates[category["id"]], 10000), saved.get(str(category["id"]), 0)
+            plan, kept = allocations[category["id"]], saved.get(str(category["id"]), 0)
             # Harcama bütçesinden kalan yatırıma geçer; bütçe aşıldıysa aşım yatırıma ayrılacak parayı azaltır.
             extra = leftover if target is not None and category["id"] == target["id"] else 0
             remaining.append({"category_id": category["id"], "name": category["name"], "plan_minor": plan, "saved_minor": kept,

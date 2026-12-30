@@ -70,10 +70,6 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 
 - **"Bütçeye katma" ne demek:** para hesaba girer ve raporlarda görünür ama kategorilere dağıtılmaz; kimsenin aylık sınırı
   büyümez. Nereye gideceğine siz karar verirsiniz: biriktirecekseniz ayrıca "Birikime / yatırıma ayır" girin.
-- **Ekstre aktar:** bankanızdan indirdiğiniz CSV ya da Excel (.xlsx) dosyasını seçin, hesabı ve kişiyi belirtin. Daha önce
-  girilmiş görünen satırların işareti kaldırılmış gelir; siz onaylayana kadar bir şey kaydedilmez. Kart borcu ödemesi tanınır ve
-  harcama sayılmaz; kart hazır gelmediyse listeden seçin. Kendi hesaplarınız arasındaki aktarmada da öteki hesabı seçin. PDF ve eski .xls okunmaz.
-  Başka para birimindeki satırlar atlanır ve sayısı yazar; onların karşılığını elle girin.
 
 ### Kartlar
 - **Ne gösterir:** kartın bu dönemki harcaması, son ekstrenin durumu, borç, kalan limit, süren taksitler.
@@ -94,7 +90,8 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 ### Yatırımlar
 - **Ne gösterir:** varlıkların maliyeti, bugünkü değeri, kâr ya da zararı.
 - **Ne yapılır:** varlık ilk alımıyla eklenir; sonra alım, satım, temettü girilir.
-- **Fiyatlar:** fon TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan, döviz Merkez Bankası'ndan gelir.
+- Windows paketinde kur ve fiyatları **Fiyat / kur gir** ile yazın. [İnternet iznini](../deployment/windows/README.md) ayrıca verebilirsiniz.
+- İnternet izni varsa fon fiyatı TEFAS'tan, hisse ve ETF Yahoo Finance'ten, kripto CoinGecko'dan, döviz Merkez Bankası'ndan gelir.
   Altının (Altın S1 sertifikası dahil) otomatik fiyatı yoktur; "Fiyat / kur gir" ile yazılır.
 - **Neye bağlı:** varlığın bağlı olduğu hesaptan alımda para düşer, satışta para girer.
 - **Satış parasını almak:** satışı ya da temettüyü girerken "Para nereye geçsin" kutusundan hesabı seçin; ayrıca transfer girmeyin.

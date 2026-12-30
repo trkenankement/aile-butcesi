@@ -18,7 +18,6 @@ import family
 import plan
 import recovery
 import server
-import statement
 import undo
 import vault
 from access import ApiError
@@ -231,17 +230,14 @@ class BalanceTests(HistoryCase):
 
 
 class PastedTextTests(HistoryCase):
-    def test_hidden_characters_do_not_stop_an_import_or_an_edit(self) -> None:
+    def test_hidden_characters_do_not_stop_an_entry_or_an_edit(self) -> None:
         with db.database() as connection:
             member = self.add(connection, "members", name="Elif")
             account = self.add(connection, "accounts", name="Banka", kind="banka")
             category = self.category(connection)
-            table = "Tarih;Açıklama;Tutar\n01.12.2026;MIGROS;-10,00\n02.12.2026;SOK\u200b MARKET\ufeff;-20,00\n".encode()
-            rows = statement.preview(connection, None, table, account)["rows"]
-            self.assertEqual([row["title"] for row in rows], ["MIGROS", "SOK MARKET"])
-            rows[0]["title"] = "MIG\u200eROS"
-            ids = statement.import_rows(connection, None, {"account_id": account, "member_id": member, "rows": [{**row, "category_id": category} for row in rows]})["ids"]
-            self.assertEqual(connection.execute("SELECT title FROM transactions WHERE id = ?", (ids[0],)).fetchone()[0], "MIGROS")
+            item = self.add(connection, "transactions", member_id=member, account_id=account, category_id=category,
+                            transaction_type="expense", transaction_date="2026-12-01", title="MIG\u200eROS", amount_minor=1000)
+            self.assertEqual(connection.execute("SELECT title FROM transactions WHERE id = ?", (item,)).fetchone()[0], "MIGROS")
             connection.execute("UPDATE categories SET name = 'Ay\u200bdat', group_name = 'Te\u200bmel' WHERE id = ?", (category,))
             self.put(connection, "categories", category, sort_order=5)
             self.assertEqual(connection.execute("SELECT name FROM categories WHERE id = ?", (category,)).fetchone()[0], "Aydat")

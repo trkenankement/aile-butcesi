@@ -377,8 +377,6 @@ test("İngilizcede birleşik yazılarda Türkçe kalmaz", () => {
       "2027 has not been added to the plan. The starting rates of the categories are used for now."],
     ["Bu kategori kapatılan 2025 yılında kullanıldı; türü değiştirilemez. Yeni bir kategori ekleyip bunu pasifleştirin.",
       "This category was used in the closed year 2025; its type cannot change. Add a new category and deactivate this one."],
-    ["PDF okunamıyor. Bankanızdan CSV ya da Excel (.xlsx) olarak indirin.", "PDF cannot be read. Download it from your bank as CSV or Excel (.xlsx)."],
-    ["ekstre: kategori", "ekstre: category"],
     ["Ada (pasif)", "Ada (inactive)"],
   ]) {
     window.confirm(turkish);
@@ -425,4 +423,31 @@ test("aylık paylarda kuruş kaybolmaz, bütçe dışı gelir ve pasif kategori 
   assert.deepEqual(plan(), [[1,0,0,0], 0.01, 0]);
   run('transactions[0].amount = 20; settings.plan_rates = { 2026: { 2: 2500 } }');
   assert.deepEqual(plan(), [[0,500,0,0], 5, 0]);
+});
+
+test("yıllık plan ile aylık bütçede kalan kuruş aynı kategoriye gider", () => {
+  run(`selectedMonth = "2026-01"; members = []; regularIncome = new Set();
+    settings = { today: "2026-01-01", member_incomes: [], year_rates: { 2026: { 8: 5000, 3: 5000 } } };
+    categories = [{ id: 8, active: true, behavior: "expense" }, { id: 3, active: true, behavior: "reserve" }];
+    transactions = [{ type: "income", amount: 0.01, date: "2026-01-01" }];`);
+  const targets = () => JSON.parse(run(`JSON.stringify([[...categoryAllocation(0.01, 2026).targets], [...monthlyAllocation().targets]])`));
+  assert.deepEqual(targets(), [[[8, 1], [3, 0]], [[8, 1], [3, 0]]]);
+  run("categories.reverse()");
+  assert.deepEqual(targets(), [[[3, 1], [8, 0]], [[3, 1], [8, 0]]]);
+});
+
+test("oranlara dağıtılan kuruşlar büyük tutarlarda ve eksik oranlarda da toplamı korur", () => {
+  for (const income of [0, 1, 5, 9999, 10001, 999999999999, 8000000000000005]) {
+    for (const rates of [[], [0], [5000], [3333, 3333, 3334], [2100, 3401, 4498], [1, 9999]]) {
+      const { amounts, total } = JSON.parse(run(`JSON.stringify(shareOut(${income}, ${JSON.stringify(rates)}))`));
+      const sum = rates.reduce((a, b) => a + b, 0);
+      const expected = Number((BigInt(income) * BigInt(sum) + 5000n) / 10000n);
+      assert.equal(total, expected);
+      assert.equal(amounts.reduce((a, b) => a + b, 0), expected);
+      rates.forEach((rate, i) => {
+        const floor = Number(BigInt(income) * BigInt(rate) / 10000n);
+        assert.ok(amounts[i] === floor || amounts[i] === floor + 1);
+      });
+    }
+  }
 });

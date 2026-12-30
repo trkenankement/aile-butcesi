@@ -47,7 +47,8 @@ DATA_TABLES = ("household", "roles", "members", "member_incomes", "kasa_expectat
 IMPORT_TABLES = DATA_TABLES[:10] + ("member_shares",) + DATA_TABLES[10:]
 
 
-APP_VERSION = "2.1.8"
+APP_VERSION = "2.2.0"
+MARKET_ENABLED = os.environ.get("AILE_BUTCESI_MARKET", "1") == "1"
 
 
 # Home Assistant eklentisi: ağ bağlantısı yalnız Home Assistant'ın ara sunucusundan (ingress) kabul edilir.

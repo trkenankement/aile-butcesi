@@ -10,7 +10,6 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from test_review import ReviewCase
 from test_server import clock, config, db, new_database
 
 import backup
@@ -21,7 +20,6 @@ import fields
 import recovery
 import server
 import networth
-import statement
 from access import ApiError
 from writes import apply_write, close_and_move
 
@@ -125,33 +123,6 @@ class HouseholdTests(DirectCase):
             asset = self.add(connection, "assets", name="Nakit", asset_type="nakit")
             family.save_household(connection, {"currency": "USD"})
             self.assertEqual(connection.execute("SELECT currency FROM assets WHERE id = ?", (asset,)).fetchone()[0], "USD")
-
-
-class StatementFormatTests(ReviewCase):
-    numbers = itertools.count()
-
-    def rows(self, text: str) -> list[tuple[str, int]]:
-        account = self.add("accounts", {"name": f"Ekstre {next(self.numbers)}", "kind": "banka", "owner_member_id": 1})["id"]
-        with db.database() as connection:
-            return [(row["date"], row["amount_minor"]) for row in statement.preview(connection, None, text.encode(), account)["rows"]]
-
-    def test_capital_english_headings_do_not_take_the_balance(self) -> None:
-        for head in ("DATE,DESCRIPTION,DEBIT,CREDIT,BALANCE", "Date,Description,Paid out,Paid in,Balance"):
-            with self.subTest(head=head):
-                self.assertEqual(self.rows(f"{head}\n2026-12-01,RENT,900.00,,5100.00\n2026-12-02,SALARY,,2000.00,7100.00\n"),
-                                 [("2026-12-01", -90_000), ("2026-12-02", 200_000)])
-
-    def test_balance_column_is_not_guessed_as_amount_without_headings(self) -> None:
-        self.assertEqual(self.rows("x;y;z;Balance\n01.12.2026;A;;100,00\n02.12.2026;B;-5,00;95,00\n03.12.2026;C;;95,00\n"),
-                         [("2026-12-02", -500)])
-
-    def test_american_and_named_months(self) -> None:
-        self.assertEqual(self.rows("Date,Description,Amount\n12/03/2026,A,-1.00\n12/25/2026,B,-2.00\n"),
-                         [("2026-12-03", -100), ("2026-12-25", -200)])
-        self.assertEqual(self.rows('Date,Description,Amount\n03/12/2026,C,-3.00\n25/11/2026,D,-4.00\n'),
-                         [("2026-12-03", -300), ("2026-11-25", -400)])
-        self.assertEqual(self.rows('Date,Description,Amount\n15 Jan 2026,E,-5.00\n"Jan 16, 2026",F,-6.00\n17-Apr-2026,G,-7.00\n18 Aralık 2025,H,-8.00\n'),
-                         [("2026-01-15", -500), ("2026-01-16", -600), ("2026-04-17", -700), ("2025-12-18", -800)])
 
 
 class RecoveryTests(DirectCase):

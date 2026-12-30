@@ -16,11 +16,19 @@ from decimal import Decimal, InvalidOperation
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 
+import config
 import vault
 from access import ApiError
 from config import APP_VERSION
 from db import database
 from fields import MAX_SCALED, div_round, require_object
+
+def open_market(request: urllib.request.Request):
+    """Yeni bir fiyat kaynağı eklense de çevrimdışı kullanım tercihini koru."""
+    if not config.MARKET_ENABLED:
+        raise ApiError(403, "Çevrimdışı modda internetten veri alınamaz.")
+    return urllib.request.urlopen(request, timeout=10)
+
 
 # ---- Yatırımlar ----
 PRICE_SOURCES = {"elle", "tefas", "yahoo", "coingecko"}
@@ -120,7 +128,7 @@ def read_within(response, limit: int) -> bytes:
 def read_tcmb_xml() -> bytes:
     """today.xml dosyasını indirir (testlerde değiştirilir)."""
     request = urllib.request.Request(TCMB_URL, headers={"User-Agent": "aile-butcesi"})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with open_market(request) as response:
         return read_within(response, TCMB_MAX_BYTES)
 
 
@@ -232,7 +240,7 @@ TUFE_ROW = re.compile(r"<tr[^>]*>\s*<td[^>]*>\s*(\d{2})-(\d{4})\s*</td>\s*<td[^>
 def read_tufe_page() -> bytes:
     """Enflasyon sayfasını indirir (testlerde değiştirilir)."""
     request = urllib.request.Request(TUFE_URL, headers={"User-Agent": "aile-butcesi"})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with open_market(request) as response:
         return read_within(response, TUFE_MAX_BYTES)
 
 
@@ -323,7 +331,7 @@ READ_DEADLINE = 20
 def http_read(url: str, data: bytes | None = None, headers: dict[str, str] | None = None) -> bytes:
     """Bir fiyat kaynağını okur (testlerde değiştirilir)."""
     request = urllib.request.Request(url, data=data, headers={**CLIENT_HEADERS, **(headers or {})})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with open_market(request) as response:
         return read_within(response, PRICE_MAX_BYTES)
 
 

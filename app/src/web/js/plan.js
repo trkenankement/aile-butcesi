@@ -4,7 +4,7 @@ function formatRate(value) {
   return new Intl.NumberFormat(NUM_LOCALE, { maximumFractionDigits: 2 }).format(value);
 }
 
-const ratesTotal = (year) => categories.reduce((sum, category) => sum + rateFor(category, year), 0);
+const ratesTotal = (year) => categories.reduce((sum, category) => sum + Math.round(rateFor(category, year) * 100), 0) / 100;
 
 const activePeople = () => members.filter((member) => member.active).length;
 
@@ -53,7 +53,7 @@ function openYearNotice() {
   return box;
 }
 
-function renderPlanStats(year) {
+function renderPlanStats(year, income, totalMinor) {
   byId("plan-year").replaceChildren(...planYears().map((y) => new Option(String(y), String(y))));
   byId("plan-year").value = String(year);
   byId("plan-title").textContent = `${year} planı${yearClosed(year) ? " (kapatıldı)" : ""}`;
@@ -61,26 +61,25 @@ function renderPlanStats(year) {
   const removable = canManage() && !yearClosed(year) && planYears().length > 1
     && (year > currentYear() || !transactions.some((t) => t.date.startsWith(String(year))));
   byId("plan-year-delete").hidden = !removable;
-  const income = expectedAnnualIncome(year);
   byId("annual-income").textContent = formatMoney(income);
   byId("plan-source").textContent = income > 0 ? "üyelerin ay ay geçerli düzenli gelirleri" : "üye geliri tanımlı değil";
   const rateTotal = ratesTotal(year);
   byId("rate-total").textContent = `%${formatRate(rateTotal)}`;
   byId("rate-note").textContent = rateTotal < 100 ? `%${formatRate(100 - rateTotal)} dağıtılmamış` : "Gelirin tamamı dağıtıldı";
-  byId("monthly-allocation").textContent = formatMoney(categories.reduce((sum, category) => sum + income / 12 * rateFor(category, year) / 100, 0));
+  byId("monthly-allocation").textContent = formatMoney(totalMinor / 1200);
 }
 
 // ---- Kategori tablosu ----
 const planGroups = () => [...new Set(categories.map((category) => category.group))];
 
-function planGroupRow(name, items, annualBase, year) {
+function planGroupRow(name, items, targets, year) {
   const row = makeElement("tr", "group-row");
   const head = makeElement("th", "", name);
   head.scope = "rowgroup";
   row.appendChild(head);
   addCell(row, "");
   const rate = items.reduce((sum, category) => sum + rateFor(category, year), 0);
-  const annual = items.reduce((sum, category) => sum + annualBase * rateFor(category, year) / 100, 0);
+  const annual = items.reduce((sum, category) => sum + (targets.get(category.id) || 0), 0) / 100;
   const income = items.every((category) => category.behavior === "income");
   addCell(row, income ? "" : `%${formatRate(rate)}`, "align-right");
   addCell(row, income ? "" : formatMoney(annual), "align-right");
@@ -99,7 +98,7 @@ function planGroupRow(name, items, annualBase, year) {
   return row;
 }
 
-function planRow(category, annualBase, year) {
+function planRow(category, targets, year) {
   const row = document.createElement("tr");
   if (!category.active) row.classList.add("inactive-row");
   const income = category.behavior === "income";
@@ -112,7 +111,7 @@ function planRow(category, annualBase, year) {
     ["—", "—", "—"].forEach((text) => addCell(row, text, "align-right"));
   } else {
     const rate = rateFor(category, year);
-    const annual = annualBase * rate / 100;
+    const annual = targets.get(category.id) / 100;
     const rateCell = addCell(row, `%${formatRate(rate)}`, "align-right");
     const before = rateFor(category, year - 1);
     if (planYears().includes(year - 1) && before !== rate) rateCell.appendChild(makeElement("small", "price-meta", `${year - 1}: %${formatRate(before)}`));
@@ -129,14 +128,15 @@ function planRow(category, annualBase, year) {
 
 function renderPlan() {
   const year = planYear();
-  renderPlanStats(year);
   const annualBase = expectedAnnualIncome(year);
+  const { targets, total } = categoryAllocation(annualBase, year);
+  renderPlanStats(year, annualBase, total);
   const incomes = settings.categories.filter((category) => category.behavior === "income");
   const rows = planGroups().map((name) => [name, categories.filter((category) => category.group === name)]);
   // Gelir türleri de aynı yerden yönetilir; oranları yoktur.
   [...new Set(incomes.map((category) => category.group_name))].forEach((name) => rows.push([name, incomes.filter((category) => category.group_name === name)]));
   byId("plan-categories").replaceChildren(...rows.flatMap(([name, items]) => [
-    planGroupRow(name, items, annualBase, year), ...items.map((category) => planRow(category, annualBase, year))]));
+    planGroupRow(name, items, targets, year), ...items.map((category) => planRow(category, targets, year))]));
 }
 
 // ---- Yıl ekleme ----
@@ -225,20 +225,23 @@ function addYearCategory() {
 const readRate = (input) => (input.value.trim() ? parseRate(input.value) : 0);
 
 function updateYearTotals() {
-  const income = expectedAnnualIncome(Number(byId("year-new").value) || currentYear());
-  let total = 0;
-  byId("year-form").querySelectorAll(".rate-input").forEach((input) => {
+  const income = Math.round(expectedAnnualIncome(Number(byId("year-new").value) || currentYear()) * 100);
+  const inputs = [...byId("year-form").querySelectorAll(".rate-input")];
+  const rates = inputs.map((input) => {
     const rate = readRate(input);
     input.setCustomValidity(Number.isNaN(rate) ? "Oranı 0-100 arasında girin, örn. 12 ya da 2,5." : "");
-    if (Number.isNaN(rate)) return;
-    total += rate;
+    return Number.isNaN(rate) ? 0 : rate;
+  });
+  const total = rates.reduce((sum, rate) => sum + rate, 0);
+  const { amounts, total: assigned } = shareOut(income, rates);
+  inputs.forEach((input, i) => {
     const amount = input.closest("tr")?.querySelector(".year-amount");
-    if (amount) amount.textContent = formatMoney(income * rate / 10000);
+    if (amount) amount.textContent = input.validity.valid ? formatMoney(amounts[i] / 100) : "";
   });
   const box = byId("year-total");
   const rest = 10000 - total;
   box.textContent = `Toplam %${formatRate(total / 100)}. ${rest === 0 ? "Gelirin tamamı dağıtıldı."
-    : rest > 0 ? `Dağıtılmamış %${formatRate(rest / 100)}, yılda ${formatMoney(income * rest / 10000)}.` : `%${formatRate(-rest / 100)} fazla; toplam %100'ü aşamaz.`}`;
+    : rest > 0 ? `Dağıtılmamış %${formatRate(rest / 100)}, yılda ${formatMoney((income - assigned) / 100)}.` : `%${formatRate(-rest / 100)} fazla; toplam %100'ü aşamaz.`}`;
   box.classList.toggle("over-text", rest < 0);
   byId("year-save").disabled = rest < 0;
 }

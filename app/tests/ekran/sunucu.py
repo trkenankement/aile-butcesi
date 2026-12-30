@@ -16,6 +16,7 @@ SECRET = "123456"
 
 
 def main(kind: str, folder: str) -> None:
+    os.environ["AILE_BUTCESI_MARKET"] = "0" if kind == "bos" else "1"
     os.environ["AILE_BUTCESI_DATA_DIR"] = folder  # config yüklenmeden önce
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src" / "server"))
     import access

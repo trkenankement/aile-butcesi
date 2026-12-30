@@ -1,6 +1,7 @@
 """Windows paketinin başlatıcısı. Paketteki python klasörüyle çalışır; bilgisayara Python kurmak gerekmez.
 
     baslat.py                    yalnız bu bilgisayardan açılır, tarayıcıyı da açar
+    baslat.py --piyasa           internetten kur, fiyat ve enflasyon almaya izin verir
     baslat.py --ag               ev ağındaki telefon ve bilgisayarlardan da açılır
     baslat.py --tarayicisiz      tarayıcı açmaz (bilgisayar açılırken kendiliğinden başlatma)
     baslat.py --yonetici-sifirla unutulan yönetici şifresini kaldırır
@@ -123,6 +124,9 @@ def main(arguments: list[str]) -> int:
         if stream is not None and hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")  # eski kod sayfalı konsolda Türkçe harf çökertmesin
     lan = "--ag" in arguments
+    # Yalnız bu çalıştırma için açıkça izin verilir. Kayıtlı aile tercihleri değişmez.
+    online = "--piyasa" in arguments
+    os.environ["AILE_BUTCESI_MARKET"] = "1" if online else "0"
     show = "--tarayicisiz" not in arguments
     if sys.platform == "win32":
         import ctypes
@@ -150,6 +154,7 @@ def main(arguments: list[str]) -> int:
             return already_open(port, lan, show)
 
         prepare_environment(port, lan, folder)
+        say("İnternetten kur ve fiyat alma açık." if online else "Çevrimdışı çalışıyor. Kur, fiyat ve enflasyon elle girilir.")
         log_path = folder / "gunluk.log"
         say(TITLE, "", *addresses(port, lan), f"Kayıtlarınız:  {folder}")
         # Sunucunun istek satırları pencereyi doldurmasın; hata ayıklamak için dosyaya yazılır.

@@ -1336,6 +1336,21 @@ class TransactionApiTests(unittest.TestCase):
         market.read_tufe_page = lambda: b"<html>bakim</html>"
         self.assertEqual(self.json_request("POST", "/api/inflation/fetch", {"year": 2025})[0], 502)
 
+    def test_statement_import_is_not_available(self) -> None:
+        for action in ("read", "import", "undo"):
+            self.assertEqual(self.request("POST", "/api/statement/" + action, {})[0], 404)
+
+    def test_offline_market_keeps_manual_entries(self) -> None:
+        with mock.patch.object(config, "MARKET_ENABLED", False), mock.patch.object(market.urllib.request, "urlopen") as network:
+            self.assertFalse(self.json_request("GET", "/api/settings")[1]["market_enabled"])
+            for path in ("fx/tcmb", "fx/tcmb?auto=1", "prices/fetch", "prices/fetch?auto=1&asset=1", "prices/check", "inflation/fetch"):
+                self.assertEqual(self.json_request("POST", "/api/" + path, {})[0], 403, path)
+            with self.assertRaises(market.ApiError):
+                market.open_market(market.urllib.request.Request(market.TCMB_URL))
+            network.assert_not_called()
+            rate = {"currency": "USD", "rate_date": date.today().isoformat(), "rate_micro": 35_000_000}
+            self.assertEqual(self.json_request("POST", "/api/fx", rate)[0], 200)
+
     def test_tcmb_rates(self) -> None:
         original = market.read_tcmb_xml
         self.addCleanup(setattr, market, "read_tcmb_xml", original)

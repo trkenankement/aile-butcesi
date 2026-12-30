@@ -28,29 +28,36 @@ function rateFor(category, year = monthYear()) {
 }
 // Yıllık plandaki share_out gibi kalan kuruşları en büyük kesirlerden başlayarak dağıt.
 // Eşitlikte kategori sırası korunur. Yüzde 100 ayrıldığında toplam gelire tam eşittir.
-function monthlyAllocation(month = selectedMonth) {
-  const basis = budgetBase(month);
-  const income = Math.round(basis.amount * 100);
-  const year = Number(month.slice(0, 4));
+function shareOut(income, rates) {
   let totalRate = 0, assigned = 0;
-  const shares = categories.map((category) => {
-    const rate = Math.round(rateFor(category, year) * 100);
+  const shares = rates.map((rate, index) => {
     totalRate += rate;
     // Büyük tutarlarda gelir ile oranı doğrudan çarpmak güvenli tamsayı sınırını aşabilir.
     const fraction = (income % 10000) * rate;
     const minor = Math.floor(income / 10000) * rate + Math.floor(fraction / 10000);
     assigned += minor;
-    return { category, minor, remainder: fraction % 10000 };
+    return { index, minor, remainder: fraction % 10000 };
   });
   const total = Math.floor(income / 10000) * totalRate + Math.round((income % 10000) * totalRate / 10000);
   shares.sort((a, b) => b.remainder - a.remainder);
-  const targets = new Map();
-  let spending = 0;
-  shares.forEach(({ category, minor }, index) => {
-    const amount = minor + (index < total - assigned ? 1 : 0);
-    targets.set(category.id, amount);
-    if (isSpending(category)) spending += amount;
+  const amounts = [];
+  shares.forEach(({ index, minor }, rank) => {
+    amounts[index] = minor + (rank < total - assigned ? 1 : 0);
   });
+  return { amounts, total };
+}
+
+function categoryAllocation(income, year) {
+  const rates = categories.map((category) => Math.round(rateFor(category, year) * 100));
+  const { amounts, total } = shareOut(Math.round(income * 100), rates);
+  const targets = new Map(categories.map((category, i) => [category.id, amounts[i]]));
+  return { targets, total };
+}
+
+function monthlyAllocation(month = selectedMonth) {
+  const basis = budgetBase(month);
+  const { targets, total } = categoryAllocation(basis.amount, Number(month.slice(0, 4)));
+  const spending = categories.reduce((sum, category) => sum + (isSpending(category) ? targets.get(category.id) : 0), 0);
   return { basis, targets, spendable: spending / 100, reserved: (total - spending) / 100 };
 }
 const totalSpent = () => transactionsForSelectedMonth()

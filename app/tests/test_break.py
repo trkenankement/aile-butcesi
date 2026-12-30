@@ -8,7 +8,6 @@ import socket
 import sqlite3
 import time
 import unittest
-import zipfile
 from contextlib import closing
 from unittest import mock
 
@@ -17,7 +16,6 @@ from test_review import ReviewCase
 from test_server import clock, config, db
 
 import fields
-import statement
 import web
 
 
@@ -133,18 +131,6 @@ class BreakTests(ReviewCase):
             time.sleep(0.1)
         self.assertIn(b"505", answer)
         self.assertNotIn("Traceback", errors.getvalue())
-
-    def test_hostile_statement_files_are_refused_quickly(self) -> None:
-        packed = io.BytesIO()
-        with zipfile.ZipFile(packed, "w") as archive:
-            archive.writestr("xl/worksheets/sheet1.xml", "<worksheet/>")
-            archive.writestr("xl/sharedStrings.xml", "<sst><si>" + "<r>" * 5000 + "</r>" * 5000 + "</si></sst>")
-        start = time.perf_counter()
-        self.assertFalse(statement.read_csv("," * 2_000_000))
-        self.assertLess(time.perf_counter() - start, 5)
-        for body in (packed.getvalue(), b"<table>" + b"<tr>" * 400_000):
-            with self.assertRaises(statement.ApiError):
-                statement.table_of(body)
 
 
 if __name__ == "__main__":

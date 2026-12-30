@@ -200,8 +200,7 @@ class OddShapeTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             for path, payload, cookie in (
                     ("/api/goal_entries", {"goal_id": [1], "amount_minor": 100, "entry_date": "2026-01-05"}, limited),
-                    ("/api/statement/import", {"account_id": [1], "rows": [{}]}, admin),
-                    ("/api/statement/import", {"account_id": {"a": 1}, "rows": [{}]}, admin)):
+                    ("/api/goal_entries", {"goal_id": {"a": 1}, "amount_minor": 100, "entry_date": "2026-01-05"}, admin)):
                 with self.subTest(path=path, payload=payload):
                     self.assertEqual(call(path, payload, cookie)[0], 400)
         self.assertEqual(self.state(), before)
@@ -346,7 +345,7 @@ class SecondAttackTests(unittest.TestCase):
                     ("PUT", f"/api/members/{member_id}", {"name": "Deniz", "role_id": 1}), ("PUT", "/api/accounts/2", {"owner_member_id": member_id}),
                     ("PUT", "/api/household", {"name": "Ele geçti"}), ("PUT", "/api/category-groups", {"old": "Yaşam", "new": "Ele geçti"}),
                     ("POST", "/api/fx", {"currency": "USD", "rate_date": "2026-01-05", "rate_micro": 1_000_000}),
-                    ("POST", "/api/statement/import", {"account_id": 2, "rows": []}), ("POST", "/api/transactions/undo", {"undo": "x"}),
+                    ("POST", "/api/transactions/undo", {"undo": "x"}),
                     ("PUT", "/api/me", {"sharing": True})]
         for method, path, payload in attempts:
             before = [self.sql(f"SELECT * FROM {table} ORDER BY id") for table in ("roles", "members", "accounts", "household", "categories")]
@@ -447,10 +446,7 @@ class SecondAttackTests(unittest.TestCase):
                 ("POST", "/api/assets", {"name": "Onun adına", "asset_type": "fon", "owner_member_id": 1}),
                 ("POST", "/api/assets", {"name": "Onun hesabı", "asset_type": "fon", "owner_member_id": member_id, "account_id": 2}),
                 ("POST", "/api/trades", {"asset_id": asset, "trade_type": "buy", "trade_date": today, "quantity_micro": 1, "price_minor": 5}),
-                ("POST", "/api/prices", {"asset_id": asset, "price_date": today, "price_minor": 5}),
-                ("POST", "/api/statement/import", {"account_id": 2, "member_id": member_id, "rows": [
-                    {"date": today, "title": "Onun hesabı", "amount_minor": -5, "category_id": self.personal}]}),
-                ("POST", "/api/statement/undo", {"ids": [spent]})]
+                ("POST", "/api/prices", {"asset_id": asset, "price_date": today, "price_minor": 5})]
             if role != "Düzenleyen" or not sharing:  # aile parasını yöneten, gördüğü harcamanın iadesini ortak hesaba yazabilir
                 attempts.append(("POST", "/api/transactions", {**own, "title": "Onun iadesi", "transaction_date": today,
                                                                "transaction_type": "refund", "refund_of": spent, "account_id": 1}))

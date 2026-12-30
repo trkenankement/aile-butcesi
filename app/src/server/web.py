@@ -25,7 +25,6 @@ import demo_mode
 import encryption
 import once
 import recovery
-import statement
 import undo
 import vault
 from access import ApiError
@@ -1003,6 +1002,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         if join:
             self.join_action("POST", int(join.group(1)))
             return
+        if not config.MARKET_ENABLED and path in ("/api/fx/tcmb", "/api/prices/fetch", "/api/prices/check", "/api/inflation/fetch"):
+            self.close_connection = True
+            if self.host_allowed() and self.same_origin():
+                self.send_json(403, {"error": "Çevrimdışı modda internetten veri alınamaz."})
+            return
         if path in ("/api/fx/tcmb", "/api/prices/fetch"):
             self.tcmb_action(path)
             return
@@ -1042,38 +1046,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.once_action(path, lambda connection, viewer, payload: undo.restore(
                 connection, viewer, payload.get("undo") if isinstance(payload, dict) else None))
             return
-        if path == "/api/statement/read":
-            self.statement_read()
-            return
-        if path in ("/api/statement/import", "/api/statement/undo"):
-            self.once_action(path, statement.import_rows if path.endswith("import") else statement.remove_rows, statement.MAX_IMPORT_BYTES)
-            return
         self.write("POST")
 
-    def statement_read(self) -> None:
-        """Ekstre dosyasını okur; hiçbir şey kaydetmez."""
-        if not self.host_allowed() or not self.same_origin():
-            return
-        length = self.body_length()
-        if self.headers.get_content_type() != "application/octet-stream" or not 0 < length <= statement.MAX_FILE_BYTES:
-            self.close_connection = True
-            self.send_json(413 if length > statement.MAX_FILE_BYTES else 400, {"error": "Dosya boş ya da 5 MB'tan büyük"})
-            return
-        body = self.rfile.read(length)
-        query = {key: values[0] for key, values in parse_qs(urlparse(self.path).query).items()}
-        numbers = {key: int(value) for key, value in query.items() if re.fullmatch(r"[0-9]{1,9}", value)}
-        try:
-            with database() as connection:
-                result = statement.preview(connection, self.signed_in(connection), body, numbers.get("account"),
-                                           {key: numbers[key] for key in statement.HEADERS if key in numbers},
-                                           bool(numbers["flip"]) if "flip" in numbers else None)
-        except ApiError as error:
-            self.send_json(error.status, {"error": str(error)})
-            return
-        self.send_json(200, result)
-
     def once_action(self, path: str, action, limit: int = MAX_REQUEST_BYTES, status: int = 200) -> None:
-        """Birden çok kaydı birlikte yazan işler: ekstre aktarma, geri alma, birikimlere dağıtma."""
+        """Birden çok kaydı birlikte yazan işler: geri alma, birikimlere dağıtma."""
         if not self.host_allowed() or not self.same_origin():
             return
         payload = self.read_json_body(limit)

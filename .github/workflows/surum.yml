@@ -1,10 +1,11 @@
 name: Test ve paketler
 
 # Her değişiklikte: testler (Linux ve Windows), Windows paketi ve kurulum programı, Linux'ta Docker servisi,
-# Home Assistant imajı (64 bit ARM ve x86-64). Bir sürüm yayınlanınca paketler o sürüme eklenir.
+# Home Assistant imajı (64 bit ARM ve x86-64). vX.Y.Z etiketiyle testler geçince paketler yayımlanır.
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   release:
     types: [published]
@@ -16,7 +17,7 @@ permissions:
 # Aynı dala yeni gönderim gelince eski deneme durur; yayın denemesi durdurulmaz.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'release' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 defaults:
   run:
@@ -154,6 +155,10 @@ jobs:
       - name: Paketleri hazırla
         run: |
           surum=$(python -c "import sys; sys.path.insert(0, 'app/src/server'); import config; print(config.APP_VERSION)")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$surum" ]]; then
+            echo "::error::Etiket ve uygulama sürümü eşleşmiyor"
+            exit 1
+          fi
           echo "SURUM=$surum" >> "$GITHUB_ENV"
           python deployment/windows/paketle.py
           python deployment/home-assistant-addon/paketle.py "dist/aile-butcesi-$surum-home-assistant.zip"
@@ -180,7 +185,7 @@ jobs:
   # Sürüm yayınlanınca hazır Docker imajı ghcr.io'ya gönderilir. Paketi herkese açmak depo sahibindedir.
   docker-imaji:
     name: Hazır Docker imajı (${{ matrix.arch }})
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: [testler, docker, home-assistant, windows]
     strategy:
       matrix:
@@ -193,7 +198,7 @@ jobs:
       packages: write
     env:
       GH_TOKEN: ${{ github.token }}
-      ETIKET: ${{ github.event.release.tag_name }}
+      ETIKET: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
       - name: Derle ve gönder
@@ -205,14 +210,14 @@ jobs:
 
   docker-imaji-birlestir:
     name: Docker imajını tek adda topla
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: docker-imaji
     runs-on: ubuntu-24.04
     permissions:
       packages: write
     env:
       GH_TOKEN: ${{ github.token }}
-      ETIKET: ${{ github.event.release.tag_name }}
+      ETIKET: ${{ github.ref_name }}
     steps:
       - name: amd64 ve arm64
         run: |
@@ -222,7 +227,7 @@ jobs:
 
   surume-ekle:
     name: Paketleri sürüme ekle
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: [testler, docker, home-assistant, windows]
     runs-on: ubuntu-24.04
     permissions:
@@ -233,11 +238,19 @@ jobs:
       - name: Yükle
         env:
           GH_TOKEN: ${{ github.token }}
-          ETIKET: ${{ github.event.release.tag_name }}
+          ETIKET: ${{ github.ref_name }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name paketler --dir dist --repo "$GITHUB_REPOSITORY"
           if [ ! -f "dist/aile-butcesi-${ETIKET#v}-windows-kurulum.exe" ]; then
             echo "::error::Sürüm etiketi ($ETIKET) uygulama sürümüyle uyuşmuyor; paket eklenmedi"
             exit 1
           fi
-          gh release upload "$ETIKET" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            gh release upload "$ETIKET" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > changelog.md
+            awk '/^## / { section++ } section == 1' changelog.md > notes.md
+            test -s notes.md
+            gh release create "$ETIKET" dist/* --verify-tag --repo "$GITHUB_REPOSITORY" \
+              --title "Aile Bütçesi ${ETIKET#v}" --notes-file notes.md
+          fi

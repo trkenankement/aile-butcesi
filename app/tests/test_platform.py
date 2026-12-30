@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import os
 import re
@@ -13,6 +14,7 @@ import threading
 import time
 import unittest
 import zipfile
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -127,6 +129,11 @@ class LauncherTests(unittest.TestCase):
                         break
                     time.sleep(0.2)
                 self.assertTrue(baslat.is_our_app("127.0.0.1", port))
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as client:
+                    client.request("POST", "/api/fx/tcmb", headers={"Content-Type": "application/json"})
+                    response = client.getresponse()
+                    self.assertEqual(response.status, 403)
+                    self.assertIn("Çevrimdışı", response.read().decode())
                 again = subprocess.run(command, env=environment, stdin=subprocess.DEVNULL, capture_output=True,
                                        encoding="utf-8", timeout=60)
                 self.assertEqual(again.returncode, 0, again.stdout + again.stderr)

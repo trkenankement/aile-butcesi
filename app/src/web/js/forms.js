@@ -97,6 +97,8 @@ const dialogDirty = (dialog) => Boolean(dialog?.open && dialog.dataset.dirty);
 const mayDiscard = (dialog) => !dialogDirty(dialog) || window.confirm("Yazdıklarınız kaydedilmedi. Silinsin mi?");
 
 document.addEventListener("input", (event) => {
+  // Language selection alone is not an edit to the dialog's data.
+  if (event.target.closest(".lang-select")) return;
   const dialog = event.target.closest("dialog");
   if (dialog) dialog.dataset.dirty = "1";
 }, true);

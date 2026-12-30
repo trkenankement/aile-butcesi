@@ -338,6 +338,25 @@ class SecondAttackTests(unittest.TestCase):
         self.sql("INSERT INTO roles (name, see_budget, see_kasa, see_investments, manage_settings) VALUES ('Düzenleyen', 1, 1, 1, 1)")
         return self.member("Yavuz", self.sql("SELECT id FROM roles WHERE name = 'Düzenleyen'")[0][0])
 
+    def test_session_access_reflects_current_role_without_touching_session(self) -> None:
+        admin = self.admin()
+        member_id, cookie = self.manager()
+        initial = self.call("GET", "/api/session", cookie=cookie)[1]["access"]
+        self.assertTrue(initial["can_manage"])
+        self.assertTrue(initial["permissions"]["kasa"])
+        self.assertIsNone(self.call("GET", "/api/session")[1]["access"])
+        limited = self.sql("SELECT id FROM roles WHERE is_admin = 0 AND manage_settings = 0 AND see_kasa = 0")[0][0]
+        self.assertEqual(self.call("PUT", f"/api/members/{member_id}", {"role_id": limited}, admin)[0], 200)
+        token = cookie.split("=", 1)[1]
+        before = access.SESSIONS._tokens[token]
+        status, body, _ = self.call("GET", "/api/session?auto=1", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(access.SESSIONS._tokens[token], before)
+        self.assertFalse(body["access"]["can_manage"])
+        self.assertFalse(body["access"]["permissions"]["kasa"])
+        settings = self.call("GET", "/api/settings", cookie=cookie)[1]
+        self.assertEqual(body["access"], {key: settings[key] for key in body["access"]})
+
     def test_signing_out_during_a_request_gives_no_rights(self) -> None:
         self.admin()
         member_id, _ = self.member("Deniz", 3)

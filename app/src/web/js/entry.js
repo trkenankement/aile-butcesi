@@ -17,6 +17,7 @@ function matchingTransaction(body, rows) {
 function resetForm() {
   const formElement = byId("transaction-form");
   formElement.reset();
+  delete formElement.dataset.permissionBlocked;
   editingId = null;
   populateFormOptions();
   byId("transaction-date").value = currentDateValue();
@@ -512,6 +513,42 @@ function populateFormOptions(transaction) {
   byId("save-again").hidden = Boolean(transaction);
   byId("transaction-form").querySelector('button[type="submit"]').disabled = !ready;
   if (!transaction) applyTypeToForm(byId("transaction-type").value || "expense");
+}
+
+// Rol değişirken açık formdaki tutar, tarih, açıklama ve diğer girilen bilgiler sürer.
+// Artık izin verilmeyen seçenek yerine sessizce başka hesap/üye seçilmez.
+function refreshEntryPermissions() {
+  const member = byId("transaction-member");
+  const source = byId("transaction-account");
+  const target = byId("transaction-target");
+  const category = byId("transaction-category");
+  const refund = byId("transaction-refund-of");
+  const chosen = [member.value, source.value, target.value, category.value, refund.value];
+  const type = byId("transaction-type").value;
+  const current = editingId ? transactions.find((row) => row.id === editingId && !row.private) : null;
+  const editable = !editingId || Boolean(current && canChangeRecord(current.memberId, current.accountId, current.type));
+  const form = byId("transaction-form");
+
+  const allowedMembers = canManage() ? settings.members : settings.members.filter((row) => row.id === viewerId());
+  member.replaceChildren(...optionsFor(allowedMembers, editable ? current?.memberId : null, (row) => row.name));
+  member.required = true;
+  member.value = chosen[0];
+  const keptSource = current && editable && mayRecordFrom(current.accountId, type === "saving" ? "transfer" : type) ? current.accountId : null;
+  fillSourceAccounts(keptSource);
+  source.value = chosen[1];
+  applyTypeToForm(type, Number(chosen[3]), editable ? current : null);
+  target.value = chosen[2];
+  if (type === "refund") fillRefundOptions(Number(chosen[4]), editingId);
+  describeEntry();
+  if (splitActive) updateSplitRemaining();
+
+  // Düzenlenen kaydın yetkisi kalkmışsa, metin yerinde kalır ama kaydetme ve iade yapılamaz.
+  if (editable) delete form.dataset.permissionBlocked;
+  else form.dataset.permissionBlocked = "1";
+  const ready = Boolean(member.options.length && source.options.length && editable);
+  byId("save-again").disabled = !ready;
+  form.querySelector('button[type="submit"]').disabled = !ready;
+  if (!editable) byId("refund-from").hidden = true;
 }
 
 // Yeni kayıtta kişinin en son kullandığı hesap, yoksa kendi hesabı hazır gelir.

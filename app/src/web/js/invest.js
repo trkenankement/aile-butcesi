@@ -187,10 +187,10 @@ function updateAssetNotes() {
 }
 
 let portfolioRequest = 0;
-async function loadPortfolio() {
+async function loadPortfolio(automatic = false) {
   const request = ++portfolioRequest;
   try {
-    const response = await fetch("api/portfolio");
+    const response = await fetch(automatic ? "api/portfolio?auto=1" : "api/portfolio");
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (request === portfolioRequest) portfolioData = { ...data, outdated: false };

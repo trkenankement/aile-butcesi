@@ -117,7 +117,7 @@ byId("save-again").addEventListener("click", () => {
 byId("transaction-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const formElement = event.currentTarget;
-  if (formElement.dataset.saving) return;
+  if (formElement.dataset.saving || formElement.dataset.permissionBlocked || permissionRefreshPending) return;
   const form = new FormData(formElement);
   const again = saveAgain;
   // "Birikime / yatırıma ayır", kutunun hesabına yapılan aktarmadır.

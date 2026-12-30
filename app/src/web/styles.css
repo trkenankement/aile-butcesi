@@ -638,6 +638,8 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 #idle-screen { width: min(25rem, 92vw); padding: 1.5rem; border: 0; border-radius: .75rem; color: var(--ink); background: var(--surface); }
 #idle-screen::backdrop { background: var(--side); }
 body.idle-locked > :not(#idle-screen) { display: none !important; }
+/* Rol yenilenirken eski veriler ve izinli olmayan hesap adları görünmez; taslak metni kaybolmaz. */
+body.access-refreshing .app-shell, body.access-refreshing #transaction-dialog select { visibility: hidden; }
 .app-dialog::backdrop { background: rgb(15 23 42 / .48); }
 .setup-dialog { width: min(660px, calc(100vw - 24px)); }
 .dialog-heading { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }

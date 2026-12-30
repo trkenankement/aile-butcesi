@@ -255,8 +255,8 @@ function renderScenarioOverview() {
   showWarnings("overview-scenario-warnings", canManage() ? fixedLimitWarnings(outcome) : []);
 }
 
-function confirmDiscardScenario() {
-  return !scenarioDirty() || window.confirm("Kaydedilmemiş kategori kararları silinsin mi?");
+async function confirmDiscardScenario() {
+  return !scenarioDirty() || await confirmAction("Kaydedilmemiş kategori kararları silinsin mi?");
 }
 
 async function saveScenarioRules() {
@@ -335,7 +335,7 @@ async function submitScenario(event) {
 
 async function deleteScenario() {
   const scenario = currentScenario();
-  if (!scenario || !window.confirm(`“${scenario.name}” senaryosu silinsin mi?`)) return;
+  if (!scenario || !await confirmAction(`“${scenario.name}” senaryosu silinsin mi?`)) return;
   try {
     await sendSettings("DELETE", "scenarios", scenario.id);
     byId("scenario-dialog").close();

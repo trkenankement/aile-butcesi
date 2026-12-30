@@ -284,8 +284,8 @@ async function adminStep(action, done) {
   }
 }
 
-function resetPin(member) {
-  if (!window.confirm(`${member.name} adlı üyenin PIN'i sıfırlansın mı? Üye, vereceğiniz giriş koduyla yeni PIN belirler.`)) return;
+async function resetPin(member) {
+  if (!await confirmAction(`${member.name} adlı üyenin PIN'i sıfırlansın mı? Üye, vereceğiniz giriş koduyla yeni PIN belirler.`)) return;
   adminStep(() => sessionRequest("DELETE", `api/members/${member.id}/pin`), `${member.name} adlı üyenin PIN'i sıfırlandı. "Giriş kodu ver" ile yeni kod verin.`);
 }
 
@@ -363,7 +363,7 @@ byId("trades-more").addEventListener("click", () => {
 byId("join-alert").addEventListener("click", () => showPage("members"));
 byId("admin-logout").addEventListener("click", () => leaveSession());
 byId("admin-remove").addEventListener("click", async () => {
-  if (!window.confirm("Ayrı yönetici hesabı kaldırılsın mı? Yönetici üyeler kendi adları ve şifreleriyle girmeye devam eder.")) return;
+  if (!await confirmAction("Ayrı yönetici hesabı kaldırılsın mı? Yönetici üyeler kendi adları ve şifreleriyle girmeye devam eder.")) return;
   const account = isAdminAccount();
   try {
     await sessionRequest("DELETE", "api/admin");
@@ -500,7 +500,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
         body.limits[input.dataset.limit] = amount === null ? null : Math.round(amount * 100);
       }
       const excess = limitWarning(id, body.limits);
-      if (excess && !window.confirm(excess)) return;
+      if (excess && !await confirmAction(excess)) return;
     }
     if (!byId("settings-role-field").hidden) body.role_id = Number(byId("settings-role").value);
     if (!byId("settings-password-field").hidden && byId("settings-password").value) body.new_password = byId("settings-password").value;
@@ -594,10 +594,10 @@ byId("settings-form").addEventListener("submit", async (event) => {
     if (body.behavior === "income") body.is_regular = byId("settings-is-regular").checked;
   }
   if (kind === "members" && id && !body.active && settings.members.find((m) => m.id === id)?.active
-    && !window.confirm(`${body.name} pasifleştirilsin mi?\n\nUygulamaya giremez, yeni kayıtlarda seçilemez; geliri ve kişi başına bölünen paydaki yeri gelecek aydan itibaren kalkar. Geçmiş kayıtları korunur, istediğiniz an yeniden etkinleştirebilirsiniz.`)) return;
+    && !await confirmAction(`${body.name} pasifleştirilsin mi?\n\nUygulamaya giremez, yeni kayıtlarda seçilemez; geliri ve kişi başına bölünen paydaki yeri gelecek aydan itibaren kalkar. Geçmiş kayıtları korunur, istediğiniz an yeniden etkinleştirebilirsiniz.`)) return;
   const warning = [kind === "accounts" && id && !body.active ? balanceWarning(id) : "", kind === "accounts" && id ? savingWarning(id, body) : "",
     kind === "categories" && id ? reopenWarning(id, body) : ""].filter(Boolean).join(" ");
-  if (warning && !window.confirm(`${warning} Devam edilsin mi?`)) return;
+  if (warning && !await confirmAction(`${warning} Devam edilsin mi?`)) return;
   try {
     await sendSettings(id ? "PUT" : "POST", kind, id, body);
     closeSettingsDialog();
@@ -622,7 +622,7 @@ byId("settings-delete").addEventListener("click", async () => {
   const { kind, id } = settingsEditing;
   const name = byId("settings-name").value.trim();
   const question = kind === "roles" ? `“${name}” rolü silinsin mi?` : `“${name}” silinsin mi? Kullanılmışsa pasifleştirilir, geçmiş kayıtlar korunur.${kind === "accounts" && balanceWarning(id) ? ` ${balanceWarning(id)}` : ""}`;
-  if (!window.confirm(question)) return;
+  if (!await confirmAction(question)) return;
   try {
     const result = await sendSettings("DELETE", kind, id);
     closeSettingsDialog();

@@ -1373,6 +1373,7 @@ window.EN_TEXT = {
 "Tekrarlanmaz": "Does not repeat",
 "Kart ekstresi ödemesini \"Hesap transferi\" olarak girin; böylece harcama iki kez sayılmaz.": "Enter the card statement payment as an \"Account transfer\" so spending is not counted twice.",
 "İade gir": "Enter a refund",
+"Onay gerekiyor": "Confirmation required",
 "Vazgeç": "Cancel",
 "Kaydet ve yeni": "Save and new",
 "Hangi hesaptan ödediniz?": "Which account did you pay from?",

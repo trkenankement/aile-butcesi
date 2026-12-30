@@ -840,3 +840,5 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .protection-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .protection-links button { padding: .75rem; }
 }
+
+.confirm-question { white-space: pre-wrap; overflow-wrap: anywhere; }

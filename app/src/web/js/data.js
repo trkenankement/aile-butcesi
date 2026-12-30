@@ -84,7 +84,7 @@ async function toggleYearClose(summary) {
   const question = summary.closed
     ? `${year} yılı yeniden açılsın mı?\n\nDondurulan oranlar kaldırılır. Kayıtlar silinmez;${summary.moved_minor ? " kapanışta birikime aktarılan para da yerinde kalır, geri almak isterseniz İşlemler sayfasından silin." : " yılı istediğinizde yeniden kapatabilirsiniz."}`
     : `${year} yılı kapatılsın mı?\n\n${year + 1} yılına tutar geçmez. Bu yılın oranları dondurulur ve bu yıla kayıt eklenemez. Gerekirse yeniden açabilirsiniz.${summary.due_recurring ? `\n\n${closeWarning(summary)}` : ""}`;
-  if (!window.confirm(question)) return;
+  if (!await confirmAction(question)) return;
   try {
     await saveYearClose(year, summary.closed ? "DELETE" : "POST");
     showToast(summary.closed ? `${year} yılı yeniden açıldı.` : `${year} yılı kapatıldı.`);
@@ -217,10 +217,13 @@ function backupNotice() {
 
 // Bu onay yalnızca yanlışlıkla şifresiz bir kopya indirmeyi önler.
 function warnPlainDownload(link) {
-  link.addEventListener("click", (event) => {
-    if (!window.confirm("Bu dosya şifresizdir. Dosyaya erişen kişiler mali bilgileri okuyabilir. İndirmek istiyor musunuz?")) {
-      event.preventDefault();
-    }
+  let confirmed = false;
+  link.addEventListener("click", async (event) => {
+    if (confirmed) return;
+    event.preventDefault();
+    if (!await confirmAction("Bu dosya şifresizdir. Dosyaya erişen kişiler mali bilgileri okuyabilir. İndirmek istiyor musunuz?")) return;
+    confirmed = true;
+    try { link.click(); } finally { confirmed = false; }
   });
 }
 warnPlainDownload(byId("export-json"));
@@ -278,7 +281,7 @@ async function loadBackups() {
 }
 
 async function deleteBackup(name, when) {
-  if (!window.confirm(`${when} yedeği silinsin mi? Silinen yedek geri getirilemez; kayıtlarınız değişmez.`)) return;
+  if (!await confirmAction(`${when} yedeği silinsin mi? Silinen yedek geri getirilemez; kayıtlarınız değişmez.`)) return;
   try {
     await sessionRequest("DELETE", `api/backups/${encodeURIComponent(name)}`);
     showToast("Yedek silindi.");
@@ -339,7 +342,7 @@ async function restoreData(url, body, contentType, label, key = "") {
     }
     if (!preview.ok) throw new Error(previewResult.error || "Dosya okunamadı.");
     const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}${newAdminsText(previewResult.new_admins)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Şifreler, PIN'ler ve paylaşım tercihleri de o günkü haline döner. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
-    if (!window.confirm(question)) return;
+    if (!await confirmAction(question)) return;
     const response = await fetch(url, options);
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "Geri yüklenemedi.");
@@ -373,8 +376,8 @@ byId("restore-file").addEventListener("change", async (event) => {
   await restoreData("api/restore", file, isJson ? "application/json" : "application/vnd.sqlite3", `“${file.name}” dosyası`);
 });
 
-byId("scenario-select").addEventListener("change", (event) => {
-  if (!confirmDiscardScenario()) {
+byId("scenario-select").addEventListener("change", async (event) => {
+  if (!await confirmDiscardScenario()) {
     event.target.value = String(selectedScenarioId);
     return;
   }
@@ -382,8 +385,8 @@ byId("scenario-select").addEventListener("change", (event) => {
   scenarioDraft = null;
   renderScenario();
 });
-byId("scenario-new").addEventListener("click", () => {
-  if (!confirmDiscardScenario()) return;
+byId("scenario-new").addEventListener("click", async () => {
+  if (!await confirmDiscardScenario()) return;
   if (scenarioDirty()) {
     scenarioDraft = null;
     renderScenario();
@@ -405,7 +408,7 @@ byId("scenario-activate").addEventListener("click", async () => {
   const scenario = currentScenario();
   if (!scenario) return;
   const activate = !scenario.active_since;
-  if (activate && !window.confirm(`“${scenario.name}” senaryosu devreye alınsın mı?\n\nGenel Bakış'ta bu ayın harcaması bu senaryonun sınırıyla gösterilir. İstediğiniz an devreden çıkarabilirsiniz.`)) return;
+  if (activate && !await confirmAction(`“${scenario.name}” senaryosu devreye alınsın mı?\n\nGenel Bakış'ta bu ayın harcaması bu senaryonun sınırıyla gösterilir. İstediğiniz an devreden çıkarabilirsiniz.`)) return;
   try {
     await sendSettings("PUT", "scenarios", scenario.id, { is_active: activate });
     await loadSettings();
@@ -482,7 +485,7 @@ byId("assets-inactive").addEventListener("click", () => {
 byId("invest-delete").addEventListener("click", async () => {
   const asset = (settings.assets || []).find((item) => item.id === investEditing.id);
   const held = asset ? heldQuantity(asset) : 0;
-  if (!asset || !window.confirm(`“${asset.name}” ${asset.used ? "pasifleştirilsin" : "silinsin"} mi? İşlemleri ve fiyatları korunur.${held ? ` Elinizde hâlâ ${formatQuantity(held)} adet var; sattıysanız önce satışı girin. Pasifleştirilse de toplamda sayılır.` : ""}`)) return;
+  if (!asset || !await confirmAction(`“${asset.name}” ${asset.used ? "pasifleştirilsin" : "silinsin"} mi? İşlemleri ve fiyatları korunur.${held ? ` Elinizde hâlâ ${formatQuantity(held)} adet var; sattıysanız önce satışı girin. Pasifleştirilse de toplamda sayılır.` : ""}`)) return;
   try {
     await sendSettings("DELETE", "assets", asset.id);
     byId("invest-dialog").close();
@@ -504,8 +507,8 @@ byId("setup-back").addEventListener("click", () => {
 });
 byId("setup-add-member").addEventListener("click", () => addSetupMember());
 byId("setup-add-account").addEventListener("click", () => addSetupAccount());
-const leaveSetup = () => {
-  if (!mayDiscard(byId("setup-dialog"))) return;
+const leaveSetup = async () => {
+  if (!await mayDiscard(byId("setup-dialog"))) return;
   if (setupMode === "wizard") tabStore.setItem("setup-later", "1");
   byId("setup-dialog").close();
   renderSummary();

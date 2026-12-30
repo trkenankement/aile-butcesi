@@ -269,7 +269,7 @@ async function submitYear(event) {
 
 async function deleteYear() {
   const year = planYear();
-  if (!window.confirm(`${year} yılı plandan silinsin mi? Yalnız bu yılın oranları silinir; kategoriler ve kayıtlar kalır.`)) return;
+  if (!await confirmAction(`${year} yılı plandan silinsin mi? Yalnız bu yılın oranları silinir; kategoriler ve kayıtlar kalır.`)) return;
   try {
     await sendSettings("DELETE", "years", year);
     planChoice = null;
@@ -308,8 +308,8 @@ async function saveGroup(body, done) {
   }
 }
 
-function removeGroup() {
-  if (!window.confirm(`“${groupEditing}” grubu kaldırılsın mı? İçindeki kategorilerden hiç kullanılmamış olanlar silinir; kaydı olanlar pasifleşir, geçmiş kayıtlar korunur.`)) return;
+async function removeGroup() {
+  if (!await confirmAction(`“${groupEditing}” grubu kaldırılsın mı? İçindeki kategorilerden hiç kullanılmamış olanlar silinir; kaydı olanlar pasifleşir, geçmiş kayıtlar korunur.`)) return;
   saveGroup({ remove: true }, (result) => (result.deactivated ? `Grup kaldırıldı; kaydı olan ${result.deactivated} kategori pasif duruyor.` : "Grup kaldırıldı."));
 }
 

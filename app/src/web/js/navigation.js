@@ -168,7 +168,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
   }
 
   if (!editingId && matchingTransaction(body, transactions) &&
-      !window.confirm("Aynı gün için bu bilgilerle bir işlem zaten var. Yine de ikinci kez kaydedilsin mi?")) return;
+      !await confirmAction("Aynı gün için bu bilgilerle bir işlem zaten var. Yine de ikinci kez kaydedilsin mi?")) return;
   formElement.dataset.saving = "1";
   const release = holdButtons(formElement.querySelector('button[type="submit"]'), byId("save-again"));
   try {

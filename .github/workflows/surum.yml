@@ -50,7 +50,7 @@ jobs:
         run: |
           for dosya in app/src/web/*.js app/src/web/js/*.js; do node --check "$dosya"; done
           node --test app/tests/web.test.mjs
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: matrix.python == '3.13'
         with:
           node-version: 24

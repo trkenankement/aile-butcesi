@@ -95,7 +95,7 @@ byId("split-add").addEventListener("click", () => {
 });
 byId("transaction-refund-of").addEventListener("change", applyRefundOriginal);
 byId("transaction-account").addEventListener("change", toggleInstallments);
-["transaction-category", "transaction-member", "transaction-date"].forEach((id) => byId(id).addEventListener("change", describeEntry));
+["transaction-category", "transaction-member", "transaction-date", "transaction-target"].forEach((id) => byId(id).addEventListener("change", describeEntry));
 byId("transaction-installments").addEventListener("change", updateInstallmentHint);
 byId("refund-from").addEventListener("click", () => {
   const original = editingTransaction;
@@ -145,6 +145,10 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     amount_minor: amountMinor,
     transaction_type: type
   };
+  const transferProblem = transferSourceProblem(type, settings.accounts.find((a) => a.id === body.account_id),
+    body.member_id, body.target_account_id, amountMinor);
+  if (transferProblem) { showToast(transferProblem); return; }
+  if (contributionMemberId) body.contribution = true;
   if (type === "income") body.outside_budget = !byId("outside-field").hidden && byId("transaction-outside").checked;
   const installments = installmentCount();
   if (installments > 1 || (editingTransaction && editingTransaction.installmentGroup)) body.installments = installments;
@@ -188,9 +192,10 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     const accountName = settings.accounts.find((account) => account.id === body.account_id)?.name || "";
     const day = body.transaction_date === (settings.today || currentDateValue()) ? "" : `, ${formatDate(body.transaction_date)}`;
     const where = `${formatMoney(amount)} ${categoryName}, ${accountName}${day}`;
+    const contributionAgain = contributionMemberId;
     closeDialog();
     // Yeni form yanıt beklenmeden açılır: yavaş bağlantıda sonradan açılırsa o arada yazılanlar silinirdi.
-    if (again) openDialog({ type: form.get("type"), date: body.transaction_date, accountId: body.account_id, memberId: body.member_id, targetAccountId: body.target_account_id });
+    if (again) openDialog({ type: form.get("type"), contributionMemberId: contributionAgain, date: body.transaction_date, accountId: body.account_id, memberId: body.member_id, targetAccountId: body.target_account_id });
     await refreshAfterSettingsChange();
     if (again && byId("transaction-dialog").open) describeEntry();
     if (body.repeat) showToast(`Kaydedildi; ${FREQUENCY_LABELS[body.repeat].toLocaleLowerCase("tr-TR")} tekrar edecek. Vadesi gelince ${sees("budget") ? "Genel Bakış'ta" : "İşlemler sayfasında"} onayınızı bekler.`);

@@ -23,7 +23,8 @@ let payingCard = null;
 const cardDebt = (card) => (card.track_balance ? Math.max(0, -card.balance_minor) : card.card.remaining_minor) / 100;
 
 function payCard(card) {
-  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer"));
+  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer")
+    && (a.owner_member_id === card.owner_member_id || (!a.owner_member_id && canManage())));
   if (!sources.length) {
     showToast("Önce Aile ve Hesaplar'dan ödemenin çıkacağı banka hesabını ekleyin.");
     return;
@@ -31,10 +32,10 @@ function payCard(card) {
   payingCard = card;
   // En son hangi hesaptan ödendiyse o; ilk ödemede kart sahibinin hesabı.
   const last = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === card.id).sort((a, b) => b.date.localeCompare(a.date))[0];
-  const source = sources.find((a) => a.id === last?.accountId) || sources.find((a) => a.owner_member_id && a.owner_member_id === card.owner_member_id)
-    || sources.find((a) => a.kind === "ortak") || sources[0];
-  byId("pay-card-source").replaceChildren(...sources.map((a) => new Option(a.name, String(a.id))));
-  byId("pay-card-source").value = String(source.id);
+  const source = sources.find((a) => a.owner_member_id && a.id === last?.accountId) || sources.find((a) => a.owner_member_id && a.owner_member_id === card.owner_member_id);
+  byId("pay-card-source").replaceChildren(new Option("Ödeme kaynağı seçin", ""), ...sources.map((a) =>
+    new Option(a.owner_member_id ? a.name : a.name + " (ortak hesap)", String(a.id))));
+  byId("pay-card-source").value = source ? String(source.id) : "";
   const statement = card.card.remaining_minor / 100;
   const debt = cardDebt(card);
   byId("pay-card-title").textContent = `${card.name}: borcu ödedim`;
@@ -50,10 +51,15 @@ async function submitCardPayment(event) {
   const amount = toMinor(byId("pay-card-amount").value);
   showProblem("pay-card-error", amount > 0 ? "" : "Ödediğiniz tutarı yazın.");
   if (!(amount > 0)) return;
+  const source = settings.accounts.find((a) => a.id === Number(byId("pay-card-source").value));
+  if (!source || !source.active || source.kind === "kredi_karti" || source.saving_category_id || !mayRecordFrom(source.id, "transfer") || (source.owner_member_id && source.owner_member_id !== payingCard.owner_member_id)) {
+    showProblem("pay-card-error", "Kart sahibinin hesabını veya yetkili ortak hesabı seçin. Başka üyenin ödemesini hesap transferi olarak kaydedin.");
+    return;
+  }
   const payer = settings.members.find((m) => m.active && m.id === payingCard.owner_member_id) || settings.members.find((m) => m.id === viewerId()) || settings.members.find((m) => m.active);
   try {
     await sessionRequest("POST", "api/transactions", { title: `${payingCard.name} borç ödemesi`, transaction_type: "transfer", amount_minor: amount,
-      transaction_date: byId("pay-card-date").value, member_id: payer.id, account_id: Number(byId("pay-card-source").value), target_account_id: payingCard.id });
+      card_payment: true, transaction_date: byId("pay-card-date").value, member_id: payer.id, account_id: Number(byId("pay-card-source").value), target_account_id: payingCard.id });
     delete byId("pay-card-dialog").dataset.dirty;
     byId("pay-card-dialog").close();
     showToast(`${payingCard.name}: ${formatMoney(amount / 100)} ödendi. Harcama toplamı değişmedi.`);

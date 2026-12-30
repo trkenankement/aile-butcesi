@@ -24,11 +24,15 @@ function kasaStatus(member, given, month) {
 function addContribution(member, given) {
   const today = settings.today || currentDateValue();
   const accounts = settings.accounts.filter((a) => a.active);
-  const target = accounts.find((a) => a.is_kasa && a.kind === "ortak") || accounts.find((a) => a.is_kasa);
+  const target = accounts.find((a) => a.is_kasa && a.kind === "ortak") || accounts.find((a) => a.is_kasa && a.kind !== "kredi_karti");
   const own = accounts.filter((a) => !a.is_kasa && a.owner_member_id === member.id && a.kind !== "kredi_karti");
   const source = own.find((a) => a.kind === "banka") || own[0];
+  if (!source || !target) {
+    showToast("Kasaya katkı için seçilen üyenin kendi banka veya nakit hesabı ve etkin aile kasası gerekir.");
+    return;
+  }
   const missing = expectedKasa(member, selectedMonth) - given;
-  openDialog({ type: "transfer", memberId: member.id, accountId: source && source.id, targetAccountId: target && target.id,
+  openDialog({ type: "transfer", contributionMemberId: member.id, memberId: member.id, accountId: source.id, targetAccountId: target.id,
     amount: missing > 0 ? missing / 100 : 0, title: inLanguage("Kasaya katkı"), date: selectedMonth === today.slice(0, 7) ? today : `${selectedMonth}-01` });
 }
 
@@ -267,7 +271,8 @@ function updateDistributeSummary() {
   const known = source && source.track_balance;
   const left = known ? source.balance_minor / 100 - total : 0;
   summary.textContent = `Dağıtılacak ${formatMoney(total)}.` + (known ? ` Seçili hesapta ${formatMoneySigned(source.balance_minor / 100)} var, sonrasında ${formatMoneySigned(left)} kalır.` : "");
-  summary.classList.toggle("negative", known && left < 0);
+  if (!known) summary.textContent += " Kaynak hesabın bakiyesi izlenmiyor; dağıtım yapılamaz.";
+  summary.classList.toggle("negative", !known || left < 0);
 }
 
 async function openDistribute() {
@@ -346,6 +351,12 @@ async function submitDistribute(event) {
   }
   if (!items.length) {
     showToast("Dağıtılacak bir tutar girin.");
+    return;
+  }
+  const source = settings.accounts.find((a) => a.id === Number(byId("distribute-source").value));
+  const total = items.reduce((sum, item) => sum + item.amount_minor, 0);
+  if (!source?.track_balance || (byId("distribute-date").value === settings.today && total > source.balance_minor)) {
+    showToast(!source?.track_balance ? "Kaynak hesabın bakiyesi izlenmiyor; dağıtım yapılamaz." : "Kasa bakiyesi dağıtılacak tutar için yetersiz.");
     return;
   }
   const release = holdButtons(byId("distribute-save"));

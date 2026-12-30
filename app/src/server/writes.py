@@ -10,10 +10,10 @@ import undo
 import clock
 from access import ApiError
 from balances import savings_summary
-from fields import MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
+from fields import MAX_AMOUNT_MINOR, MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
 from investments import check_positions, linked_transfer, to_try, trade_cash_minor, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
-    save_split, validate_recurring, validate_transaction)
+    require_transfer_funds, save_split, validate_recurring, validate_transaction)
 from plan import check_rate_totals, close_year, set_year_rate
 from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, closed_incomes, keep_closed_incomes, shaped_past, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
@@ -376,9 +376,26 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
     items = payload.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 20:
         raise ApiError(400, "Dağıtılacak en az bir tutar girin")
+    if not closing:
+        if not source["active"] or source["kind"] == "kredi_karti":
+            raise ApiError(400, "Dağıtım için etkin, kredi kartı olmayan kasa hesabı seçin")
+        day = payload.get("date")
+        if not isinstance(day, str):
+            raise ApiError(400, "Dağıtım tarihi zorunludur")
+        try:
+            if date.fromisoformat(day).isoformat() != day:
+                raise ValueError
+        except ValueError:
+            raise ApiError(400, "Dağıtım tarihi geçersiz") from None
+        total = sum(clean_int(require_object(item).get("amount_minor"), "Tutar", 1, MAX_AMOUNT_MINOR) for item in items)
     # Aileden bağımsız yönetici hesabı üye değildir; kayıtlar ilk üyenin adına yazılır.
     member = viewer.id if viewer is not None and not viewer.account else access.first_member_id(connection)
     saved = savings_summary(connection, clock.today().isoformat()).get(str(payload.get("date"))[:7], {})
+    if not closing:
+        for item in items:
+            if item.get("saved_minor") not in (None, saved.get(str(item.get("category_id")), 0)):
+                raise ApiError(409, "Birisi az önce para ayırmış; güncel tutarlar için pencereyi yeniden açın")
+        require_transfer_funds(connection, source, day, total)
     ids = []
     for item in items:
         item = require_object(item)

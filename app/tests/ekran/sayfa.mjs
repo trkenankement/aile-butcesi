@@ -100,7 +100,9 @@ export class Page {
       const confirmation = this.get("confirm-dialog");
       if (confirmation?.open) {
         this.question = this.get("confirm-question").textContent;
-        this.get("confirm-accept").click();
+        // Preserve an explicit cancel override used by existing screen regression tests.
+        const accepted = this.dom.window.confirm(this.question);
+        this.get(accepted ? "confirm-accept" : "confirm-cancel").click();
         quiet = 0;
         continue;
       }

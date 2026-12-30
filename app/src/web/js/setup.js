@@ -153,7 +153,21 @@ function fillSetupMembers() {
     (m) => `${m.name}, ${formatMoney(m.monthly_income_minor / 100)}`);
 }
 
+function refreshSetupCurrencyLabels() {
+  byId("setup-members").querySelectorAll(".setup-member-income").forEach((input) => {
+    input.closest("label").firstChild.textContent = inLanguage(`Aylık gelir (${curName()})`);
+  });
+  byId("setup-accounts").querySelectorAll(".setup-account-balance").forEach((input) => {
+    const card = input.closest(".setup-row").querySelector(".setup-account-kind").value === "kredi_karti";
+    input.closest("label").firstChild.textContent = inLanguage(card ? `Güncel kart borcu (${curName()})` : `Bugünkü bakiye (${curName()})`);
+  });
+  byId("setup-accounts").querySelectorAll(".setup-account-limit").forEach((input) => {
+    input.closest("label").firstChild.textContent = inLanguage(`Kart limiti (${curName()})`);
+  });
+}
+
 function showSetupStep(step) {
+  refreshSetupCurrencyLabels();
   setupStep = step;
   const wizard = setupMode === "wizard";
   document.querySelectorAll("#setup-form [data-step]").forEach((section) => { section.hidden = Number(section.dataset.step) !== step; });

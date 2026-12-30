@@ -1718,7 +1718,7 @@ class TransactionApiTests(unittest.TestCase):
         # 1000 adet × 0,012345 TL = 12,35 TL (kuruşa yuvarlanmış fiyatla 12,00 olurdu).
         self.assertEqual((rows["Altın fonu"]["price_e10"], rows["Altın fonu"]["value_minor"], rows["Altın fonu"]["price_source"]), (123_450_000, 1235, "TEFAS"))
         self.assertEqual((rows["THY"]["price_e10"], rows["THY"]["price_source"]), (300 * 10 ** 10, "elle"))
-        self.assertEqual(rows["Bitcoin"]["value_minor"], 3_800_040)  # 0,01 × 95.000,50 USD = 950,01 USD × 40
+        self.assertEqual(rows["Bitcoin"]["value_minor"], 3_800_020)  # 0,01 × 95.000,50 USD × 40 = 38.000,20 TL
         self.assertEqual(rows["Bitcoin"]["auto_source"], "coingecko")
         self.assertIn("4 varlığın fiyatı alınamadı", portfolio["prices_auto"]["last_error"])
         # Bir kısmı alındıysa kendiliğinden deneme 3 saat bekler; hiçbiri alınamadıysa 15 dakika.

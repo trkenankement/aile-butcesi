@@ -18,6 +18,7 @@ Bu inceleme 2.1.8 sürümündeki bütçe, hesap bakiyesi ve portföy hesapların
 - Yıllık plan beklenen geliri, kapanış gerçekleşen bütçe içi geliri kullanır. Kişisel sınırlar hesaplanırken önce o ay kategoriye ayrılan kuruştan sabit sınırlar düşülür. Üye başına eşit sınır en yakın kuruşa yuvarlanır. Kapatılan yıllarda kaydedilmiş toplamlar ve sınırlar korunur.
 - Net varlıkta ilk gösterilen aydan önceki hareketler açılış bakiyesine eklenir. Sonraki her ay yalnız o ayın net hareketi eklenir. Hesaplar en fazla 400'lük gruplar halinde okunur.
 - Portföy işlemleri tarih ve kayıt kimliği sırasıyla işlenir. Gelecekteki işlemler kayıt sayısına dahildir, adet ve maliyete günü geldiğinde yansır. Aynı günün piyasa fiyatı işlem fiyatına göre önceliklidir. Bölünme yalnız daha eski fiyatı düzeltir.
+- Piyasa değerlemesi (güncel portföy ve geçmiş net varlık), adet × hassas birim fiyat × kur çarpımını ara yuvarlama yapmadan aile para birimindeki en yakın kuruşa yuvarlar; yarımlar sıfırdan uzağa yuvarlanır. Alım, satım, masraf, temettü ve onlara bağlı gerçek hesap hareketleri kendi varlık para birimindeki nakit tutar hesabını korur. Bu nedenle aynı fiyattaki piyasa değerinin kaydedilmiş alış maliyetinden küçük bir yuvarlama farkı olabilir.
 - Hesaplama durumu istek bitince bırakılır. Geçmiş bir işlem değiştirildiğinde sonraki istek güncel kayıtları okur.
 
 ## Doğrulama

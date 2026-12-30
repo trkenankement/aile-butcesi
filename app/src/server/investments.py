@@ -113,6 +113,11 @@ def to_try(amount_minor: int, fx_rate_micro: int) -> int:
     return div_round(amount_minor * fx_rate_micro, MICRO)
 
 
+def market_value_minor(quantity_micro: int, price_e10: int, fx_rate_micro: int) -> int:
+    """Gerçek nakit hareketinden ayrı piyasa değerlemesi: yalnız aile para birimindeki son tutarı yuvarla."""
+    return div_round(quantity_micro * price_e10 * fx_rate_micro, MICRO * PRICE_E10_PER_MINOR * MICRO)
+
+
 def linked_transfer(connection: sqlite3.Connection, trade: sqlite3.Row | dict) -> sqlite3.Row | None:
     """Satışla birlikte girilen transfer. Elle değiştirilmişse artık satışa bağlı sayılmaz ve ona dokunulmaz."""
     if trade["transfer_id"] is None:
@@ -307,7 +312,7 @@ class _Position:
                 fx_rate = None
         value = None
         if price is not None and fx_rate is not None:
-            value = to_try(div_round(self.quantity * price_e10, MICRO * PRICE_E10_PER_MINOR), fx_rate)
+            value = market_value_minor(self.quantity, price_e10, fx_rate)
         old = lambda day: bool(day) and (today_date - date.fromisoformat(day)).days > STALE_PRICE_DAYS
         # Kasadaki dövizin birim fiyatı hep 1'dir; yalnız kuru eskir.
         unit = asset["asset_type"] == "doviz" and price_e10 == 100 * PRICE_E10_PER_MINOR

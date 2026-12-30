@@ -90,6 +90,23 @@ class HistoryTests(DirectCase):
                 self.assertEqual(investments.portfolio(c, point["date"])["value_minor"], point["total_minor"])
             self.assertEqual(investments.portfolio(c, "2024-06-15")["fx_latest"]["USD"]["rate_micro"], 31_000_000)
 
+    def test_fractional_foreign_market_value_rounds_once_without_changing_cash_cost(self):
+        with db.database() as c:
+            c.execute("INSERT INTO assets(id, name, asset_type, currency) VALUES (1, 'Fractional asset', 'kripto', 'USD')")
+            c.execute("""INSERT INTO investment_trades(asset_id, trade_type, trade_date, quantity_micro, price_minor,
+                         price_e10, fx_rate_micro) VALUES (1, 'buy', '2026-01-15', 23456, 98765, 9876543212345, 27500123)""")
+            trade = dict(c.execute("SELECT * FROM investment_trades").fetchone())
+            self.assertEqual(investments.trade_cash_minor(trade), -2317)  # kaydedilen USD sent tutarı
+            self.assertEqual(investments.to_try(-investments.trade_cash_minor(trade), trade["fx_rate_micro"]), 63718)
+            holding = investments.portfolio(c, "2026-02-15")["assets"][0]
+            # 0.023456 * 987.6543212345 USD * 27.500123 TRY/USD, round only final TRY cents.
+            self.assertEqual(holding["value_minor"], 63708)
+            self.assertEqual(holding["cost_minor"], 63718)
+            self.assertEqual(holding["unrealized_minor"], -10)
+            points = networth.net_worth(c, "2026-02-15")["all"]
+            self.assertEqual(points[-1]["total_minor"], 63708)
+            self.assertEqual(dict(c.execute("SELECT * FROM investment_trades").fetchone()), trade)
+
     def test_history_query_count_does_not_grow_with_assets_or_months(self):
         with db.database() as c:
             def count():

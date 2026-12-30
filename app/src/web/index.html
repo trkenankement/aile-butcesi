@@ -830,6 +830,24 @@
             <label>Bakiye tutmuyor mu? Hesapta bugün gerçekten olan para (TL)<input id="settings-real" type="text" inputmode="decimal" autocomplete="off" placeholder="Tutuyorsa boş bırakın" aria-describedby="settings-real-help"></label>
             <p class="field-help" id="settings-real-help"></p>
           </div>
+          <div id="settings-interest-field" hidden>
+            <label class="checkbox-label"><input id="settings-interest-enabled" type="checkbox"> Faiz tahmini göster</label>
+            <div id="settings-interest-fields" hidden>
+              <p class="field-help">Sabit anaparaya basit faiz hesaplanır. Oranı ve gün esasını siz belirlersiniz. Bu tahmin hesaba işlenmez; ödeme veya anapara değişirse kuralı güncelleyin.</p>
+              <div class="form-row">
+                <label>Faiz anaparası (TL)<input id="settings-interest-principal" type="text" inputmode="decimal" required></label>
+                <label>Yıllık faiz (%)<input id="settings-interest-rate" type="text" inputmode="decimal" required></label>
+              </div>
+              <div class="form-row">
+                <label>Faiz başlangıcı<input id="settings-interest-start" type="date" required></label>
+                <label>Faiz bitişi<input id="settings-interest-end" type="date" required></label>
+              </div>
+              <div class="form-row">
+                <label>Faiz gün esası<select id="settings-interest-basis" required><option value="">Seçin</option><option value="360">360</option><option value="365">365</option><option value="366">366</option></select></label>
+                <label id="settings-interest-tax-field">Stopaj (%)<input id="settings-interest-tax" type="text" inputmode="decimal" placeholder="0"></label>
+              </div>
+            </div>
+          </div>
         </div>
         <div data-kind="recurring">
           <p class="dialog-note" id="settings-recurring-what"></p>

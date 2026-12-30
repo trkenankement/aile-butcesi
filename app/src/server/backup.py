@@ -11,6 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import access
+import interest
 import once
 import undo
 import vault
@@ -63,6 +64,8 @@ def check_restored(connection: sqlite3.Connection) -> None:
             if set(declared) - found or connection.execute(
                     f"SELECT 1 FROM {table} WHERE " + " OR ".join(f"typeof({c}) NOT IN ('{kind}', 'null')" for c, kind in declared.items())).fetchone():
                 raise ApiError(400, "Dosyanın içindeki tablolar uygulamanınkiyle uyuşmuyor; dosya bozulmuş olabilir")
+    for rule in connection.execute("SELECT interest_rule, kind, track_balance, opening_date FROM accounts WHERE interest_rule IS NOT NULL"):
+        interest.decode_rule(rule[0], rule[1], bool(rule[2]), rule[3])
     # Toplamı 64 bite sığmayan tutarlar burada hata verir; yüklenseydi hiçbir sayfa açılmazdı.
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM transactions").fetchone()
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM goal_entries").fetchone()

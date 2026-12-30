@@ -38,3 +38,9 @@ python -m unittest discover -s app/tests -p test_financial_consistency.py
 python -m unittest discover -s app/tests -p test_rules.py
 node --test app/tests/web.test.mjs
 ```
+
+### İsteğe bağlı faiz tahmini (taslak)
+
+Bakiye izlenen banka/birikim hesabı veya kredi kartında kullanıcı sabit anapara, yıllık oran, 360/365/366 gün esası, başlangıç ve bitiş tarihlerini seçer. Vadeli hesap için isteğe bağlı stopaj oranı vardır. Eski ve yeni hesaplarda kural varsayılan olarak kapalıdır; banka/yasal oran öngörülmez.
+
+Basit faiz = anapara × yıllık oran × geçen gün / gün esası. Başlangıç günü 0 gün, bitiş ve sonrasında vade günü sayısı sabit kalır; stopaj hesaplanan brüt kuruşa uygulanır ve net değer brütten düşülür. Faiz tahmini deftere, hesap bakiyesine veya kapalı yıl raporuna yazılmaz. Kısmi ödeme, değişen anapara, bileşik faiz veya birden çok dönem otomatik izlenmez; kullanıcı kuralı günceller. Doğrulanmış bankacılık faizi, tahakkuk onayı ve yinelenmeyen defter kaydı bu taslağın kapsamı dışındadır.

@@ -672,6 +672,7 @@ def filter_settings(viewer: Viewer, result: dict, own: set[int]) -> None:
             account.update(private=True, balance_minor=None, track_balance=False, opening_balance_minor=0, opening_date=None,
                            credit_limit_minor=None, statement_day=None, payment_day=None, used=True)
             account.pop("card", None)
+            account.pop("interest", None)
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]
     result["trades"] = [row for row in result["trades"] if viewer.sees_asset(row["asset_id"])]
     for trade in result["trades"]:

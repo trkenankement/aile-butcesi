@@ -94,6 +94,7 @@ function renderMembers() {
     if (account.statement_day) days.push(`kesim ${account.statement_day}`);
     if (account.payment_day) days.push(`son ödeme ${account.payment_day}`);
     addCell(row, account.kind === "kredi_karti" && days.length ? days.join(", ") : "—");
+    if (!account.private && account.interest) nameCell.appendChild(makeElement("div", "type-label", interestNote(account)));
     const balance = balanceText(account);
     addCell(row, balance.text, `align-right ${balance.className}`);
     const actions = document.createElement("td");
@@ -118,6 +119,13 @@ function renderMembers() {
     body.appendChild(head);
     rows.forEach(addAccountRow);
   });
+}
+
+function interestNote(account) {
+  const rule = account.interest;
+  if (!rule || account.private) return "";
+  if (rule.kind === "card_late") return `Tahmini gecikme faizi: ${formatMoney(rule.net_minor / 100)} (${rule.elapsed_days} gün, kaydedilmemiş)`;
+  return `Tahmini vadeli faiz: brüt ${formatMoney(rule.gross_minor / 100)}, stopaj ${formatMoney(rule.withholding_minor / 100)}, net ${formatMoney(rule.net_minor / 100)} (${rule.elapsed_days} gün, kaydedilmemiş)`;
 }
 
 // Bakiye metni: izlenmeyen hesapta rakam gösterilmez; kartta eksi bakiye borçtur.

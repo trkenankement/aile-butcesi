@@ -10,6 +10,7 @@ import clock
 import config
 import db
 import encryption
+import interest
 from access import ApiError
 from balances import card_summary, investment_flow, kasa_summary, movement_history, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
@@ -74,6 +75,9 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row["balance_minor"] = row["opening_balance_minor"] + sum(movements[row["id"]].values()) if row["track_balance"] else None
                 row["track_balance"] = bool(row["track_balance"])
                 row["is_kasa"] = bool(row["is_kasa"])
+                raw_rule = row.pop("interest_rule")
+                rule = interest.decode_rule(raw_rule, row["kind"], row["track_balance"], row["opening_date"])
+                row["interest"] = interest.estimate(rule, today_date) if rule is not None else None
                 if row["kind"] == "kredi_karti":
                     row["card"] = card_summary(connection, row, today_date, row["balance_minor"])
         result[key] = rows

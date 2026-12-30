@@ -48,6 +48,8 @@ window.EN_TEXT = {
 "Dosya eksik: {0} bölümü yok": "The file is incomplete: section {0} is missing",
 "hesaptan çıkan para gelir olamaz": "money leaving the account cannot be income",
 "{0} önceki ekstreden gecikmiş": "{0} overdue from the previous statement",
+"Önceki ekstrelerden gecikmiş": "Overdue from previous statements",
+"Önceki ekstrelerden gecikmiş; {0} borcun {1} tutarı planlı ödeme": "Overdue from previous statements; {1} of the {0} debt is a planned payment",
 "{0} ödendi": "{0} paid",
 "Borcu ödedim": "I paid the debt",
 "Son ekstre": "Last statement",

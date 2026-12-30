@@ -170,6 +170,7 @@ function rateInput(label, value) {
 
 // Oranlar bir önceki yılın planıyla dolu gelir.
 function fillYearRates() {
+  showProblem("year-error", "");
   const year = Number(byId("year-new").value) || currentYear();
   const body = byId("year-rates");
   body.replaceChildren();

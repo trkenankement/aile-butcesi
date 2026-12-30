@@ -173,6 +173,8 @@ function renderReport() {
 // Gruplanmış aylık çubuklar: gelir ve gider yan yana, tek eksen, ızgara silik.
 function renderReportChart(report) {
   const box = byId("report-chart");
+  // Hizalama eski grafik genişliğinde kalmasın.
+  byId("report-tooltip").hidden = true;
   const ns = "http://www.w3.org/2000/svg";
   // Genişlik kutuya göre seçilir ki dar ekranda yazılar küçülmesin.
   const width = Math.max(300, Math.min(1200, Math.round(box.clientWidth || 720)));
@@ -251,7 +253,18 @@ function showReportTooltip(event, month, index) {
     makeElement("span", "", `Fark ${formatMoneySigned((month.income_minor - month.expense_minor) / 100)}`));
   tip.hidden = false;
   const panel = byId("report-chart").parentElement.getBoundingClientRect();
-  const x = Math.min(event.clientX - panel.left + 12, panel.width - 170);
-  tip.style.left = `${Math.max(0, x)}px`;
+  // Kutunun kendisi geniş olsa bile görünen ekranın dışına taşma.
+  const visibleLeft = Math.max(0, -panel.left);
+  const visibleRight = Math.min(panel.width, document.documentElement.clientWidth - panel.left);
+  const available = Math.max(1, visibleRight - visibleLeft);
+  tip.style.minWidth = `${Math.min(150, available)}px`;
+  tip.style.maxWidth = `${available}px`;
+  tip.style.left = `${visibleLeft}px`;
+  const x = Math.min(event.clientX - panel.left + 12, visibleRight - tip.getBoundingClientRect().width);
+  tip.style.left = `${Math.max(visibleLeft, x)}px`;
   tip.style.top = `${event.clientY - panel.top + 12}px`;
 }
+
+document.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest?.("#report-chart")) byId("report-tooltip").hidden = true;
+});

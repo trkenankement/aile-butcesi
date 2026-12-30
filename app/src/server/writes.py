@@ -9,8 +9,8 @@ import access
 import undo
 import clock
 from access import ApiError
-from balances import savings_summary
-from fields import MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
+from balances import account_balance, savings_summary
+from fields import MAX_AMOUNT_MINOR, MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
 from investments import check_positions, linked_transfer, to_try, trade_cash_minor, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     save_split, validate_recurring, validate_transaction)
@@ -376,6 +376,18 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
     items = payload.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 20:
         raise ApiError(400, "Dağıtılacak en az bir tutar girin")
+    if closing:
+        # Otomatik kapanış, izlenmeyen bakiyeden veya bugün/tarihinde yetersiz paradan aktarım yapmaz.
+        # Kapanış ve bütün hedefler tek yazma işlemi: toplamı hiçbir hesap bağlantısını değiştirmeden denetle.
+        if not source["active"] or not source["track_balance"]:
+            raise ApiError(400, "Kapanış aktarımı için etkin ve bakiyesi izlenen bir kaynak hesap seçin")
+        day = payload["date"]
+        if source["opening_date"] and day < source["opening_date"]:
+            raise ApiError(400, "Kapanış tarihi kaynak hesabın bakiye izleme tarihinden önce")
+        closing_total = sum(clean_int(require_object(item).get("amount_minor"), "Tutar", 1, MAX_AMOUNT_MINOR) for item in items)
+        for balance_day in (day, clock.today().isoformat()):
+            if account_balance(connection, source, balance_day) < closing_total:
+                raise ApiError(400, "Kaynak hesabın kapanış tarihindeki veya bugünkü bakiyesi bu aktarım için yetersiz")
     # Aileden bağımsız yönetici hesabı üye değildir; kayıtlar ilk üyenin adına yazılır.
     member = viewer.id if viewer is not None and not viewer.account else access.first_member_id(connection)
     saved = savings_summary(connection, clock.today().isoformat()).get(str(payload.get("date"))[:7], {})

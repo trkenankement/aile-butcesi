@@ -900,6 +900,7 @@ window.EN_TEXT = {
 "{0} kategori durdurulur": "{0} categories stopped",
 "{0} kategori kısılır": "{0} categories cut",
 "Henüz kesinti kararı yok": "No cut decided yet",
+"Kaydedilmemiş değişiklikler var. Dil değiştirmeden önce kaydedin veya vazgeçin.": "You have unsaved changes. Save or discard them before changing the language.",
 "Kaydedilmemiş kategori kararları silinsin mi?": "Discard unsaved category decisions?",
 "Senaryo kararları kaydedildi.": "Scenario decisions saved.",
 "Senaryo ayarları": "Scenario settings",

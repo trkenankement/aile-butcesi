@@ -99,6 +99,8 @@ const mayDiscard = (dialog) => !dialogDirty(dialog) || window.confirm("Yazdıkla
 document.addEventListener("input", (event) => {
   // Yıl seçici yalnızca gelir görünümünü değiştirir; gerçek düzenlemeler kirli kalır.
   if (event.target.id === "income-year") return;
+  // Language selection alone is not an edit to the dialog's data.
+  if (event.target.closest(".lang-select")) return;
   const dialog = event.target.closest("dialog");
   if (dialog) dialog.dataset.dirty = "1";
 }, true);

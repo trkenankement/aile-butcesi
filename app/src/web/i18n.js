@@ -25,6 +25,14 @@ const inLanguage = (text, ...values) => ((LANG === "en" && window.EN_TEXT[text])
 document.querySelectorAll(".lang-select").forEach((select) => {
   select.value = LANG;
   select.addEventListener("change", () => {
+    if (select.value === LANG) return;
+    // Do not reload over a dirty dialog or unsaved scenario decisions.
+    if (document.querySelector("dialog[open][data-dirty]") ||
+        (typeof scenarioDirty === "function" && scenarioDirty())) {
+      select.value = LANG;
+      showToast("Kaydedilmemiş değişiklikler var. Dil değiştirmeden önce kaydedin veya vazgeçin.");
+      return;
+    }
     deviceStore.setItem("lang", select.value);
     window.location.reload();
   });

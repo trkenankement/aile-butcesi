@@ -460,6 +460,11 @@ byId("fx-auto").addEventListener("change", async (event) => {
 byId("add-asset").addEventListener("click", () => openInvestDialog("asset"));
 byId("asset-check-button").addEventListener("click", checkAssetPrice);
 byId("asset-price-code").addEventListener("input", () => { byId("asset-check-result").textContent = ""; });
+byId("asset-owner").addEventListener("change", () => {
+  const asset = (settings.assets || []).find((item) => item.id === investEditing?.id);
+  fillAssetAccountOptions(asset, byId("asset-account").value);
+  updateAssetNotes();
+});
 ["asset-account", "asset-currency", "first-date"].forEach((id) => byId(id).addEventListener("change", updateAssetNotes));
 ["first-quantity", "first-price", "first-fee", "first-fx"].forEach((id) => byId(id).addEventListener("input", updateAssetNotes));
 byId("add-trade").addEventListener("click", () => openInvestDialog("trade"));

@@ -46,6 +46,24 @@ function parseRate(raw) {
   return value <= 100 ? Math.round(value * 100) : NaN;
 }
 
+function fillGoalAccountOptions(row, selected = "") {
+  const owner = byId("settings-goal-member").value;
+  const account = byId("settings-goal-account");
+  account.replaceChildren(new Option("Ben elle gireceğim", ""));
+  settings.accounts.filter((a) => {
+    const sameOwner = String(a.owner_member_id || "") === owner;
+    const original = row && a.id === row.account_id && String(row.member_id || "") === owner;
+    return original || (sameOwner && a.active && a.track_balance && a.kind && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
+  }).forEach((a) => {
+    const taken = settings.goals.some((g) => g.active && g.account_id === a.id && (!row || g.id !== row.id));
+    const option = new Option(a.name + " bakiyesi" + (taken ? " (başka hedefte)" : ""), String(a.id));
+    option.disabled = taken;
+    account.add(option);
+  });
+  const originalSelected = row && String(row.member_id || "") === owner && String(row.account_id || "") === selected;
+  account.value = [...account.options].some((option) => option.value === selected && (!option.disabled || originalSelected)) ? selected : "";
+}
+
 function openSettingsDialog(kind, row, defaults = {}) {
   settingsEditing = { kind, id: row ? row.id : null };
   const form = byId("settings-form");
@@ -134,15 +152,7 @@ function openSettingsDialog(kind, row, defaults = {}) {
     if (canManage() || (row && !row.member_id)) member.add(new Option("Aile (ortak hedef)", ""));
     settings.members.filter((m) => (m.active && controlsOwner(m.id)) || (row && m.id === row.member_id)).forEach((m) => member.add(new Option(m.name, String(m.id))));
     member.value = row ? String(row.member_id || "") : String(defaults.member || (canManage() ? "" : viewerId()));
-    const account = byId("settings-goal-account");
-    account.replaceChildren(new Option("Ben elle gireceğim", ""));
-    settings.accounts.filter((a) => (a.active && a.track_balance && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer")) || (row && a.id === row.account_id)).forEach((a) => {
-      const taken = settings.goals.some((g) => g.active && g.account_id === a.id && (!row || g.id !== row.id));
-      const option = new Option(`${a.name} bakiyesi${taken ? " (başka hedefte)" : ""}`, String(a.id));
-      option.disabled = taken;
-      account.add(option);
-    });
-    account.value = row && row.account_id ? String(row.account_id) : "";
+    fillGoalAccountOptions(row, row && row.account_id ? String(row.account_id) : "");
     byId("settings-goal-target").value = row ? formatSigned(row.target_minor / 100) : "";
     byId("settings-goal-target").setCustomValidity("");
     byId("settings-goal-date").value = row && row.target_date ? row.target_date : "";
@@ -682,6 +692,10 @@ byId("settings-kind").addEventListener("change", () => {
 });
 byId("settings-track").addEventListener("change", toggleBalanceFields);
 byId("settings-owner").addEventListener("change", togglePaymentDay);
+byId("settings-goal-member").addEventListener("change", () => {
+  const row = settings.goals.find((goal) => goal.id === settingsEditing?.id);
+  fillGoalAccountOptions(row, byId("settings-goal-account").value);
+});
 byId("open-distribute").addEventListener("click", openDistribute);
 byId("distribute-form").addEventListener("submit", submitDistribute);
 byId("distribute-close").addEventListener("click", closeDistribute);

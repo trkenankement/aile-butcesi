@@ -184,9 +184,10 @@ def validate_goal(connection: sqlite3.Connection, payload: object, current: sqli
         row = connection.execute("SELECT kind, track_balance, owner_member_id FROM accounts WHERE id = ?", (account,)).fetchone()
         if row is None or row["kind"] == "kredi_karti" or not row["track_balance"]:
             raise ApiError(400, "Hedefe yalnız bakiyesi izlenen, kredi kartı olmayan bir hesap bağlanabilir")
-        # Aile hedefinin birikeni herkese görünür; kişinin hesabı bağlanırsa bakiyesi de açılırdı.
-        if member is None and row["owner_member_id"] is not None and (current is None or current["account_id"] != account or current["member_id"] is not None):
-            raise ApiError(400, "Aile hedefine yalnız aileye ait bir hesap bağlanabilir")
+        # Bir hedef hesap bakiyesinin tamamını okur: kişisel ve ortak parayı karıştırma.
+        # Eski bağlantıları değiştirmeden düzenlemeye izin ver; yeni uyumsuz bağlantı oluşturma.
+        if row["owner_member_id"] != member and (current is None or current["account_id"] != account or current["member_id"] != member):
+            raise ApiError(400, "Hedef ile bağlı hesabın sahibi aynı olmalıdır")
         # Bir hesabın parası iki hedefte birden sayılmaz.
         other = connection.execute("SELECT id FROM goals WHERE account_id = ? AND active = 1 AND id IS NOT ?",
                                    (account, current["id"] if current else None)).fetchone()
@@ -335,6 +336,13 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         clean_int(owner, "Sahip", 1, 2**62)
         if connection.execute("SELECT 1 FROM members WHERE id = ?", (owner,)).fetchone() is None:
             raise ApiError(400, "Sahip üye bulunamadı")
+    if current is not None and owner != current["owner_member_id"]:
+        # Bir hesabın sahibini değiştirerek doğrulanmış hedef/varlık bağlantılarını bozma.
+        if connection.execute("SELECT 1 FROM goals WHERE account_id = ? AND member_id IS NOT ?", (current["id"], owner)).fetchone():
+            raise ApiError(409, "Bu hesaba bağlı hedefin sahibi farklı; önce hedef bağlantısını düzenleyin")
+        if owner is not None and connection.execute(
+                "SELECT 1 FROM assets WHERE account_id = ? AND owner_member_id IS NOT ?", (current["id"], owner)).fetchone():
+            raise ApiError(409, "Bu hesaba bağlı varlığın sahibi farklı; önce varlığın sahibini düzenleyin")
     day = payload.get("payment_day", current["payment_day"] if current else None)
     if day is not None:
         clean_int(day, "Ödeme günü", 1, 31)

@@ -255,16 +255,21 @@ def summarize_goals(connection: sqlite3.Connection, settings: dict, today: date)
     accounts = {a["id"]: a for a in settings["accounts"] if a["id"] in linked and a["kind"] != "kredi_karti"
                 and a["balance_minor"] is not None}
     balances = {key: account["balance_minor"] for key, account in accounts.items()}
+    invested = dict.fromkeys(accounts, 0)
     # Ortak hesaba bağlı kişisel yatırımı aile hedefine ekleme.
     assets = {a["id"] for a in settings["assets"] if a["account_id"] in accounts
               and a["owner_member_id"] == accounts[a["account_id"]]["owner_member_id"]}
     if assets:
         for row in portfolio(connection, today.isoformat())["assets"]:
             if row["asset_id"] in assets:
-                balances[row["account_id"]] += row["cost_minor"] if row["value_minor"] is None else row["value_minor"]
+                invested[row["account_id"]] += row["cost_minor"] if row["value_minor"] is None else row["value_minor"]
     for goal in goals:
-        saved = entries.get(goal["id"], 0) if goal["account_id"] is None else balances.get(goal["account_id"])
+        account_id = goal["account_id"]
+        cash = balances.get(account_id)
+        investment = invested.get(account_id)
+        saved = entries.get(goal["id"], 0) if account_id is None else None if cash is None else cash + investment
         goal.update(goal_summary(goal, today, saved))
+        goal.update(linked_balance_minor=cash, linked_assets_minor=investment)
 
 
 def goal_summary(goal: dict, today: date, saved: int | None) -> dict[str, object]:

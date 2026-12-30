@@ -547,3 +547,31 @@ test("hedef ve yatırım hesapları seçili sahibin kapsamına uyar", () => {
     assert.equal(get("asset-account").value,"");
   } finally { page.document=doc;page.Option=option;page.mayRecordFrom=may; }
 });
+
+test("hedefte nakit ve yatırım değerleri ayrı gösterilir", () => {
+  page.formatMoneySigned = (n) => String(n);
+  run('settings = {accounts:[{id:1,name:"Banka"}],goal_entries:[]};');
+  const result=run('goalSource({account_id:1,saved_minor:110000,linked_balance_minor:80000,linked_assets_minor:30000})');
+  assert.match(result,/nakit bakiyesi/);
+  assert.match(result,/bağlı varlıklar/);
+  assert.match(result,/800/);
+  assert.match(result,/300/);
+  assert.match(run('goalSource({account_id:1,saved_minor:80000,linked_balance_minor:80000,linked_assets_minor:0})'),/bakiyesi\./);
+  assert.match(run('goalSource({account_id:1,saved_minor:null})'),/izlenmiyor/);
+});
+test("pasif banka güncel kişisel varlık listesine girmez", () => {
+  page.formatMoneySigned = (n) => String(n);
+  const doc=page.document, oldValueRow=page.valueRow, oldMake=page.makeElement;
+  const rows=[];
+  const list={children:[],replaceChildren(){this.children=[];rows.length=0},appendChild(item){this.children.push(item)}};
+  try {
+    page.document={getElementById:()=>list};
+    // Sadece DOM üretimini yakala, gerçek hesaplama ve filtreleme renderMyWealth'e aittir.
+    run('valueRow = (label,note,value) => ({label,note,value})');
+    run('settings={accounts:[{id:1,name:"Etkin",kind:"banka",owner_member_id:1,active:true,track_balance:true,balance_minor:100000},{id:2,name:"Pasif",kind:"banka",owner_member_id:1,active:false,track_balance:true,balance_minor:150000},{id:3,name:"Kart",kind:"kredi_karti",owner_member_id:1,active:false,track_balance:true,balance_minor:-10000}]}; portfolioData={assets:[]};');
+    run('renderMyWealth({id:1})');
+    assert.equal(list.children.some(r=>r.label==="Pasif"),false);
+    assert.equal(list.children.some(r=>r.label==="Etkin"),true);
+    assert.match(list.children.find(r=>r.label==="Net toplam").value,/900/);
+  } finally {page.document=doc;page.valueRow=oldValueRow;page.makeElement=oldMake;}
+});

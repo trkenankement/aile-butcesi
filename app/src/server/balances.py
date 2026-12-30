@@ -133,6 +133,7 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date, balanc
         "paid_minor": paid,
         "remaining_minor": statement - paid,
         "overdue_minor": min(overdue, statement - paid),
+        "overdue_due_date": earlier_due.isoformat() if min(overdue, statement - paid) > 0 and earlier_due else None,
         "period_start": (last + timedelta(days=1)).isoformat(),
         "period_end": upcoming.isoformat(),
         "period_due_date": next_due.isoformat() if next_due else None,

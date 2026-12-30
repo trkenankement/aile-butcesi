@@ -22,7 +22,7 @@ function cardPaymentsDue(today) {
 let payingCard = null;
 const cardDebt = (card) => (card.track_balance ? Math.max(0, -card.balance_minor) : card.card.remaining_minor) / 100;
 
-function payCard(card) {
+function payCard(card, suggestedAmount = null) {
   const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer"));
   if (!sources.length) {
     showToast("Önce Aile ve Hesaplar'dan ödemenin çıkacağı banka hesabını ekleyin.");
@@ -38,7 +38,7 @@ function payCard(card) {
   const statement = card.card.remaining_minor / 100;
   const debt = cardDebt(card);
   byId("pay-card-title").textContent = `${card.name}: borcu ödedim`;
-  byId("pay-card-amount").value = formatSigned(statement || debt);
+  byId("pay-card-amount").value = formatSigned(suggestedAmount ?? (statement || debt));
   byId("pay-card-date").value = currentDateValue();
   byId("pay-card-debt").textContent = statement && debt > statement ? `Son ekstreden kalan ${formatMoney(statement)}. Yeni harcamalarla toplam borç ${formatMoney(debt)}.` : `Kalan borç ${formatMoney(statement || debt)}.`;
   byId("pay-card-error").hidden = true;

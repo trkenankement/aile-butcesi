@@ -471,3 +471,28 @@ test("tekrar uyarısı yalnız görünür ve aynı tekil işlemle eşleşir", ()
   assert.equal(match(saved, transfer), true);
   assert.equal(match({ ...saved, targetAccountId: 13 }, transfer), false);
 });
+
+test("gecikmiş eski kart borcu yeni ekstrenin vadesini beklemez", () => {
+  run(`controlsOwner = controlsAccount = () => true;
+    const oldDebtCard = { id: 90, name: "Kart", kind: "kredi_karti", active: true, track_balance: true,
+      statement_day: 28, payment_day: 8, owner_member_id: 1, balance_minor: -15003,
+      card: { statement_date: "2026-12-28", due_date: "2027-01-08", remaining_minor: 15003,
+        overdue_minor: 10001, overdue_due_date: "2026-12-08" } };
+    settings = { today: "2026-12-31", accounts: [oldDebtCard], recurring: [] };
+    transactions = [];`);
+  const shown = (month) => JSON.parse(run(`JSON.stringify(calendarEntries("${month}").map((row) => [row.date, row.amount, row.state, row.payable]))`));
+  assert.deepEqual(shown("2026-12"), [["2026-12-08", 100.01, "late", true]]);
+  assert.deepEqual(shown("2027-01"), [["2027-01-08", 50.02, "wait", true]]);
+  // Vadesi geçen iki kalem, Ocak'ın güncel listesinde de bir kez ve ayrı görünür.
+  run('settings.today = "2027-01-09"');
+  assert.deepEqual(shown("2027-01"), [["2026-12-08", 100.01, "late", true], ["2027-01-08", 50.02, "late", true]]);
+  assert.equal(run('Math.round(calendarTotals(calendarEntries("2027-01")).left * 100)'), 15003);
+  // Planlı ödeme aynı ay listesinde ayrı durur; önce eski borcu karşılar.
+  run('settings.today = "2026-12-05"; settings.accounts[0].statement_day = 1; settings.accounts[0].payment_day = 15; settings.accounts[0].card.statement_date = "2026-12-01"; settings.accounts[0].card.due_date = "2026-12-15"; settings.accounts[0].card.overdue_due_date = "2026-11-15"; transactions = [{date:"2026-12-08", title:"Planlı ödeme",type:"transfer",targetAccountId:90,accountId:1,amount:125.01}];');
+  assert.deepEqual(shown("2026-12"), [["2026-11-15", 0, "late", false], ["2026-12-08", 125.01, "planned", null], ["2026-12-15", 25.02, "wait", true]]);
+  assert.equal(run('Math.round(calendarTotals(calendarEntries("2026-12")).left * 100)'), 15003);
+  run('settings.today = "2027-01-09"; settings.accounts[0].statement_day = 28; settings.accounts[0].payment_day = 8; settings.accounts[0].card.statement_date = "2026-12-28"; settings.accounts[0].card.due_date = "2027-01-08"; transactions = [];');
+  // Önceki borcun tamamı ödenmişse yalnız yeni ekstre görünür.
+  run('settings.accounts[0].card.overdue_minor = 0; settings.accounts[0].card.remaining_minor = 5002; settings.accounts[0].card.overdue_due_date = null;');
+  assert.deepEqual(shown("2027-01"), [["2027-01-08", 50.02, "late", true]]);
+});

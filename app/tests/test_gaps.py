@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_review import ReviewCase
-from test_server import clock, config, db
+from test_server import clock, config, db, new_database
 
 import backup
 import balances
@@ -38,7 +38,7 @@ class DirectCase(unittest.TestCase):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
-        db.initialize_database()
+        new_database()
 
     def add(self, connection, resource: str, **payload: object) -> int:
         return apply_write(connection, "POST", resource, None, payload)[1]["id"]

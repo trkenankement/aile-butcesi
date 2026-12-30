@@ -4,6 +4,7 @@ import json
 from datetime import date
 from pathlib import Path
 
+import config
 from db import database, initialize_database
 from fields import TRANSACTION_TYPES
 from ledger import validate_transaction
@@ -11,6 +12,17 @@ from records import sync_member_income
 from seed_demo_data import NOT_EMPTY
 
 DATASET_PATH = Path(__file__).with_name("demo-household.json")
+_empty: dict[date, bytes] = {}
+
+
+def new_database() -> None:
+    """Boş, güncel şemalı veritabanı. Göçler bir kez çalışır, sonraki testler dosyanın kopyasıyla başlar; her göç diske
+    ayrı yazıldığından her testte yinelenmesi, özellikle Windows'ta, denemeyi uzatıyordu. Göçleri test_upgrade.py dener."""
+    if (made := _empty.get(date.today())) is None:  # göçler içinde bulunulan yılı plana ekler
+        initialize_database()
+        _empty[date.today()] = config.DATABASE_PATH.read_bytes()
+    else:
+        config.DATABASE_PATH.write_bytes(made)
 
 
 def seed_demo_data() -> int:

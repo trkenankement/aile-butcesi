@@ -188,12 +188,20 @@ def backup_dir() -> Path:
     return config.DATA_DIR / "yedekler"
 
 
+def size_of(path: Path) -> int:
+    """Dosyanın boyutu; liste okunurken silinen yedek için 0."""
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
 def backup_files() -> list[Path]:
     folder = backup_dir()
     if not folder.is_dir():
         return []
     # Eski sürümlerde yarıda kesilen yedekten kalmış boş dosya yedek sayılmaz.
-    return sorted((p for p in folder.iterdir() if p.is_file() and BACKUP_NAME.match(p.name) and p.stat().st_size), key=lambda p: p.name, reverse=True)
+    return sorted((p for p in folder.iterdir() if p.is_file() and BACKUP_NAME.match(p.name) and size_of(p)), key=lambda p: p.name, reverse=True)
 
 
 def healthy(connection: sqlite3.Connection) -> bool:

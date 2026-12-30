@@ -32,6 +32,7 @@ import recovery
 import server
 import test_server
 import web
+from fixture_data import new_database
 
 PASSWORD = "gizli-sifre-1"
 
@@ -45,7 +46,7 @@ class SignedOutTests(unittest.TestCase):
         config.DATA_DIR = Path(self.temp_dir.name)
         config.DATABASE_PATH = config.DATA_DIR / "test.sqlite3"
         access.SESSIONS.clear()
-        db.initialize_database()
+        new_database()
         with db.database() as connection:
             connection.execute("INSERT INTO members (id, name) VALUES (1, 'Elif')")
             connection.execute("UPDATE members SET role_id = ? WHERE id = 1", (access.admin_role_id(connection),))

@@ -396,7 +396,8 @@ def card_payment(title: str, incoming: bool, on_card: bool) -> bool:
 def into_card(title: str) -> bool:
     """Kart ekstresinde karta giren para: borç ödemesi, iade ya da iptal. Karttan ödenen fatura harcamadır."""
     text = turkish_fold(title).translate(str.maketrans("ıöüşçğ", "iouscg"))
-    return re.search(r"\b(iade|iptal|refund)", text) is not None or ("fatura" not in text and card_payment(title, True, True))
+    purchase = re.search(r"fatura|odeme (kurulus|hizmet|sistem)", text)  # "Ödeme Hizmetleri A.Ş." bir işyeridir
+    return re.search(r"\b(iade|iptal|refund)", text) is not None or (not purchase and card_payment(title, True, True))
 
 
 def guess_columns(table: list[list[object]], us_order: bool = False, currency: str = "TRY") -> tuple[int, dict[str, int]]:
@@ -406,7 +407,7 @@ def guess_columns(table: list[list[object]], us_order: bool = False, currency: s
     for index, row in enumerate(table[:60]):
         names = [heading(cell) for cell in row]
         found: dict[str, int] = {}
-        share = next((i for i, name in enumerate(names) if heading("taksit tutar") in name and len(name) < 40), None)
+        share = next((i for i, name in enumerate(names) if heading("taksit tutar") in name and len(name) < 40 and not is_balance(name)), None)
         for key, words in HEADERS.items():
             places = [(currency_of(name) not in (None, currency) or is_original(name), order, i)
                       for order, word in enumerate(map(heading, words)) for i, name in enumerate(names)
@@ -453,7 +454,8 @@ def is_original(name: str) -> bool:
 
 
 def is_balance(name: str) -> bool:
-    return "bakiye" in name or "balance" in name
+    """İşlemin tutarı olmayan sütun: bakiye ya da kalan borç."""
+    return any(word in name for word in ("bakiye", "balance", "kalan", "remaining"))
 
 
 # ---- Önizleme ----

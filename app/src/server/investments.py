@@ -53,8 +53,15 @@ def validate_asset(connection: sqlite3.Connection, payload: object, current: sql
     symbol = clean_name(symbol, "Sembol", 20).upper() if symbol not in (None, "") else None
     keep = (lambda field: current[field] if current is not None else None)
     account_id = optional_ref(connection, "accounts", get("account_id"), "Hesap", keep("account_id"))
-    if account_id is not None and connection.execute("SELECT kind FROM accounts WHERE id = ?", (account_id,)).fetchone()[0] == "kredi_karti":
-        raise ApiError(400, "Varlık kredi kartı hesabına bağlanamaz")
+    owner = optional_ref(connection, "members", get("owner_member_id"), "Üye", keep("owner_member_id"))
+    if account_id is not None:
+        account = connection.execute("SELECT kind, owner_member_id FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if account["kind"] == "kredi_karti":
+            raise ApiError(400, "Varlık kredi kartı hesabına bağlanamaz")
+        # Ortak hesapta kişi adına yatırım açıkça tutulabilir; özel hesap başka kişiye/ortak varlığa bağlanamaz.
+        if account["owner_member_id"] is not None and account["owner_member_id"] != owner and (
+                current is None or current["account_id"] != account_id or current["owner_member_id"] != owner):
+            raise ApiError(400, "Özel hesap ile bağlı varlığın sahibi aynı olmalıdır")
     if has_trades and account_id != current["account_id"]:
         raise ApiError(409, "İşlemi olan varlığın hesabı değiştirilemez; geçmiş işlemler o hesabın bakiyesini etkiliyor")
     price_source = "elle" if cash else get("price_source", "elle")
@@ -70,7 +77,7 @@ def validate_asset(connection: sqlite3.Connection, payload: object, current: sql
         "asset_type": "diger" if cash else asset_type,
         "is_cash": int(cash),
         "currency": currency,
-        "owner_member_id": optional_ref(connection, "members", get("owner_member_id"), "Üye", keep("owner_member_id")),
+        "owner_member_id": owner,
         "account_id": account_id,
         "active": clean_active(payload, current["active"] if current is not None else 1),
         "price_source": price_source,

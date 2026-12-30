@@ -505,3 +505,45 @@ test("gecikmiş eski kart borcu yeni ekstrenin vadesini beklemez", () => {
   run('settings.accounts[0].card.overdue_minor = 0; settings.accounts[0].card.remaining_minor = 5002; settings.accounts[0].card.overdue_due_date = null;');
   assert.deepEqual(shown("2027-01"), [["2027-01-08", 50.02, "late", true]]);
 });
+
+test("hedef ve yatırım hesapları seçili sahibin kapsamına uyar", () => {
+  const doc = page.document, option = page.Option, may = page.mayRecordFrom;
+  const selectors = new Map();
+  const get = (id) => selectors.get(id) || selectors.set(id, {
+    value: "", options: [], replaceChildren(...items) { this.options = items; }, add(item) { this.options.push(item); }
+  }).get(id);
+  try {
+    page.Option = class { constructor(text, value) { Object.assign(this, { text, value, disabled: false }); } };
+    page.document = { getElementById: get };
+    page.mayRecordFrom = (id) => id !== 6;
+    run('settings = {accounts:[{id:1,name:"Özel 1",owner_member_id:1,kind:"banka",track_balance:true,active:true},{id:2,name:"Özel 2",owner_member_id:2,kind:"banka",track_balance:true,active:true},{id:3,name:"Ortak",owner_member_id:null,kind:"banka",track_balance:true,active:true},{id:4,name:"Kart",owner_member_id:1,kind:"kredi_karti",track_balance:true,active:true},{id:5,name:"Pasif",owner_member_id:1,kind:"banka",track_balance:true,active:false},{id:6,name:"Yetkisiz",owner_member_id:1,kind:"banka",track_balance:true,active:true},{id:7,name:"İzlenmeyen",owner_member_id:1,kind:"banka",track_balance:false,active:true}],goals:[{id:8,account_id:1,active:true}]};');
+    const values=(id)=>get(id).options.map(o=>o.value);
+    get("settings-goal-member").value="";
+    run('fillGoalAccountOptions(null, "1")');
+    assert.deepEqual(values("settings-goal-account"),["","3"]);
+    assert.equal(get("settings-goal-account").value,"");
+    get("settings-goal-member").value="1";
+    run('fillGoalAccountOptions(null, "3")');
+    assert.deepEqual(values("settings-goal-account"),["","1"]);
+    assert.equal(get("settings-goal-account").options[1].disabled,true);
+    run('fillGoalAccountOptions({id:8,member_id:1,account_id:1}, "1")');
+    assert.equal(get("settings-goal-account").value,"1");
+    get("settings-goal-member").value="2";
+    run('fillGoalAccountOptions({id:8,member_id:1,account_id:1}, "1")');
+    assert.deepEqual(values("settings-goal-account"),["","2"]);
+    assert.equal(get("settings-goal-account").value,"");
+    get("asset-owner").value="";
+    run('fillAssetAccountOptions(null, "1")');
+    assert.deepEqual(values("asset-account"),["","3"]);
+    assert.equal(get("asset-account").value,"");
+    get("asset-owner").value="1";
+    run('fillAssetAccountOptions(null, "3")');
+    assert.deepEqual(values("asset-account"),["","1","3","7"]);
+    assert.equal(get("asset-account").value,"3");
+    assert.match(get("asset-account").options.find(o=>o.value==="3").text,/ortak hesap/);
+    get("asset-owner").value="2";
+    run('fillAssetAccountOptions(null, "1")');
+    assert.deepEqual(values("asset-account"),["","2","3"]);
+    assert.equal(get("asset-account").value,"");
+  } finally { page.document=doc;page.Option=option;page.mayRecordFrom=may; }
+});

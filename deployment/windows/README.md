@@ -3,6 +3,10 @@
 Windows 10 ya da 11 (64 bit). Python ya da başka bir program kurmak gerekmez; paket kendi Python'unu taşır.
 Yönetici izni istemez, yalnız kuran kullanıcıya kurulur.
 
+Aile Bütçesi ile gelir, gider, kart borcu ve birikimlerinizi bilgisayarınızda takip edebilirsiniz.
+
+[Code signing policy](../../docs/code-signing.md) · [Gizlilik politikası](../../docs/privacy.md)
+
 ## Kurulum
 
 [Sürümler sayfasından](https://github.com/trkenankement/aile-butcesi/releases) iki dosyadan birini indirin (dosyayı başka birine USB bellekle de verebilirsiniz):
@@ -12,7 +16,7 @@ Yönetici izni istemez, yalnız kuran kullanıcıya kurulur.
 | `aile-butcesi-…-windows-kurulum.exe` | Başlat menüsüne ve masaüstüne kısayol koyar; isterseniz telefondan erişimi ve açılışta başlamayı ayarlar; "Uygulamalar" sayfasından kaldırılır |
 | `aile-butcesi-…-windows.zip` | Kurulum yok: zip'in tamamını bir klasöre çıkarın, **Aile Butcesi** dosyasına çift tıklayın |
 
-Paket dijital imza taşımaz. İndirdiğiniz dosyanın SHA-256 özetini GitHub sürüm sayfasındaki değerle karşılaştırın.
+2.2.0 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz. İndirdiğiniz dosyanın SHA-256 özetini GitHub sürüm sayfasındaki değerle karşılaştırın.
 
 ## Çevrimdışı kullanım
 
@@ -34,6 +38,15 @@ ve bakiyeler bu sorgulara eklenmez.
 - **Telefondan erişim:** kurulumda ilgili kutuyu işaretleyin ya da zip'te **Aile Butcesi - telefondan da ac** dosyasını
   kullanın. Pencerede telefona yazılacak adres görünür. Güvenlik duvarı sorarsa yalnız **Özel ağlar** için izin verin.
   Bu modda giriş yapmadan veri verilmez; bağlantı düz HTTP olduğu için yalnız ev ağında kullanın.
+
+## Güncelleme ve kaldırma öncesi
+
+Kurulum programı güncelleme ve kaldırma sırasında program klasöründen çalışan uygulamayı durdurur. Önce açık formları kaydedin ve uygulamayı kapatın.
+
+## Kaldırma
+
+Windows **Ayarlar → Uygulamalar** bölümünde **Aile Bütçesi → Kaldır** seçeneğini kullanın.
+Kurulumsuz ZIP paketinde yalnızca programı çıkardığınız klasörü kaldırabilirsiniz. İki yöntemde de bütçe kayıtları ve yedekleri korunur.
 
 ## Eski kayıtları taşımak
 

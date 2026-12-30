@@ -6,6 +6,10 @@ Windows paketi varsayılan olarak çevrimdışı çalışır. [İnternet ve ev a
 
 [Windows sürümünü indir](https://github.com/trkenankement/aile-butcesi/releases/latest) · [Kullanım kılavuzu](docs/kullanim-kilavuzu.md) · [Sürüm notları](CHANGELOG.md)
 
+[Code signing policy](docs/code-signing.md) · [Gizlilik politikası / Privacy policy](docs/privacy.md)
+
+2.2.0 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz.
+
 ## Kurulum
 
 ### Home Assistant

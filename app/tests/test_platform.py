@@ -61,6 +61,15 @@ class VersionTests(unittest.TestCase):
         self.assertIn(f'org.opencontainers.image.version="{version}"', text("deployment/docker/Dockerfile"))
         self.assertEqual(paketle.app_version(), version)
 
+    def test_signing_and_privacy_links(self) -> None:
+        for page in ("README.md", "deployment/windows/README.md"):
+            for label, filename in (("Code signing policy", "code-signing.md"), ("Gizlilik politikası", "privacy.md")):
+                link = re.search(r"\[" + label + r"[^\]]*\]\(([^)]+)\)", text(page))
+                self.assertIsNotNone(link, page)
+                self.assertEqual((ROOT / page).parent.joinpath(link[1]).resolve(), ROOT / "docs" / filename)
+                self.assertTrue((ROOT / "docs" / filename).is_file())
+        self.assertIn("[Code signing policy]", text(".github/workflows/surum.yml"))
+
 
 class WindowsPackageTests(unittest.TestCase):
     def test_only_the_needed_parts_of_python_are_taken(self) -> None:

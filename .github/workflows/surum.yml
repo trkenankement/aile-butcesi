@@ -167,6 +167,14 @@ jobs:
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DSurum=$env:SURUM" "/DKaynak=$PWD\dist\windows\AileButcesi" "/O$PWD\dist" deployment\windows\kurulum.iss
           if ($LASTEXITCODE) { Write-Host "::error::Kurulum programı üretilemedi"; exit 1 }
+      - name: Windows kurulum dosyasının ürün adını ve sürümünü doğrula
+        shell: pwsh
+        run: |
+          $dosya = Get-Item -LiteralPath "dist/aile-butcesi-$env:SURUM-windows-kurulum.exe" -ErrorAction Stop
+          $bilgi = $dosya.VersionInfo
+          if ($bilgi.ProductName.Trim() -cne 'Aile Bütçesi' -or $bilgi.ProductVersion.Trim() -cne $env:SURUM) {
+            throw "Kurulum dosyasının ürün adı veya sürümü beklenen değerle eşleşmiyor."
+          }
       - name: Kurulumsuz zip'i dene
         shell: pwsh
         run: .github\windows-dene.ps1 -Kip zip
@@ -251,6 +259,8 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > changelog.md
             awk '/^## / { section++ } section == 1' changelog.md > notes.md
             test -s notes.md
+            printf '\n[Code signing policy](%s/blob/main/docs/code-signing.md) · [Gizlilik politikası](%s/blob/main/docs/privacy.md)\n' \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" >> notes.md
             gh release create "$ETIKET" dist/* --verify-tag --repo "$GITHUB_REPOSITORY" \
               --title "Aile Bütçesi ${ETIKET#v}" --notes-file notes.md
           fi

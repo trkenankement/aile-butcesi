@@ -1830,6 +1830,7 @@ window.EN_TEXT = {
 "Para, kredi kartı ya da birikim hesabı olmayan bir hesaptan aktarılır": "Money moves from an account that is not a credit card or savings account",
 "Dağıtım bir aile kasası hesabından yapılır": "Distribution is made from a family fund account",
 "Dağıtılacak en az bir tutar girin": "Enter at least one amount to distribute",
+"{0}: kapanış tarihi hesap açılışından önce olamaz": "{0}: the closing date cannot precede the account opening date",
 "Birikim hesabı": "Savings account",
 "Taksitli alışveriş bütün olarak düzenlenir (installments)": "An instalment purchase is edited as a whole (installments)",
 "Bölünmüş işlem parçalarıyla birlikte düzenlenir (splits)": "A split transaction is edited with its parts (splits)",

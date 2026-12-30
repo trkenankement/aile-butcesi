@@ -63,6 +63,29 @@ class EdgeTests(ReviewCase):
             self.assertIn("aktarılır", body["error"])
         self.assertEqual(self.json_request("GET", "/api/transactions")[1], [])
 
+    def test_year_close_rejects_transfers_before_tracked_account_opening(self) -> None:
+        saving = self.category("reserve")
+        def account(name, kind, opening):
+            return self.add("accounts", {"name": name, "kind": kind, "track_balance": True,
+                                         "opening_date": opening, "opening_balance_minor": 10_000})["id"]
+        source = account("Source", "ortak", "2025-12-31")
+        target = account("Target", "birikim", "2025-12-31")
+        later_source = account("Later source", "ortak", "2026-01-01")
+        later_target = account("Later target", "birikim", "2026-01-01")
+        def close(src, dst):
+            return self.json_request("POST", "/api/years/2025/close", {
+                "source_account_id": src, "items": [{"category_id": saving, "account_id": dst, "amount_minor": 100}]})
+        for src, dst in ((later_source, target), (source, later_target)):
+            status, body = close(src, dst)
+            self.assertEqual(status, 400, body)
+            self.assertIn("açılış", body["error"])
+            self.assertFalse(self.json_request("GET", "/api/years/2025/close")[1]["closed"])
+            self.assertEqual(self.json_request("GET", "/api/transactions")[1], [])
+        status, body = close(source, target)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["moved_minor"], 100)
+        self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), 1)
+
     def test_switching_off_a_passive_category_again_keeps_its_last_year(self) -> None:
         category = self.named("categories", "Mutfak")["id"]
         self.add("transactions", self.valid_transaction(category="Mutfak", transaction_date="2025-06-01"))

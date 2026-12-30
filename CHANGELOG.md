@@ -1,6 +1,6 @@
 # Sürüm notları
 
-## 2.3.1 (30 Aralık 2026)
+## 2.3.2 (30 Aralık 2026)
 
 - Ayarlar bölümünde şifreleme, oturum süresi, son yedek ve internetten piyasa verisi alma durumuna tek yerden ulaşabilirsiniz. Yedek listesi alınamazsa yeniden deneyebilirsiniz.
 - İlk kurulumda oturumun ne kadar süre kullanılmadığında kapanacağını seçebilirsiniz. Boş ailede önerilen süre 1 saattir. Mevcut kurulumların tercihleri korunur.

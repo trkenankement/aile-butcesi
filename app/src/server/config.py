@@ -47,7 +47,7 @@ DATA_TABLES = ("household", "roles", "members", "member_incomes", "kasa_expectat
 IMPORT_TABLES = DATA_TABLES[:10] + ("member_shares",) + DATA_TABLES[10:]
 
 
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.3.2"
 MARKET_ENABLED = os.environ.get("AILE_BUTCESI_MARKET", "1") == "1"
 
 

@@ -126,7 +126,7 @@ byId("settings-auto-fx").addEventListener("change", (event) => saveSetting({ aut
 let lastUse = Date.now();
 let lastShared = 0;
 byId("idle-screen").addEventListener("cancel", (event) => event.preventDefault());
-byId("idle-retry").addEventListener("click", expireSession);
+byId("idle-retry").addEventListener("click", () => expireSession());
 
 function checkIdleSession() {
   if (byId("idle-screen").open) return true;

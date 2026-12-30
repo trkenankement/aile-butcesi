@@ -110,13 +110,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result["app_version"] = APP_VERSION
     result["market_enabled"] = config.MARKET_ENABLED
     result["viewer_id"] = viewer.id if viewer else None
-    result["is_admin"] = viewer.is_admin if viewer else True
-    result["sees_all"] = viewer.sees_all if viewer else True
+    result.update(viewer_access(viewer))
     result["has_admin"] = access.has_admin(connection)
-    result["can_manage"] = viewer.can_manage if viewer else True
-    # Arayüz, görülemeyen sayfaları gizler; veriyi asıl sunucu süzer (filter_settings).
-    result["permissions"] = {"budget": viewer.sees_budget if viewer else True, "kasa": viewer.sees_kasa if viewer else True,
-                             "investments": viewer.sees_investments if viewer else True}
     account = access.admin_account(connection)
     result["admin"] = {"name": account["name"]} if account else None
     result["join_requests"] = [dict(row) for row in connection.execute(
@@ -206,12 +201,23 @@ def approve_join_request(connection: sqlite3.Connection, request_id: int, viewer
     return {"id": body["id"]}
 
 
+def viewer_access(viewer: access.Viewer | None) -> dict[str, object]:
+    # Arayüz izinlere göre yenilenir; veriyi ve yazmayı asıl sunucu denetler.
+    return {"is_admin": viewer.is_admin if viewer else True,
+            "sees_all": viewer.sees_all if viewer else True,
+            "can_manage": viewer.can_manage if viewer else True,
+            "permissions": {"budget": viewer.sees_budget if viewer else True,
+                            "kasa": viewer.sees_kasa if viewer else True,
+                            "investments": viewer.sees_investments if viewer else True}}
+
+
 def session_info(connection: sqlite3.Connection, viewer: access.Viewer | None) -> dict[str, object]:
     account = access.admin_account(connection)
     admins = {row["id"] for row in access.admin_members(connection)}
     return {
         "locked": access.is_locked(connection),
         "member_id": viewer.id if viewer else None,
+        "access": viewer_access(viewer) if viewer else None,
         "admin": {"name": account["name"]} if account else None,
         "has_admin": access.has_admin(connection),
         "can_create_admin": may_create_admin(connection, viewer),

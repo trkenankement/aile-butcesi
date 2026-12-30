@@ -2088,5 +2088,8 @@ window.EN_TEXT = {
 "Bu hesaba yatırım varlığı ya da hedef bağlı; kredi kartına çevrilemez": "An investment asset or a goal is linked to this account; it cannot become a credit card",
 "Bu kategori kapatılan {0} yılında kullanıldı; türü değiştirilemez. Yeni bir kategori ekleyip bunu pasifleştirin": "This category was used in the closed year {0}; its type cannot change. Add a new category and deactivate this one",
 "Geri alınamadı: bağlı yatırım işlemi bu arada değişmiş": "Could not undo: the linked investment trade has changed meanwhile",
-"Kayıt dosyası açılamıyor; dosya bozulmuş görünüyor.": "The data file cannot be opened; it appears to be damaged."
+"Kayıt dosyası açılamıyor; dosya bozulmuş görünüyor.": "The data file cannot be opened; it appears to be damaged.",
+"Yetkileriniz değişti; ekran yenilendi. Açık formda yazdıklarınız korundu.": "Your permissions changed; the screen was refreshed. Your open form draft was preserved.",
+"Yetkileriniz değişti; izin verilen seçenekleri yeniden denetleyin. Yazdıklarınız korundu.": "Your permissions changed; review the allowed selections again. Your draft was preserved.",
+"Yetkileriniz değişti; ekran yenileninceye kadar kayıt yapılamaz. Yeniden denenecek.": "Your permissions changed; saving is unavailable until the screen refreshes. We will retry."
 };

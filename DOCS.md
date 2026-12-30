@@ -19,7 +19,10 @@ yatırım işlemi girildikten sonra değiştirilemez.
 ## Bilgisayardaki kayıtları taşımak
 
 Bilgisayardaki uygulamada yönetici olarak **Ayarlar** sayfasından **Dışa aktar (JSON)** deyin. Burada yönetici
-olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Sonra o dosyadaki yönetici adı ve şifresiyle girersiniz.
+olarak aynı sayfadan **Dosyadan geri yükle** ile o dosyayı seçin. Buradaki kayıtların yerine dosyadakiler geçer.
+
+Dosyada şifre ve PIN bulunmaz. Yönetici adını burada bilgisayardakiyle aynı yazın; geri yükledikten sonra burada belirlediğiniz
+şifreyle girersiniz. Öteki üyelere **Aile ve Hesaplar** sayfasından yeni giriş kodu verin.
 
 ## Kayıtlar nerede
 

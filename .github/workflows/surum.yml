@@ -50,6 +50,15 @@ jobs:
         run: |
           for dosya in app/src/web/*.js app/src/web/js/*.js; do node --check "$dosya"; done
           node --test app/tests/web.test.mjs
+      - uses: actions/setup-node@v6
+        if: matrix.python == '3.13'
+        with:
+          node-version: 24
+      - name: Ekranlar (uçtan uca)
+        if: matrix.python == '3.13'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix app/tests/ekran
+          npm test --prefix app/tests/ekran
       - name: Hata özeti
         if: failure()
         run: python .github/hata_ozeti.py test.log

@@ -28,6 +28,7 @@ app/src/server/     API, finans kuralları, doğrulama, erişim denetimi
 app/src/web/        arayüz (js/ klasöründe sayfa sayfa betikler; ortak davranış forms.js)
 app/migrations/     sürümlü veritabanı şeması
 app/tests/          sunucu testleri (Python) ve arayüz hesaplarının testleri (web.test.mjs)
+app/tests/ekran/    ekranların gerçek sunucuyla uçtan uca denemesi (jsdom; uygulamaya girmez)
 deployment/         Docker ve Windows paketi, Home Assistant belgesi (eklenti dosyaları depo kökünde)
 local-data/         yerel kayıtlar; depoya girmez
 ```

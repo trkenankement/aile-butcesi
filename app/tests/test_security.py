@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import io
+import itertools
 import json
 import os
 import re
@@ -406,6 +407,57 @@ class SecondAttackTests(unittest.TestCase):
         for change in ({"owner_member_id": member_id}, {"is_kasa": True}, {"saving_category_id": box}):
             with self.subTest(change=change):
                 self.assertEqual(self.call("PUT", f"/api/accounts/{bridge}", change, cookie)[0], 403)
+
+    def test_no_role_can_change_another_members_records(self) -> None:
+        owner, today = self.elif_cookie, date.today().isoformat()
+
+        def made(path: str, **payload: object) -> int:
+            status, body, _ = self.call("POST", path, payload, owner)
+            self.assertEqual(status, 201, body)
+            return body["id"]
+
+        movement = {"amount_minor": 1000, "transaction_type": "expense", "member_id": 1, "account_id": 2, "category_id": self.personal}
+        spent = made("/api/transactions", title="Gizli", transaction_date=today, **movement)
+        rule = made("/api/recurring", title="Gizli kural", frequency="monthly", next_date=today, **movement)
+        goal = made("/api/goals", name="Gizli hedef", target_minor=1000, member_id=1)
+        entry = made("/api/goal_entries", goal_id=goal, amount_minor=100, entry_date=today)
+        asset = made("/api/assets", name="Gizli fon", asset_type="fon", owner_member_id=1)
+        trade = made("/api/trades", asset_id=asset, trade_type="buy", trade_date=today, quantity_micro=1_000_000, price_minor=500)
+        people = {"Düzenleyen": self.manager(), "Üye": self.member("Deniz", 2), "Sınırlı üye": self.member("Can", 3)}
+        kept = ("transactions", "recurring", "goals", "goal_entries", "assets", "investment_trades", "asset_prices", "accounts")
+        change = {"transactions": {"title": "Ele geçti", "transaction_date": today}, "recurring": {"title": "Ele geçti"}, "goals": {"target_minor": 5},
+                  "goal_entries": {"amount_minor": 5}, "assets": {"name": "Ele geçti"}, "trades": {"price_minor": 5}, "accounts": {"name": "Ele geçti"}}
+        ids = {"transactions": spent, "recurring": rule, "goals": goal, "goal_entries": entry, "assets": asset, "trades": trade, "accounts": 2}
+        before = [self.sql(f"SELECT * FROM {table}") for table in kept]
+        for sharing, (role, (member_id, cookie)) in itertools.product((0, 1), people.items()):
+            self.sql("UPDATE members SET sharing = ? WHERE id = 1", sharing)
+            own = {**movement, "member_id": member_id}
+            attempts = [(method, f"/api/{name}/{ids[name]}", change[name] if method == "PUT" else None) for name in ids for method in ("PUT", "DELETE")]
+            attempts += [
+                ("PUT", f"/api/transactions/{spent}", {**own, "title": "Ele geçti", "transaction_date": today}),
+                ("POST", "/api/transactions", {**movement, "title": "Onun adına", "transaction_date": today}),
+                ("POST", "/api/transactions", {**own, "title": "Onun hesabından", "transaction_date": today}),
+                ("POST", f"/api/recurring/{rule}/post", {}), ("POST", f"/api/recurring/{rule}/skip", {}),
+                ("POST", "/api/recurring", {**own, "title": "Onun hesabından", "frequency": "monthly", "next_date": today}),
+                ("POST", "/api/goals", {"name": "Onun adına", "target_minor": 5, "member_id": 1}),
+                ("POST", "/api/goals", {"name": "Onun hesabı", "target_minor": 5, "member_id": member_id, "account_id": 2}),
+                ("POST", "/api/goal_entries", {"goal_id": goal, "amount_minor": 5, "entry_date": today}),
+                ("POST", "/api/assets", {"name": "Onun adına", "asset_type": "fon", "owner_member_id": 1}),
+                ("POST", "/api/assets", {"name": "Onun hesabı", "asset_type": "fon", "owner_member_id": member_id, "account_id": 2}),
+                ("POST", "/api/trades", {"asset_id": asset, "trade_type": "buy", "trade_date": today, "quantity_micro": 1, "price_minor": 5}),
+                ("POST", "/api/prices", {"asset_id": asset, "price_date": today, "price_minor": 5}),
+                ("POST", "/api/statement/import", {"account_id": 2, "member_id": member_id, "rows": [
+                    {"date": today, "title": "Onun hesabı", "amount_minor": -5, "category_id": self.personal}]}),
+                ("POST", "/api/statement/undo", {"ids": [spent]})]
+            if role != "Düzenleyen" or not sharing:  # aile parasını yöneten, gördüğü harcamanın iadesini ortak hesaba yazabilir
+                attempts.append(("POST", "/api/transactions", {**own, "title": "Onun iadesi", "transaction_date": today,
+                                                               "transaction_type": "refund", "refund_of": spent, "account_id": 1}))
+            for method, path, payload in attempts:
+                with self.subTest(sharing=sharing, role=role, method=method, path=path, payload=payload):
+                    status, body, _ = self.call(method, path, payload, cookie)
+                    self.assertIn(status, (400, 403, 404), body)
+                    self.assertNotIn("Gizli", json.dumps(body, ensure_ascii=False))
+        self.assertEqual([self.sql(f"SELECT * FROM {table}") for table in kept], before)
 
     def test_errors_do_not_name_hidden_accounts(self) -> None:
         self.admin()

@@ -137,6 +137,8 @@ Windows'ta `DENE.bat` aynı denemeyi başlatır. Örnek kayıtlar ayrı bir klas
 ```sh
 python -m unittest discover -s app/tests
 node --test app/tests/web.test.mjs
+npm ci --ignore-scripts --prefix app/tests/ekran
+npm test --prefix app/tests/ekran
 ```
 
 | Dizin | İçerik |

@@ -33,7 +33,10 @@ with tempfile.TemporaryFile() as log:
             expect(page.locator('#toast')).to_contain_text('Kaydedilmemiş değişiklikler var')
             print('Dirty family form: language stays TR, exact draft and dialog kept, warning visible.')
             # Discard only the synthetic draft, using the old native prompt if this independent branch still has it.
-            page.on('dialog',lambda d:d.accept());page.locator('#setup-close').click();expect(page.locator('#setup-dialog')).not_to_be_visible()
+            page.on('dialog',lambda d:d.accept());page.locator('#setup-close').click()
+            if page.locator('#confirm-dialog').count():
+                expect(page.locator('#confirm-dialog')).to_be_visible();page.locator('#confirm-accept').click()
+            expect(page.locator('#setup-dialog')).not_to_be_visible()
             page.locator('#family-settings').click();expect(page.locator('#setup-dialog')).to_be_visible();expect(family).to_have_value(original)
             # Selecting language itself is not a dirty data edit. A clean form can switch.
             language.select_option('en');expect(page.locator('html')).to_have_attribute('lang','en',timeout=30000)

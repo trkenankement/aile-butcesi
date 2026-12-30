@@ -63,7 +63,12 @@ function goalSource(goal) {
   if (goal.account_id) {
     const account = settings.accounts.find((a) => a.id === goal.account_id);
     const name = account ? `“${account.name}”` : "bağlı hesap";
-    return goal.saved_minor === null ? `Biriken hesaplanamıyor: ${name} bakiyesi izlenmiyor.` : `Biriken: ${name} bakiyesi.`;
+    if (goal.saved_minor === null) return "Biriken hesaplanamıyor: " + name + " bakiyesi izlenmiyor.";
+    if (goal.linked_assets_minor) {
+      return inLanguage("Biriken: {0} nakit bakiyesi {1} + bağlı varlıklar {2} (fiyat yoksa maliyet).", name,
+        formatMoneySigned(goal.linked_balance_minor / 100), formatMoneySigned(goal.linked_assets_minor / 100));
+    }
+    return inLanguage("Biriken: {0} bakiyesi.", name);
   }
   const count = settings.goal_entries.filter((e) => e.goal_id === goal.id).length;
   return count ? `Biriken: elle girilen ${count} kaydın toplamı.` : "Biriken: henüz kayıt yok, elle girilir.";

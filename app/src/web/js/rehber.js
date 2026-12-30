@@ -32,7 +32,7 @@ const GUIDES = {
     "Varlığı bir hesaba bağlarsanız alım parası o hesaptan düşer; aynı para iki kez sayılmaz."]],
   goals: () => ["Tatil, araba, acil durum gibi birikim hedefleri.", [
     "Hedefe tutar ve tarih yazın; her ay ne kadar ayırmanız gerektiği hesaplanır.",
-    "Hedefi bir birikim hesabına bağlarsanız ilerleme o hesabın bakiyesinden okunur. Bağlamazsanız biriken tutarı siz yazarsınız.",
+    "Hedef bir hesaba bağlıysa ilerleme, hesabın bakiyesi ve aynı sahibin bağlı yatırım varlıklarının değerinden okunur. Bağlamazsanız biriken tutarı siz yazarsınız.",
     "Hedefe ulaşınca \"Tamamlandı\" deyin; geçmişte kalır."]],
   plan: () => ["Yılın bütçesi: gelirin yüzde kaçı hangi kategoriye ayrılacak.", [
     canManage() && "Yeni yıl için \"Yıl ekle\" deyin ve oranları girin. Oranlar yalnız o yıl için geçerlidir.",

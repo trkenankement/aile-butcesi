@@ -97,6 +97,8 @@ const dialogDirty = (dialog) => Boolean(dialog?.open && dialog.dataset.dirty);
 const mayDiscard = (dialog) => !dialogDirty(dialog) || window.confirm("Yazdıklarınız kaydedilmedi. Silinsin mi?");
 
 document.addEventListener("input", (event) => {
+  // Yıl seçici yalnızca gelir görünümünü değiştirir; gerçek düzenlemeler kirli kalır.
+  if (event.target.id === "income-year") return;
   const dialog = event.target.closest("dialog");
   if (dialog) dialog.dataset.dirty = "1";
 }, true);

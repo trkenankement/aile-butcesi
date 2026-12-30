@@ -17,6 +17,8 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+
+DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 from datetime import date
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -137,7 +139,7 @@ class SignedOutTests(unittest.TestCase):
         self.assertEqual(self.raw("GET", "/api/session"), 200)
 
     def test_responses_do_not_announce_the_python_version(self) -> None:
-        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/session", timeout=10) as response:
+        with DIRECT.open(f"http://127.0.0.1:{self.port}/api/session", timeout=10) as response:
             self.assertNotIn("Python", response.headers["Server"])
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
 
@@ -160,11 +162,11 @@ class HiddenAccountTests(unittest.TestCase):
                 (category["name"], category["id"]))
         session = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/session", json.dumps({"member_id": 3, "pin": "5555"}).encode(),
                                          {"Content-Type": "application/json"})
-        with urllib.request.urlopen(session, timeout=10) as response:
+        with DIRECT.open(session, timeout=10) as response:
             cookie = response.headers["Set-Cookie"].split(";")[0]
         for path in ("/api/reports/2026", "/api/transactions", "/api/settings"):
             request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", headers={"Cookie": cookie})
-            with self.subTest(path=path), urllib.request.urlopen(request, timeout=10) as response:
+            with self.subTest(path=path), DIRECT.open(request, timeout=10) as response:
                 body = response.read().decode("utf-8")
                 self.assertNotIn("Mert Gizli Kart", body)
                 if path != "/api/settings":
@@ -186,7 +188,7 @@ class OddShapeTests(unittest.TestCase):
             request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", json.dumps(payload).encode(),
                                              {"Content-Type": "application/json", "Cookie": cookie})
             try:
-                with urllib.request.urlopen(request, timeout=10) as response:
+                with DIRECT.open(request, timeout=10) as response:
                     return response.status, response.headers.get("Set-Cookie", "").split(";")[0]
             except urllib.error.HTTPError as error:
                 error.close()

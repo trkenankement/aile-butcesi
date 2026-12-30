@@ -45,15 +45,15 @@ jobs:
           python -m pip install --only-binary=:all: --require-hashes -r app/requirements.txt
       - name: Birim, API ve paket testleri
         run: python -m unittest discover -s app/tests -v 2>&1 | tee test.log
+      - uses: actions/setup-node@v7
+        if: matrix.python == '3.13'
+        with:
+          node-version: 24
       - name: Arayüz betikleri
         if: matrix.python == '3.13'
         run: |
           for dosya in app/src/web/*.js app/src/web/js/*.js; do node --check "$dosya"; done
           node --test app/tests/web.test.mjs
-      - uses: actions/setup-node@v7
-        if: matrix.python == '3.13'
-        with:
-          node-version: 24
       - name: Ekranlar (uçtan uca)
         if: matrix.python == '3.13'
         run: |

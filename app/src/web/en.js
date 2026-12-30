@@ -840,6 +840,8 @@ window.EN_TEXT = {
 "aile geliri %{0} düşer": "family income drops %{0}",
 "{0}: sabit sınırlar kendiliğinden kısılmaz ({1}). Senaryoda bu kategoriye {2} kalıyor.": "{0}: fixed limits are not cut automatically ({1}). The scenario leaves {2} for this category.",
 "Hesap için önce Aile ve Hesaplar'da üyelerin aylık gelirini girin.": "To calculate, first enter members' monthly income under Family and Accounts.",
+"Açık yok": "No shortfall",
+"Açık yok; birikim tüketilmiyor.": "No shortfall; savings are not being depleted.",
 "Senaryo geliri harcamayı karşılıyor; her ay {0} artar.": "Scenario income covers spending; {0} is added each month.",
 "Her ay {0} açık var. Bakiyesi izlenen hesap olmadığı için birikimin kaç ay yeteceği hesaplanamıyor.": "A shortfall of {0} each month. No tracked account, so how long savings last cannot be calculated.",
 "Her ay {0} açık var ve izlenen hesaplarda kullanılabilir birikim yok.": "A shortfall of {0} each month and no usable savings in tracked accounts.",

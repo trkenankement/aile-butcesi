@@ -16,6 +16,24 @@ def owes(connection: sqlite3.Connection, account: sqlite3.Row) -> bool:
     return account["kind"] == "kredi_karti" and bool(account["track_balance"]) and account_balance(connection, account, clock.today().isoformat()) < 0
 
 
+def require_transfer_funds(connection: sqlite3.Connection, account: sqlite3.Row, day: str, amount: int,
+                           existing: sqlite3.Row | None = None) -> None:
+    """Kasaya aktarılacak izlenen nakdi kayıt tarihindeki bakiyeyle karşılaştır."""
+    if not account["track_balance"]:
+        raise ApiError(400, "Kaynak hesabın bakiyesi izlenmiyor; önce bakiyeyi tanımlayın")
+    if account["opening_date"] and day < account["opening_date"]:
+        raise ApiError(400, "Aktarım tarihi kaynak hesabın bakiye izleme tarihinden önce")
+    available = account_balance(connection, account, day)
+    if existing is not None and existing["transaction_type"] == "transfer" and existing["transaction_date"] <= day and (
+            not account["opening_date"] or existing["transaction_date"] >= account["opening_date"]):
+        if existing["account_id"] == account["id"]:
+            available += existing["amount_minor"]
+        if existing["target_account_id"] == account["id"]:
+            available -= existing["amount_minor"]
+    if available < amount:
+        raise ApiError(400, "Kaynak hesabın bakiyesi bu aktarım için yetersiz")
+
+
 def refund_original(connection: sqlite3.Connection, refund_of: object, amount: int, transaction_date: str, existing: sqlite3.Row | None) -> sqlite3.Row:
     """İadesi yapılan harcama. İade harcamadan önce olamaz; iadeler toplamı harcamayı (taksitlide bütün taksitleri) aşamaz."""
     original = connection.execute("SELECT * FROM transactions WHERE id = ?", (refund_of,)).fetchone() \
@@ -99,6 +117,20 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
             raise ApiError(400, "Transfer için hedef hesap seçilmelidir")
         if target["id"] == account["id"]:
             raise ApiError(400, "Transferde kaynak ve hedef hesap farklı olmalıdır")
+        # Katkının üyesi ile kaynak hesabın sahibi çelişemez.
+        contribution = bool(target["is_kasa"] and not account["is_kasa"] and not account["saving_category_id"])
+        card_payment = target["kind"] == "kredi_karti"
+        if contribution and account["kind"] == "kredi_karti":
+            raise ApiError(400, "Kredi kartından kasaya katkı yapılamaz; nakit avansı ayrı kaydedin")
+        if payload.get("contribution") and (not contribution or account["owner_member_id"] != member["id"]):
+            raise ApiError(400, "Kasaya katkı için seçilen üyenin kendi hesabını seçin")
+        if (contribution or card_payment) and account["owner_member_id"] is not None and account["owner_member_id"] != member["id"]:
+            raise ApiError(400, "Seçilen üye kaynak hesabın sahibi değil")
+        if payload.get("card_payment") and (not card_payment or account["kind"] == "kredi_karti" or account["saving_category_id"] is not None or not account["active"] or
+                (account["owner_member_id"] is not None and account["owner_member_id"] != target["owner_member_id"])):
+            raise ApiError(400, "Kart ödemesi için kart sahibinin hesabını veya yetkili ortak hesabı seçin")
+        if contribution and check_year and (account["owner_member_id"] is not None or account["track_balance"]):
+            require_transfer_funds(connection, account, transaction_date, amount, existing)
         if payload.get("category_id") is not None:
             raise ApiError(400, "Transferde kategori kullanılmaz")
     else:

@@ -680,7 +680,9 @@ class TransactionApiTests(unittest.TestCase):
             return created["id"]
 
         pot = account("Ev kasası", "ortak", track_balance=True, opening_balance_minor=10_000, opening_date=start.isoformat())
-        elif_bank, mert_bank = account("E banka", "banka", "Elif"), account("M banka", "banka", "Mert")
+        tracked = {"track_balance": True, "opening_balance_minor": 10_000, "opening_date": start.isoformat()}
+        elif_bank = account("E banka", "banka", "Elif", **tracked)
+        mert_bank = account("M banka", "banka", "Mert", **tracked)
         card, cash, savings = account("Kart", "kredi_karti", is_kasa=True), account("Cüzdan", "nakit"), account("Kenar", "birikim")
 
         def add(kind: str, amount: int, source: int, target: int | None = None, member: str = "Elif", when: str = day(5)) -> int:
@@ -693,8 +695,8 @@ class TransactionApiTests(unittest.TestCase):
             self.assertEqual(status, 201, created)
             return created["id"]
 
-        # Kaynağın sahibi kaydı girenden önce gelir; sahipsiz kaynakta işlemdeki üye yazılır.
-        add("transfer", 1_000, elif_bank, pot, member="Mert")
+        # Katkı kaydı ve kaynak hesabın sahibi aynı üye olmalı; eski sessiz yanlış atıf engellenir.
+        add("transfer", 1_000, elif_bank, pot, member="Elif")
         add("transfer", 2_000, mert_bank, pot, member="Mert")
         add("income", 300, pot, member="Mert")
         add("transfer", 50, cash, pot)
@@ -1932,7 +1934,7 @@ class SavingsBoxTests(unittest.TestCase):
     def boxes(self) -> tuple[dict, dict]:
         """(kategori adı -> kimlik, hesap adı -> kimlik)"""
         with db.database() as connection:
-            connection.execute("UPDATE accounts SET is_kasa = 1 WHERE name = 'Ortak hesap'")
+            connection.execute("UPDATE accounts SET is_kasa = 1, track_balance = 1, opening_balance_minor = 1_000_000, opening_date = '2000-01-01' WHERE name = 'Ortak hesap'")
             for name in ("Acil birikim", "Aracı kurum"):
                 connection.execute("INSERT INTO accounts (name, kind) VALUES (?, 'birikim')", (name,))
             categories = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM categories")}
@@ -2099,6 +2101,9 @@ class AdminAccountTests(unittest.TestCase):
     def family_records(self) -> str:
         """Elif paylaşıyor; aile harcaması, kasaya katkı, kasadan harcama, aile hedefi ve aile yatırımı."""
         self.assertEqual(self.call("PUT", "/api/members/1", {"monthly_income_minor": 5_000_000}, self.admin)[0], 200)
+        # Bu senaryoda katkı gerçek, bakiyesi izlenen nakitten karşılanır.
+        with db.database() as connection:
+            connection.execute("UPDATE accounts SET opening_balance_minor = 10_000_000 WHERE id = 2")
         elif_cookie = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
         self.assertEqual(self.call("PUT", "/api/me", {"sharing": True}, elif_cookie)[0], 200)
         own = {"member_id": 1, "account_id": 2}
@@ -2249,7 +2254,7 @@ class AdminAccountTests(unittest.TestCase):
 
     def test_member_without_manage_permission_changes_only_own_records(self) -> None:
         self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 2}, self.admin)[0], 200)
-        wallet = self.call("POST", "/api/accounts", {"name": "Mert cüzdan", "kind": "nakit", "owner_member_id": 2}, self.admin)[1]["id"]
+        wallet = self.call("POST", "/api/accounts", {"name": "Mert cüzdan", "kind": "nakit", "owner_member_id": 2, "track_balance": True, "opening_date": "2000-01-01", "opening_balance_minor": 100_000}, self.admin)[1]["id"]
         rent = self.add(self.admin, title="Ev kirası", category_id=self.kitchen, member_id=1, account_id=3)[1]["id"]
         mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
         change = TransactionApiTests.valid_transaction(category_id=self.kitchen, member_id=2, account_id=3)

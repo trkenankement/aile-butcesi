@@ -14,7 +14,10 @@ function matchingTransaction(body, rows) {
     Math.round(row.amount * 100) === (refund ? -body.amount_minor : body.amount_minor) && title(row.title) === description);
 }
 
+let contributionMemberId = null;
+
 function resetForm() {
+  contributionMemberId = null;
   const formElement = byId("transaction-form");
   formElement.reset();
   delete formElement.dataset.permissionBlocked;
@@ -40,7 +43,7 @@ const regularChosen = () => regularIncome.has(Number(byId("transaction-category"
 
 function keepDraft() {
   if (!dialogDirty(byId("transaction-dialog"))) return;
-  tabStore.setItem("draft", JSON.stringify({ viewer: viewerId(), id: editingId, type: byId("transaction-type").value,
+  tabStore.setItem("draft", JSON.stringify({ viewer: viewerId(), id: editingId, type: byId("transaction-type").value, contributionMemberId,
     fields: DRAFT_FIELDS.map((name) => byId(`transaction-${name}`).value), parts: splitActive ? splitParts() : null, outside: byId("transaction-outside").checked }));
 }
 
@@ -56,7 +59,8 @@ function restoreDraft() {
   if (draft.parts && (!Array.isArray(draft.parts) || !draft.parts.every((p) => p && typeof p === "object"))) return;
   const original = draft.id ? transactions.find((t) => t.id === draft.id) : null;
   if (draft.id && !original) return;
-  openDialog(original || { type: draft.type });
+  openDialog(original || { type: draft.type, contributionMemberId: draft.contributionMemberId,
+    memberId: draft.contributionMemberId });
   if (draft.parts) setSplitMode(true, draft.parts.map((part) => ({ ...part, amount: part.amount || 0 })));
   DRAFT_FIELDS.forEach((name, index) => { byId(`transaction-${name}`).value = draft.fields[index]; });
   byId("transaction-outside").checked = Boolean(draft.outside);
@@ -101,12 +105,20 @@ function openDialog(transaction) {
     }
   } else if (transaction) {
     // Yeni kayıt, önceden doldurulmuş (ör. kart ekstre ödemesi).
+    contributionMemberId = transaction.contributionMemberId || null;
+    if (contributionMemberId) {
+      const member = settings.members.find((m) => m.id === contributionMemberId && m.active);
+      if (!member) { showToast("Katkı üyesi bulunamadı."); resetForm(); return; }
+      byId("transaction-member").replaceChildren(new Option(member.name, String(member.id)));
+      [...byId("transaction-type").options].forEach((option) => { option.disabled = option.value !== "transfer"; });
+    }
     byId("transaction-type").value = transaction.type;
     applyTypeToForm(transaction.type, transaction.categoryId, transaction.refundOf ? { refundOf: transaction.refundOf } : undefined);
     if (transaction.categoryId) byId("transaction-category").value = String(transaction.categoryId);
     if (transaction.amount) byId("transaction-amount").value = formatSigned(transaction.amount);
     byId("transaction-date").value = transaction.date || currentDateValue();
     if (transaction.memberId) byId("transaction-member").value = String(transaction.memberId);
+    if (contributionMemberId) fillSourceAccounts(null);
     if (transaction.accountId) byId("transaction-account").value = String(transaction.accountId);
     if (transaction.targetAccountId) byId("transaction-target").value = String(transaction.targetAccountId);
     byId("transaction-description").value = transaction.title || "";
@@ -288,7 +300,8 @@ function fillTargetAccounts(type, keepId) {
   } else {
     select.replaceChildren(new Option("Hedef hesap seçin", ""));
     // Kullanımdan kalkan kartın borcu ödenebilir.
-    if (type === "transfer") addAccountOptions(select, keepId, undefined, owesOnCard);
+    if (type === "transfer") addAccountOptions(select, keepId,
+      contributionMemberId ? (id) => settings.accounts.some((a) => a.id === id && a.is_kasa && a.active) : undefined, owesOnCard);
   }
   if ([...select.options].some((option) => option.value === chosen)) select.value = chosen;
 }
@@ -316,9 +329,31 @@ function describeEntry() {
     note += ` ${owner.name} kayıtlarını paylaşmıyor; kaydettikten sonra bu satırı göremez ve düzeltemezsiniz.`;
   }
   byId("family-note").textContent = note;
-  byId("pay-note").textContent = payingFromSavings(type, account);
+  const transferProblem = transferSourceProblem(type, account, Number(byId("transaction-member").value),
+    Number(byId("transaction-target").value), toMinor(byId("transaction-amount").value));
+  byId("pay-note").textContent = transferProblem || payingFromSavings(type, account);
   const day = byId("transaction-date").value;
   byId("date-note").textContent = [beforeOpeningNote(account, day), editingId ? "" : farDateNote(day)].filter(Boolean).join(" ");
+}
+
+function transferSourceProblem(type, source, memberId, targetId, amount) {
+  if (!["transfer", "saving"].includes(type)) return "";
+  const target = settings.accounts.find((a) => a.id === targetId);
+  if (contributionMemberId && (!source || source.owner_member_id !== contributionMemberId || !target?.is_kasa))
+    return "Kasaya katkı için seçilen üyenin kendi hesabını ve aile kasasını seçin.";
+  if (!source || !target) return "";
+  const contribution = target.is_kasa && !source.is_kasa && !source.saving_category_id;
+  if (contribution && source.kind === "kredi_karti") return "Kredi kartından kasaya katkı yapılamaz.";
+  if ((contribution || target.kind === "kredi_karti") && source.owner_member_id && source.owner_member_id !== memberId)
+    return "Seçilen üye kaynak hesabın sahibi değil.";
+  if (contribution && source.owner_member_id && !source.track_balance)
+    return "Kaynak hesabın bakiyesi izlenmiyor; önce bakiyeyi tanımlayın.";
+  if (contribution && source.track_balance) {
+    const day = byId("transaction-date").value;
+    if (source.opening_date && day < source.opening_date) return "Aktarım tarihi kaynak hesabın bakiye izleme tarihinden önce.";
+    if (day === settings.today && !editingId && amount > source.balance_minor) return "Kaynak hesabın bakiyesi bu aktarım için yetersiz.";
+  }
+  return "";
 }
 
 // Hesabın açılışından eski kayıt bütçeye girer ama bakiyeyi değiştirmez; ilk gün eski fişler girilirken şaşırtır.
@@ -569,6 +604,12 @@ function fillSourceAccounts(keepId) {
   const type = byId("transaction-type").value || "expense";
   const boxes = new Set(type === "saving" ? savingBoxes().map((account) => account.id) : []);
   select.replaceChildren();
-  addAccountOptions(select, keepId, (id) => !boxes.has(id) && mayRecordFrom(id, type === "saving" ? "transfer" : type));
+  const eligible = (id) => {
+    const a = settings.accounts.find((row) => row.id === id);
+    return (!contributionMemberId || (a?.owner_member_id === contributionMemberId && !a.is_kasa && a.kind !== "kredi_karti"))
+      && !boxes.has(id) && mayRecordFrom(id, type === "saving" ? "transfer" : type);
+  };
+  if (contributionMemberId) select.add(new Option("Üyenin kaynak hesabını seçin", ""));
+  addAccountOptions(select, contributionMemberId ? null : keepId, eligible);
   if ([...select.options].some((option) => option.value === chosen)) select.value = chosen;
 }

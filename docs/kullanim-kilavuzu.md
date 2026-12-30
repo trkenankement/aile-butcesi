@@ -139,6 +139,11 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 Bunlar beklenen tutarlardır. Maaş hesaba gelip gelir olarak girilince o ayın bütçesi gelen tutarla hesaplanır.
 
 ### Ayarlar (yalnız yönetici)
+
+**Gizlilik ve yedekleme** bölümünde bir kutuyu seçerek ilgili ayara gidin. Ortak bilgisayarda 15 dakikalık oturum süresini seçebilirsiniz. Süre dolduğunda açık ekran kapanır. Kaydedilmemiş senaryo değişikliklerini kaybetmemek için bilgisayardan ayrılmadan önce kaydedin.
+
+İndirdiğiniz CSV ve JSON dosyaları şifresizdir. Şifreli yedek almak için **Şifreleme** bölümünde şifrelemeyi açın, kurtarma anahtarını ayrı ve güvenli bir yerde saklayın. Ardından **Veri ve yedek** bölümünden yeni bir yedek alıp başka bir diske kopyalayın.
+
 - **Ne yapılır:** kullanılmayan sayfalar gizlenir, oturum süresi seçilir, yedek alınır, şifreleme açılır, demo verisi yüklenir ya da silinir.
 - **Para birimi:** Türk lirası, ABD doları, euro ya da sterlin. Tutarlar çevrilmez, yalnız birimi değişir; Merkez Bankası kurları
   seçilen birime göre hesaplanır. Yatırım işlemi girilmişse değiştirilemez, bu yüzden kurulumda doğru seçin.

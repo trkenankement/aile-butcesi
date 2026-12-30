@@ -1,5 +1,14 @@
 # Sürüm notları
 
+## 2.3.0 (30 Aralık 2026)
+
+- Ayarlar bölümünde şifreleme, oturum süresi, son yedek ve internetten piyasa verisi alma durumuna tek yerden ulaşabilirsiniz. Yedek listesi alınamazsa yeniden deneyebilirsiniz.
+- İlk kurulumda oturumun ne kadar süre kullanılmadığında kapanacağını seçebilirsiniz. Boş ailede önerilen süre 1 saattir. Mevcut kurulumların tercihleri korunur.
+- Uyku veya bekleme sonrasında süresi dolan oturumun ekranı kapanır. Bağlantı kesilmişse veriler gizli kalır ve oturumu kapatmayı yeniden deneyebilirsiniz.
+- Şifresiz yedek, JSON ve CSV dosyalarını indirirken onay istenir.
+- Aynı gün aynı işlemi tekrar girerseniz kaydetmeden önce uyarı görürsünüz. Hızlı çift tıklama ikinci bir kayıt oluşturmaz.
+- Bozuk bir işlem taslağı uygulamanın açılmasını engellemez.
+
 ## 2.2.0 (30 Aralık 2026)
 
 - Windows paketi ilk açılışta yalnız bu bilgisayardan erişilebilir. Kur, yatırım fiyatı ve enflasyon için internet bağlantısı varsayılan olarak kapalıdır. Elle veri girişi çalışır.

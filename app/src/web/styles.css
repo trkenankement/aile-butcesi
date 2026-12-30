@@ -634,6 +634,9 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .income-notes li + li { margin-top: 4px; }
 .income-change { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
 .income-change legend { float: none; width: auto; margin: 0; padding: 0 6px; font-size: 14px; font-weight: 600; }
+#idle-screen { width: min(25rem, 92vw); padding: 1.5rem; border: 0; border-radius: .75rem; color: var(--ink); background: var(--surface); }
+#idle-screen::backdrop { background: var(--side); }
+body.idle-locked > :not(#idle-screen) { display: none !important; }
 .app-dialog::backdrop { background: rgb(15 23 42 / .48); }
 .setup-dialog { width: min(660px, calc(100vw - 24px)); }
 .dialog-heading { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
@@ -825,3 +828,15 @@ dialog .app-toast { top: 16px; bottom: auto; }
 .date-field input[type="date"].date-native { position: absolute; top: 0; right: 0; width: 38px; height: 100%; min-width: 0; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .date-field input[type="date"].date-native::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .login-box .login-lang { width: auto; margin-left: auto; display: block; }
+
+/* Ayarlardaki ilgili bölümlere klavyeden de ulaşılabilir. */
+.protection-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 1px; background: var(--line); }
+.protection-links button { text-align: start; border: 0; padding: 1rem 1.25rem; background: var(--surface); color: var(--muted); font: inherit; cursor: pointer; }
+.protection-links button:hover { background: var(--hover); }
+.protection-links button:focus-visible, [tabindex="-1"].card:focus-visible, #settings-offline:focus-visible { outline: 2px solid var(--blue); outline-offset: -3px; }
+.protection-links strong { display: block; color: var(--blue); font-size: 1.05rem; margin-top: .25rem; overflow-wrap: anywhere; }
+.protection-links strong.caution { color: var(--warn); }
+@media (max-width: 540px) {
+  .protection-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .protection-links button { padding: .75rem; }
+}

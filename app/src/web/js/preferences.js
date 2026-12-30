@@ -11,9 +11,20 @@ const OPTIONAL_PAGES = [
 ];
 const pageHidden = (name) => (settings.household?.hidden_pages || []).includes(name);
 
+byId("protection-summary").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-section]");
+  if (!button) return;
+  const section = button.dataset.section;
+  const target = byId(section === "settings-auto-fx" && settings.market_enabled === false ? "settings-offline" : section);
+  if (!target.matches("input, select")) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "center" });
+});
+
 function renderSettingsPage() {
   const household = settings.household;
   byId("demo-banner").hidden = !settings.demo;
+  byId("protection-summary").hidden = !household || !isAdmin() || Boolean(settings.demo);
   if (!household || !isAdmin()) return;
   byId("page-toggles").replaceChildren(...OPTIONAL_PAGES.map(([name, label, note]) => {
     const item = document.createElement("li");
@@ -41,6 +52,15 @@ function renderSettingsPage() {
   byId("settings-offline").hidden = settings.market_enabled !== false;
   byId("settings-auto-fx").checked = household.auto_fx;
   renderEncryption();
+  const encryption = settings.encryption;
+  const status = byId("privacy-encryption");
+  status.closest("button").hidden = !encryption;
+  status.textContent = encryption?.on ? (encryption.auto_open ? "Açık, otomatik açılır" : "Açık")
+    : encryption?.available ? "Kapalı" : "Kullanılamıyor";
+  status.classList.toggle("caution", !encryption?.on || Boolean(encryption.auto_open));
+  byId("privacy-session").textContent = byId("session-minutes").selectedOptions[0]?.textContent || "";
+  byId("privacy-market").textContent = settings.market_enabled === false ? "Çevrimdışı mod"
+    : household.auto_fx ? "Otomatik alım açık" : "Elle güncelleme";
   const demo = Boolean(settings.demo);
   byId("demo-open").hidden = demo;
   byId("demo-delete").hidden = !demo;
@@ -104,10 +124,33 @@ byId("settings-auto-fx").addEventListener("change", (event) => saveSetting({ aut
 // Sayfa açık bırakılırsa ekrandaki kayıtlar da oturum süresi dolunca kapanır.
 // Son kullanım bütün sekmelerde ortaktır: unutulan bir sekme, kullanılan sekmenin oturumunu kapatmaz.
 let lastUse = Date.now();
-["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, () => {
-  if (Date.now() - lastUse > 5000) shareTab("son-kullanim", String(Date.now()));
+let lastShared = 0;
+byId("idle-screen").addEventListener("cancel", (event) => event.preventDefault());
+byId("idle-retry").addEventListener("click", () => leaveSession({ expired: true }));
+
+function checkIdleSession() {
+  if (byId("idle-screen").open) return true;
+  if (session.member_id == null || !settings.household) return false;
+  if (Date.now() - lastUse < settings.household.session_minutes * 60000) return false;
+  leaveSession({ expired: true });
+  return true;
+}
+
+// Bilgisayar uykudan döndüyse ilk tıklama süreyi yeniden başlatmasın.
+["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, (event) => {
+  if (byId("idle-screen").open) return;
+  if (checkIdleSession()) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
   lastUse = Date.now();
-}, { passive: true }));
+  if (lastUse - lastShared > 5000) {
+    lastShared = lastUse;
+    shareTab("son-kullanim", String(lastUse));
+  }
+}, true));
+window.addEventListener("focus", checkIdleSession);
 window.addEventListener("storage", (event) => {
   if (event.key === "aile-butcesi-son-kullanim") lastUse = Math.max(lastUse, Number(event.newValue) || 0);
   // Başka sekmede başka biri girdiyse bu sekmede öncekinin kayıtları kalmaz.
@@ -124,7 +167,7 @@ window.addEventListener("pageshow", (event) => {
 // Açık bırakılan sayfaya dönülünce kayıtlar yenilenir; ay değiştiyse ve "bu ay" açıktıysa yeni aya geçilir.
 let lastRefresh = Date.now();
 document.addEventListener("visibilitychange", async () => {
-  if (document.hidden || !transactionsLoaded || document.querySelector("dialog[open]")) return;
+  if (document.hidden || checkIdleSession() || !transactionsLoaded || document.querySelector("dialog[open]")) return;
   const before = (settings.today || currentDateValue()).slice(0, 7);
   if (before === currentDateValue().slice(0, 7) && Date.now() - lastRefresh < 5 * 60000) return;
   lastRefresh = Date.now();
@@ -134,7 +177,7 @@ document.addEventListener("visibilitychange", async () => {
 });
 window.setInterval(() => {
   const signedIn = session.member_id !== null && session.member_id !== undefined;
-  if (signedIn && settings.household && Date.now() - lastUse > settings.household.session_minutes * 60000) leaveSession();
+  if (checkIdleSession()) return;
   // Uzun süre form dolduran sunucuya istek göndermez; oturumu yazarken düşmesin.
-  else if (signedIn && Date.now() - lastUse < 30000 && document.querySelector("dialog[open]")) fetch("api/session").catch(() => {});
+  if (signedIn && Date.now() - lastUse < 30000 && document.querySelector("dialog[open]")) fetch("api/session").catch(() => {});
 }, 30000);

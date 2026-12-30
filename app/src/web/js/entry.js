@@ -1,5 +1,19 @@
 // İşlem ekleme ve düzeltme penceresi.
 
+// Yalnızca görülebilen, tek seferlik ve aynı gün girilmiş işlemleri karşılaştır.
+function matchingTransaction(body, rows) {
+  if (body.splits || body.repeat || body.installments > 1) return false;
+  const title = (value) => String(value).trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+  const description = title(body.title);
+  const refund = body.transaction_type === "refund";
+  return rows.some((row) => !row.private && !row.splitGroup && !row.installmentGroup && !row.recurringId &&
+    row.date === body.transaction_date && row.memberId === body.member_id && row.accountId === body.account_id &&
+    (row.targetAccountId ?? null) === body.target_account_id && (row.categoryId ?? null) === body.category_id &&
+    (row.refundOf ?? null) === (body.refund_of ?? null) && Boolean(row.outsideBudget) === Boolean(body.outside_budget) &&
+    row.type === (refund ? "expense" : body.transaction_type) &&
+    Math.round(row.amount * 100) === (refund ? -body.amount_minor : body.amount_minor) && title(row.title) === description);
+}
+
 function resetForm() {
   const formElement = byId("transaction-form");
   formElement.reset();
@@ -30,9 +44,15 @@ function keepDraft() {
 }
 
 function restoreDraft() {
-  const draft = JSON.parse(tabStore.getItem("draft") || "null");
+  const raw = tabStore.getItem("draft");
   tabStore.removeItem("draft");
-  if (!draft || draft.viewer !== viewerId()) return;
+  if (!raw) return;
+  let draft;
+  try { draft = JSON.parse(raw); } catch { return; }
+  if (!draft || draft.viewer !== viewerId() || !Array.isArray(draft.fields) ||
+      draft.fields.length !== DRAFT_FIELDS.length || !draft.fields.every((v) => typeof v === "string") ||
+      !Array.from(byId("transaction-type").options).some((option) => option.value === draft.type)) return;
+  if (draft.parts && (!Array.isArray(draft.parts) || !draft.parts.every((p) => p && typeof p === "object"))) return;
   const original = draft.id ? transactions.find((t) => t.id === draft.id) : null;
   if (draft.id && !original) return;
   openDialog(original || { type: draft.type });

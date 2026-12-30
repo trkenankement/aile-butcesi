@@ -44,6 +44,8 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
   await step("sihirbaz", async () => {
     assert(page.get("setup-dialog").open);
     page.fill("setup-family", "Kaya Ailesi");
+    assert.equal(page.get("setup-session").value, "60");
+    page.fill("setup-session", "15");
     await page.submit("setup-form");
     const [me, partner] = page.get("setup-members").children;
     page.fill(me.querySelector(".setup-member-income"), "60.000");
@@ -63,6 +65,7 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
     await page.submit("setup-form");
     await page.reloaded();
     const settings = await page.api("/api/settings");
+    assert.equal(settings.household.session_minutes, 15);
     assert.deepEqual(settings.members.map((member) => member.monthly_income_minor), [6000000, 4000050]);
     [bank, cash, card] = ["ortak", "nakit", "kredi_karti"].map((kind) => settings.accounts.find((account) => account.kind === kind).id);
     assert.deepEqual(await Promise.all([bank, cash, card].map(balance)), [10000000, 150000, -500000]);
@@ -71,7 +74,10 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
 
   await step("harcama, hemen yenisi ve bölme", async () => {
     await entry({ amount: "1.234,56", category: food, account: bank, description: "Market" });
-    await page.press("save-again");
+    page.get("save-again").click();
+    page.get("transaction-form").requestSubmit();
+    await page.settle();
+    assert.equal(await count(), 1);
     page.fill("transaction-amount", "300");
     page.fill("transaction-category", food);
     await page.press("split-toggle");
@@ -81,6 +87,22 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
     page.fill(parts[1].querySelector("input"), "120");
     await saveEntry();
     assert.equal(await balance(bank), 10000000 - 123456 - 30000);
+  });
+
+  await step("mükerrer işlem iptalinde form korunur", async () => {
+    const before = await count();
+    await entry({ amount: "1.234,56", category: food, account: bank, description: "Market" });
+    const win = page.dom.window;
+    const confirm = win.confirm;
+    let message = "";
+    win.confirm = (text) => { message = text; return false; };
+    await page.submit("transaction-form");
+    win.confirm = confirm;
+    assert.match(message, /ikinci kez/);
+    assert.equal(await count(), before);
+    assert.equal(page.get("transaction-dialog").open, true);
+    assert.equal(page.get("transaction-description").value, "Market");
+    await page.press("cancel-dialog");
   });
 
   await step("taksit ve iade", async () => {
@@ -111,7 +133,30 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
     assert.equal(page.get("settings-offline").hidden, false);
     assert.equal(page.get("settings-auto-fx").closest("li").hidden, true);
     assert.equal(page.all("#statement-open, #statement-dialog").length, 0);
+    assert.equal(page.get("protection-summary").hidden, false);
+    assert.equal(page.get("privacy-market").textContent, "Çevrimdışı mod");
+    assert.equal(page.get("privacy-session").textContent, "15 dakika");
+    await page.press(page.get("privacy-session").closest("button"));
+    assert.equal(page.document.activeElement.id, "session-minutes");
     await page.press("backup-now");
+    assert.match(page.get("privacy-backup").textContent, /\d\d:\d\d/);
+    const win = page.dom.window;
+    const confirm = win.confirm;
+    const prompts = [];
+    win.confirm = (question) => { prompts.push(question); return false; };
+    for (const link of [page.get("export-json"), page.get("report-csv"), page.all("#backup-rows a")[0]]) {
+      assert.equal(link.dispatchEvent(new win.MouseEvent("click", { cancelable: true })), false);
+    }
+    win.confirm = confirm;
+    assert.equal(prompts.length, 3);
+    assert(prompts.every((text) => text.includes("şifresiz")));
+    const fetch = win.fetch;
+    win.fetch = async () => ({ ok: false });
+    await win.eval("loadBackups()");
+    win.fetch = fetch;
+    assert.equal(page.get("privacy-backup").textContent, "Liste alınamadı");
+    await page.press(/Yedek listesini yeniden yükle/);
+    assert.match(page.get("privacy-backup").textContent, /\d\d:\d\d/);
     const kept = await count();
     await entry({ amount: "50", category: food, account: cash });
     await saveEntry();
@@ -122,6 +167,21 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
     await page.login("Ayşe", "sifre-1");
     assert.equal(await count(), kept);
     assert.equal(await balance(cash), 150000);
+  });
+
+  await step("beklemeden dönüşte oturum kapanır, bağlantı yoksa ekran kapalı kalır", async () => {
+    const win = page.dom.window;
+    const fetch = win.fetch;
+    win.fetch = async () => { throw new Error("çevrimdışı"); };
+    win.eval("lastUse = Date.now() - 16 * 60000");
+    win.dispatchEvent(new win.Event("focus"));
+    await page.settle();
+    assert.equal(page.get("idle-screen").open, true);
+    assert.equal(page.get("idle-retry").hidden, false);
+    win.fetch = fetch;
+    await page.press("idle-retry");
+    await page.reloaded();
+    assert.equal(page.get("login").hidden, false);
   });
   page.done();
 }));

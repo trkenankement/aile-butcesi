@@ -47,6 +47,11 @@
 </head>
 <body>
   <a class="skip-link" id="skip-link" href="#page-title">İçeriğe geç</a>
+  <dialog id="idle-screen" aria-labelledby="idle-title">
+    <h2 id="idle-title">Oturum süresi doldu</h2>
+    <p id="idle-error" role="alert" hidden>Sunucuya ulaşılamadı. Oturumu kapatmak için yeniden deneyin.</p>
+    <button type="button" class="btn btn-primary" id="idle-retry" hidden>Yeniden dene</button>
+  </dialog>
   <main class="login-screen" id="login" hidden>
     <div class="login-box">
       <p class="card-muted" id="login-family"></p>
@@ -492,6 +497,15 @@
       </section>
 
       <section class="page" id="page-settings">
+        <section class="card" id="protection-summary" hidden>
+          <div class="card-header"><h2 class="card-title">Gizlilik ve yedekleme</h2></div>
+          <div class="protection-links">
+            <button type="button" data-section="encryption-panel"><span>Şifreleme</span><strong id="privacy-encryption"></strong></button>
+            <button type="button" data-section="session-minutes"><span>Oturum süresi</span><strong id="privacy-session"></strong></button>
+            <button type="button" data-section="data-panel"><span>Son yedek</span><strong id="privacy-backup" aria-live="polite">Yükleniyor…</strong></button>
+            <button type="button" data-section="settings-auto-fx"><span>İnternetten piyasa verisi</span><strong id="privacy-market"></strong></button>
+          </div>
+        </section>
         <section class="card">
           <div class="card-header"><h2 class="card-title">Görünen sayfalar</h2><span class="card-meta">Kapatılan sayfa menüden kalkar; kayıtlar silinmez</span></div>
           <ul class="value-list toggle-list" id="page-toggles"></ul>
@@ -1008,6 +1022,7 @@
           <label>Aile adı<input id="setup-family" autocomplete="off" maxlength="40" placeholder="Örn. Yılmaz Ailesi"></label>
           <label>Dil / Language<select class="lang-select"><option value="tr">Türkçe</option><option value="en">English</option></select></label>
           <label>Para birimi<select id="setup-currency"><option value="TRY">Türk lirası (₺)</option><option value="USD">ABD doları ($)</option><option value="EUR">Euro (€)</option><option value="GBP">İngiliz sterlini (£)</option></select></label>
+          <label>Kullanılmayan oturum kapansın<select id="setup-session"></select></label>
           <label>Sizin adınız<input id="setup-owner" autocomplete="off" maxlength="40" placeholder="Kurulumu yapan kişi"></label>
           <p class="dialog-note">Önce denemek ister misiniz? Uydurma bir aileyle uygulamayı gezin; sildiğinizde kuruluma buradan devam edersiniz. <button type="button" class="text-action demo-switch" id="setup-demo">Demo verisini aç</button></p>
         </div>

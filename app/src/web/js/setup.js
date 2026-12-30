@@ -207,6 +207,11 @@ function openSetup(mode) {
   // Hazır gelen aile adı seçili dilde gösterilir; kullanıcının yazdığı ad olduğu gibi kalır.
   byId("setup-family").value = household.name === "Bizim Aile" ? inLanguage("Bizim Aile") : household.name || "";
   byId("setup-currency").value = familyCurrency;
+  const session = byId("setup-session");
+  session.closest("label").hidden = mode !== "wizard" || !isAdmin();
+  session.replaceChildren(...Array.from(byId("session-minutes").options, (option) => option.cloneNode(true)));
+  const fresh = !household.setup_completed && !settings.accounts.length && settings.members.length <= 1 && !transactions.length;
+  session.value = String(fresh && household.session_minutes === 720 ? 60 : household.session_minutes);
   byId("setup-owner").value = household.owner_name || (settings.members || []).find((member) => member.id === viewerId())?.name || "";
   byId("setup-members").replaceChildren();
   byId("setup-accounts").replaceChildren();
@@ -304,7 +309,9 @@ async function submitSetup(event) {
     if (setupStep === 1) {
       const name = byId("setup-family").value.trim();
       if (!name) throw new Error("Aile adını yazın.");
-      await saveHousehold({ name, owner_name: byId("setup-owner").value.trim(), currency: byId("setup-currency").value });
+      const changes = { name, owner_name: byId("setup-owner").value.trim(), currency: byId("setup-currency").value };
+      if (setupMode === "wizard" && isAdmin()) changes.session_minutes = Number(byId("setup-session").value);
+      await saveHousehold(changes);
       if (setupMode !== "wizard") {
         byId("setup-dialog").close();
         showToast("Aile bilgisi güncellendi.");

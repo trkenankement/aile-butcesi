@@ -99,13 +99,23 @@ async function enter(body) {
   reloadPage();
 }
 
-async function leaveSession() {
-  if (!confirmDiscardScenario()) return;
+async function leaveSession({ expired = false } = {}) {
+  if (!expired && !confirmDiscardScenario()) return;
+  if (expired) {
+    byId("idle-retry").hidden = byId("idle-error").hidden = true;
+    if (!byId("idle-screen").open) {
+      document.body.classList.add("idle-locked");
+      byId("idle-screen").showModal();
+    }
+  }
   keepDraft(); // süre dolunca çıkılırken yarım kalan işlem aynı kişiye geri gelir
   try {
     await sessionRequest("DELETE", "api/session");
   } catch (problem) {
-    showToast(problem.message);
+    if (expired) {
+      byId("idle-retry").hidden = byId("idle-error").hidden = false;
+      byId("idle-retry").focus();
+    } else showToast(problem.message);
     return;
   }
   shareTab("giren", "");  // açık öbür sekmeler de giriş ekranına döner

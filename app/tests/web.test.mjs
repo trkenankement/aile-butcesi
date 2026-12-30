@@ -451,3 +451,23 @@ test("oranlara dağıtılan kuruşlar büyük tutarlarda ve eksik oranlarda da t
     }
   }
 });
+
+test("tekrar uyarısı yalnız görünür ve aynı tekil işlemle eşleşir", () => {
+  const body = { title: "  İkindi  Çayı ", transaction_type: "expense", transaction_date: "2026-12-30", amount_minor: 1209,
+    member_id: 2, account_id: 3, category_id: 4, target_account_id: null };
+  const row = { title: "ikindi çayı", type: "expense", date: "2026-12-30", amount: 12.09, memberId: 2, accountId: 3, categoryId: 4 };
+  const match = (saved = {}, input = {}) => run(`matchingTransaction(${JSON.stringify({ ...body, ...input })}, ${JSON.stringify([{ ...row, ...saved }])})`);
+  assert.equal(match(), true);
+  for (const different of [{ private: true }, { amount: 12.10 }, { date: "2026-12-29" }, { type: "income" },
+    { title: "Başka" }, { accountId: 5 }, { categoryId: 6 }, { memberId: 7 }, { splitGroup: 8 }, { installmentGroup: 9 }, { recurringId: 10 }]) {
+    assert.equal(match(different), false, JSON.stringify(different));
+  }
+  for (const extra of [{ repeat: "monthly" }, { splits: [{}] }, { installments: 2 }]) assert.equal(match({}, extra), false);
+  const refund = { transaction_type: "refund", refund_of: 8 };
+  assert.equal(match({ amount: -12.09, refundOf: 8 }, refund), true);
+  assert.equal(match({ amount: -12.09, refundOf: 7 }, refund), false);
+  const transfer = { transaction_type: "transfer", category_id: null, target_account_id: 12 };
+  const saved = { type: "transfer", categoryId: null, targetAccountId: 12 };
+  assert.equal(match(saved, transfer), true);
+  assert.equal(match({ ...saved, targetAccountId: 13 }, transfer), false);
+});

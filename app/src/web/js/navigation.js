@@ -117,6 +117,7 @@ byId("save-again").addEventListener("click", () => {
 byId("transaction-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const formElement = event.currentTarget;
+  if (formElement.dataset.saving) return;
   const form = new FormData(formElement);
   const again = saveAgain;
   // "Birikime / yatırıma ayır", kutunun hesabına yapılan aktarmadır.
@@ -166,7 +167,10 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     body.splits = [{ category_id: body.category_id, amount_minor: amountMinor }];
   }
 
-  const release = holdButtons(formElement.querySelector('button[type="submit"]'));
+  if (!editingId && matchingTransaction(body, transactions) &&
+      !window.confirm("Aynı gün için bu bilgilerle bir işlem zaten var. Yine de ikinci kez kaydedilsin mi?")) return;
+  formElement.dataset.saving = "1";
+  const release = holdButtons(formElement.querySelector('button[type="submit"]'), byId("save-again"));
   try {
     const editing = editingId;
     if (editing && editingTransaction) body.version = editingTransaction.version;
@@ -196,6 +200,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     console.error(error);
     showToast(`Kaydedilemedi: ${sentence(error.message)} Bilgiler formda korundu.`);
   } finally {
+    delete formElement.dataset.saving;
     release();
   }
 });

@@ -215,12 +215,29 @@ function backupNotice() {
   return settings.backup_problem ? makeElement("div", "notice", settings.backup_problem) : null;
 }
 
+// Bu onay yalnızca yanlışlıkla şifresiz bir kopya indirmeyi önler.
+function warnPlainDownload(link) {
+  link.addEventListener("click", (event) => {
+    if (!window.confirm("Bu dosya şifresizdir. Dosyaya erişen kişiler mali bilgileri okuyabilir. İndirmek istiyor musunuz?")) {
+      event.preventDefault();
+    }
+  });
+}
+warnPlainDownload(byId("export-json"));
+warnPlainDownload(byId("report-csv"));
+
+let backupRequest = 0;
 async function loadBackups() {
+  const request = ++backupRequest;
+  const summary = byId("privacy-backup");
   const body = byId("backup-rows");
   try {
     const response = await fetch("api/backups");
     if (!response.ok) throw new Error();
     const backups = await response.json();
+    if (request !== backupRequest) return;
+    summary.textContent = backups.length ? describeBackup(backups[0].name).when : "Henüz yedek yok";
+    summary.classList.toggle("caution", !backups.length || Boolean(settings.backup_problem));
     body.replaceChildren();
     if (!backups.length) {
       const row = document.createElement("tr");
@@ -240,6 +257,7 @@ async function loadBackups() {
       download.href = `api/backups/${encodeURIComponent(backup.name)}`;
       download.setAttribute("download", backup.name);
       download.setAttribute("aria-label", `${when} yedeğini indir`);
+      if (!backup.name.endsWith(".aile-yedek")) warnPlainDownload(download);
       actions.appendChild(download);
       actions.appendChild(actionButton("Geri yükle", `${when} yedeğini geri yükle`, () => restoreData(`api/backups/${encodeURIComponent(backup.name)}/restore`, null, null, `${when} yedeği`)));
       // Otomatik yedekler sınırla temizlenir; elle alınanlar yalnız buradan silinir.
@@ -248,7 +266,14 @@ async function loadBackups() {
       body.appendChild(row);
     });
   } catch {
-    body.replaceChildren();
+    if (request !== backupRequest) return;
+    summary.textContent = "Liste alınamadı";
+    summary.classList.add("caution");
+    const row = document.createElement("tr");
+    const cell = addCell(row, "Yedek listesi alınamadı.", "muted-cell");
+    cell.colSpan = 4;
+    cell.append(" ", actionButton("Yeniden dene", "Yedek listesini yeniden yükle", loadBackups));
+    body.replaceChildren(row);
   }
 }
 

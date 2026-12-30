@@ -82,7 +82,7 @@ async function sessionRequest(method, path, body) {
     body: body ? JSON.stringify(body) : undefined
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(result.error || "İşlem yapılamadı."), { recovery: Boolean(result.recovery) });
+  if (!response.ok) throw Object.assign(new Error(result.error || "İşlem yapılamadı."), { recovery: Boolean(result.recovery), secondFactor: Boolean(result.second_factor) });
   return result;
 }
 
@@ -133,8 +133,9 @@ function showLogin(mode) {
   const screen = el("login");
   const list = el("login-members");
   const error = el("login-error");
-  const panels = ["login-members", "login-unlock", "login-form", "login-setpin", "login-join-form", "login-admin-form", "login-done"];
+  const panels = ["login-members", "login-unlock", "login-form", "login-otp-form", "login-setpin", "login-join-form", "login-admin-form", "login-done"];
   let chosen = null;
+  let waiting = null;
   const fail = (problem) => {
     error.textContent = problem.message;
     error.hidden = false;
@@ -148,9 +149,15 @@ function showLogin(mode) {
     error.hidden = true;
     el(panel).querySelector("input, button")?.focus();
   };
-  const home = () => show("login-members", "Kim kullanıyor?",
+  const home = () => {
+    waiting = null;
+    el("login-form").reset();
+    el("login-otp-form").reset();
+    el("login-setpin").reset();
+    show("login-members", "Kim kullanıyor?",
     session.demo ? "Demo verisi açık; buradaki kişiler örnektir. Ailenizin kayıtları duruyor, bir yönetici demoyu silince geri gelir."
       : session.members.length ? "" : "Henüz aile üyesi yok. Yönetici olarak girip üyeleri ekleyin.");
+  };
   // kind: "member" (PIN), "password" (yöneticiyken şifre belirlemiş üye), "admin" ya da "account" (ayrı yönetici hesabı).
   const resetHelp = "uygulamanın kurulu olduğu yerden sıfırlayın: Windows'ta \"Yönetici şifresini sıfırla\" kısayolu, Home Assistant'ta eklentinin Yapılandırma sekmesi, Docker'da kurulum belgesindeki komut. Kayıtlarınız silinmez.";
   const askSecret = (title, kind) => {
@@ -228,12 +235,45 @@ function showLogin(mode) {
     el("login-join-form").reset();
     show("login-join-form", "Yeni kullanıcı", "Yönetici onaylayınca aileye eklenirsiniz.");
   });
+  // Şifresi doğru çıkan üye iki adımlı giriş kullanıyorsa sunucu kodu ister; aynı istek kodla yeniden gönderilir.
+  const askCode = (body) => {
+    waiting = body;
+    el("login-form").reset();
+    el("login-setpin").reset();
+    el("login-otp").value = "";
+    el("login-otp").inputMode = "numeric";
+    el("login-otp-label").textContent = "Doğrulama kodu";
+    el("login-otp-backup").hidden = false;
+    el("login-otp-help").textContent = "Kodu telefonunuzdaki doğrulama uygulaması gösterir. Telefonunuz ve yedek kodlarınız yoksa "
+      + (chosen?.admin && session.members.filter((member) => member.admin).length < 2 ? resetHelp : "yönetici iki adımlı girişinizi kaldırabilir.");
+    show("login-otp-form", `${chosen.name}, doğrulama kodunu yazın`);
+  };
+  const enterOrAsk = (body) => enter(body).catch((problem) => {
+    if (!problem.secondFactor) throw problem;
+    askCode(body);
+  });
   el("login-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const secret = el("login-pin").value;
-    enter(chosen ? { member_id: chosen.id, pin: secret } : { member_id: 0, password: secret }).catch((problem) => {
+    enterOrAsk(chosen ? { member_id: chosen.id, pin: secret } : { member_id: 0, password: secret }).catch((problem) => {
       fail(problem);
       el("login-pin").select();
+    });
+  });
+  el("login-otp-backup").addEventListener("click", () => {
+    error.hidden = true;
+    el("login-otp").value = "";
+    el("login-otp").inputMode = "text";
+    el("login-otp-label").textContent = "Yedek kod";
+    el("login-otp-backup").hidden = true;
+    el("login-otp").focus();
+  });
+  el("login-otp-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    error.hidden = true;
+    enter({ ...waiting, otp: el("login-otp").value }).catch((problem) => {
+      fail(problem);
+      el("login-otp").select();
     });
   });
   // İki kez yazılan PIN ya da şifre kontrol edilir.
@@ -254,7 +294,7 @@ function showLogin(mode) {
   const pinMessage = "PIN 4-8 rakam olmalıdır.";
   const passwordMessage = "Şifre en az 6 karakter olmalıdır.";
   const passwordRule = (v) => v.length >= 6;
-  submitting("login-setpin", () => enter({
+  submitting("login-setpin", () => enterOrAsk({
     member_id: chosen.id,
     code: el("setpin-code").value.trim(),
     new_pin: checked(el("setpin-new").value, el("setpin-again").value,
@@ -333,6 +373,7 @@ function renderSharing(member) {
   card.hidden = !member || !viewerId() || member.id !== viewerId();
   if (card.hidden) return;
   if (!shareDirty) byId("sharing").checked = Boolean(member.sharing);
+  renderSecondFactor(member);
   const admin = isAdminMember(member);
   // Yöneticilikten ayrılan üye, yenisini belirleyene kadar şifresiyle girer.
   const password = Boolean(member.has_password);

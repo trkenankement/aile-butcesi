@@ -75,7 +75,9 @@ local-data/         yerel kayıtlar; depoya girmez
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 40)
+## Uygulanan veri modeli (şema sürümü 42)
+
+İsteğe bağlı ikinci faktör ve güvenlik olayları ayrı, cihazda kalan tablolardır: `second_factors` ve `security_events`. Kullanım ve dışa aktarma sınırları için [İki adımlı giriş ve güvenlik olayları](iki-adimli-giris.md).
 
 | Tablo | Alanlar | Not |
 |---|---|---|

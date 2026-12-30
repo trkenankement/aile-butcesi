@@ -10,6 +10,8 @@ import clock
 import config
 import db
 import encryption
+import second_factor
+import security_log
 from access import ApiError
 from balances import card_summary, investment_flow, kasa_summary, movement_history, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
@@ -29,6 +31,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result = {}
     today_date = clock.today()
     today = today_date.isoformat()
+    second = {row[0] for row in connection.execute("SELECT member_id FROM second_factors")}
     scenario_rules: dict[int, dict[str, int]] = {}
     for rule in connection.execute("SELECT scenario_id, category_id, cut_bp FROM scenario_rules"):
         scenario_rules.setdefault(rule["scenario_id"], {})[str(rule["category_id"])] = rule["cut_bp"]
@@ -51,6 +54,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row.pop("login_code_hash")
                 row.pop("login_code_date")
                 row["has_pin"] = row.pop("pin_hash") is not None
+                row["second_factor"] = row["id"] in second if viewer is not None and (viewer.is_admin or viewer.id == row["id"]) else None
                 row["sharing"] = bool(row["sharing"])
                 row["has_password"] = bool(row["has_password"])
             if table == "roles":
@@ -106,10 +110,13 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     if viewer is None or viewer.is_admin:
         result["encryption"] = encryption.status()
         result["backup_problem"] = db.backup_problem
+    if viewer is not None and viewer.is_admin:
+        result["lockout"] = security_log.last_lockout(connection)
     result["today"] = today
     result["app_version"] = APP_VERSION
     result["market_enabled"] = config.MARKET_ENABLED
     result["viewer_id"] = viewer.id if viewer else None
+    result["second_factor"] = second_factor.status(connection, viewer.id) if viewer is not None and not viewer.account else None
     result["is_admin"] = viewer.is_admin if viewer else True
     result["sees_all"] = viewer.sees_all if viewer else True
     result["has_admin"] = access.has_admin(connection)
@@ -243,6 +250,8 @@ def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: obje
         if payload["pin"] is None and access.has_admin(connection):
             raise ApiError(400, "Yönetici şifresi kaldırılamaz" if admin else "PIN kaldırılamaz; unuttuysanız yönetici sıfırlayabilir")
         stored = None if payload["pin"] is None else access.hash_secret(payload["pin"], admin)
+        if stored is None and second_factor.is_on(connection, viewer.id):
+            raise ApiError(409, "Önce iki adımlı girişinizi kapatın")
         access.store_secret(connection, viewer.id, stored, password=admin)
     return {"id": viewer.id}
 

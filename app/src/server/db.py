@@ -49,6 +49,10 @@ def _entered() -> Iterator[None]:
             _gate.notify_all()
 
 
+def is_open_here() -> bool:
+    """Bu iş parçacığında açık bağlantı olup olmadığını gösterir."""
+    return getattr(_forced, "depth", 0) > 0
+
 @contextmanager
 def exclusive() -> Iterator[None]:
     """Veritabanı dosyası değiştirilirken başka hiçbir bağlantı açık olmaz; bu iş parçacığı bağlantı açabilir."""

@@ -389,6 +389,11 @@ button:disabled { cursor: default; }
 #page-toggles .form-check-input, .toggle-list .form-check-input { float: none; margin: 0; }
 #page-plan .toolbar-actions { max-width: 100%; }
 .recovery-key { font: 600 17px/1.7 ui-monospace, Consolas, monospace; letter-spacing: 1px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); overflow-wrap: anywhere; user-select: all; }
+.backup-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 2px 16px; list-style: none; margin: 0 0 10px; }
+#second-factor { border-top: 1px solid var(--line); }
+#second-factor > li { flex-wrap: wrap; }
+#second-factor .toggle-text { flex: 1 1 240px; }
+#second-factor .card-actions { flex-wrap: wrap; }
 .limit-list { list-style: none; margin: 0; padding: 0; }
 .plan-table .group-row > th:first-child { padding-left: 16px; }
 .group-actions { white-space: nowrap; text-align: right; }

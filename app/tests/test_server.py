@@ -231,7 +231,7 @@ class TransactionApiTests(unittest.TestCase):
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.close()
         self.assertIn("target_account_name", columns)
-        self.assertEqual((version, count), (len(db.migration_files()), 1))
+        self.assertEqual((version, count), (db.latest_version(), 1))
         connection = sqlite3.connect(old_path)
         linked = connection.execute(
             "SELECT m.name, a.name, c.name FROM transactions t JOIN members m ON m.id = t.member_id "

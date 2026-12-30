@@ -49,7 +49,9 @@ if ($Kip -eq 'zip') {
     Durdur
 
     Start-Process "$kok\Aile Butcesi - telefondan da ac.cmd" -ArgumentList '--tarayicisiz' -WindowStyle Minimized
-    $ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
+    # Birden fazla bağdaştırıcı bulunan çalıştırıcılarda da başlatıcının gösterdiği adresi dene.
+    $ip = & $python -I -B -c "import sys; sys.path.insert(0, sys.argv[1]); import baslat; print(baslat.lan_address() or '')" $kok
+    Sart ($LASTEXITCODE -eq 0 -and $ip) 'başlatıcı ev ağı adresini buldu'
     Dene "http://$($ip):8765" --oku
     Dene "http://$($env:COMPUTERNAME.ToLower()):8765" --oku --acik
     Durdur

@@ -99,15 +99,18 @@ async function enter(body) {
   reloadPage();
 }
 
-async function leaveSession({ expired = false } = {}) {
-  if (!expired && !confirmDiscardScenario()) return;
-  if (expired) {
-    byId("idle-retry").hidden = byId("idle-error").hidden = true;
-    if (!byId("idle-screen").open) {
-      document.body.classList.add("idle-locked");
-      byId("idle-screen").showModal();
-    }
+function expireSession() {
+  byId("idle-retry").hidden = byId("idle-error").hidden = true;
+  if (!byId("idle-screen").open) {
+    document.body.classList.add("idle-locked");
+    byId("idle-screen").showModal();
   }
+  return leaveSession();
+}
+
+async function leaveSession() {
+  const expired = byId("idle-screen").open;
+  if (!expired && !confirmDiscardScenario()) return;
   keepDraft(); // süre dolunca çıkılırken yarım kalan işlem aynı kişiye geri gelir
   try {
     await sessionRequest("DELETE", "api/session");

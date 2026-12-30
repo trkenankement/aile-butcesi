@@ -126,13 +126,13 @@ byId("settings-auto-fx").addEventListener("change", (event) => saveSetting({ aut
 let lastUse = Date.now();
 let lastShared = 0;
 byId("idle-screen").addEventListener("cancel", (event) => event.preventDefault());
-byId("idle-retry").addEventListener("click", () => leaveSession({ expired: true }));
+byId("idle-retry").addEventListener("click", expireSession);
 
 function checkIdleSession() {
   if (byId("idle-screen").open) return true;
   if (session.member_id == null || !settings.household) return false;
   if (Date.now() - lastUse < settings.household.session_minutes * 60000) return false;
-  leaveSession({ expired: true });
+  expireSession();
   return true;
 }
 

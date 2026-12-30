@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Ekran denemesi; uygulamaya girmez, yalnız GitHub'daki denemede kurulur.",
+  "type": "module",
+  "scripts": { "test": "node --test ekran.test.mjs" },
+  "devDependencies": { "jsdom": "31.3.0" }
+}

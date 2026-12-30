@@ -149,19 +149,33 @@ function fillCloseAccounts() {
   updateCloseTotal();
 }
 
+function closeDateProblem() {
+  const rows = closeRows().filter((box) => parseAmount(box.querySelector("input").value));
+  if (!rows.length) return "";
+  const date = `${closingYear}-12-31`;
+  const ids = [Number(byId("close-year-source").value), ...rows.map((box) => Number(box.querySelector("select").value))];
+  const account = settings.accounts.find((a) => ids.includes(a.id) && a.track_balance && a.opening_date && date < a.opening_date);
+  return account ? `${account.name}: kapanış tarihi hesap açılışından önce olamaz` : "";
+}
+
 function updateCloseTotal() {
   const total = closeRows().reduce((sum, box) => sum + (parseAmount(box.querySelector("input").value) || 0), 0);
   const source = settings.accounts.find((a) => a.id === Number(byId("close-year-source").value));
   const known = source && source.track_balance;
   const summary = byId("close-year-summary");
   summary.textContent = `Aktarılacak ${formatMoney(total)}.${known ? ` Seçili hesapta bugün ${formatMoneySigned(source.balance_minor / 100)} var.` : ""}`;
-  summary.classList.toggle("negative", Boolean(known) && total > source.balance_minor / 100);
+  const dateProblem = closeDateProblem();
+  showProblem("close-year-error", dateProblem);
+  summary.classList.toggle("negative", Boolean(dateProblem) || (Boolean(known) && total > source.balance_minor / 100));
+  byId("close-year-save").disabled = Boolean(dateProblem);
 }
 
 async function submitCloseYear(transfer) {
   const problem = (text) => showProblem("close-year-error", text);
   const items = [];
   if (transfer) {
+    const dateProblem = closeDateProblem();
+    if (dateProblem) { problem(dateProblem); return; }
     for (const box of closeRows()) {
       const name = box.querySelector("legend").textContent;
       const raw = box.querySelector("input").value.trim();
@@ -187,6 +201,7 @@ async function submitCloseYear(transfer) {
 
 byId("close-year-source").addEventListener("change", fillCloseAccounts);
 byId("close-year-rows").addEventListener("input", updateCloseTotal);
+byId("close-year-rows").addEventListener("change", updateCloseTotal);
 byId("close-year-form").addEventListener("submit", (event) => { event.preventDefault(); submitCloseYear(true); });
 byId("close-year-skip").addEventListener("click", () => submitCloseYear(false));
 ["close-year-cancel", "close-year-x"].forEach((id) => byId(id).addEventListener("click", () => byId("close-year-dialog").close()));

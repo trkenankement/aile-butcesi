@@ -368,7 +368,12 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
             raise ApiError(400, f"{label} bulunamadı")
         return row
 
+    def check_closing_date(account: sqlite3.Row) -> None:
+        if closing and account["track_balance"] and account["opening_date"] and payload["date"] < account["opening_date"]:
+            raise ApiError(400, f"{account['name']}: kapanış tarihi hesap açılışından önce olamaz")
+
     source = account_of(payload.get("source_account_id"), "Kaynak hesap")
+    check_closing_date(source)
     if closing and (source["kind"] == "kredi_karti" or source["saving_category_id"] is not None):
         raise ApiError(400, "Para, kredi kartı ya da birikim hesabı olmayan bir hesaptan aktarılır")
     if not closing and not source["is_kasa"]:
@@ -390,6 +395,7 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
         if item.get("saved_minor") not in (None, saved.get(str(category["id"]), 0)):
             raise ApiError(409, f"{category['name']} için az önce başka biri para ayırmış. Güncel tutarları görmek için pencereyi kapatıp yeniden açın.")
         account = account_of(item.get("account_id"), "Birikim hesabı")
+        check_closing_date(account)
         if account["id"] == source["id"] or account["owner_member_id"] is not None or account["kind"] == "kredi_karti":
             raise ApiError(400, "Birikim hesabı, kaynaktan farklı bir aile hesabı olmalıdır")
         if account["saving_category_id"] not in (None, category["id"]):

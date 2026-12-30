@@ -9,7 +9,7 @@ import access
 import undo
 import clock
 from access import ApiError
-from balances import savings_summary
+from balances import account_balance, savings_summary
 from fields import MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
 from investments import check_positions, linked_transfer, to_try, trade_cash_minor, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
@@ -169,6 +169,20 @@ def create_record(connection: sqlite3.Connection, resource: str, payload: dict, 
     return 201, result
 
 
+def record_account_activity(connection: sqlite3.Connection, current: sqlite3.Row, active: bool) -> None:
+    """Gün sonundaki etkinliği saklar; ilk bilinen tarihten öncesini uydurmaz."""
+    if bool(current["active"]) == active:
+        return
+    today = clock.today().isoformat()
+    # Önceden pasif olup tarihi bilinmeyen hesaplarda eski grafiğin davranışı korunur.
+    balance = account_balance(connection, dict(current), today) if current["track_balance"] else 0
+    prior_visible = bool(current["active"]) or not balance or (current["kind"] == "kredi_karti" and balance < 0)
+    connection.execute("""INSERT INTO account_activity(account_id, effective_date, active, prior_visible)
+                          VALUES (?, ?, ?, ?) ON CONFLICT(account_id, effective_date)
+                          DO UPDATE SET active = excluded.active""",
+                       (current["id"], today, int(active), int(prior_visible)))
+
+
 def update_record(connection: sqlite3.Connection, resource: str, payload: dict, current: sqlite3.Row, values: dict[str, object],
                   extras: dict[str, object], viewer: access.Viewer | None, secret: str | None) -> tuple[int, dict]:
     item_id = current["id"]
@@ -177,6 +191,8 @@ def update_record(connection: sqlite3.Connection, resource: str, payload: dict, 
     if "version" in current.keys():
         extra += ", version = version + 1"
     transfer = linked_transfer(connection, current) if resource == "trades" else None
+    if resource == "accounts":
+        record_account_activity(connection, current, bool(values["active"]))
     connection.execute(
         f"UPDATE {table_of(resource)} SET {', '.join(f'{c} = :{c}' for c in values)}{extra} WHERE id = :id", {**values, "id": item_id}
     )
@@ -241,6 +257,8 @@ def delete_record(connection: sqlite3.Connection, resource: str, item_id: int, c
     if used or (resource == "members" and shaped_past(connection, item_id)):
         used = True
         # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
+        if resource == "accounts":
+            record_account_activity(connection, current, False)
         connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
         if resource == "categories" and current["active"]:
             connection.execute("UPDATE categories SET inactive_from = ? WHERE id = ?", (clock.today().year, item_id))

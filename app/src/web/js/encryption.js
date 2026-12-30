@@ -119,7 +119,7 @@ async function submitEncryption(event) {
 }
 
 byId("encryption-unreadable-delete").addEventListener("click", async () => {
-  if (!window.confirm("Bozuk kayıt dosyaları silinsin mi? Bugünkü kayıtlarınız ve yedekleriniz değişmez; silinen dosyalar geri getirilemez.")) return;
+  if (!await confirmAction("Bozuk kayıt dosyaları silinsin mi? Bugünkü kayıtlarınız ve yedekleriniz değişmez; silinen dosyalar geri getirilemez.")) return;
   try {
     await sessionRequest("DELETE", "api/unreadable-files");
     await refreshAfterSettingsChange();

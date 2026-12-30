@@ -110,7 +110,7 @@ function expireSession() {
 
 async function leaveSession() {
   const expired = byId("idle-screen").open;
-  if (!expired && !confirmDiscardScenario()) return;
+  if (!expired && !await confirmDiscardScenario()) return;
   keepDraft(); // süre dolunca çıkılırken yarım kalan işlem aynı kişiye geri gelir
   try {
     await sessionRequest("DELETE", "api/session");
@@ -358,7 +358,7 @@ function renderSharing(member) {
   // Yöneticisi olan kurulumda PIN, Aile ve Hesaplar sayfasından sıfırlanır.
   const others = !settings.has_admin && isAdmin() && member.has_pin ? settings.members.filter((m) => m.active && m.id !== viewerId() && m.has_pin) : [];
   byId("pin-admin").replaceChildren(...others.map((other) => actionButton(`${other.name} PIN'ini unuttu, kaldır`, `${other.name} için PIN'i kaldır`, async () => {
-    if (!window.confirm(`${other.name} adlı üyenin PIN'i kaldırılsın mı?`)) return;
+    if (!await confirmAction(`${other.name} adlı üyenin PIN'i kaldırılsın mı?`)) return;
     try {
       await sessionRequest("DELETE", `api/members/${other.id}/pin`);
       await refreshAfterSettingsChange();

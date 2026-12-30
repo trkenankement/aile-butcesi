@@ -507,7 +507,7 @@ async function deleteTransaction(transaction) {
   const question = transaction.installmentGroup ? `“${transaction.title}” alışverişinin ${transaction.installmentCount} taksiti birlikte silinsin mi?`
     : parts > 1 ? `“${transaction.title}” bölünmüş harcamasının ${parts} parçası birlikte silinsin mi?` : `“${transaction.title}” işlemi silinsin mi?`;
   const refunds = transactions.some((t) => t.refundOf && (t.refundOf === transaction.id || t.refundOf === transaction.installmentGroup));
-  if (!window.confirm(refunds ? `${question} İadesi silinmez, bağımsız iade olarak kalır.` : question)) return;
+  if (!await confirmAction(refunds ? `${question} İadesi silinmez, bağımsız iade olarak kalır.` : question)) return;
   try {
     const response = await fetch(`api/transactions/${transaction.id}`, { method: "DELETE" });
     if (response.status === 404) {

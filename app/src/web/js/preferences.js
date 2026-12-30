@@ -89,7 +89,7 @@ async function switchDemo(open) {
   const question = open
     ? "Demo verisi açılsın mı? Kendi kayıtlarınız olduğu gibi durur. Örnek üyelerin hepsine sizin şifrenizle girilir."
     : "Demo verisi silinsin mi? Demoda yaptığınız değişiklikler kaybolur, kendi kayıtlarınız geri gelir. Yeniden giriş yapmanız istenir.";
-  if (!window.confirm(question)) return;
+  if (!await confirmAction(question)) return;
   const release = holdButtons(...document.querySelectorAll(".demo-switch"));
   if (open) showToast("Örnek aile hazırlanıyor…");
   try {
@@ -103,7 +103,7 @@ async function switchDemo(open) {
 
 byId("settings-currency").addEventListener("change", async (event) => {
   const code = event.target.value;
-  if (!window.confirm(`Para birimi ${CURRENCY_NAMES[code]} olsun mu?\n\nKayıtlardaki tutarlar çevrilmez; aynı sayılar yeni birimle gösterilir. Girilmiş döviz kurları silinir ve yeniden alınır.`)) {
+  if (!await confirmAction(`Para birimi ${CURRENCY_NAMES[code]} olsun mu?\n\nKayıtlardaki tutarlar çevrilmez; aynı sayılar yeni birimle gösterilir. Girilmiş döviz kurları silinir ve yeniden alınır.`)) {
     event.target.value = familyCurrency;
     return;
   }

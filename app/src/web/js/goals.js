@@ -37,7 +37,7 @@ function transferToGoal(goal) {
 
 async function completeGoal(goal) {
   const short = goal.saved_minor === null || goal.saved_minor < goal.target_minor;
-  if (!window.confirm(`“${goal.name}” tamamlandı sayılsın mı?${short ? " Birikim şu anda hedefin altında görünüyor; parayı harcadıysanız bu olağandır." : ""}\n\nHedef listeden kalkar, geçmişte tarihiyle durur. Para ve hesap değişmez.`)) return;
+  if (!await confirmAction(`“${goal.name}” tamamlandı sayılsın mı?${short ? " Birikim şu anda hedefin altında görünüyor; parayı harcadıysanız bu olağandır." : ""}\n\nHedef listeden kalkar, geçmişte tarihiyle durur. Para ve hesap değişmez.`)) return;
   try {
     await sendSettings("PUT", "goals", goal.id, { completed: true });
     await refreshAfterSettingsChange();
@@ -48,7 +48,7 @@ async function completeGoal(goal) {
 }
 
 async function deleteGoalEntry(entry, goal) {
-  if (!window.confirm(`“${goal.name}” hedefindeki ${formatDate(entry.entry_date)} kaydı silinsin mi?`)) return;
+  if (!await confirmAction(`“${goal.name}” hedefindeki ${formatDate(entry.entry_date)} kaydı silinsin mi?`)) return;
   try {
     await sendSettings("DELETE", "goal_entries", entry.id);
     await refreshAfterSettingsChange();

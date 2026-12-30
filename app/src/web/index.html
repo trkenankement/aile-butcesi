@@ -1001,6 +1001,12 @@
     </form>
   </dialog>
 
+  <dialog class="app-dialog" id="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-question">
+    <div class="dialog-heading"><h2 id="confirm-title">Onay gerekiyor</h2></div>
+    <div class="dialog-body"><p class="dialog-note confirm-question" id="confirm-question"></p></div>
+    <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="confirm-cancel" autofocus>Vazgeç</button><button type="button" class="btn btn-primary" id="confirm-accept">Devam et</button></div>
+  </dialog>
+
   <dialog class="app-dialog" id="secret-dialog" aria-labelledby="secret-title">
     <form id="secret-form" method="dialog">
       <div class="dialog-heading"><h2 id="secret-title">Yedek şifreli</h2><button type="button" class="btn-close" id="secret-close" aria-label="Kapat"></button></div>

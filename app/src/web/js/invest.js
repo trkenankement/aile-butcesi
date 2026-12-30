@@ -453,7 +453,7 @@ function renderTrades() {
 
 
 async function deleteTrade(trade, asset) {
-  if (!window.confirm(`${formatDate(trade.trade_date)} tarihli ${asset.name}: ${TRADE_LABELS[trade.trade_type].toLocaleLowerCase("tr-TR")} kaydı silinsin mi?${trade.moved_to_account_id ? " Birlikte girilen para aktarması da silinir." : ""}`)) return;
+  if (!await confirmAction(`${formatDate(trade.trade_date)} tarihli ${asset.name}: ${TRADE_LABELS[trade.trade_type].toLocaleLowerCase("tr-TR")} kaydı silinsin mi?${trade.moved_to_account_id ? " Birlikte girilen para aktarması da silinir." : ""}`)) return;
   try {
     await sendSettings("DELETE", "trades", trade.id);
     await refreshAfterSettingsChange();

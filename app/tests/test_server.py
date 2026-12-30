@@ -31,7 +31,7 @@ import server
 import vault
 import web
 import seed_demo_data
-from fixture_data import seed_demo_data as seed_fixture
+from fixture_data import new_database, seed_demo_data as seed_fixture
 
 
 def source_now() -> datetime:
@@ -47,7 +47,7 @@ class TransactionApiTests(unittest.TestCase):
         self.original_database_path = config.DATABASE_PATH
         config.DATA_DIR = Path(self.temp_dir.name)
         config.DATABASE_PATH = config.DATA_DIR / "test.sqlite3"
-        db.initialize_database()
+        new_database()
         with db.database() as connection:
             connection.executemany("INSERT INTO members (name, monthly_income_minor) VALUES (?, ?)", [("Elif", 4750000), ("Mert", 5300000)])
             connection.executemany("INSERT INTO accounts (name, kind) VALUES (?, ?)", [("Banka hesabı", "banka"), ("Elif vadesiz", "banka"), ("Ortak hesap", "ortak")])
@@ -451,6 +451,14 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("DELETE", f"/api/backups/{left[0]['name']}")[0], 409)
         self.assertEqual(self.json_request("DELETE", "/api/backups/..%2Faile-butcesi.sqlite3")[0], 404)
         self.assertEqual(self.json_request("GET", "/api/backups")[1], left)
+        # Liste ya da dosya okunurken silinen yedek hata sayılmaz ("diskte yer kalmamış" denmez).
+        gone = config.DATA_DIR / "yedekler" / "aile-butcesi-20260101-010101-elle.sqlite3"
+        self.assertEqual(db.size_of(gone), 0)
+        with mock.patch.object(web, "backup_files", return_value=[gone]):
+            self.assertEqual(self.json_request("GET", "/api/backups"), (200, []))
+        with mock.patch.object(Path, "is_file", return_value=True):
+            self.assertEqual(self.json_request("GET", f"/api/backups/{gone.name}")[0], 404)
+            self.assertEqual(self.json_request("POST", f"/api/backups/{gone.name}/restore")[0], 404)
         (config.DATA_DIR / "acilamayan-20260101-010101.sqlite3").write_bytes(b"x")
         self.assertEqual(self.json_request("DELETE", "/api/unreadable-files"), (200, {"deleted": 1}))
 

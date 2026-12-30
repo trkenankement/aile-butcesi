@@ -32,7 +32,7 @@ from access import ApiError
 from backup import export_data, restore_from, without_logins
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
-from db import backup_dir, backup_files, create_backup, database, delete_backup, delete_unreadable, demo_active, is_manual
+from db import backup_dir, backup_files, create_backup, database, delete_backup, delete_unreadable, demo_active, is_manual, size_of
 from family import (approve_join_request, check_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
@@ -855,7 +855,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/backups":
             self.send_json(200, [
-                {"name": p.name, "size": p.stat().st_size, "manual": is_manual(p)} for p in backup_files()
+                {"name": p.name, "size": size, "manual": is_manual(p)} for p in backup_files() if (size := size_of(p))
             ])
             return
         if path.startswith("/api/backups/"):
@@ -864,13 +864,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not BACKUP_NAME.match(name) or not target.is_file():
                 self.send_json(404, {"error": "Yedek bulunamadı"})
                 return
-            if target.suffix == vault.BACKUP_SUFFIX:
-                self.send_download(target.read_bytes(), "application/octet-stream", name)
-            else:
-                try:
-                    self.send_download(without_logins(target), "application/vnd.sqlite3", name)
-                except ApiError as error:
-                    self.send_json(error.status, {"error": str(error)})
+            encrypted = target.suffix == vault.BACKUP_SUFFIX
+            try:
+                body = target.read_bytes() if encrypted else without_logins(target)
+            except FileNotFoundError:  # az önce silindi
+                self.send_json(404, {"error": "Yedek bulunamadı"})
+                return
+            except ApiError as error:
+                self.send_json(error.status, {"error": str(error)})
+                return
+            self.send_download(body, "application/octet-stream" if encrypted else "application/vnd.sqlite3", name)
             return
 
         if path == "/":
@@ -1120,7 +1123,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not BACKUP_NAME.match(name) or not target.is_file():
                 self.send_json(404, {"error": "Yedek bulunamadı"})
                 return
-            self.send_json(200, restore_from("sqlite", target.read_bytes(), dry_run, self.backup_secret()))
+            try:
+                body = target.read_bytes()
+            except FileNotFoundError:  # az önce silindi
+                raise ApiError(404, "Yedek bulunamadı") from None
+            self.send_json(200, restore_from("sqlite", body, dry_run, self.backup_secret()))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
 

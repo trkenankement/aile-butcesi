@@ -412,7 +412,7 @@ function fillRefundOptions(selectedId, selfId) {
   const choices = transactions
     .filter((t) => t.type === "expense" && t.amount > 0 && t.id && !t.private && controlsAccount(t.accountId) && (canManage() || t.memberId === viewerId()) && t.id !== selfId && (!t.installmentGroup || t.id === t.installmentGroup)
       && (t.id === selectedId || !refunded.has(t.id) || refunded.get(t.id) < Math.round(purchaseTotal(t) * 100)))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+    .sort(compareNewestFirst);
   // Seçili harcama ne kadar eski olursa olsun listede kalır; yoksa kaydederken iadenin bağı kopardı.
   choices.filter((t, index) => index < 300 || t.id === selectedId)
     .forEach((t) => select.add(new Option(`${formatDate(t.date)}, ${t.title}, ${formatMoney(purchaseTotal(t))}`, String(t.id))));

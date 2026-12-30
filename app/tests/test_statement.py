@@ -85,6 +85,7 @@ class StatementTests(ReviewCase):
         self.assertEqual(self.amounts(head + "10.06.2026;ÖDEME - TEŞEKKÜR EDERİZ;-100,00\n11.06.2026;İADE MAĞAZA;-50,00\n12.06.2026;FIRIN;20,00\n", card), [10000, 5000, -2000])
         self.assertEqual(self.amounts(head + "10.06.2026;ÖDEME;100,00\n11.06.2026;İADE;50,00\n12.06.2026;FIRIN;-20,00\n", card), [10000, 5000, -2000])
         self.assertEqual(self.amounts(head + "10.06.2026;ELEKTRİK FATURA ÖDEMESİ;100,00\n11.06.2026;SU FATURASI;50,00\n", card), [-10000, -5000])
+        self.assertEqual(self.amounts(head + "10.06.2026;ÖRNEK ÖDEME HİZMETLERİ A.Ş.;100,00\n", card), [-10000])
 
     def test_instalment_column_is_read_when_every_row_has_it(self) -> None:
         card = self.account("kredi_karti", "Taksitli ekstre")
@@ -94,6 +95,9 @@ class StatementTests(ReviewCase):
                 return "Tarih;Açıklama;" + ";".join(order) + "\n" + "\n".join(f"1{i}.06.2026;MARKET;" + ";".join(row[name] for name in order) for i, row in enumerate(rows))
             self.assertEqual(self.amounts(text("100,00", "20,00"), card), [-10000, -2000], order)
             self.assertEqual(self.amounts(text("100,00", ""), card), [-30000, -2000], order)
+        # Kalan borcu anlatan sütun, solda dursa da işlemin tutarı değildir.
+        for left in ("Kalan Taksit Tutarı", "Kalan Tutar"):
+            self.assertEqual(self.amounts(f"Tarih;Açıklama;{left};Tutar\n10.06.2026;MARKET;900,00;100,00\n11.06.2026;FIRIN;800,00;20,00\n", card), [-10000, -2000], left)
 
     def test_rows_in_another_currency_are_not_read_as_family_money(self) -> None:
         account = self.account()

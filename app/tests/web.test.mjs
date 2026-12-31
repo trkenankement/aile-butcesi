@@ -744,6 +744,17 @@ test("bekleyen rapor yili sirasinda enflasyon eski yila yazilmaz", async () => {
   assert.equal(writes.length, 1);
 });
 
+test("family editor sends only changed fields with persisted preconditions", () => {
+  const initial = {name:"Our Family",owner_name:"",currency:"TRY"};
+  const original = {name:"Bizim Aile",owner_name:"",currency:"TRY"};
+  const calc = current => JSON.parse(run(`JSON.stringify(householdEditChanges(${JSON.stringify(initial)}, ${JSON.stringify(current)}, ${JSON.stringify(original)}))`));
+  assert.equal(calc(initial), null);
+  assert.deepEqual(calc({...initial,owner_name:"Tab B"}), {owner_name:"Tab B",expected:{owner_name:""}});
+  assert.deepEqual(calc({...initial,name:"New"}), {name:"New",expected:{name:"Bizim Aile"}});
+  const clear = run('JSON.stringify(householdEditChanges({name:"A",owner_name:"Old",currency:"TRY"},{name:"A",owner_name:"",currency:"TRY"},{name:"A",owner_name:"Old",currency:"TRY"}))');
+  assert.deepEqual(JSON.parse(clear), {owner_name:"",expected:{owner_name:"Old"}});
+});
+
 test("FX valuation range has a distinct unavailable label", () => {
   assert.equal(run('fxUnavailableLabel([{valuation_problem:"out_of_range"}])'),"Değerleme sınır dışında");
   assert.equal(run('fxUnavailableLabel([{valuation_missing:true}])'),"Kur eksik");

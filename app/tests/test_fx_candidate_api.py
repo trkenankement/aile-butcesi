@@ -108,6 +108,84 @@ class FxCandidateApiTests(unittest.TestCase):
         accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
         self.assertEqual((accounts[source]["balance_minor"],accounts[blocked]["balance_minor"]),(998800,1200))
 
+    def linked_fx_fixture(self):
+        self.activate_for_test()
+        source=self.call("POST","/api/accounts",{"name":"QA base link","kind":"banka","owner_member_id":1,
+                         "currency":"TRY","track_balance":True,"opening_balance_minor":1000000,
+                         "opening_date":"2024-01-01"},201)["id"]
+        foreign=self.call("POST","/api/accounts",{"name":"QA USD link","kind":"banka","owner_member_id":1,
+                         "currency":"USD","track_balance":True,"opening_date":"2024-01-01"},201)["id"]
+        self.call("POST","/api/fx",{"currency":"USD","rate_date":"2024-01-01","rate_micro":32000000})
+        categories=self.call("GET","/api/settings")["categories"]
+        income=next(c["id"] for c in categories if c["behavior"]=="income")
+        expense=next(c["id"] for c in categories if c["behavior"]=="expense")
+        self.call("POST","/api/transactions",dict(title="QA funding",transaction_type="income",
+                  transaction_date="2024-01-01",member_id=1,account_id=foreign,category_id=income,
+                  amount_minor=320000,source_native_minor=10000,source_reporting_rate_micro=32000000,
+                  source_reporting_rate_date="2024-01-01"),201)
+        base=dict(title="QA source expense",transaction_type="expense",transaction_date="2024-01-02",
+                  member_id=1,account_id=source,category_id=expense,amount_minor=6400)
+        fx={**base,"account_id":foreign,"source_native_minor":200,
+            "source_reporting_rate_micro":32000000,"source_reporting_rate_date":base["transaction_date"]}
+        return base,fx
+
+    def test_existing_recurring_transaction_cannot_be_converted_to_fx(self):
+        base,fx=self.linked_fx_fixture()
+        created=self.call("POST","/api/transactions",{**base,"repeat":"monthly"},201)
+        row_id=created["id"]
+        old=self.call("GET","/api/export")
+        self.call("POST","/api/restore?dry_run=1",old)
+        error=self.call("PUT",f"/api/transactions/{row_id}",fx,409)
+        self.assertIn("Tekrar kuralına bağlı",error["error"])
+        after=self.call("GET","/api/export")
+        self.assertEqual(old["tables"],after["tables"])
+        self.call("POST","/api/restore?dry_run=1",after)
+        # Existing base-only edits remain valid.
+        self.call("PUT",f"/api/transactions/{row_id}",{**base,"amount_minor":6300})
+        # Foreign standalone row is valid; an old corrupt recurring link cannot be restored.
+        foreign_id=self.call("POST","/api/transactions",fx,201)["id"]
+        data=self.call("GET","/api/export")
+        self.call("POST","/api/restore?dry_run=1",data)
+        import copy
+        damaged=copy.deepcopy(data)
+        rule_id=next(r["recurring_id"] for r in data["tables"]["transactions"] if r["id"]==row_id)
+        next(r for r in damaged["tables"]["transactions"] if r["id"]==foreign_id)["recurring_id"]=rule_id
+        err=self.call("POST","/api/restore?dry_run=1",damaged,400)
+        self.assertIn("tekrar kuralına bağlı döviz",err["error"])
+        self.assertEqual(self.call("GET","/api/export")["tables"],data["tables"])
+
+    def test_existing_refund_link_cannot_be_converted_to_fx(self):
+        base,fx=self.linked_fx_fixture()
+        original=self.call("POST","/api/transactions",base,201)["id"]
+        refund=self.call("POST","/api/transactions",{**base,"title":"QA refund",
+                         "transaction_type":"refund","transaction_date":"2024-01-03",
+                         "amount_minor":1000,"refund_of":original},201)["id"]
+        old=self.call("GET","/api/export")
+        self.call("POST","/api/restore?dry_run=1",old)
+        for row_id in (original,refund):
+            error=self.call("PUT",f"/api/transactions/{row_id}",fx,409)
+            self.assertIn("İade bağlantısı",error["error"])
+        self.assertEqual(self.call("GET","/api/export")["tables"],old["tables"])
+        self.call("POST","/api/restore?dry_run=1",old)
+        foreign_id=self.call("POST","/api/transactions",fx,201)["id"]
+        self.call("POST","/api/transactions",{**base,"transaction_type":"refund",
+            "transaction_date":"2024-01-03","amount_minor":1000,"refund_of":foreign_id},409)
+        data=self.call("GET","/api/export")
+        import copy
+        damaged=copy.deepcopy(data)
+        next(r for r in damaged["tables"]["transactions"] if r["id"]==refund)["refund_of"]=foreign_id
+        error=self.call("POST","/api/restore?dry_run=1",damaged,400)
+        self.assertIn("iade bağlantısı olan döviz",error["error"])
+        self.assertEqual(self.call("GET","/api/export")["tables"],data["tables"])
+        # Removing a link explicitly keeps the original base amount and allows repair.
+        self.call("PUT",f"/api/transactions/{refund}",{**base,"title":"QA refund",
+                  "transaction_type":"refund","transaction_date":"2024-01-03",
+                  "amount_minor":1000,"refund_of":None})
+        row=next(r for r in self.call("GET","/api/transactions") if r["id"]==refund)
+        self.assertEqual(row["amount_minor"],-1000)
+        self.assertIsNone(row["refund_of"])
+        self.call("POST","/api/restore?dry_run=1",self.call("GET","/api/export"))
+
     def test_market_rate_overflow_rejected_and_legacy_quote_recoverable(self):
         from datetime import date
         from unittest.mock import patch

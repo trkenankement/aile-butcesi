@@ -593,3 +593,9 @@ test("FX transfer options respect server eligibility", () => {
   assert.equal(run('fxPairAllowed({id:1,currency:"USD",owner_member_id:1,fx_transfer_eligible:true},{id:2,currency:"TRY",owner_member_id:2,fx_transfer_eligible:true})'),false);
   run('settings.account_currency_candidate=false;');
 });
+
+test("FX valuation range has a distinct unavailable label", () => {
+  assert.equal(run('fxUnavailableLabel([{valuation_problem:"out_of_range"}])'),"Değerleme sınır dışında");
+  assert.equal(run('fxUnavailableLabel([{valuation_missing:true}])'),"Kur eksik");
+  assert.equal(run('fxUnavailableLabel([{valuation_problem:"out_of_range"}],true)'),"değerleme sınır dışında");
+});

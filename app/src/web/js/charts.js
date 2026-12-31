@@ -26,7 +26,7 @@ function renderSideAccounts() {
   const portfolioValue = (portfolioData.assets || []).filter((asset) => mine(assetOwner(asset)))
     .reduce((sum, asset) => sum + (asset.value_minor || 0), 0) / 100;
   let net = 0;
-  let counted = false, missing = false;
+  let counted = false, missing = false, rangeProblem = false;
   SIDE_GROUPS.forEach(([title, kinds]) => {
     const rows = settings.accounts.filter((account) => account.active && !account.private && mine(account.owner_member_id) && kinds.includes(account.kind));
     const portfolio = kinds.includes("yatirim") ? portfolioValue : 0;
@@ -37,15 +37,16 @@ function renderSideAccounts() {
     const head = makeElement("div", "side-group-head", title);
     if (tracked.length || portfolio) {
       const unknown=tracked.some(a=>a.valuation_missing);
-      head.appendChild(makeElement("span", total < 0 ? "negative" : "", unknown ? "Kur eksik" : wholeSigned(total)));
+      head.appendChild(makeElement("span", total < 0 ? "negative" : "", unknown ? fxUnavailableLabel(tracked) : wholeSigned(total)));
       missing=missing||unknown;
+      rangeProblem=rangeProblem||tracked.some(a=>a.valuation_problem==="out_of_range");
       net += total;
       counted = true;
     }
     group.appendChild(head);
     rows.forEach((account) => {
       const value = account.track_balance && account.balance_minor!=null ? account.balance_minor / 100 : null;
-      const balance = account.valuation_missing ? "kur eksik" : value === null ? "bakiye izlenmiyor" : formatMoney(value);
+      const balance = account.valuation_missing ? fxUnavailableLabel([account],true) : value === null ? "bakiye izlenmiyor" : formatMoney(value);
       const name=account.name+(fxForeignAccount(account) ? " ("+fxMoney(account.native_balance_minor,account.currency)+")" : "");
       group.appendChild(sideAccount(name, value, `${name}: ${balance}. İşlemlerini gösterir.`, () => showTransactions({ account: String(account.id) })));
     });
@@ -55,7 +56,7 @@ function renderSideAccounts() {
   if (!counted) return;
   const total = makeElement("div", "side-total", viewerId() ? "Net varlığınız" : "Net varlık");
   if (viewerId()) total.title = "Yalnız kendi hesaplarınız; ortak hesaplar Aile Kasası sayfasındadır";
-  total.appendChild(makeElement("span", net < 0 ? "negative" : "", missing ? "Kur eksik" : wholeSigned(net)));
+  total.appendChild(makeElement("span", net < 0 ? "negative" : "", missing ? (rangeProblem ? "Değerleme sınır dışında" : "Kur eksik") : wholeSigned(net)));
   box.appendChild(total);
 }
 

@@ -170,7 +170,7 @@ function renderCalendar() {
   const available = cash.reduce((sum, a) => sum + a.balance_minor, 0) / 100;
   byId("calendar-cash").closest(".stat").hidden = !current || !cash.length;
   const missing=cash.some(a=>a.valuation_missing), foreign=cash.some(fxForeignAccount);
-  byId("calendar-cash").textContent = missing ? "Kur eksik" : formatMoneySigned(available);
+  byId("calendar-cash").textContent = missing ? fxUnavailableLabel(cash) : formatMoneySigned(available);
   byId("calendar-cash-note").textContent = missing ? "Eksik kur nedeniyle toplam bilinmiyor" : foreign
     ? "Döviz dahil rapor karşılığı; ödeme öncesi kur kontrolü gerekir"
     : available < totals.left ? `Kalan ödemelere ${formatMoney(totals.left - available)} yetmiyor` : "Kalan ödemelere yetiyor";

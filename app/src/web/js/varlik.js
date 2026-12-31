@@ -33,7 +33,7 @@ function renderNetWorth() {
   const points = worthData[viewerId() ? byId("worth-scope").value : "all"];
   const box = byId("worth-chart");
   const summary = byId("worth-summary");
-  const money = (minor) => minor==null ? "Kur eksik" : formatMoneySigned(minor / 100);
+  const money = (minor, point = null) => minor==null ? (point?.valuation_range ? "Değerleme sınır dışında" : "Kur eksik") : formatMoneySigned(minor / 100);
   const monthName = (point) => formatMonth(point.date.slice(0, 7));
   byId("worth-tooltip").hidden = true;
   byId("worth-table").hidden = !points.length;
@@ -46,7 +46,7 @@ function renderNetWorth() {
   const last = points[points.length - 1], first = points[0];
   const unknown=points.some(point=>point.total_minor==null);
   const change = last.total_minor - first.total_minor;
-  summary.replaceChildren("Bugün ", makeElement("strong", "", money(last.total_minor)),
+  summary.replaceChildren("Bugün ", makeElement("strong", "", money(last.total_minor,last)),
     points.length < 2 ? ". Grafik gelecek ay çizilmeye başlar." : change ? `; ${monthName(first)} sonundan beri ${money(Math.abs(change))} ${change > 0 ? "arttı" : "azaldı"}.` : `; ${monthName(first)} sonuyla aynı.`);
   // Yeni izlenen hesabın parası o ay birden eklenir; artış sanılmasın.
   const joined = points.slice(1).filter((point) => point.started.length);
@@ -54,11 +54,11 @@ function renderNetWorth() {
   byId("worth-rows").replaceChildren(...points.slice().reverse().map((point) => {
     const row = document.createElement("tr");
     addCell(row, point.date === settings.today ? "Bugün" : monthName(point));
-    [point.total_minor, point.total_minor==null ? null : point.cash_minor, point.savings_minor, point.cards_minor].forEach((value) => addCell(row, money(value), `align-right ${value < 0 ? "over-text" : ""}`));
+    [point.total_minor, point.total_minor==null ? null : point.cash_minor, point.savings_minor, point.cards_minor].forEach((value) => addCell(row, money(value,point), `align-right ${value < 0 ? "over-text" : ""}`));
     return row;
   }));
   if(unknown) {
-    summary.textContent="Bazı dönemlerde kur eksik; net varlık artışı hesaplanamıyor.";
+    summary.textContent=points.some(point=>point.valuation_range) ? "Bazı dönemlerde değerleme sınır dışında; net varlık artışı hesaplanamıyor." : "Bazı dönemlerde kur eksik; net varlık artışı hesaplanamıyor.";
     box.replaceChildren();
     return;
   }

@@ -107,3 +107,61 @@ class FxCandidateApiTests(unittest.TestCase):
         self.assertIsNone(result["target_native_minor"])
         accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
         self.assertEqual((accounts[source]["balance_minor"],accounts[blocked]["balance_minor"]),(998800,1200))
+
+    def test_market_rate_overflow_rejected_and_legacy_quote_recoverable(self):
+        from datetime import date
+        from unittest.mock import patch
+        import clock
+        from test_xlsx_export import sheets, rows, value, N
+        self.activate_for_test()
+        with patch.object(clock,"today",lambda:date(2026,12,31)):
+            foreign=self.call("POST","/api/accounts",{"name":"QA USD range","kind":"banka","owner_member_id":1,
+                              "currency":"USD","track_balance":True,"opening_date":"2024-01-01"},201)["id"]
+            category=next(r["id"] for r in self.call("GET","/api/settings")["categories"] if r["behavior"]=="income")
+            for day in ("2024-01-01","2025-01-01","2026-01-01"):
+                self.call("POST","/api/fx",{"currency":"USD","rate_date":day,"rate_micro":900000})
+            self.call("POST","/api/transactions",dict(title="QA ordinary USD income",transaction_type="income",
+                member_id=1,account_id=foreign,category_id=category,transaction_date="2024-01-02",
+                amount_minor=1800000,source_native_minor=2000000,source_reporting_rate_micro=900000,
+                source_reporting_rate_date="2024-01-02"),201)
+            data=self.call("GET","/api/export")
+            for day in ("2024-01-01","2025-06-01","2026-12-31"):
+                error=self.call("POST","/api/fx",{"currency":"USD","rate_date":day,"rate_micro":9000000000000000},400)
+                self.assertIn("güvenli sayısal sınır",error["error"])
+                self.assertEqual(self.call("GET","/api/export")["tables"],data["tables"])
+            # No exposure before the first movement: do not reject all high quotes globally.
+            self.call("POST","/api/fx",{"currency":"USD","rate_date":"2023-12-31","rate_micro":9000000000000000})
+            # Simulate a quote previously accepted by 2.4.0, without altering stored ledger amounts.
+            with fixture.db.database() as connection:
+                connection.execute("UPDATE fx_rates SET rate_micro=9000000000000000 WHERE currency='USD' AND rate_date IN ('2025-01-01','2026-01-01')")
+            old=self.call("GET","/api/export")
+            account=next(a for a in self.call("GET","/api/settings")["accounts"] if a["id"]==foreign)
+            self.assertEqual(account["native_balance_minor"],2000000)
+            self.assertIsNone(account["balance_minor"])
+            self.assertEqual(account["valuation_problem"],"out_of_range")
+            worth=self.call("GET","/api/net-worth")["all"]
+            self.assertTrue(worth[-1]["valuation_range"])
+            self.assertIsNone(worth[-1]["total_minor"])
+            self.assertTrue(next(r for r in worth if r["date"]=="2025-01-31")["valuation_range"])
+            status,raw=self.request("GET","/api/export.xlsx")
+            self.assertEqual(status,200)
+            table=rows(sheets(raw)["Hesap Bakiyeleri"])
+            def column(cell):
+                return "".join(ch for ch in cell.attrib["r"] if ch.isalpha())
+            head={column(c):value(c) for c in table[0].findall("s:c",N)}
+            parsed=[]
+            for rr in table[1:]:
+                cells={column(c):value(c) for c in rr.findall("s:c",N)}
+                parsed.append({label:cells.get(col) for col,label in head.items()})
+            row=next(r for r in parsed if r["Ad"]=="QA USD range")
+            self.assertEqual(row["Bakiye (tutar)"],None)
+            self.assertEqual(float(row["Yerel bakiye (tutar)"]),20000)
+            self.assertEqual(row["Değerleme sorunu"],"Değerleme sınır dışında")
+            self.call("POST","/api/restore?dry_run=1",old)
+            # Correct the actual rate, not the historical movement.
+            self.call("POST","/api/fx",{"currency":"USD","rate_date":"2026-01-01","rate_micro":920000})
+            recovered=next(a for a in self.call("GET","/api/settings")["accounts"] if a["id"]==foreign)
+            self.assertEqual(recovered["native_balance_minor"],2000000)
+            self.assertEqual(recovered["balance_minor"],1840000)
+            self.assertNotIn("valuation_problem",recovered)
+            self.assertEqual(self.call("GET","/api/export")["tables"]["transactions"],old["tables"]["transactions"])

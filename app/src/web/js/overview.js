@@ -230,6 +230,6 @@ function renderBalances() {
     list.appendChild(row);
   });
   const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100;
-  byId("balance-total").textContent = tracked.some((a)=>a.valuation_missing) ? "Kur eksik" : formatMoney(total);
+  byId("balance-total").textContent = tracked.some((a)=>a.valuation_missing) ? fxUnavailableLabel(tracked) : formatMoney(total);
   byId("balance-date").textContent = settings.today ? `${formatDate(settings.today)} itibarıyla` : "";
 }

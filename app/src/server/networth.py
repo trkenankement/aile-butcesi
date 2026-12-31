@@ -84,6 +84,8 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
                 if unit!=base:
                     converted=value_with_rate(amount,unit,base,day,rates.get(unit))
                     if converted.reporting_minor is None:
+                        if converted.problem == "out_of_range":
+                            entry["valuation_range"] = True
                         entry.setdefault("missing_currencies",[])
                         if converted.currency not in entry["missing_currencies"]:
                             entry["missing_currencies"].append(converted.currency)

@@ -2,6 +2,10 @@
 function fxForeignAccount(account) {
   return Boolean(settings.account_currency_candidate && account?.currency && account.currency !== familyCurrency);
 }
+function fxUnavailableLabel(accounts, lower = false) {
+  if (accounts.some(a=>a.valuation_problem==="out_of_range")) return lower ? "değerleme sınır dışında" : "Değerleme sınır dışında";
+  return lower ? "kur eksik" : "Kur eksik";
+}
 function fxMoney(minor,unit) {
   if (minor == null) return "-";
   return new Intl.NumberFormat(document.documentElement.lang === "en" ? "en-GB" : "tr-TR",

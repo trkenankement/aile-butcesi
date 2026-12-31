@@ -262,10 +262,11 @@ function openInterestAuto(account) {
   byId("interest-auto-form").reset();
   byId("interest-auto-account").textContent = account.name;
   byId("interest-auto-state").textContent = automaticInterestNote(account);
-  byId("interest-auto-period").textContent = inLanguage("Dönem: {0} - {1} | Ana para: {2} | Yıllık oran: {3} | Gün esası: {4} | Stopaj: {5}",
-    formatDate(rule.start_date), formatDate(rule.end_date), formatMoney(rule.principal_minor / 100),
-    new Intl.NumberFormat(NUM_LOCALE,{style:"percent",maximumFractionDigits:2}).format(rule.annual_rate_bp / 10000),
-    String(rule.day_basis), new Intl.NumberFormat(NUM_LOCALE,{style:"percent",maximumFractionDigits:2}).format(rule.withholding_bp / 10000));
+  byId("interest-auto-period").textContent = [
+    inLanguage("Dönem: {0} - {1}", formatDate(rule.start_date), formatDate(rule.end_date)),
+    inLanguage("Ana para: {0}", formatMoney(rule.principal_minor / 100)),
+    inLanguage("Yıllık oran: {0}", new Intl.NumberFormat(NUM_LOCALE,{style:"percent",maximumFractionDigits:2}).format(rule.annual_rate_bp / 10000)),
+    inLanguage("Gün esası: {0}", String(rule.day_basis)), inLanguage("Stopaj: {0}", new Intl.NumberFormat(NUM_LOCALE,{style:"percent",maximumFractionDigits:2}).format(rule.withholding_bp / 10000))].join(" | ");
   byId("interest-auto-enabled").checked = !!auto.enabled;
   byId("interest-auto-enabled").disabled = !auto.enabled && (!account.active || !account.track_balance || rule.posted || rule.end_date <= (settings.today || currentDateValue()));
   const expense = rule.kind === "card_late";

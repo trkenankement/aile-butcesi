@@ -886,10 +886,17 @@ class RequestHandler(BaseHTTPRequestHandler):
         payload = None
         if is_action and self.body_length() == 0:
             payload = {}
-        elif method != "DELETE":
+        elif method != "DELETE" or (resource == "transactions" and self.body_length() != 0):
             payload = self.read_json_body()
             if payload is None:
                 return
+            if method == "DELETE":
+                # Eski gövdesiz istemciler çalışır; yeni arayüzün gönderdiği
+                # sürüm, mevcut yazma denetiminde aynı işlem içinde karşılaştırılır.
+                if (not isinstance(payload, dict) or set(payload) - {"version"}
+                        or ("version" in payload and (type(payload["version"]) is not int or payload["version"] <= 0))):
+                    self.send_json(400, {"error": "Silme isteğinde kayıt sürümü pozitif tam sayı olmalıdır"})
+                    return
         try:
             status, body = self.run_once(resource if item_id is None else None,
                 lambda connection, viewer: self.apply_logged_write(connection, method, resource, item_id, payload, viewer))

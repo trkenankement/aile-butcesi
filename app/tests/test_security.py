@@ -61,6 +61,8 @@ class SignedOutTests(unittest.TestCase):
                 " category, member_id, account_id, category_id) VALUES (1, 'Kira', '2026-01-05', 1000, 'expense', 'Elif', 'Banka', ?, 1, 1, ?)",
                 (category["name"], category["id"]))
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.RequestHandler)
+        # Wait for post-response writes before resetting globals or removing the test DB.
+        self.httpd.daemon_threads = False
         self.thread = threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True)
         self.thread.start()
         self.port = self.httpd.server_address[1]

@@ -81,10 +81,56 @@ begin
   Exec('powershell.exe', Komut, '', SW_HIDE, ewWaitUntilTerminated, Sonuc);
 end;
 
+// Windows kabuğu kısayolu kısa süreliğine açık tutabilir. Seçilmeyen
+// görev için yalnız bu programın ilgili kısayolunu sil, sonucu doğrula.
+// Dosya kalırsa başarılı kurulum bildirme; kayıt ve diğer kısayollara dokunma.
+function SecilmeyenKisayoluSil(const Gorev, Dosya: String): Boolean;
+var
+  Deneme: Integer;
+begin
+  Result := True;
+  if WizardIsTaskSelected(Gorev) then
+    Exit;
+  for Deneme := 1 to 20 do
+  begin
+    if not FileExists(Dosya) then
+      Exit;
+    DeleteFile(Dosya);
+    if not FileExists(Dosya) then
+      Exit;
+    Log('Kısayol silinemedi, deneme ' + IntToStr(Deneme) + ': ' + Dosya);
+    if Deneme < 20 then
+      Sleep(250);
+  end;
+  Result := False;
+end;
+
+function SecilmeyenKisayollariTemizle: String;
+begin
+  Result := '';
+  if not SecilmeyenKisayoluSil('masaustu', ExpandConstant('{autodesktop}\Aile Bütçesi.lnk')) then
+    Result := 'Masaüstü kısayolu kaldırılamadı. Kısayolu kullanan programı kapatıp yeniden deneyin.'
+  else if not SecilmeyenKisayoluSil('acilista', ExpandConstant('{userstartup}\Aile Bütçesi.lnk')) then
+    Result := 'Başlangıç kısayolu kaldırılamadı. Kısayolu kullanan programı kapatıp yeniden deneyin.';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   UygulamayiDurdur;
-  Result := '';
+  Result := SecilmeyenKisayollariTemizle;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Hata: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    // [InstallDelete] ve [Icons] tamamlandı; son koşulu tekrar doğrula.
+    Hata := SecilmeyenKisayollariTemizle;
+    if Hata <> '' then
+      RaiseException(Hata);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

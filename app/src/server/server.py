@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -25,6 +26,7 @@ from db import backup_dir, daily_backup, database, demo_active, initialize_datab
 from web import RequestHandler
 
 BACKUP_CHECK_SECONDS = 60 * 60
+FINISH_REQUESTS_SECONDS, FINISH_BACKUPS_SECONDS = 12, 10
 
 # Eski Windows konsolu Türkçe harfi yazamazsa program durmaz; yazılamayan harf "?" olur.
 for _stream in (sys.stdout, sys.stderr):
@@ -54,10 +56,79 @@ def apply_addon_options() -> None:
         done.touch()
 
 
+class FolderInUse(OSError):
+    """Kayıt klasörü için süreçler arası kilit alınamadı."""
+
+
+def claim_folder():
+    """Bir kayıt klasörü aynı anda yalnız tek uygulama sürecine açık olur."""
+    file = None
+    try:
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        path = config.DATA_DIR / "kullanimda.kilit"
+        if path.is_symlink():
+            raise OSError("lock symlink")
+        file = os.fdopen(os.open(path, flags, 0o600), "r+b")
+        if os.name == "nt":
+            import msvcrt
+            if os.fstat(file.fileno()).st_size == 0:
+                file.write(b"0")
+                file.flush()
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        if file is not None:
+            file.close()
+        raise FolderInUse("Kayıt klasörü başka bir kopyada açık veya güvenle kilitlenemiyor. Önce diğer kopyayı kapatın.") from None
+    # Dosyayı silmeyin: bekleyen süreç yeni ve eski dosyada ayrı kilit alamaz.
+    return file
+
+
+class DrainTimeout(RuntimeError):
+    pass
+
+
+# Zaman aşımında çalışan istek varken kilit erkenden bırakılmaz; süreç kapanınca işletim sistemi kaldırır.
+_retained_folder_lock = None
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     # Sırada bekleyebilen bağlantı. Varsayılanı 5'tir; birkaç cihaz sayfayı birlikte açınca bazı dosyalar inmiyordu.
     request_queue_size = 128
+
+    def __init__(self, *args, **kwargs):
+        self._request_gate = threading.Condition()
+        self._active_requests = 0
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        with self._request_gate:
+            self._active_requests += 1
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._finished_request()
+            raise
+
+    def _finished_request(self):
+        with self._request_gate:
+            self._active_requests -= 1
+            self._request_gate.notify_all()
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._finished_request()
+
+    def finish_requests(self, seconds):
+        with self._request_gate:
+            return self._request_gate.wait_for(lambda: self._active_requests == 0, seconds)
 
     def handle_error(self, request: object, client_address: object) -> None:
         # Karşı tarafın kopardığı bağlantı bir uygulama hatası değildir; dökümü yazılmaz.
@@ -99,25 +170,53 @@ def open_or_wait() -> None:
         prepare()
 
 
+def stop_running(*_):
+    raise KeyboardInterrupt
+
+
 def run() -> None:
+    global _retained_folder_lock
+    folder_lock = claim_folder()
+    try:
+        run_claimed()
+    except DrainTimeout:
+        _retained_folder_lock = folder_lock
+        raise
+    finally:
+        if _retained_folder_lock is not folder_lock:
+            folder_lock.close()
+
+
+def run_claimed() -> None:
     encryption.after_unlock = prepare
     recovery.restart = lambda: recovery.open_records(open_or_wait)
     recovery.restart()
     stop = threading.Event()
-    threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True).start()
     server = Server((HOST, PORT), RequestHandler)
+    backup_thread = threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True)
+    backup_thread.start()
     note = f" (yalnız {config.INGRESS_PROXY} adresinden)" if config.INGRESS_PROXY else \
         " (ev ağına açık; tarayıcıya sunucunun IP adresini yazın)" if config.network_access() else ""
     print(f"Aile Bütçesi: http://{HOST}:{PORT}{note}")
     print("Veritabanı:", config.DATABASE_PATH)
     print("Yedekler:", backup_dir())
+    previous_signal = None
+    if threading.current_thread() is threading.main_thread():
+        previous_signal = signal.signal(signal.SIGTERM, stop_running)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if previous_signal is not None:
+            signal.signal(signal.SIGTERM, previous_signal)
         stop.set()
         server.server_close()
+        requests_done = server.finish_requests(FINISH_REQUESTS_SECONDS)
+        backup_thread.join(FINISH_BACKUPS_SECONDS)
+        if not requests_done or backup_thread.is_alive():
+            raise DrainTimeout("Kapanma bekleme süresi doldu; süren işlemler tamamlanmamış olabilir.")
+        print("Kapandı.", flush=True)
 
 
 def still_locked() -> bool:
@@ -168,9 +267,17 @@ def reset_admin() -> None:
 if __name__ == "__main__":
     if os.name != "nt":
         os.umask(0o077)  # kayıt ve yedek dosyalarını aynı bilgisayardaki başka kullanıcılar okuyamaz
-    if sys.argv[1:2] == ["--pin-sifirla"] and len(sys.argv) == 3:
-        reset_pin(sys.argv[2])
-    elif sys.argv[1:] == ["--yonetici-sifirla"]:
-        reset_admin()
-    else:
-        run()
+    try:
+        if sys.argv[1:2] == ["--pin-sifirla"] and len(sys.argv) == 3:
+            with claim_folder():
+                reset_pin(sys.argv[2])
+        elif sys.argv[1:] == ["--yonetici-sifirla"]:
+            with claim_folder():
+                reset_admin()
+        else:
+            run()
+    except (FolderInUse, DrainTimeout) as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(1) from None
+    except KeyboardInterrupt:
+        pass

@@ -62,6 +62,23 @@ class AutoInterestTests(DirectCase):
             self.assertEqual(c.execute("SELECT posted_date FROM interest_postings").fetchone()[0],"2026-12-27")
             with self.assertRaises(access.ApiError):
                 self.enable(c,b,w,other)
+    def test_finished_status_does_not_carry_over_to_a_new_period(self):
+        with db.database() as c:
+            a,v,cat=self.fixture(c)
+            b,w,other=self.fixture(c,annual_rate_bp=0)
+            self.enable(c,a,v,cat)
+            self.enable(c,b,w,other)
+        self.today=date(2026,12,20)
+        with db.database() as c:
+            interest.run_due(c)
+            for account,viewer,category,finished in ((a,v,cat,"completed"),(b,w,other,"blocked")):
+                self.assertEqual(interest.auto_status(c,account,viewer)["status"],finished)
+                rule={"kind":"term_deposit","principal_minor":100000,"annual_rate_bp":1200,"start_date":"2026-12-20",
+                      "end_date":"2027-03-20","day_basis":360,"withholding_bp":1500}
+                apply_write(c,"PUT","accounts",account,{"interest":rule})
+                status=interest.auto_status(c,account,viewer)
+                self.assertEqual((status["status"],status["enabled"],status["error"],status["end_date"]),("off",False,None,"2027-03-20"))
+                self.assertEqual(self.enable(c,account,viewer,category)[1]["status"],"scheduled")
     def test_disable_edits_and_zero_net(self):
         with db.database() as c:
             a,v,cat=self.fixture(c)

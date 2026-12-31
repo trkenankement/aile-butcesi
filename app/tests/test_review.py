@@ -64,7 +64,8 @@ class SimulationTests(ReviewCase):
     def test_monthly_flow_rows_add_up_when_rent_is_paid_from_the_box(self) -> None:
         account = self.box()
         self.add("transactions", {**self.valid_transaction(transaction_date="2026-02-05", amount_minor=300000), "account_id": account})
-        flow = {row["month"]: row for row in self.settings()["investment_flow"]}
+        with mock.patch.object(clock, "today", return_value=date(2026, 12, 20)):  # liste son 24 ayı gösterir
+            flow = {row["month"]: row for row in self.settings()["investment_flow"]}
         self.assertEqual((flow["2026-02"]["other_minor"], flow["2026-02"]["waiting_minor"]), (-300000, 9700000))
 
     def test_sale_messages_tell_what_is_held(self) -> None:

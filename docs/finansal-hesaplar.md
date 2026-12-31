@@ -1,6 +1,6 @@
 # Bütçe ve net varlık hesapları
 
-Bu inceleme 2.1.8 sürümündeki bütçe, hesap bakiyesi ve portföy hesaplarını kapsar. Veritabanı şeması, dışa aktarma biçimi ve ekranlar korunur.
+Bütçe, hesap bakiyesi ve portföy incelemesi 2.1.8 sürümünde yapıldı; o değişiklik veritabanı şemasını, dışa aktarma biçimini ve ekranları korudu. Faiz bölümleri sonraki sürümlerde eklendi.
 
 ## Referanslardan alınan kararlar
 
@@ -50,4 +50,4 @@ Tahmin bakiyeyi değiştirmez. Kullanıcı uygun gider/ek gelir kategorisini se�
 
 #### İsteğe bağlı otomatik kayıt
 
-Her etkin basit faiz kuralı için hesabın giriş yapmış sahibi, uygun kategoriyi seçerek ayrı bir açık onay verir. Varsayılan kapalıdır; eski kurallar ve geri yüklenen yedekler kendiliğinden etkinleşmez. Onay yalnız gelecekteki tek bir vade içindir. Vade gününden başlayarak en fazla yedi gün gecikmeli çalışır; gerçek kayıt günü kullanılır. Uygulama kapalıysa/şifreliyse bekler; süre aşılırsa ya da finansal kural, hesap, üye veya kategori değiştirilirse yeni otomatik kayıt yapılmaz. Yetersiz/geçersiz anapara, sıfır net tutar veya kapalı yıl kaydı engeller. Elle onaylı kayıt aynı dönemin otomatik kaydını tamamlar ve çift kayda izin verilmez. Defterde otomatik/elle kayıt ve otomatik onayı veren üye ile tarih korunur; yedek geri yüklemesi yerel otomatik onayları etkinleştirmez. Bileşik/değişken oran, kendiliğinden yinelenen vade veya otomatik geçmişe yazım desteklenmez.
+Her etkin basit faiz kuralı için hesabın giriş yapmış sahibi, uygun kategoriyi seçerek ayrı bir açık onay verir. Varsayılan kapalıdır; eski kurallar ve uygulama içinden geri yüklenen yedekler kendiliğinden etkinleşmez. Onay yalnız gelecekteki tek bir vade içindir. Vade gününden başlayarak en fazla yedi gün gecikmeli çalışır; gerçek kayıt günü kullanılır. Uygulama kapalıysa/şifreliyse bekler; süre aşılırsa ya da finansal kural, hesap, üye veya kategori değiştirilirse yeni otomatik kayıt yapılmaz. Yetersiz/geçersiz anapara, sıfır net tutar veya kapalı yıl kaydı engeller. Elle onaylı kayıt aynı dönemin otomatik kaydını tamamlar ve çift kayda izin verilmez. Defterde otomatik/elle kayıt ve otomatik onayı veren üye ile tarih korunur; yedek geri yüklemesi yerel otomatik onayları etkinleştirmez. Bileşik/değişken oran, kendiliğinden yinelenen vade veya otomatik geçmişe yazım desteklenmez.

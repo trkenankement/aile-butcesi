@@ -1,4 +1,4 @@
-# Aile Bütçesi 2.4
+# Aile Bütçesi 3.0
 
 Gelir, gider, kart borcu ve birikimlerinizi tek yerde izleyin. Kayıtlar uygulamayı çalıştırdığınız cihazda kalır.
 İşlemleri elle girebilir ve düzenli ödemeler için tekrar kuralı tanımlayabilirsiniz. Uygulama banka hesabınıza bağlanmaz.
@@ -8,7 +8,7 @@ Windows paketi varsayılan olarak çevrimdışı çalışır. [İnternet ve ev a
 
 [Code signing policy](docs/code-signing.md) · [Gizlilik politikası / Privacy policy](docs/privacy.md)
 
-2.2.0 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz.
+3.0.0 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz.
 
 ## Kurulum
 
@@ -86,7 +86,7 @@ Kimin neyi göreceğini yönetici "Aile ve Hesaplar > Roller" bölümünden beli
 |---|---|
 | Aile bütçesi ve gelirler | Genel Bakış, Yıllık Plan, Raporlar, Senaryolar, aile harcamaları, gelirler ve üyelerin paylaştığı kayıtlar |
 | Aile kasası ve ortak hesaplar | Aile Kasası sayfası, ortak hesap bakiyeleri, birikim kutuları, aile hedefleri |
-| Aile yatırımları | Ailenin yatırımları ve üyelerin paylaştığı yatırımlar |
+| Aile yatırımları | Ailenin yatırımları |
 | Aile ayarlarını ve ortak parayı yönetme | Kategoriler, bütçe oranları, ortak hesaplar, senaryolar, döviz kuru, yıl kapanışı, ortak paradan aktarma, başkasının adına kayıt. Diğer üç izni de gerektirir |
 
 Hazır gelen roller:
@@ -102,7 +102,7 @@ Ayarları yönetemeyen üye yalnız kendi adına kayıt girer ve kendi adına ya
 
 ### Paylaşım
 
-Her üye ayrıca tek bir seçim yapar: **paylaşıyorum** ya da **paylaşmıyorum**. Paylaşmayanın harcama satırları, hesapları, kartları, birikim, yatırım ve hedefleri diğer üyelere görünmez; bütçeyi görenler yalnız ay içinde kategori başına ne kadar harcadığını görür. Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; onları rol belirler.
+Her üye ayrıca tek bir seçim yapar: **paylaşıyorum** ya da **paylaşmıyorum**. Paylaşmayanın harcama satırları, hesapları, kartları, birikim, yatırım ve hedefleri diğer üyelere görünmez; bütçeyi görenler yalnız ay içinde kategori başına ne kadar harcadığını görür. Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; onları rol belirler. Kişisel yatırımları, paylaşım açık olsa da yalnız sahibi ve yönetici görür.
 
 Yönetici şifresi unutulursa: Windows paketinde **Yönetici şifresini sıfırla**, Docker ve Home Assistant'ta kendi belgelerindeki adım, kaynak koddan çalıştırırken `python app/src/server/server.py --yonetici-sifirla`. Kayıtlar silinmez; ekrana (Home Assistant'ta eklenti günlüğüne) 6 haneli bir kod yazılır, yönetici giriş ekranında adına dokunup bu kodla yeni şifre belirler. Üye PIN'i için `python app/src/server/server.py --pin-sifirla "Ad"`.
 

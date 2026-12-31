@@ -181,13 +181,21 @@ class XlsxEncryptionTests(unittest.TestCase):
     restart = fixture.EncryptionTests.restart
     titles = fixture.EncryptionTests.titles
 
+    def records(self):
+        """Güvenlik kaydı dışındaki bütün tablolar ve 'dışa aktarıldı' satırlarının sayısı."""
+        with fixture.db.database() as connection:
+            names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+            tables = {name: sorted(repr(tuple(row)) for row in connection.execute(f'SELECT * FROM "{name}"'))
+                      for name in names if name not in ("security_events", "sqlite_sequence")}
+            return tables, connection.execute("SELECT COUNT(*) FROM security_events WHERE kind = 'exported'").fetchone()[0]
+
     def test_encrypted_database_requires_unlock_and_exports_without_changing_it(self):
         admin, _ = self.turn_on()
-        original = fixture.config.DATABASE_PATH.read_bytes()
+        original, exports = self.records()
         status, body, _ = self.call("GET", "/api/export.xlsx", cookie=admin)
         self.assertEqual(status, 200)
         self.assertEqual(len(rows(sheets(body)["İşlemler"])), 2)
-        self.assertEqual(fixture.config.DATABASE_PATH.read_bytes(), original)
+        self.assertEqual(self.records(), (original, exports + 1))
         self.restart()
         self.assertIn(self.call("GET", "/api/export.xlsx")[0], (401, 423))
         status, _, reopened = self.call("POST", "/api/unlock", {"secret":"gizli123"})

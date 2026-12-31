@@ -131,6 +131,8 @@ class SessionStore:
         token = secrets.token_urlsafe(32)
         with self._lock:
             now = time.monotonic()
+            # Süresi dolmuş, bir daha kullanılmayan oturumlar uzun süre açık kalan sunucuda birikmesin.
+            self._tokens = {key: entry for key, entry in self._tokens.items() if now - entry[1] <= SESSION_MAX_SECONDS}
             self._tokens[token] = (member_id, now, now)
         return token
 
@@ -696,6 +698,7 @@ def filter_settings(viewer: Viewer, result: dict, own: set[int]) -> None:
                            credit_limit_minor=None, statement_day=None, payment_day=None, used=True)
             account.pop("card", None)
             account.pop("interest", None)
+            account.pop("interest_auto", None)
             for field in ("native_balance_minor","valuation_rate_date","valuation_missing","valuation_problem","currency","foreign_transfer_history","fx_transfer_eligible"):
                 account.pop(field,None)
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]

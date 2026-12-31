@@ -1,7 +1,7 @@
 # Hesap para birimleri: geçiş sözleşmesi (taslak)
 
-Bu belge geniş kapsamlı gelecek çalışmanın taslağıdır. Etkinleştirilen dar kapsam
-[ilk güvenli kapsam belgesinde](hesap-para-birimleri-kapsam-aday.md) açıklanmıştır. Aynı para birimiyle çalışan güncel kayıt, API, ekran ve veritabanı davranışı değişmez. Bu taslak `account_currency.py` içindeki kesin hesap ve doğrulama çekirdeğini, çalışır göç adayını ve sentetik yükseltme regresyonlarını sağlar. Tarihsel aday SQL bu belgeyle birlikte tutulur; uygulama göçü ayrı dosyadadır. Aşağıdaki geçişin tamamı bitmeden hesaplarda farklı para birimi seçimi açılmamalıdır.
+Bu belge geniş kapsamlı gelecek çalışmanın taslağıdır. 2.4.0 ile yayımlanan dar kapsam
+[ayrı belgede](hesap-para-birimleri-kapsam-aday.md) açıklanmıştır. Testlerin kullandığı aday SQL bu belgeyle birlikte tutulur; uygulama göçü `app/migrations/046_account_currency.sql` dosyasındadır. Aşağıdaki koşullar tamamlanmadan döviz desteği yayımlanan kapsamın dışına genişletilmemelidir.
 
 ## Verinin anlamı ve geçiş
 
@@ -28,4 +28,4 @@ Bu belge geniş kapsamlı gelecek çalışmanın taslağıdır. Etkinleştirilen
 | Dışa aktarma / geri yükleme | JSON, CSV, yapılandırılmış rapor, geri alma ve şifreli yedek; tüm yeni alanların sürümler arası kayıpsız dönüşü; kapalı yıl ve gizlilik koruması. |
 | Yayın kapısı | İzole sentetik veride gerçek UI, API, eski veri yükseltme ve tüm finansal regresyonlar, farklı raporlama birimlerinde kontrol; gösterilen toplamlar küçük birim düzeyinde bağımsız hesaplarla karşılaştırılır. |
 
-Bağımsız iş paketleri: (1) göç + işlem API + yedek/geri alma, (2) bakiye/ekstre/yatırım geçmişi ve rapor toplamları, (3) formlar/çeviriler/sentetik uçtan uca testler. Ortak alan sözleşmesi kilitlenmeli; iş paketleri tamamlanıp tek adayda test edilene kadar farklı para birimi ayarı etkinleştirilmemelidir.
+Bağımsız iş paketleri: (1) göç + işlem API + yedek/geri alma, (2) bakiye/ekstre/yatırım geçmişi ve rapor toplamları, (3) formlar/çeviriler/sentetik uçtan uca testler. Ortak alan sözleşmesi kilitlenmeli; iş paketleri tamamlanıp tek adayda test edilene kadar kapsam genişletilmemelidir.

@@ -143,6 +143,10 @@ def restore(connection: sqlite3.Connection, viewer: access.Viewer | None, token:
     try:
         for row in kept["rows"]:
             ensure_year_open(connection, row["transaction_date"])
+            if connection.execute("SELECT 1 FROM accounts WHERE id = ?", (row["account_id"],)).fetchone() is None:
+                raise failed  # silinmiş hesap yetki eksikliği gibi görünmesin
+            # Geri alma da bir yazmadır: silerken geçerli olan yetki bu arada kalktıysa (rol, hesabın sahibi) kayıt dönmez.
+            access.check_write(connection, viewer, "DELETE", "transactions", row, {})
             guard = kept["transfer_guards"].get(row["id"])
             if guard is not None:
                 check_transfer_guard(connection, viewer, row, guard)

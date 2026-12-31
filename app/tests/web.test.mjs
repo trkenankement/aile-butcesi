@@ -190,6 +190,11 @@ test("İngilizce çeviri: kayıt adı sözcüğün ortasından korunmaz", async 
   window.confirm("Mutfak birikimi");
   assert.deepEqual(shown, ['The bank account receiving salary and paying bills. An account owned by "Shared" belongs to the family.', "Delete the Maaş entry", "Refund: Market", "Groceries savings"]);
   assert.equal(vm.runInContext('inLanguage("{0} iadesi", "Market")', english), "Refund: Market");
+  shown.length = 0;
+  for (const text of ["Dosyada geçersiz işlem tutarı veya iade işareti var", "transactions tablosunda geçersiz Unicode metni var (title)",
+    "İşlem başlığı görünmez karakterden oluşamaz", "Üye adı görünmez karakterden oluşamaz"]) window.confirm(text);
+  assert.deepEqual(shown, ["The file has an invalid transaction amount or refund mark", "Invalid Unicode text in table transactions (title)",
+    "Transaction title cannot consist of invisible characters", "Member name cannot consist of invisible characters"]);
   assert.equal(run('inLanguage("{0} iadesi", "Market")'), "Market iadesi");
 });
 
@@ -753,6 +758,24 @@ test("family editor sends only changed fields with persisted preconditions", () 
   assert.deepEqual(calc({...initial,name:"New"}), {name:"New",expected:{name:"Bizim Aile"}});
   const clear = run('JSON.stringify(householdEditChanges({name:"A",owner_name:"Old",currency:"TRY"},{name:"A",owner_name:"",currency:"TRY"},{name:"A",owner_name:"Old",currency:"TRY"}))');
   assert.deepEqual(JSON.parse(clear), {owner_name:"",expected:{owner_name:"Old"}});
+});
+
+test("50 MB'tan buyuk ya da bos yedek dosyasi gonderilmeden nedeni soylenir", async () => {
+  const source = readFileSync(new URL("../src/web/js/data.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const start = source.indexOf("async function restoreData(");
+  const sent = [], shown = [];
+  const context = vm.createContext({
+    fetch: async url => { sent.push(url); return { ok: false, status: 400, json: async () => ({ error: "Dosya okunamadı" }) }; },
+    sentence: text => `${text}.`, showToast: text => shown.push(text),
+  });
+  vm.runInContext(source.slice(start, source.indexOf("\n}\n", start) + 3), context);
+  const restore = size => { context.file = { size }; return vm.runInContext('restoreData("api/restore", file, "application/json", "x")', context); };
+  await restore(50 * 1024 * 1024 + 1);
+  await restore(0);
+  assert.equal(sent.length, 0);
+  assert.deepEqual(shown, Array(2).fill("Geri yüklenmedi: Dosya boş ya da 50 MB'tan büyük. Mevcut veriler değişmedi."));
+  await restore(50 * 1024 * 1024);
+  assert.deepEqual(sent, ["api/restore?dry_run=1"]);
 });
 
 test("FX valuation range has a distinct unavailable label", () => {

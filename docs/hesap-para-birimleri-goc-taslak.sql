@@ -1,4 +1,4 @@
--- TASLAK: app/migrations altına taşımayın; kayıt/rapor yazma yolları hazır değil.
+-- 046_account_currency.sql göçünün aday kopyası; yalnız testler okur, app/migrations altına taşımayın.
 -- Testte schema 40 üzerinde uygulanır, mevcut tutarların hiçbirini değiştirmez.
 ALTER TABLE accounts ADD COLUMN currency TEXT CHECK (currency IN ('TRY', 'USD', 'EUR', 'GBP'));
 UPDATE accounts SET currency = COALESCE((SELECT currency FROM household WHERE id = 1), 'TRY');

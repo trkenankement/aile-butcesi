@@ -47,7 +47,7 @@ DATA_TABLES = ("household", "roles", "members", "member_incomes", "kasa_expectat
 IMPORT_TABLES = DATA_TABLES[:DATA_TABLES.index("recurring")] + ("member_shares",) + DATA_TABLES[DATA_TABLES.index("recurring"):]
 
 
-APP_VERSION = "2.4.0"
+APP_VERSION = "3.0.0"
 MARKET_ENABLED = os.environ.get("AILE_BUTCESI_MARKET", "1") == "1"
 
 

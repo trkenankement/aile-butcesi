@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import http.client
 import io
 import json
 import os
@@ -311,8 +312,14 @@ class SecurityLogTests(ProtectionCase):
         self.ok(self.call("PUT", f"/api/members/{new}", {**base, "role_id": other, "version": version, "new_password": None}, self.admin))
         self.ok(self.call("DELETE", f"/api/members/{new}", cookie=self.admin))
         self.ok(self.call("GET", "/api/export", cookie=self.admin))
-        self.assertEqual(self.kinds()[:6], ["exported", "member_deleted", "admin_role_taken", "secret_reset", "admin_role_given", "member_added"])
-        for event in self.events()[1:6]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/api/export.xlsx", headers={"Cookie": self.admin})
+        response = connection.getresponse()
+        self.assertEqual((response.status, response.read()[:2]), (200, b"PK"))
+        self.assertEqual(self.kinds()[:2], ["exported", "exported"])  # Excel de bütün kayıtları verir
+        self.assertEqual(self.kinds()[1:7], ["exported", "member_deleted", "admin_role_taken", "secret_reset", "admin_role_given", "member_added"])
+        for event in self.events()[2:7]:
             self.assertEqual((event["member"], event["actor"], event["device"]), ("Can", "Elif", "127.0.0.1"))
 
     def test_a_refused_change_leaves_no_line(self) -> None:
@@ -351,12 +358,16 @@ class SecurityLogTests(ProtectionCase):
         with mock.patch.object(security_log, "_insert", side_effect=OSError("disk")), contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(self.call("GET", "/api/session")[0], 200)
             for _ in range(100):  # bu yanıttan sonra yazılmaya çalışılır
-                if said.getvalue().endswith("OSError\n"):
+                if said.getvalue().endswith("OSError\n") and security_log._queue:
                     break
                 time.sleep(0.02)
         self.assertIn("yazılamadı", said.getvalue())
-        self.assertEqual(self.call("GET", "/api/session")[0], 200)  # sonraki istekte yazılır
-        self.assertIn("exported", self.kinds())
+        self.assertEqual(self.call("GET", "/api/session")[0], 200)  # sonraki istekte, yanıt gittikten sonra yazılır
+        for _ in range(100):
+            if "exported" in self.kinds():
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.kinds().count("exported"), 1)
 
     def test_the_log_stays_out_of_exports_and_downloaded_backups(self) -> None:
         exported = json.dumps(self.ok(self.call("GET", "/api/export", cookie=self.admin))[0])

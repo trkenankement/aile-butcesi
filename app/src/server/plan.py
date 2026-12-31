@@ -13,7 +13,7 @@ import clock
 from access import ApiError
 from balances import savings_summary
 from fields import TRANSACTION_QUERY, div_round, turkish_fold
-from investments import to_try, trade_gross_minor
+from investments import to_try, trade_cash_minor
 
 def investment_target(connection: sqlite3.Connection) -> sqlite3.Row | None:
     """Yıl sonu kalanının aktarılacağı genel yatırım kategorisi."""
@@ -378,17 +378,16 @@ def year_report(connection: sqlite3.Connection, year: int, viewer: access.Viewer
     for trade in connection.execute("SELECT * FROM investment_trades WHERE trade_date BETWEEN ? AND ?", (start, end)):
         if viewer is not None and not viewer.sees_asset(trade["asset_id"]):
             continue
-        gross = to_try(trade_gross_minor(trade), trade["fx_rate_micro"])
-        fee = to_try(trade["fee_minor"], trade["fx_rate_micro"])
-        amount = to_try(trade["amount_minor"], trade["fx_rate_micro"])
+        # Hesap hareketi ve portföyle aynı kuruş: masraf dahil net tutar bir kez çevrilir.
+        cash = to_try(trade_cash_minor(trade), trade["fx_rate_micro"])
         if trade["trade_type"] == "buy":
-            invested["buy_minor"] += gross + fee
+            invested["buy_minor"] -= cash
         elif trade["trade_type"] == "sell":
-            invested["sell_minor"] += gross - fee
+            invested["sell_minor"] += cash
         elif trade["trade_type"] == "dividend":
-            invested["income_minor"] += amount - fee
+            invested["income_minor"] += cash
         else:
-            invested["fee_minor"] += amount
+            invested["fee_minor"] -= cash
     income = sum(m["income_minor"] for m in months)
     expense = sum(m["expense_minor"] for m in months)
     inflation = connection.execute("SELECT rate_bp FROM inflation_rates WHERE year = ?", (year,)).fetchone()

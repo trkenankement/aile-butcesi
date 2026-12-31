@@ -2089,6 +2089,7 @@ window.EN_TEXT = {
 "Bu kategori kapatılan {0} yılında kullanıldı; türü değiştirilemez. Yeni bir kategori ekleyip bunu pasifleştirin": "This category was used in the closed year {0}; its type cannot change. Add a new category and deactivate this one",
 "Geri alınamadı: bağlı yatırım işlemi bu arada değişmiş": "Could not undo: the linked investment trade has changed meanwhile",
 "Kayıt dosyası açılamıyor; dosya bozulmuş görünüyor.": "The data file cannot be opened; it appears to be damaged.",
+"İki adımlı giriş aile üyeleri içindir. Yönetici olarak iki adımlı giriş kullanmak için Yönetici rolündeki aile üyenizle giriş yapın.": "Two-step login is for family members. To use two-step login as an administrator, sign in as your family member with the Administrator role.",
 "İki adımlı giriş": "Two-step login",
 "İki adımlı girişi aç": "Turn on two-step login",
 "İki adımlı girişi kapat": "Turn off two-step login",

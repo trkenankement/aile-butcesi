@@ -414,6 +414,43 @@ class SealedTests(unittest.TestCase):
 
 
 class AdditionalFactorTests(ProtectionCase):
+    def test_self_renew_keeps_sessions_but_disabling_closes_other_sessions(self):
+        _, codes = self.turn_on(self.mert, PIN)
+        other = self.ok(self.login(2, pin=PIN, otp=codes[0]))[1]
+        renewed = self.ok(self.call("POST", "/api/me/second-factor/codes",
+                                   {"password": PIN, "code": codes[1]}, self.mert))[0]["backup_codes"]
+        self.assertEqual(self.call("GET", "/api/settings", cookie=other)[0], 200)
+        self.assertTrue(self.settings(self.mert)["second_factor"]["on"])
+        self.ok(self.call("POST", "/api/me/second-factor/off",
+                          {"password": PIN, "code": renewed[0]}, self.mert))
+        self.assertEqual(self.call("GET", "/api/settings", cookie=other)[0], 401)
+        self.assertFalse(self.settings(self.mert)["second_factor"]["on"])
+        self.ok(self.login(2, pin=PIN))
+
+    def test_admin_reset_ends_target_sessions_but_not_admin_session(self):
+        _, codes = self.turn_on(self.mert, PIN)
+        other = self.ok(self.login(2, pin=PIN, otp=codes[0]))[1]
+        self.ok(self.call("DELETE", "/api/members/2/second-factor", cookie=self.admin))
+        for session in (self.mert, other):
+            self.assertEqual(self.call("GET", "/api/settings", cookie=session)[0], 401)
+        self.assertEqual(self.call("GET", "/api/settings", cookie=self.admin)[0], 200)
+        self.assertFalse(self.settings(self.ok(self.login(2, pin=PIN))[1])["second_factor"]["on"])
+
+    def test_legacy_separate_admin_remains_supported_but_enrollment_is_for_members(self):
+        with db.database() as connection:
+            connection.execute("INSERT INTO admin_account(id,name,password_hash) VALUES (1,?,?)",
+                               ("QA ayrı yönetici", access.hash_password("QA-legacy-admin")))
+        legacy = self.ok(self.call("POST", "/api/session",
+                                   {"member_id": 0, "password": "QA-legacy-admin"}))[1]
+        self.assertIsNone(self.settings(legacy)["second_factor"])
+        self.assertTrue(self.settings(legacy)["is_admin"])
+        self.refused(self.call("POST", "/api/me/second-factor",
+                               {"password": "QA-legacy-admin"}, legacy), 409)
+        self.turn_on(self.mert, PIN)
+        self.ok(self.call("DELETE", "/api/members/2/second-factor", cookie=legacy))
+        self.assertEqual(self.call("GET", "/api/settings", cookie=self.mert)[0], 401)
+        self.ok(self.login(2, pin=PIN))
+
     def test_setup_is_bound_to_the_initiating_session(self):
         other = self.ok(self.login(2, pin=PIN))[1]
         body = self.ok(self.call("POST", "/api/me/second-factor", {"password": PIN}, self.mert))[0]

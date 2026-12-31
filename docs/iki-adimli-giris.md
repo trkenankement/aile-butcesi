@@ -4,9 +4,11 @@
 
 Benim Sayfam > İki adımlı giriş bölümünden açın. Önce mevcut PIN'iniz ya da yönetici şifreniz istenir. Telefonunuzdaki doğrulama uygulamasına QR kodunu okutun (ya da anahtarı elle ekleyin), sonra uygulamanın altı haneli kodunu girin. Kurulum ancak bu doğrulama başarılı olunca etkinleşir. Uygulama doğrulama kodu üretmek için internete bağlanmaz.
 
+2FA, yönetici rolündeki aile üyeleri dahil kendi PIN ya da şifresi olan aile üyelerinde kullanılabilir. Eski sürümlerden kalan ayrı yönetici hesabı giriş yapmaya ve yetkili üye işlemlerine devam eder, fakat kendi 2FA kaydı açamaz. Yönetici olarak 2FA kullanmak için bir aile üyesine Yönetici rolü verip o üyeyle giriş yapın; yeni hesabın girişini ve 2FA kurulumunu doğruladıktan sonra eski ayrı hesabı kaldırabilirsiniz.
+
 Yedek kodları bir kez görebilirsiniz; güvenli bir konumda saklayın. Her kod tek kullanımlıktır. Kodları yenilemek eski kodları geçersiz kılar. Telefon ve kodlar kaybolursa yetkili yönetici, Aile ve Hesaplar sayfasından başka bir üyenin ikinci faktörünü kaldırabilir. Kendi ikinci faktörünüzü kapatırken mevcut PIN/şifre ile geçerli doğrulama veya yedek kod gerekir. Yerel yönetici kurtarma yolunu yalnız kurulum sahibi kullanmalıdır.
 
-İki adımlı giriş açıkken PIN/şifre doğrulanmadan doğrulama kodu sorulmaz. PIN ile OTP deneme sınırları ayrıdır. Geçerli zaman dilimindeki kod da tekrar kullanılamaz. İkinci faktör açıldığında yalnız PIN/şifreyle açılmış diğer oturumlar kapanır. Bu özellik oturumların mevcut bellekte saklanma davranışını değiştirmez; sunucu yeniden başladığında yeniden giriş yapılır.
+İki adımlı giriş açıkken PIN/şifre doğrulanmadan doğrulama kodu sorulmaz. PIN ile OTP deneme sınırları ayrıdır. Geçerli zaman dilimindeki kod da tekrar kullanılamaz. İkinci faktörü açtığınızda veya kapattığınızda diğer oturumlarınız kapanır; doğrulamayı yapan mevcut oturumunuz sürer. Yedek kodları yenilemek yalnız eski yedek kodları geçersiz kılar, hâlihazırda doğrulanmış oturumları kapatmaz. Başka bir üye için yönetici kurtarma işlemi yapılırsa o üyenin tüm oturumları kapanır; yeniden giriş gerekir. Bu özellik oturumların mevcut bellekte saklanma davranışını değiştirmez; sunucu yeniden başladığında yeniden giriş yapılır.
 
 ## Güvenlik kaydı
 

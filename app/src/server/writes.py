@@ -404,7 +404,19 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
     items = payload.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 20:
         raise ApiError(400, "Dağıtılacak en az bir tutar girin")
-    if not closing:
+    if closing:
+        # Otomatik kapanış, izlenmeyen bakiyeden veya bugün/tarihinde yetersiz paradan aktarım yapmaz.
+        # Kapanış ve bütün hedefler tek yazma işlemi: toplamı hiçbir hesap bağlantısını değiştirmeden denetle.
+        if not source["active"] or not source["track_balance"]:
+            raise ApiError(400, "Kapanış aktarımı için etkin ve bakiyesi izlenen bir kaynak hesap seçin")
+        day = payload["date"]
+        if source["opening_date"] and day < source["opening_date"]:
+            raise ApiError(400, "Kapanış tarihi kaynak hesabın bakiye izleme tarihinden önce")
+        closing_total = sum(clean_int(require_object(item).get("amount_minor"), "Tutar", 1, MAX_AMOUNT_MINOR) for item in items)
+        for balance_day in (day, clock.today().isoformat()):
+            if account_balance(connection, source, balance_day) < closing_total:
+                raise ApiError(400, "Kaynak hesabın kapanış tarihindeki veya bugünkü bakiyesi bu aktarım için yetersiz")
+    else:
         if not source["active"] or source["kind"] == "kredi_karti":
             raise ApiError(400, "Dağıtım için etkin, kredi kartı olmayan kasa hesabı seçin")
         day = payload.get("date")

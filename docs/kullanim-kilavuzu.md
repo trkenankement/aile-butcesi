@@ -107,7 +107,9 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne yapılır:** "Yıl ekle" ile yeni yıl açılır, oranlar ve kategoriler düzenlenir, biten yıl kapatılır.
 - **Kişisel kategori:** bütçesi üyelere eşit bölünür. Yönetici bir üyeye sabit tutar yazarsa kalan ötekilere bölünür.
 - **Yıl kapanışı:** harcanmayan ve yatırıma ayrılmamış para sorulur, onaylanırsa 31 Aralık tarihiyle o yılın birikimine
-  aktarılır. Sonraki yıla bütçe tutarı geçmez; taksitler ve tekrar eden ödemeler sürer. Kapalı yıl gerekirse yeniden açılır.
+  aktarılır. Otomatik aktarım için kaynak hesabın bakiyesi izlenmeli; kapanış günü ve bugünkü bakiye, seçilen tüm tutarları karşılamalıdır.
+  Yetersiz veya bilinmeyen bakiye varsa aktarım yapmadan yılı kapatabilir ya da geçerli bir kaynak seçebilirsiniz.
+  Sonraki yıla bütçe tutarı geçmez; taksitler ve tekrar eden ödemeler sürer. Kapalı yıl gerekirse yeniden açılır.
 
 ### Senaryolar
 - **Ne gösterir:** gelir düşerse hangi kategorinin kısılacağı ve birikimin kaç ay yeteceği.

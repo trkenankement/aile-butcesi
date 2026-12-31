@@ -86,6 +86,60 @@ class EdgeTests(ReviewCase):
         self.assertEqual(body["moved_minor"], 100)
         self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), 1)
 
+    def test_year_close_checks_all_source_funds_before_writing(self) -> None:
+        def add_account(name, balance=None, opening="2025-01-01"):
+            body = {"name": name, "kind": "ortak"}
+            if balance is not None:
+                body.update(track_balance=True, opening_date=opening, opening_balance_minor=balance)
+            return self.add("accounts", body)["id"]
+
+        source = add_account("Kaynak", 100)
+        zero = add_account("Sıfır", 0)
+        unknown = add_account("İzlenmeyen")
+        first, second = add_account("Birinci"), add_account("İkinci")
+        savings = [self.category("reserve"), self.category("investment_allocation")]
+        def close(account, amounts):
+            return self.json_request("POST", "/api/years/2025/close", {
+                "source_account_id": account,
+                "items": [{"category_id": cat, "account_id": dst, "amount_minor": amount}
+                          for cat, dst, amount in zip(savings, (first, second), amounts)]})
+        def assert_intact():
+            self.assertFalse(self.json_request("GET", "/api/years/2025/close")[1]["closed"])
+            self.assertEqual(self.json_request("GET", "/api/transactions")[1], [])
+            accounts = {a["id"]: a for a in self.settings()["accounts"]}
+            self.assertEqual(accounts[source]["balance_minor"], 100)
+            self.assertEqual(accounts[zero]["balance_minor"], 0)
+            self.assertIsNone(accounts[first]["saving_category_id"])
+            self.assertIsNone(accounts[second]["saving_category_id"])
+        for acc, amounts in ((unknown, (1,)), (zero, (1,)), (source, (60, 41)), (source, (0,)), (source, (99, 2))):
+            self.assertEqual(close(acc, amounts)[0], 400)
+            assert_intact()
+        status, body = close(source, (99, 1))
+        self.assertEqual((status, body["closed"], body["moved_minor"]), (200, True, 100))
+        self.assertEqual(next(a for a in self.settings()["accounts"] if a["id"] == source)["balance_minor"], 0)
+        self.assertEqual(sorted(t["amount_minor"] for t in self.json_request("GET", "/api/transactions")[1]), [1, 99])
+
+    def test_year_close_requires_both_historical_and_present_balance(self) -> None:
+        def source(name, balance):
+            return self.add("accounts", {"name": name, "kind": "banka", "track_balance": True,
+                                         "opening_date": "2025-01-01", "opening_balance_minor": balance})["id"]
+        historical = source("Sonradan para gelen", 0)
+        present = source("Sonradan para çıkan", 100)
+        target = self.add("accounts", {"name": "Hedef", "kind": "birikim"})["id"]
+        category = self.category("reserve")
+        for account, kind, cat in ((historical, "income", "Ek gelir"), (present, "expense", "Mutfak")):
+            self.add("transactions", self.valid_transaction(account_id=account, transaction_type=kind,
+                     category=cat, amount_minor=100, transaction_date="2026-01-01"))
+        before = self.json_request("GET", "/api/transactions")[1]
+        for account in (historical, present):
+            status, body = self.json_request("POST", "/api/years/2025/close", {
+                "source_account_id": account, "items": [
+                    {"category_id": category, "account_id": target, "amount_minor": 1}]})
+            self.assertEqual(status, 400, body)
+            self.assertFalse(self.json_request("GET", "/api/years/2025/close")[1]["closed"])
+            self.assertEqual(self.json_request("GET", "/api/transactions")[1], before)
+            self.assertIsNone(next(a for a in self.settings()["accounts"] if a["id"] == target)["saving_category_id"])
+
     def test_switching_off_a_passive_category_again_keeps_its_last_year(self) -> None:
         category = self.named("categories", "Mutfak")["id"]
         self.add("transactions", self.valid_transaction(category="Mutfak", transaction_date="2025-06-01"))

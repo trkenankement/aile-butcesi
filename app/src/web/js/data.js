@@ -158,6 +158,14 @@ function closeDateProblem() {
   return account ? `${account.name}: kapanış tarihi hesap açılışından önce olamaz` : "";
 }
 
+function closeFundsProblem(totalMinor) {
+  if (totalMinor <= 0) return "";
+  const source = settings.accounts.find((a) => a.id === Number(byId("close-year-source").value));
+  if (!source || !source.track_balance) return "Kapanış aktarımı için bakiyesi izlenen bir kaynak hesap seçin.";
+  if (totalMinor > source.balance_minor) return "Kaynak hesabın bugün yeterli bakiyesi yok.";
+  return "";
+}
+
 function updateCloseTotal() {
   const total = closeRows().reduce((sum, box) => sum + (parseAmount(box.querySelector("input").value) || 0), 0);
   const source = settings.accounts.find((a) => a.id === Number(byId("close-year-source").value));
@@ -165,9 +173,11 @@ function updateCloseTotal() {
   const summary = byId("close-year-summary");
   summary.textContent = `Aktarılacak ${formatMoney(total)}.${known ? ` Seçili hesapta bugün ${formatMoneySigned(source.balance_minor / 100)} var.` : ""}`;
   const dateProblem = closeDateProblem();
-  showProblem("close-year-error", dateProblem);
-  summary.classList.toggle("negative", Boolean(dateProblem) || (Boolean(known) && total > source.balance_minor / 100));
-  byId("close-year-save").disabled = Boolean(dateProblem);
+  const fundsProblem = closeFundsProblem(closeRows().reduce((sum, box) => sum + Math.round((parseAmount(box.querySelector("input").value) || 0) * 100), 0));
+  const problem = dateProblem || fundsProblem;
+  showProblem("close-year-error", problem);
+  summary.classList.toggle("negative", Boolean(problem));
+  byId("close-year-save").disabled = Boolean(problem);
 }
 
 async function submitCloseYear(transfer) {
@@ -185,6 +195,8 @@ async function submitCloseYear(transfer) {
       if (!box.querySelector("select").value) { problem(`${name} için paranın gideceği hesabı seçin. Uygun hesap yoksa Aile ve Hesaplar sayfasından ekleyin.`); return; }
       items.push({ category_id: Number(box.dataset.category), account_id: Number(box.querySelector("select").value), amount_minor: Math.round(amount * 100) });
     }
+    const fundsProblem = closeFundsProblem(items.reduce((sum, item) => sum + item.amount_minor, 0));
+    if (fundsProblem) { problem(fundsProblem); return; }
   }
   const release = holdButtons(byId("close-year-save"), byId("close-year-skip"));
   const year = closingYear;

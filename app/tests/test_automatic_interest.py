@@ -119,3 +119,37 @@ class AutoInterestTests(DirectCase):
                     interest.configure_auto(c,viewer,payload)
             self.assertIsNone(interest.auto_status(c,a,w))
             self.assertEqual(c.execute("SELECT COUNT(*) FROM interest_auto_rules").fetchone()[0],0)
+
+    def test_role_change_disarms_and_rejects_stale_consent(self):
+        with db.database() as c:
+            a,v,cat=self.fixture(c)
+            r=c.execute("SELECT role_id FROM members WHERE id=?",(v.id,)).fetchone()[0]
+            old=interest.auto_status(c,a,v)["rule_fingerprint"]
+            self.enable(c,a,v,cat)
+            apply_write(c,"PUT","roles",r,{"name":"Edited fixture role"})
+            self.assertEqual(interest.auto_status(c,a,v)["status"],"revoked")
+            with self.assertRaises(access.ApiError):
+                self.enable(c,a,v,cat,rule_fingerprint=old)
+    def test_json_backup_preserves_posting_not_authorization(self):
+        import json
+        from pathlib import Path
+        from test_gaps import config
+        with db.database() as c:
+            a,v,cat=self.fixture(c)
+            b,w,other=self.fixture(c,end_date="2026-12-21")
+            self.enable(c,a,v,cat)
+            self.enable(c,b,w,other)
+        self.today=date(2026,12,20)
+        with db.database() as c:
+            self.assertEqual(len(interest.run_due(c)),1)
+            payload=backup.export_data(c)
+            self.assertNotIn("interest_auto_rules",payload["tables"])
+            self.assertEqual(len(payload["tables"]["interest_postings"]),1)
+            work=backup.prepare_restore("json",json.dumps(payload).encode(),Path(config.DATA_DIR)/"fixture-restore.sqlite3")
+            try:
+                self.assertEqual(work.execute("SELECT COUNT(*) FROM interest_auto_rules").fetchone()[0],0)
+                p=work.execute("SELECT posting_mode,authorized_member_id,authorized_date FROM interest_postings").fetchone()
+                self.assertEqual(tuple(p),("automatic",v.id,"2026-12-15"))
+                self.assertEqual(interest.run_due(work),[])
+            finally:
+                work.close()

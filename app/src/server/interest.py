@@ -315,12 +315,12 @@ def _digest(row, fields):
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
-def auto_fingerprint(account, owner=None):
+def auto_fingerprint(account, owner=None, role=None):
     base = _digest(account, AUTO_FIELDS)
     if owner is None:
         return base
     owner_fields = {key: owner[key] for key in ("id","version","role_id","active")}
-    return hashlib.sha256(json.dumps({"account":base,"owner":owner_fields}, sort_keys=True,
+    return hashlib.sha256(json.dumps({"account":base,"owner":owner_fields,"role_version":role["version"] if role else None}, sort_keys=True,
                                     separators=(",", ":")).encode()).hexdigest()
 
 
@@ -339,7 +339,7 @@ def auto_status(connection, account_id, viewer):
         return None
     owner = connection.execute("SELECT * FROM members WHERE id=?", (viewer.id,)).fetchone()
     out = {"enabled": False, "status": "off", "category_id": None, "enabled_date": None,
-           "rule_fingerprint": auto_fingerprint(account, owner), "error": None, "end_date": None}
+           "rule_fingerprint": auto_fingerprint(account, owner, connection.execute("SELECT version FROM roles WHERE id=?", (owner["role_id"],)).fetchone()), "error": None, "end_date": None}
     if account["interest_rule"] is not None:
         rule = decode_rule(account["interest_rule"], account["kind"], bool(account["track_balance"]), account["opening_date"])
         out["end_date"] = rule["end_date"]
@@ -381,7 +381,7 @@ def configure_auto(connection, viewer, payload):
     if rule is None:
         raise ApiError(400, "Faiz kuralı etkin değil")
     owner = connection.execute("SELECT * FROM members WHERE id=?", (viewer.id,)).fetchone()
-    fingerprint = auto_fingerprint(account, owner)
+    fingerprint = auto_fingerprint(account, owner, connection.execute("SELECT version FROM roles WHERE id=?", (owner["role_id"],)).fetchone())
     if payload.get("rule_fingerprint") != fingerprint:
         raise ApiError(409, AUTO_CHANGED)
     today = clock.today()
@@ -416,7 +416,11 @@ def configure_auto(connection, viewer, payload):
 
 def revoke_auto(connection, resource, current, values=None):
     """A changed account, owner role/status or category must never resurrect old consent."""
-    if current is None or resource not in ("accounts", "members", "categories"):
+    if current is None or resource not in ("accounts", "members", "categories", "roles"):
+        return
+    if resource == "roles":
+        connection.execute("UPDATE interest_auto_rules SET status='revoked',error=? WHERE owner_member_id IN (SELECT id FROM members WHERE role_id=?) AND status='scheduled'",
+                           (AUTO_CHANGED,current["id"]))
         return
     fields, column = {
         "accounts": (AUTO_FIELDS, "account_id"),
@@ -450,7 +454,7 @@ def run_due(connection):
             account=permitted_account(connection,viewer,aid)
             owner = connection.execute("SELECT * FROM members WHERE id=?", (viewer.id,)).fetchone()
             if account["owner_member_id"] != viewer.id or viewer.account or not owner or not owner["active"] \
-                    or auto_fingerprint(account, owner)!=schedule["rule_fingerprint"]:
+                    or auto_fingerprint(account, owner, connection.execute("SELECT version FROM roles WHERE id=?", (owner["role_id"],)).fetchone())!=schedule["rule_fingerprint"]:
                 raise ApiError(409,AUTO_CHANGED)
             rule=decode_rule(account["interest_rule"],account["kind"],bool(account["track_balance"]),account["opening_date"])
             if rule is None or rule["end_date"]!=schedule["maturity_date"] or schedule["enabled_date"]>=rule["end_date"]:

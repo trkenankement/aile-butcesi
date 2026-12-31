@@ -841,6 +841,7 @@ class TransactionApiTests(unittest.TestCase):
             row.pop("split_group"), row.pop("refund_of")
             row.pop("installment_group"), row.pop("installment_no"), row.pop("installment_count")
         data["tables"].pop("plan_limits")
+        data["tables"].pop("account_activity")
         for table in ("transactions", "categories", "recurring"):
             for row in data["tables"][table]:
                 row.pop("is_family")

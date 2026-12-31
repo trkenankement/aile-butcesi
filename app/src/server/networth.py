@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections import defaultdict
 
 import access
 from balances import day_of_month, movement_history
@@ -20,13 +21,20 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
     tracked = [dict(row) for row in connection.execute("SELECT * FROM accounts WHERE track_balance = 1 ORDER BY id")
                if viewer is None or viewer.sees_account(row["id"])]
     movements, _ = movement_history(connection, tracked, today)
+    tracked_ids = {a["id"] for a in tracked}
+    activity = defaultdict(list)
+    for row in connection.execute("SELECT * FROM account_activity ORDER BY account_id, effective_date"):
+        if row["account_id"] in tracked_ids:
+            activity[row["account_id"]].append(row)
     for account in tracked:
         changes = movements[account["id"]]
         balance = account["opening_balance_minor"] + sum(changes.values())
-        # Kapatılmış hesap geçmişi için sayılır; içinde para kalmış pasif hesap bakiye toplamlarında da yoktur.
-        # Borcu süren pasif kart ise ekrandaki toplamda olduğu gibi burada da sayılır.
-        if not account["active"] and balance and not (account["kind"] == "kredi_karti" and balance < 0):
+        # Geçiş tarihi bilinmeyen eski kayıtta önceki davranış aynen kalır.
+        # Bilinen geçişler yalnız gerçekleştiği günden sonraki noktaları etkiler.
+        history = activity[account["id"]]
+        if not history and not account["active"] and balance and not (account["kind"] == "kredi_karti" and balance < 0):
             continue
+        account["history"] = history
         account["start"] = (account["opening_date"] or min(changes, default=today))[:7]
         if account["start"] <= today[:7]:
             accounts.append(account)
@@ -55,7 +63,21 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
             for account in accounts:
                 if account["start"] > day[:7] or not (mine or account["owner_member_id"] == viewer.id):
                     continue
-                entry[GROUPS[account["kind"]]] += running[account["id"]]
+                key = account["id"]
+                history = account["history"]
+                if history:
+                    active = bool(history[0]["prior_visible"])
+                    for change in history:
+                        if change["effective_date"] > day:
+                            break
+                        active = bool(change["active"])
+                    # Bugünkü nokta, güncel hesap ekranının etkinlik kuralıyla aynıdır.
+                    if day == today:
+                        active = bool(account["active"])
+                    # Pasif kartın ödenmemiş borcu net varlıktan düşmeye devam eder.
+                    if not active and not (account["kind"] == "kredi_karti" and running[key] < 0):
+                        continue
+                entry[GROUPS[account["kind"]]] += running[key]
                 if account["start"] == day[:7] and account["opening_balance_minor"]:
                     entry["started"].append(account["name"])
             entry["savings_minor"] += sum(asset["value_minor"] or 0 for asset in assets

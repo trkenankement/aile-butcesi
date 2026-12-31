@@ -214,6 +214,14 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if existing_foreign:
         raise ApiError(409, "Döviz işlemi yerinde düzenlenemez; gerekiyorsa güvenli silip yeniden girin.")
     if is_foreign_account(connection,account) or is_foreign_account(connection,target):
+        # Existing base records may retain links not present in the edit payload.
+        # A conversion must not create an unsupported FX record or unreadable backup.
+        if existing is not None:
+            if existing["recurring_id"] is not None:
+                raise ApiError(409, "Tekrar kuralına bağlı işlem döviz işlemine dönüştürülemez.")
+            if existing["refund_of"] is not None or connection.execute(
+                    "SELECT 1 FROM transactions WHERE refund_of = ? LIMIT 1", (existing["id"],)).fetchone():
+                raise ApiError(409, "İade bağlantısı olan işlem döviz işlemine dönüştürülemez.")
         if refund or rule is not None:
             raise ApiError(409, "Döviz hesaplarında iade ve tekrar eden işlem desteklenmiyor.")
         metadata = (preview_bank_transfer(connection,payload,dict(account),dict(target)) if transaction_type=="transfer"

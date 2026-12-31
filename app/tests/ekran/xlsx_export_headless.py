@@ -69,6 +69,7 @@ with tempfile.TemporaryFile() as log:
                 tx=ET.fromstring(archive.read(f"xl/worksheets/sheet{names['İşlemler']}.xml"))
                 assert len(tx.findall("s:sheetData/s:row",NS))==expected+1
                 assert all(".xml" in part for part in archive.namelist() if part.startswith("xl/"))
+                table_names.update({key:title for key,title in {"account_activity":"Hesap Hareket Geçmişi","interest_postings":"Faiz Tahakkukları"}.items() if key in source})
                 for table,name in table_names.items():
                     sheet=ET.fromstring(archive.read(f"xl/worksheets/sheet{names[name]}.xml"))
                     assert len(sheet.findall("s:sheetData/s:row",NS))==len(source[table])+1,table

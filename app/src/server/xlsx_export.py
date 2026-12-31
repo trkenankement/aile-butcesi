@@ -13,6 +13,7 @@ from re import sub
 from xml.sax.saxutils import escape, quoteattr
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import json
 import clock
 from backup import export_data
 from family import load_settings
@@ -54,6 +55,24 @@ TABLES = (
     ("goals", "Hedefler", "id name member_id target_minor target_date account_id active created_at completed_date"),
     ("goal_entries", "Hedef Hareketleri", "id goal_id entry_date amount_minor note created_at"),
 )
+# These financial features were added in later schema migrations. Explicitly
+# allowlist them when present; older package versions still export correctly.
+# No private/security table is discovered or exported automatically.
+OPTIONAL_TABLES = (
+    ("account_activity", "Hesap Hareket Geçmişi", "account_id effective_date active prior_visible"),
+    ("interest_postings", "Faiz Tahakkukları", "id account_id transaction_id member_id category_id period_start period_end posted_date kind currency principal_minor annual_rate_bp day_basis withholding_bp principal_days gross_minor withholding_minor net_minor fingerprint"),
+)
+RULE_FIELDS = "kind principal_minor annual_rate_bp start_date end_date day_basis withholding_bp".split()
+RULE_SHEET_FIELDS = ["account_id", "name", *RULE_FIELDS]
+
+def financial_tables(connection, tables):
+    result = list(TABLES)
+    if any(row[1] == "interest_rule" for row in connection.execute("PRAGMA table_info(accounts)")):
+        result = [(table,name,fields + " interest_rule" if table == "accounts" else fields)
+                  for table,name,fields in result]
+    return result + [spec for spec in OPTIONAL_TABLES if spec[0] in tables]
+
+
 BALANCE_FIELDS = "id name kind owner_member_id currency track_balance balance_minor active opening_date opening_balance_minor".split()
 CARD_FIELDS = "id name owner_member_id currency statement_date due_date statement_minor paid_minor remaining_minor overdue_minor used_minor credit_limit_minor available_minor period_start period_end period_due_date period_spent_minor".split()
 CARD_PERIOD_FIELDS = "account_id name currency period_start period_end spent_minor".split()
@@ -92,6 +111,11 @@ HEADER_NAMES = {
     "remaining":"Kalan borç", "overdue":"Gecikmiş borç", "used":"Kullanılan limit", "available":"Kalan limit",
     "period_spent":"Dönem harcaması", "cost":"Maliyet", "value":"Değer", "unrealized":"Gerçekleşmemiş kâr/zarar",
     "realized":"Gerçekleşen kâr/zarar", "fees":"Komisyonlar",
+    "interest_rule":"Faiz kuralı (JSON)", "effective_date":"Geçerli tarih", "prior_visible":"Önceki kayıtlar görünür",
+    "transaction_id":"İşlem ID", "posted_date":"Tahakkuk tarihi", "principal":"Ana para",
+    "annual_rate":"Yıllık faiz", "day_basis":"Gün esası", "withholding":"Stopaj", "principal_days":"Ana para-gün (kuruş×gün)",
+    "gross":"Brüt faiz", "net":"Net faiz", "fingerprint":"Tahakkuk benzersiz ID", "start_date":"Başlangıç tarihi",
+
 }
 def header(key: str) -> str:
     for suffix, label in (("_minor", " (tutar)"), ("_micro", " (birim)"), ("_e10", " (hassas birim)"), ("_bp", " (%)")):
@@ -202,8 +226,20 @@ def financial_workbook(connection) -> bytes:
             {"alan":"Bağlar", "değer":"Sayfalar arası ilişkiler ID sütunlarıyla kurulabilir; boş değerler boştur."},
         ])
     ]
-    for table, name, fields in TABLES:
+    specs = financial_tables(connection, tables)
+    for table, name, fields in specs:
         records.append((name, fields.split(), tables[table]))
+    if any(table == "accounts" and "interest_rule" in fields.split() for table,_,fields in specs):
+        rules = []
+        for account in tables["accounts"]:
+            if not account.get("interest_rule"):
+                continue
+            # Stored rules are validated by the account API; use only financial
+            # fields, not generic object expansion in the analysis sheet.
+            rule = json.loads(account["interest_rule"])
+            rules.append({"account_id":account["id"], "name":account["name"],
+                          **{key:rule.get(key) for key in RULE_FIELDS}})
+        records.append(("Faiz Kuralları", RULE_SHEET_FIELDS, rules))
     accounts = load_settings(connection)["accounts"]
     balances = [{**a, "currency":currency} for a in accounts]
     cards = [{**a, **a["card"], "currency":currency} for a in accounts if a.get("card")]

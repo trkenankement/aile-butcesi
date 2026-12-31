@@ -105,7 +105,8 @@ function liquidSavings() {
   const tracked = (settings.accounts || []).filter((account) => account.active && account.track_balance
     && account.kind !== "yatirim");
   if (tracked.some(a=>a.valuation_missing)) return null;
-  return tracked.length ? tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100 : null;
+  const total=fxSafeSumMinor(tracked.map(a=>a.balance_minor));
+  return tracked.length && total!==null ? total/100 : null;
 }
 
 function showWarnings(id, warnings) {

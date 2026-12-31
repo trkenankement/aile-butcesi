@@ -165,3 +165,51 @@ class FxCandidateApiTests(unittest.TestCase):
             self.assertEqual(recovered["balance_minor"],1840000)
             self.assertNotIn("valuation_problem",recovered)
             self.assertEqual(self.call("GET","/api/export")["tables"]["transactions"],old["tables"]["transactions"])
+
+    def test_safe_individual_fx_balances_do_not_overflow_aggregate(self):
+        from datetime import date
+        import clock
+        self.activate_for_test()
+        with patch.object(clock,"today",lambda:date(2026,12,31)):
+            self.call("POST","/api/accounts",dict(name="QA one cent",kind="banka",owner_member_id=1,
+                currency="TRY",track_balance=True,opening_date="2024-01-01",opening_balance_minor=1),201)
+            accounts=[self.call("POST","/api/accounts",dict(name=f"QA USD aggregate {i}",kind="banka",
+                owner_member_id=1,currency="USD",track_balance=True,opening_date="2024-01-01"),201)["id"] for i in range(2)]
+            category=next(r["id"] for r in self.call("GET","/api/settings")["categories"] if r["behavior"]=="income")
+            self.call("POST","/api/fx",dict(currency="USD",rate_date="2024-01-01",rate_micro=900000))
+            for account in accounts:
+                self.call("POST","/api/transactions",dict(title="QA native",transaction_type="income",transaction_date="2024-01-02",member_id=1,account_id=account,category_id=category,amount_minor=900000,source_native_minor=1000000,source_reporting_rate_micro=900000,source_reporting_rate_date="2024-01-02"),201)
+            self.call("POST","/api/fx",dict(currency="USD",rate_date="2026-12-31",rate_micro=9000000000000000))
+            current=self.call("GET","/api/settings")["accounts"]
+            self.assertEqual([a["balance_minor"] for a in current if a["id"] in accounts],[9000000000000000]*2)
+            point=self.call("GET","/api/net-worth")["all"][-1]
+            self.assertTrue(point["valuation_range"])
+            self.assertIsNone(point["total_minor"])
+            self.assertIsNone(point["cash_minor"])
+            self.call("POST","/api/fx",dict(currency="USD",rate_date="2026-12-31",rate_micro=920000))
+            self.assertEqual(self.call("GET","/api/net-worth")["all"][-1]["total_minor"],1840001)
+
+    def test_automatic_rate_cannot_make_existing_fx_balance_unreadable(self):
+        from datetime import date
+        import clock,market
+        self.activate_for_test()
+        with patch.object(clock,"today",lambda:date(2026,12,31)):
+            account=self.call("POST","/api/accounts",dict(name="QA USD provider",kind="banka",owner_member_id=1,
+                currency="USD",track_balance=True,opening_date="2024-01-01"),201)["id"]
+            category=next(c["id"] for c in self.call("GET","/api/settings")["categories"] if c["behavior"]=="income")
+            self.call("POST","/api/fx",dict(currency="USD",rate_date="2024-01-01",rate_micro=900000))
+            self.call("POST","/api/transactions",dict(title="QA native",transaction_type="income",transaction_date="2024-01-02",member_id=1,account_id=account,category_id=category,amount_minor=1800000,source_native_minor=2000000,source_reporting_rate_micro=900000,source_reporting_rate_date="2024-01-02"),201)
+            self.call("PUT","/api/household",dict(auto_fx=True))
+            old=self.call("GET","/api/export")
+            state=dict(market.TCMB_STATE);self.addCleanup(lambda:market.TCMB_STATE.update(state))
+            market.TCMB_STATE["last_attempt"]=0
+            with patch.object(market,"read_tcmb_xml",return_value=b"<synthetic/>"), patch.object(market,"parse_tcmb",return_value=("2026-12-31",{"USD":9000000000000000})):
+                with self.assertRaises(fixture.access.ApiError) as error:
+                    market.fetch_tcmb(True)
+                self.assertEqual(error.exception.status,502)
+            self.assertEqual(self.call("GET","/api/export")["tables"],old["tables"])
+            market.TCMB_STATE["last_attempt"]=0
+            with patch.object(market,"read_tcmb_xml",return_value=b"<synthetic/>"), patch.object(market,"parse_tcmb",return_value=("2026-12-31",{"USD":920000})):
+                self.assertEqual(market.fetch_tcmb(True)["rates"]["USD"],920000)
+            recovered=next(a for a in self.call("GET","/api/settings")["accounts"] if a["id"]==account)
+            self.assertEqual(recovered["balance_minor"],1840000)

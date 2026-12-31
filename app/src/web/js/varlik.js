@@ -33,7 +33,7 @@ function renderNetWorth() {
   const points = worthData[viewerId() ? byId("worth-scope").value : "all"];
   const box = byId("worth-chart");
   const summary = byId("worth-summary");
-  const money = (minor, point = null) => minor==null ? (point?.valuation_range ? "Değerleme sınır dışında" : "Kur eksik") : formatMoneySigned(minor / 100);
+  const money = (minor, point = null) => minor==null ? (point?.valuation_range ? "Değerleme sınır dışında" : "Kur eksik") : fxMinorMoney(minor);
   const monthName = (point) => formatMonth(point.date.slice(0, 7));
   byId("worth-tooltip").hidden = true;
   byId("worth-table").hidden = !points.length;
@@ -45,9 +45,9 @@ function renderNetWorth() {
   }
   const last = points[points.length - 1], first = points[0];
   const unknown=points.some(point=>point.total_minor==null);
-  const change = last.total_minor - first.total_minor;
+  const change = fxSafeSumMinor([last.total_minor,first.total_minor==null ? null : -first.total_minor]);
   summary.replaceChildren("Bugün ", makeElement("strong", "", money(last.total_minor,last)),
-    points.length < 2 ? ". Grafik gelecek ay çizilmeye başlar." : change ? `; ${monthName(first)} sonundan beri ${money(Math.abs(change))} ${change > 0 ? "arttı" : "azaldı"}.` : `; ${monthName(first)} sonuyla aynı.`);
+    points.length < 2 ? ". Grafik gelecek ay çizilmeye başlar." : change===null ? "; net varlık değişimi sınır dışında." : change ? `; ${monthName(first)} sonundan beri ${money(Math.abs(change))} ${change > 0 ? "arttı" : "azaldı"}.` : `; ${monthName(first)} sonuyla aynı.`);
   // Yeni izlenen hesabın parası o ay birden eklenir; artış sanılmasın.
   const joined = points.slice(1).filter((point) => point.started.length);
   byId("worth-note").textContent = joined.length ? `Sonradan izlenmeye başlayan hesaplar o ay eklenir: ${joined.map((point) => `${point.started.join(", ")} (${monthName(point)})`).join("; ")}.` : "";

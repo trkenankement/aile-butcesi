@@ -43,14 +43,16 @@ function renderMyWealth(member) {
   });
   assets.forEach((asset) => list.appendChild(valueRow(asset.name, ASSET_TYPE_LABELS[asset.asset_type],
     asset.value_minor === null ? "Fiyat yok" : formatMoney(asset.value_minor / 100))));
-  const cardBalance = owned.filter((a) => a.kind === "kredi_karti" && a.track_balance).reduce((sum, a) => sum + a.balance_minor, 0);
-  if (cardBalance) list.appendChild(valueRow(cardBalance < 0 ? "Kart borcu" : "Kartta fazla ödeme", null, formatMoneySigned(cardBalance / 100), cardBalance < 0 ? "over-text" : ""));
+  const cardAmounts = owned.filter(a=>a.kind==="kredi_karti" && a.track_balance).map(a=>a.balance_minor);
+  const cardBalance = fxSafeSumMinor(cardAmounts);
+  if (cardBalance===null) list.appendChild(valueRow("Kart borcu",null,"Değerleme sınır dışında"));
+  else if (cardBalance) list.appendChild(valueRow(cardBalance < 0 ? "Kart borcu" : "Kartta fazla ödeme", null, fxMinorMoney(cardBalance), cardBalance < 0 ? "over-text" : ""));
   if (!list.children.length) {
     list.appendChild(makeElement("li", "card-muted", "Kişiye ait hesap ya da yatırım yok. Hesap ve varlık düzenlerken sahibi seçilir."));
     return;
   }
-  const total = accounts.reduce((sum, a) => sum + (a.balance_minor || 0), 0) + assets.reduce((sum, a) => sum + (a.value_minor || 0), 0) + cardBalance;
-  const row = valueRow("Net toplam", null, accounts.some(a=>a.valuation_missing) ? fxUnavailableLabel(accounts) : formatMoneySigned(total/100));
+  const total = fxSafeSumMinor([...accounts.map(a=>a.balance_minor), ...assets.map(a=>a.value_minor), ...cardAmounts]);
+  const row = valueRow("Net toplam", null, total===null || accounts.some(a=>a.valuation_missing) ? fxUnavailableLabel(accounts,false,total===null) : fxMinorMoney(total));
   row.className = "value-total";
   list.appendChild(row);
 }

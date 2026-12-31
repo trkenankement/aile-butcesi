@@ -167,11 +167,12 @@ function renderCalendar() {
   byId("calendar-paid").textContent = formatMoney(totals.paid);
   byId("calendar-income").textContent = formatMoney(calendarIncome(month, entries));
   const cash = settings.accounts.filter((a) => a.active && ["banka", "nakit", "ortak"].includes(a.kind) && !a.saving_category_id && a.track_balance && !a.private && controlsOwner(a.owner_member_id));
-  const available = cash.reduce((sum, a) => sum + a.balance_minor, 0) / 100;
+  const availableMinor=fxSafeSumMinor(cash.map(a=>a.balance_minor));
+  const available=availableMinor===null ? null : availableMinor/100;
   byId("calendar-cash").closest(".stat").hidden = !current || !cash.length;
   const missing=cash.some(a=>a.valuation_missing), foreign=cash.some(fxForeignAccount);
-  byId("calendar-cash").textContent = missing ? fxUnavailableLabel(cash) : formatMoneySigned(available);
-  byId("calendar-cash-note").textContent = missing ? "Eksik kur nedeniyle toplam bilinmiyor" : foreign
+  byId("calendar-cash").textContent = missing || availableMinor===null ? fxUnavailableLabel(cash,false,availableMinor===null) : fxMinorMoney(availableMinor);
+  byId("calendar-cash-note").textContent = availableMinor===null || cash.some(a=>a.valuation_problem==="out_of_range") ? "Değerleme sınır dışında; toplam bilinmiyor" : missing ? "Eksik kur nedeniyle toplam bilinmiyor" : foreign
     ? "Döviz dahil rapor karşılığı; ödeme öncesi kur kontrolü gerekir"
     : available < totals.left ? `Kalan ödemelere ${formatMoney(totals.left - available)} yetmiyor` : "Kalan ödemelere yetiyor";
   const undated = settings.accounts.filter((a) => a.active && a.card && !a.payment_day && controlsOwner(a.owner_member_id)).map((a) => a.name);

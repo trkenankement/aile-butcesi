@@ -2,14 +2,32 @@
 function fxForeignAccount(account) {
   return Boolean(settings.account_currency_candidate && account?.currency && account.currency !== familyCurrency);
 }
-function fxUnavailableLabel(accounts, lower = false) {
-  if (accounts.some(a=>a.valuation_problem==="out_of_range")) return lower ? "değerleme sınır dışında" : "Değerleme sınır dışında";
+function fxSafeSumMinor(values) {
+  let sum=0n;
+  for (const value of values) {
+    if (value==null) continue;
+    if (!Number.isSafeInteger(value)) return null;
+    sum+=BigInt(value);
+  }
+  const bound=BigInt(Number.MAX_SAFE_INTEGER);
+  return sum < -bound || sum > bound ? null : Number(sum);
+}
+function fxUnavailableLabel(accounts, lower = false, aggregateRange = false) {
+  if (aggregateRange || accounts.some(a=>a.valuation_problem==="out_of_range")) return lower ? "değerleme sınır dışında" : "Değerleme sınır dışında";
   return lower ? "kur eksik" : "Kur eksik";
 }
+function fxMinorMoney(minor, formatter=money) {
+  if (minor==null) return "-";
+  if (!Number.isSafeInteger(minor)) return "Değerleme sınır dışında";
+  const amount=BigInt(Math.abs(minor)), fraction=String(amount%100n).padStart(2,"0");
+  // Format the integer part and insert the exact minor digits; division by 100
+  // can discard a cent even when the original integer is representable.
+  const text=formatter.formatToParts(amount/100n).map(p=>p.type==="fraction" ? fraction : p.value).join("");
+  return (minor<0 ? "−" : "")+text;
+}
 function fxMoney(minor,unit) {
-  if (minor == null) return "-";
-  return new Intl.NumberFormat(document.documentElement.lang === "en" ? "en-GB" : "tr-TR",
-    {style:"currency",currency:unit,currencyDisplay:"code",minimumFractionDigits:2}).format(minor/100);
+  return fxMinorMoney(minor,new Intl.NumberFormat(document.documentElement.lang === "en" ? "en-GB" : "tr-TR",
+    {style:"currency",currency:unit,currencyDisplay:"code",minimumFractionDigits:2,maximumFractionDigits:2}));
 }
 function exactFxMicro(raw) {
   const text=String(raw).trim().replace(",",".");

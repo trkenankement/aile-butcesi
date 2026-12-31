@@ -599,3 +599,10 @@ test("FX valuation range has a distinct unavailable label", () => {
   assert.equal(run('fxUnavailableLabel([{valuation_missing:true}])'),"Kur eksik");
   assert.equal(run('fxUnavailableLabel([{valuation_problem:"out_of_range"}],true)'),"değerleme sınır dışında");
 });
+
+test("FX minor aggregation and formatting never lose a cent", () => {
+  assert.equal(run('fxSafeSumMinor([9007199254740991,1])'),null);
+  assert.equal(run('fxSafeSumMinor([9007199254740991,1,-1])'),9007199254740991);
+  assert.equal(run('fxSafeSumMinor([-9007199254740991,-1])'),null);
+  assert.match(run('fxMoney(9000000000000001,"USD")'),/,01$/);
+});

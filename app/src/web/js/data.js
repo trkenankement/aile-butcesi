@@ -21,7 +21,7 @@ async function loadYearClose() {
     renderYearClose(summary);
     panel.hidden = false;
   } catch {
-    panel.hidden = true;
+    if (request === yearCloseRequest) panel.hidden = true;
   }
 }
 

@@ -9,6 +9,8 @@ Bu sürüm kayıtların, hesapların ve raporların doğruluğuna odaklanır.
 - Yıl kapanışı ve raporlarda geç gelen eski yanıt, seçtiğiniz yılın yerine geçmez. CSV her zaman ekrandaki yılı indirir; rapor yüklenirken yanlış yıla enflasyon yazılmaz.
 - Aile ayarlarında yalnız değiştirdiğiniz alan kaydedilir. Başka bir sekmede değişmiş bilginin üzerine eski hali yazılmaz.
 - Eski kalmış bir sekmeden işlem silinirken ya da tekrar eden ödeme kaydedilirken güncel kayıt denetlenir. Silinen kasa katkısı ya da kart ödemesi geri alınırken hesap, kart ve kasa tutarları yeniden denetlenir.
+- Rolü düşen ya da hesabı başkasına geçen üye, önceden sildiği kaydı "Geri al" ile geri yazamaz.
+- Excel ile dışa aktarma da güvenlik kaydında görünür.
 - Bir hedefe yazılan katkı başka hedefe taşınırken ilk hedefin birikimi eksiye düşmez.
 - Döviz hesabı işlemlerinde desteklenmeyen iade ve tekrar bağlantıları engellenir. Kuru bilinmeyen değerler raporda ve Excel dosyasında sıfır yerine eksik olarak gösterilir.
 - Dövizli yatırımda masraf girilmişse yıl raporu, hesap ve portföyle aynı kuruşu gösterir.

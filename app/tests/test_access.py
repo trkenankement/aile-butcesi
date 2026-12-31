@@ -6,6 +6,7 @@ import http.client
 import json
 import re
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import test_server
@@ -176,6 +177,55 @@ class RoleTests(unittest.TestCase):
         source = (Path(test_server.__file__).resolve().parents[1] / "src" / "web" / "js" / "gelir.js").read_text(encoding="utf-8")
         self.assertIn("const editsIncomes = () => isAdmin() || incomeMember.id === viewerId();", source)
         self.assertIn("readOnly: !editsIncomes()", source)
+
+
+    def test_undo_needs_the_permission_the_deletion_needed(self) -> None:
+        with db.database() as connection:
+            category = connection.execute("SELECT id FROM categories WHERE behavior = 'expense' AND is_family = 1 AND active = 1").fetchone()[0]
+            connection.execute("INSERT INTO accounts (id, name, kind) VALUES (71, 'Ortak birikim', 'banka')")
+        spending = {"title": "Pazar", "transaction_type": "expense", "transaction_date": DAY, "amount_minor": 500, "category_id": category}
+        family = {**spending, "member_id": 1, "account_id": 61}
+        transfer = {"title": "Aktarma", "transaction_type": "transfer", "transaction_date": DAY, "amount_minor": 700,
+                    "member_id": FULL, "account_id": 61, "target_account_id": 71}
+        own = {**spending, "member_id": MEMBER, "account_id": 61}
+
+        def deleted(body: dict, member: int) -> str:
+            status, record, _ = self.call("POST", "/api/transactions", body, self.cookies[member])
+            self.assertEqual(status, 201, record)
+            return self.call("DELETE", f"/api/transactions/{record['id']}", cookie=self.cookies[member])[1]["undo"]
+
+        def undone(token: str, member: int) -> int:
+            return self.call("POST", "/api/transactions/undo", {"undo": token}, self.cookies[member])[0]
+
+        for body, member in ((family, FULL), (transfer, FULL), (own, MEMBER)):
+            self.assertEqual(undone(deleted(body, member), member), 200, body)  # yetki değişmedi
+        lost = [(deleted(family, FULL), FULL), (deleted(transfer, FULL), FULL), (deleted(own, MEMBER), MEMBER)]
+        with db.database() as connection:
+            connection.execute("UPDATE members SET role_id = 3 WHERE id = ?", (FULL,))
+            connection.execute("UPDATE accounts SET owner_member_id = 1 WHERE id = 61")
+        before = self.snapshot()
+        for token, member in lost:
+            self.assertEqual(undone(token, member), 403)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_hidden_account_does_not_reveal_an_interest_rule(self) -> None:
+        with db.database() as connection:
+            connection.execute("UPDATE accounts SET track_balance = 1, opening_date = '2026-01-01', opening_balance_minor = 100000,"
+                               " interest_rule = ? WHERE id = 60", (json.dumps({"kind": "term_deposit", "principal_minor": 100000,
+                               "annual_rate_bp": 1000, "start_date": "2026-01-01", "end_date": "2026-02-01", "day_basis": 365, "withholding_bp": 0}),))
+        def fields(member: int, number: int) -> set[str]:
+            return set(next(a for a in self.call("GET", "/api/settings", cookie=self.cookies[member])[1]["accounts"] if a["id"] == number))
+        self.assertIn("interest_auto", fields(1, 60))
+        self.assertEqual(fields(MEMBER, 60), fields(MEMBER, 60 + LIMITED))
+
+    def test_expired_sessions_are_cleared(self) -> None:
+        store = access.SessionStore()
+        with unittest.mock.patch.object(access.time, "monotonic", return_value=0.0):
+            old = store.create(1)
+        with unittest.mock.patch.object(access.time, "monotonic", return_value=access.SESSION_MAX_SECONDS + 1.0):
+            new = store.create(1)
+        self.assertEqual(set(store._tokens), {new})
+        self.assertNotEqual(old, new)
 
 
 class SignOutTests(unittest.TestCase):

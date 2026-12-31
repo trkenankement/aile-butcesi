@@ -1030,7 +1030,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/export.xlsx":
             with database() as connection:
+                viewer = self.signed_in(connection)
                 body = financial_workbook(connection)
+            security_log.later("exported", viewer.id if viewer else None)
             self.send_download(body, XLSX_MIME, f"aile-butcesi-{clock.today().isoformat()}.xlsx")
             return
         if path == "/api/export":

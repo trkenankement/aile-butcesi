@@ -69,6 +69,13 @@ def run() -> None:
                 expect(title).to_contain_text("2025")
                 expect(csv).to_have_attribute("href", "api/reports/2025.csv")
                 held = []
+                writes = []
+                fetches = []
+                page.on("request", lambda req: fetches.append(req.post_data_json)
+                        if req.method == "POST" and req.url.endswith("/api/inflation/fetch") else None)
+                page.on("request", lambda req: writes.append(req.post_data_json)
+                        if req.method == "PUT" and req.url.endswith("/api/inflation") else None)
+                initial_2025 = ctx.request.get(origin + "/api/reports/2025").json()["inflation_bp"]
                 def hold(route):
                     held.append(route)
                 def wait_held():
@@ -79,8 +86,19 @@ def run() -> None:
                     raise AssertionError("old HTTP request not intercepted")
                 url = "**/api/reports/2024"
                 page.route(url, hold)
+                page.locator("#report-inflation").fill("12,34")
                 select.select_option("2024")
                 wait_held()
+                # Pending selection must not permit an old-year write.
+                expect(page.locator("#report-inflation")).to_be_disabled()
+                expect(page.locator("#report-inflation-save")).to_be_disabled()
+                expect(page.locator("#report-inflation-fetch")).to_be_disabled()
+                page.locator("#report-inflation-form").evaluate("f=>f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
+                page.locator("#report-inflation-fetch").evaluate("b=>b.dispatchEvent(new Event('click',{bubbles:true,cancelable:true}))")
+                page.wait_for_timeout(250)
+                assert writes == [] and fetches == [], (writes, fetches)
+                assert ctx.request.get(origin + "/api/reports/2025").json()["inflation_bp"] == initial_2025
+                print("PASS pending year rejects stale inflation write")
                 # No previous year's download may be offered for a pending newer selection.
                 expect(csv).not_to_be_visible()
                 held.pop(0).fulfill(status=503, content_type="application/json", body="{}")
@@ -88,6 +106,7 @@ def run() -> None:
                 expect(title).to_contain_text("2025")
                 expect(csv).to_have_attribute("href", "api/reports/2025.csv")
                 expect(csv).to_be_visible()
+                expect(page.locator("#report-inflation-save")).to_be_enabled()
                 csv.click()
                 expect(page.locator("#confirm-dialog")).to_be_visible()
                 with page.expect_download(timeout=15000) as download:
@@ -101,7 +120,17 @@ def run() -> None:
                 expect(title).to_contain_text("2024")
                 expect(csv).to_have_attribute("href", "api/reports/2024.csv")
                 expect(csv).to_be_visible()
-                print("PASS retry failed year loads correct report and CSV")
+                expect(page.locator("#report-inflation")).to_be_enabled()
+                expect(page.locator("#report-inflation-save")).to_be_enabled()
+                page.locator("#report-inflation").fill("12,34")
+                with page.expect_response(lambda response: response.url.endswith("/api/inflation") and response.request.method == "PUT") as result:
+                    page.locator("#report-inflation-save").click()
+                assert result.value.status == 200
+                assert writes == [{"year": 2024, "rate_bp": 1234}], writes
+                assert ctx.request.get(origin + "/api/reports/2024").json()["inflation_bp"] == 1234
+                assert ctx.request.get(origin + "/api/reports/2025").json()["inflation_bp"] == initial_2025
+                expect(page.locator("#report-inflation-save")).to_be_enabled()
+                print("PASS retry failed year loads correct report and CSV; real inflation write only 2024")
                 select.select_option("2025")
                 expect(title).to_contain_text("2025")
                 page.route(url, hold)
@@ -126,6 +155,16 @@ def run() -> None:
                 expect(csv).to_have_attribute("href", "api/reports/2025.csv")
                 expect(csv).to_be_visible()
                 print("PASS obsolete HTTP200 does not overwrite newest report")
+                # A stale event after leaving the reports page cannot write an inflation value.
+                page.locator('[data-page="plan"]').click()
+                expect(page.locator("#page-plan")).to_be_visible()
+                page.locator("#report-inflation-form").evaluate("f=>f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
+                page.wait_for_timeout(250)
+                assert len(writes) == 1 and not fetches, (writes, fetches)
+                page.locator('[data-page="reports"]').click()
+                expect(page.locator("#page-reports")).to_be_visible()
+                expect(page.locator("#report-inflation-save")).to_be_enabled()
+                print("PASS hidden report-page stale event ignored; returning re-enables valid controls")
                 ctx.close()
                 browser.close()
         finally:

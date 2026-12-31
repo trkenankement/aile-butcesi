@@ -8,6 +8,7 @@ import sqlite3
 import access
 import clock
 import config
+import checkup
 import db
 import encryption
 from access import ApiError
@@ -106,6 +107,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     if viewer is None or viewer.is_admin:
         result["encryption"] = encryption.status()
         result["backup_problem"] = db.backup_problem
+    if viewer is not None and viewer.is_admin and not db.demo_active():
+        result["record_problems"] = list(checkup.problems)
     result["today"] = today
     result["app_version"] = APP_VERSION
     result["market_enabled"] = config.MARKET_ENABLED

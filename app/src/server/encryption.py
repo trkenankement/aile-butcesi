@@ -80,6 +80,7 @@ def finish(last: object, understood: object) -> dict[str, object]:
     with db.exclusive():
         if vault.encrypted():
             raise ApiError(409, "Kayıtlar zaten şifreli")
+        db.require_space(2, 2 * max((db.size_of(path) for path in db.backup_files()), default=0))
         try:
             vault.convert(config.DATABASE_PATH, None, temporary, key)
             vault.write_keys(keys)  # önce anahtar, sonra veri: arada kesilirse kayıtlar şifresiz kalır, kaybolmaz
@@ -119,6 +120,7 @@ def turn_off() -> dict[str, object]:
     with db.exclusive():
         if not vault.encrypted():
             raise ApiError(409, "Kayıtlar zaten şifresiz")
+        db.require_space(2)
         try:
             vault.convert(config.DATABASE_PATH, vault.current_key(), temporary, None)
             os.replace(temporary, config.DATABASE_PATH)

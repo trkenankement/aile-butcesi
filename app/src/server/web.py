@@ -115,6 +115,10 @@ def guarded(handler):
     Günlüğe yalnız hatanın türü ve satırı yazılır; kayıt içeriği yazılmaz."""
     def wrapper(self) -> None:
         try:
+            if (self.command, self.path) == ("GET", "/api/health"):
+                if self.host_allowed():
+                    self.send_json(200, {"ok": True})
+                return
             if recovery.problem is not None:
                 self.recovery_action()
                 return
@@ -1248,6 +1252,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def log_request(self, code: object = "-", size: object = "-") -> None:
         # Kabın 30 saniyede bir yaptığı sağlık denetimi günlüğü doldurmasın.
+        if (self.command, getattr(self, "path", None), code) == ("GET", "/api/health", 200):
+            return
         if (self.command, getattr(self, "path", None), code, self.client_address[0]) != ("GET", "/api/session", 200, "127.0.0.1"):
             # Adresteki soru işaretinden sonrası istemcinin yazdığıdır; günlüğe geçmez.
             self.requestline = " ".join(part.split("?", 1)[0] for part in self.requestline.split(" "))

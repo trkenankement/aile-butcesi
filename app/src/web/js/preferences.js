@@ -72,7 +72,7 @@ function renderSettingsPage() {
     item.classList.toggle("disabled", demo);
   });
   byId("data-demo-note").hidden = !demo;
-  byId("backup-problem").replaceChildren(...[backupNotice()].filter(Boolean));
+  byId("backup-problem").replaceChildren(...[backupNotice(), ...recordNotices()].filter(Boolean));
 }
 
 async function saveSetting(body, done) {

@@ -67,10 +67,10 @@ $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 $acilis = Join-Path $menu 'Startup\Aile Bütçesi.lnk'
 $masaustu = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Aile Bütçesi.lnk'
 
-function Kur([string]$gorevler = 'masaustu,acilista') {
+function Kur([string]$gorevler = 'masaustu,acilista', [int]$beklenenKod = 0) {
     $islem = Start-Process $kurulum -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
         "/TASKS=`"$gorevler`"", "/LOG=`"$env:RUNNER_TEMP\kurulum.log`""
-    Sart ($islem.ExitCode -eq 0) "kurulum tamamlandı (çıkış kodu $($islem.ExitCode))"
+    Sart ($islem.ExitCode -eq $beklenenKod) "kurulum çıkış kodu $($islem.ExitCode), beklenen $beklenenKod"
 }
 
 Kur
@@ -82,8 +82,27 @@ Kur   # uygulama açıkken güncelleme
 Start-Process $acilis
 Dene $adres --oku
 Durdur
-Kur ''   # seçenekler kaldırılınca kısayolları da gider
+# Kısayol başka bir süreçte açık kalırsa kuruluma başarılı denmemeli.
+# FileShare.Read, Windows'ta başka bir işlemin dosyayı silmesine izin vermez.
+$kilit = [System.IO.File]::Open($masaustu, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+try {
+    Kur '' 7   # Inno Setup: PrepareToInstall aşamasında kuruluma devam edilemedi
+    Sart (Select-String -LiteralPath "$env:RUNNER_TEMP\kurulum.log" -SimpleMatch 'Kısayol silinemedi, deneme 20:' -Quiet) 'kilitli kısayolun silinmesi sınırlı sayıda tekrar denendi'
+    Sart (Test-Path $masaustu) 'kilitli kısayol korunuyor ve kurulum başarısız sayılıyor'
+    Sart (Test-Path "$kok\python\python.exe") 'engellenen güncelleme programı kaldırmıyor'
+    Sart (Test-Path "$veri\aile-butcesi.sqlite3") 'engellenen güncelleme kayıtları koruyor'
+} finally {
+    $kilit.Dispose()
+}
+Kur ''   # kilit bırakıldıktan sonra seçenekler kaldırılınca kısayolları da gider
 foreach ($kisayol in @($acilis, $masaustu)) { Sart (-not (Test-Path $kisayol)) "kaldırılan seçenek: $kisayol" }
+Sart (Test-Path "$menu\Aile Bütçesi.lnk") 'başlat menüsü kısayolu korunuyor'
+Kur 'masaustu'
+Sart (Test-Path $masaustu) 'yalnız masaüstü seçilince kısayol oluşturuluyor'
+Sart (-not (Test-Path $acilis)) 'başlangıç seçilmediğinde kısayol yok'
+Kur 'acilista'
+Sart (Test-Path $acilis) 'yalnız başlangıç seçilince kısayol oluşturuluyor'
+Sart (-not (Test-Path $masaustu)) 'masaüstü seçilmediğinde kısayol yok'
 
 $islem = Start-Process "$kok\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 Sart ($islem.ExitCode -eq 0) 'kaldırma programı çalıştı'

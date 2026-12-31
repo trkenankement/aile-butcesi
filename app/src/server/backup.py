@@ -92,6 +92,10 @@ def check_restored(connection: sqlite3.Connection) -> None:
     # Toplamı 64 bite sığmayan tutarlar burada hata verir; yüklenseydi hiçbir sayfa açılmazdı.
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM transactions").fetchone()
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM goal_entries").fetchone()
+    # Geri çekimler eksi olabilir, ancak hedef birikiminin toplamı eksi olamaz.
+    # Geçersiz kopyayı reddet; geri yükleme için kayıt ekleme veya silme.
+    if connection.execute("SELECT 1 FROM goal_entries GROUP BY goal_id HAVING SUM(amount_minor) < 0 LIMIT 1").fetchone():
+        raise ApiError(400, "Dosyada bir hedefin birikim toplamı eksi. Mevcut veriniz değişmedi; sağlam bir yedek kullanın veya katkı ve çekim kayıtlarını düzeltip yeniden dışa aktarın")
     for table in DATA_TABLES:
         for column in [row[1] for row in connection.execute(f"PRAGMA table_info({table})")]:
             if column.endswith(("_date", "_month")) and not all(

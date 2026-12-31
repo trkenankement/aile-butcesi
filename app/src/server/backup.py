@@ -18,7 +18,7 @@ import undo
 import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
-from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version
+from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version, require_space
 from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, require_object, turkish_fold
 from plan import keep_old_limits
 
@@ -314,6 +314,7 @@ def keep_second_factors(connection: sqlite3.Connection, work: sqlite3.Connection
 
 
 def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None, actor: str = "") -> dict[str, object]:
+    require_space(3, len(body))
     with tempfile.TemporaryDirectory() as folder:
         work = prepare_restore(kind, body, Path(folder) / "geri-yukleme.sqlite3", secret)
         try:
@@ -338,6 +339,8 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None, a
             access.SESSIONS.clear()
             undo.forget_all()  # eski kayıtların silinenleri yeni kayıtlara karışmaz
             once.forget_all()
+            from checkup import invalidate
+            invalidate()
             return result
         finally:
             work.close()

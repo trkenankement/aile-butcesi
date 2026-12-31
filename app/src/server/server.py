@@ -13,6 +13,7 @@ from http.server import ThreadingHTTPServer
 
 import access
 import config
+import checkup
 import demo_mode
 import encryption
 import recovery
@@ -36,6 +37,7 @@ def keep_daily_backups(stop: threading.Event) -> None:
     while not stop.wait(BACKUP_CHECK_SECONDS):
         if recovery.problem is None:
             daily_backup()
+            checkup.run(force=False)
 
 
 def apply_addon_options() -> None:
@@ -86,6 +88,7 @@ def prepare() -> None:
             for name, code in access.codes_for_waiting_admins(connection):
                 print(f"{name} henüz şifre belirlemedi. Giriş ekranında istenecek kod: {code}", flush=True)
     daily_backup()
+    checkup.run()
 
 
 def open_or_wait() -> None:

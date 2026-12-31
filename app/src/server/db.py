@@ -24,6 +24,7 @@ _gate = threading.Condition()
 _open = 0
 _closed = False
 GATE_SECONDS = 20
+SPACE_RESERVE = 50 * 1024 * 1024
 _backup_lock = threading.RLock()
 # Bugünün yedeği alınamadıysa nedeni; yöneticiye Ayarlar'da ve Genel Bakış'ta gösterilir.
 backup_problem: str | None = None
@@ -74,6 +75,18 @@ def exclusive() -> Iterator[None]:
         with _gate:
             _closed = False
             _gate.notify_all()
+
+
+def require_space(copies: int = 1, extra: int = 0) -> None:
+    """Büyük yazma işlemlerinde kayıt ve geçici kopyalar için boş yer ayır."""
+    try:
+        size = current_path().stat().st_size if current_path().exists() else 0
+        free = shutil.disk_usage(config.DATA_DIR).free
+    except OSError:
+        raise ApiError(507, "Diskteki boş alan denetlenemedi; kayıtlar değiştirilmedi") from None
+    needed = copies * size + extra + SPACE_RESERVE
+    if free < needed:
+        raise ApiError(507, "Diskte yeterli boş yer yok; yer açıp yeniden deneyin. Kayıtlar değiştirilmedi.")
 
 
 def demo_folder() -> Path:
@@ -180,6 +193,7 @@ def initialize_database() -> None:
         if current and not healthy(connection):
             raise sqlite3.DatabaseError(DAMAGED)
         if current < latest_version() and has_data_tables(connection) and current_path() != demo_path():
+            require_space(3)
             create_backup(f"goc-oncesi-v{current}", connection)
         apply_migrations(connection)
         if current < 40:
@@ -221,6 +235,7 @@ def create_backup(reason: str, connection: sqlite3.Connection | None = None, dam
     """SQLite'ın yedekleme API'siyle tutarlı bir kopya alır (yazma sürerken bile). Kopya geçici adla yazılır ve
     denetlenir; yarım ya da bozuk dosya yedek adını almaz. `damaged_ok`: geri yüklemeden önce bozuk veri de saklanır."""
     with _backup_lock:
+        require_space(2)
         folder = backup_dir()
         folder.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")

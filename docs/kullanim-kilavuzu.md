@@ -181,3 +181,7 @@ Kaydını paylaşmayan üyenin satırları ötekilere görünmez; bütçeyi gör
 | Kişisel kategori | Kişinin kendi gideri (harçlık, hobi) |
 | Devrede | Seçili senaryonun sınırlarıyla karşılaştırma açık |
 | Kapalı yıl | Kayıt eklenemeyen, oranları dondurulmuş yıl |
+
+### Yerel kayıt sağlığı
+
+Yönetici Genel Bakış ve Ayarlar sayfalarında kayıtlardaki tutarsızlıkların yalnızca toplam sayısını görür. Denetim açılışta ve uygulama açık kaldığında günde bir yapılır; hiçbir mali kaydı değiştirmez. Geri yüklemeden sonra eski sonuç temizlenir. Yedekleme, geri yükleme ve şifreleme gibi büyük yazma işlemleri önceden boş disk alanını denetler ve alan yetersizse işleme başlamadan uyarır. Bu kontroller yereldir; dışarıya telemetri göndermez.

@@ -238,6 +238,10 @@ function formatSize(bytes) {
 }
 
 // Bugünün yedeği alınamadıysa yönetici Genel Bakış'ta ve Ayarlar'da görür.
+function recordNotices() {
+  return (settings.record_problems || []).map((problem) => makeElement("div", "notice caution", problem));
+}
+
 function backupNotice() {
   return settings.backup_problem ? makeElement("div", "notice", settings.backup_problem) : null;
 }

@@ -186,6 +186,21 @@ class EdgeTests(ReviewCase):
         row = next(line for line in table.decode("utf-8-sig").splitlines() if line.startswith("Mutfak"))
         self.assertTrue(row.endswith("150,00;225,00"), row)
 
+    def test_report_rounds_foreign_trades_like_the_account_and_portfolio(self) -> None:
+        account = self.add("accounts", {"name": "Yatırım", "kind": "yatirim", "track_balance": True,
+                                        "opening_balance_minor": 1_000_000, "opening_date": "2025-01-01"})["id"]
+        asset = self.add("assets", {"name": "ABD fonu", "asset_type": "fon", "currency": "USD", "account_id": account})["id"]
+        trade = {"asset_id": asset, "fee_minor": 1, "fx_rate_micro": 40_500_000}
+        self.add("trades", {**trade, "trade_type": "buy", "trade_date": "2025-02-01", "quantity_micro": 2_000_000, "price_minor": 100})
+        self.add("trades", {**trade, "trade_type": "sell", "trade_date": "2025-03-01", "quantity_micro": 1_000_000, "price_minor": 100})
+        self.add("trades", {**trade, "trade_type": "dividend", "trade_date": "2025-04-01", "amount_minor": 100})
+        invested = self.json_request("GET", "/api/reports/2025")[1]["investments"]
+        # 2,01 / 0,99 / 0,99 dolar x 40,5: masraf ayrı yuvarlansaydı 8.141 / 4.009 / 4.009 kuruş çıkardı.
+        self.assertEqual((invested["buy_minor"], invested["sell_minor"], invested["income_minor"]), (8_141, 4_010, 4_010))
+        self.assertEqual(self.json_request("GET", "/api/portfolio")[1]["income_minor"], invested["income_minor"])
+        balance = next(a["balance_minor"] for a in self.settings()["accounts"] if a["id"] == account)
+        self.assertEqual(balance - 1_000_000, invested["sell_minor"] + invested["income_minor"] - invested["buy_minor"])
+
     def test_joining_needs_an_administrator(self) -> None:
         with db.database() as connection:
             connection.execute("DELETE FROM admin_account")

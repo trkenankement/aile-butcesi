@@ -11,6 +11,7 @@ Bu sürüm kayıtların, hesapların ve raporların doğruluğuna odaklanır.
 - Eski kalmış bir sekmeden işlem silinirken ya da tekrar eden ödeme kaydedilirken güncel kayıt denetlenir. Silinen kasa katkısı ya da kart ödemesi geri alınırken hesap, kart ve kasa tutarları yeniden denetlenir.
 - Bir hedefe yazılan katkı başka hedefe taşınırken ilk hedefin birikimi eksiye düşmez.
 - Döviz hesabı işlemlerinde desteklenmeyen iade ve tekrar bağlantıları engellenir. Kuru bilinmeyen değerler raporda ve Excel dosyasında sıfır yerine eksik olarak gösterilir.
+- Dövizli yatırımda masraf girilmişse yıl raporu, hesap ve portföyle aynı kuruşu gösterir.
 - Yedekten geri yüklemede mali kayıtların tutarlılığı daha sıkı denetlenir. Geçersiz dosya mevcut kayıtların üzerine yazılmaz; eski sürümlerin yedekleri yüklenmeyi sürdürür.
 - Windows kurulumunda seçmediğiniz masaüstü ve başlangıç kısayolları kaldırılır. Kaldırılamayan kısayol olursa kurulum bunu bildirir. Windows kurulum dosyası imzasızdır.
 - Kullanım kılavuzuna faiz, döviz hesabı, Excel ve iki adımlı giriş eklendi.

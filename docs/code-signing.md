@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Status — 30 December 2026.** Aile Bütçesi is applying to the SignPath Foundation program. Version 2.2.0 and earlier Windows installers are unsigned. No certificate has been granted to this project. The following attribution applies only to future releases explicitly identified as signed under this program.
+**Status — 1 January 2027.** Aile Bütçesi is applying to the SignPath Foundation program. Version 3.0.0 and earlier Windows installers are unsigned. No certificate has been granted to this project. The following attribution applies only to future releases explicitly identified as signed under this program.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
@@ -27,4 +27,4 @@ Downloads and file digests are available on [GitHub Releases](https://github.com
 
 ## Türkçe
 
-2.2.0 ve önceki Windows kurulum dosyaları imzasızdır. SignPath Foundation programına başvuruyoruz. Kabul edilirse yalnızca projenin Windows kurulum dosyası için imza istenecek. Proje sahibi her isteği ayrı ayrı inceleyip onaylayacak. İmzalanan dosyalar sürüm notlarında belirtilecek. [Gizlilik politikası](privacy.md) uygulamanın kayıtları ve ağ bağlantılarını açıklar.
+3.0.0 ve önceki Windows kurulum dosyaları imzasızdır. SignPath Foundation programına başvuruyoruz. Kabul edilirse yalnızca projenin Windows kurulum dosyası için imza istenecek. Proje sahibi her isteği ayrı ayrı inceleyip onaylayacak. İmzalanan dosyalar sürüm notlarında belirtilecek. [Gizlilik politikası](privacy.md) uygulamanın kayıtları ve ağ bağlantılarını açıklar.

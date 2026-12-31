@@ -1,6 +1,6 @@
 # Gizlilik politikası / Privacy policy
 
-30 Aralık 2026 · Aile Bütçesi 2.2.0
+1 Ocak 2027 · Aile Bütçesi 3.0.0
 
 ## Kayıtlarınız nerede tutulur?
 
@@ -10,9 +10,9 @@ Sunucu günlükleri bağlantı adresini, istek yolunu ve yanıt durumunu içereb
 
 Windows paketinde veritabanı, yerel günlükler ve yedekler `%LOCALAPPDATA%\AileButcesi` klasöründedir. Docker ve Home Assistant kurulumlarında veri dizini `/data` yolundadır. Home Assistant yedekleri uygulama verilerini içerebilir. Yedeklerin nereye kopyalandığı kullandığınız sistemin ayarlarına bağlıdır.
 
-- Uygulamadaki roller ve paylaşım ayarları aile üyelerinin erişimini belirler. Yönetici tüm kayıtları görebilir.
+- Uygulamadaki roller ve paylaşım ayarları aile üyelerinin erişimini belirler. Yönetici tüm kayıtları görebilir. İsteğe bağlı otomatik faiz onayı cihazda kalır; uygulama içinden yedek geri yüklemek bu onayı kapatır. Home Assistant yedeği ya da veri klasörünün kopyası geri konursa onay o günkü haliyle döner.
 - Tarayıcı oturum çerezi kullanır. Dil ve tema gibi tercihler cihazda saklanır. İşlem taslağı ve geçici giriş bilgileri sekme belleğinde tutulabilir. Paylaşılan cihazda oturumu kapatın ve sekmeyi kapatın.
-- Veritabanı ve yedek şifrelemesi isteğe bağlıdır. JSON ve CSV olarak dışa aktardığınız dosyalar şifrelenmez.
+- Veritabanı ve yedek şifrelemesi isteğe bağlıdır. JSON, CSV ve Excel (XLSX) dışa aktarma dosyaları şifrelenmez.
 - Windows uygulamasını kaldırmak kayıtları ve yedekleri silmez. Tüm verileri silmek isterseniz uygulamayı kapattıktan sonra veri klasörünü, ayrıca sakladığınız kopyaları ve tarayıcıdaki site verilerini de yönetmeniz gerekir.
 
 ## Ağ bağlantıları
@@ -32,7 +32,7 @@ Kaynaklar isteğin geldiği IP adresini ve uygulamanın gönderdiği istemci bil
 
 ## English summary
 
-Aile Bütçesi stores household data and backups on your computer or home server. It does not send financial records or analytics to the developer or to a code signing service. Access depends on household roles and sharing settings. The browser stores a session cookie, preferences and temporary form data. Database encryption is optional. JSON and CSV exports are unencrypted. Uninstalling the Windows app leaves your records and backups in place.
+Aile Bütçesi stores household data and backups on your computer or home server. It does not send financial records or analytics to the developer or to a code signing service. Access depends on household roles and sharing settings. The browser stores a session cookie, preferences and temporary form data. Database encryption is optional. JSON, CSV and Excel (XLSX) exports are unencrypted. Uninstalling the Windows app leaves your records and backups in place.
 
 The Windows launcher defaults to local access with online market data disabled. Local network access and market queries are separate options. Server deployments allow market queries by default. When enabled, requests to the providers listed above can disclose your IP address, client information, asset codes and currency, without sending balances, holdings or transaction history.
 

@@ -1,4 +1,4 @@
-# Aile Bütçesi 2.4
+# Aile Bütçesi 3.0
 
 Gelir, gider, kart borcu ve birikimlerinizi tek yerde izleyin. Kayıtlar uygulamayı çalıştırdığınız cihazda kalır.
 İşlemleri elle girebilir ve düzenli ödemeler için tekrar kuralı tanımlayabilirsiniz. Uygulama banka hesabınıza bağlanmaz.
@@ -8,7 +8,7 @@ Windows paketi varsayılan olarak çevrimdışı çalışır. [İnternet ve ev a
 
 [Code signing policy](docs/code-signing.md) · [Gizlilik politikası / Privacy policy](docs/privacy.md)
 
-2.2.0 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz.
+3.0.0 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz.
 
 ## Kurulum
 

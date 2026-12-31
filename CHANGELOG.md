@@ -1,5 +1,21 @@
 # Sürüm notları
 
+## 3.0.0 (1 Ocak 2027)
+
+Bu sürüm kayıtların, hesapların ve raporların doğruluğuna odaklanır.
+
+- Vadeli hesap ve kart gecikme faizi için isteğe bağlı otomatik kayıt eklendi. Hazır gelen ayar kapalıdır. Hesabın sahibi tek bir faiz dönemi için açar; kayıt dönem bitince bir kez, en fazla 7 gün gecikmeyle yazılır. Uygulamadan yedek geri yüklemek bu onayı kapatır.
+- Kart gecikme faizi hesaplanırken, henüz ödeme günü gelmemiş ekstredeki önceki faiz anaparadan düşülmez.
+- Yıl kapanışı ve raporlarda geç gelen eski yanıt, seçtiğiniz yılın yerine geçmez. CSV her zaman ekrandaki yılı indirir; rapor yüklenirken yanlış yıla enflasyon yazılmaz.
+- Aile ayarlarında yalnız değiştirdiğiniz alan kaydedilir. Başka bir sekmede değişmiş bilginin üzerine eski hali yazılmaz.
+- Eski kalmış bir sekmeden işlem silinirken ya da tekrar eden ödeme kaydedilirken güncel kayıt denetlenir. Silinen kasa katkısı ya da kart ödemesi geri alınırken hesap, kart ve kasa tutarları yeniden denetlenir.
+- Bir hedefe yazılan katkı başka hedefe taşınırken ilk hedefin birikimi eksiye düşmez.
+- Döviz hesabı işlemlerinde desteklenmeyen iade ve tekrar bağlantıları engellenir. Kuru bilinmeyen değerler raporda ve Excel dosyasında sıfır yerine eksik olarak gösterilir.
+- Yedekten geri yüklemede mali kayıtların tutarlılığı daha sıkı denetlenir. Geçersiz dosya mevcut kayıtların üzerine yazılmaz; eski sürümlerin yedekleri yüklenmeyi sürdürür.
+- Windows kurulumunda seçmediğiniz masaüstü ve başlangıç kısayolları kaldırılır. Kaldırılamayan kısayol olursa kurulum bunu bildirir. Windows kurulum dosyası imzasızdır.
+- Kullanım kılavuzuna faiz, döviz hesabı, Excel ve iki adımlı giriş eklendi.
+- Şema sürümü 47. Güncellemeden önce **Ayarlar → Veri ve yedek** bölümünden yedek alın.
+
 ## 2.4.0 (31 Aralık 2026)
 
 - Aile üyeleri için isteğe bağlı iki adımlı giriş, tek kullanımlık yedek kodlar ve yöneticiye özel yerel güvenlik olayları eklendi. Eski ayrı yönetici hesabı yerine yönetici rolündeki aile üyesi iki adımlı giriş kullanabilir. Kimlik doğrulama bilgileri veri dışa aktarmalarının dışında kalır; oturum anahtarları diske kalıcı yazılmaz.

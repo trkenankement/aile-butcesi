@@ -64,6 +64,9 @@ let reportRequest = 0;
 async function loadReport() {
   const year = reportYear || Number((settings.today || currentDateValue()).slice(0, 4));
   const request = ++reportRequest;
+  const csv = byId("report-csv");
+  // Bekleyen yıl seçimine önceki yılın indirme bağlantısı ait değildir.
+  csv.hidden = true;
   try {
     const response = await fetch(`api/reports/${year}`);
     if (!response.ok) throw new Error("Rapor yüklenemedi");
@@ -74,7 +77,15 @@ async function loadReport() {
     renderReport();
   } catch (error) {
     console.error(error);
-    if (request === reportRequest) showToast("Rapor yüklenemedi; sunucunun çalıştığını kontrol edin.");
+    if (request !== reportRequest) return;
+    // Son başarıyla gösterilen raporun yılına dön; kullanıcı başarısız yılı tekrar seçebilir.
+    if (reportData) {
+      reportYear = reportData.year;
+      byId("report-year").value = String(reportYear);
+      csv.href = `api/reports/${reportYear}.csv`;
+      csv.hidden = false;
+    }
+    showToast("Rapor yüklenemedi; sunucunun çalıştığını kontrol edin.");
   }
 }
 

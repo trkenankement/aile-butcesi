@@ -628,3 +628,63 @@ test("geciken eski yil kapanis hatasi yeni paneli gizlemez", async () => {
   await latest;
   assert.equal(panel.hidden, true);
 });
+
+
+test("rapor istegi basarisizsa secim ve CSV son goruntulenen yilla uyumlu kalir", async () => {
+  const source = readFileSync(new URL("../src/web/js/reports.js", import.meta.url), "utf8");
+  const start = source.indexOf("let reportRequest = 0;");
+  const end = source.indexOf("function renderReport()");
+  assert.ok(start >= 0 && end > start);
+  const select = { value: "2025" }, csv = { hidden: false, href: "api/reports/2025.csv" };
+  const pending = [], messages = [];
+  const context = vm.createContext({
+    reportYear: 2025, reportData: { year: 2025 }, settings: { today: "2026-12-31" },
+    byId: (id) => id === "report-year" ? select : csv,
+    fetch: () => new Promise(resolve => pending.push(resolve)),
+    showToast: (text) => messages.push(text), console: { error() {} },
+    renderReport: () => {
+      select.value = String(context.reportData.year);
+      csv.hidden = false; csv.href = "api/reports/" + context.reportData.year + ".csv";
+    }
+  });
+  vm.runInContext(source.slice(start, end), context);
+  const load = (year) => { context.reportYear = year; select.value = String(year); return vm.runInContext("loadReport()", context); };
+  const failed = load(2024);
+  assert.equal(csv.hidden, true);
+  pending[0]({ ok: false });
+  await failed;
+  assert.equal(select.value, "2025");
+  assert.equal(context.reportYear, 2025);
+  assert.equal(csv.href, "api/reports/2025.csv");
+  assert.equal(csv.hidden, false);
+  assert.equal(messages.length, 1);
+  // Selecting the failed year again now retries it.
+  const retry = load(2024);
+  pending[1]({ ok: true, json: async () => ({ year: 2024 }) });
+  await retry;
+  assert.equal(select.value, "2024");
+  assert.equal(csv.href, "api/reports/2024.csv");
+  // Delayed obsolete error must not roll back the newer success.
+  const oldError = load(2025), newer = load(2026);
+  pending[3]({ ok: true, json: async () => ({ year: 2026 }) });
+  await newer;
+  pending[2]({ ok: false });
+  await oldError;
+  assert.equal(select.value, "2026");
+  assert.equal(csv.href, "api/reports/2026.csv");
+  assert.equal(messages.length, 1);
+  // Delayed obsolete success must not replace an already rendered newer year.
+  const oldSuccess = load(2024), latest = load(2025);
+  pending[5]({ ok: true, json: async () => ({ year: 2025 }) });
+  await latest;
+  pending[4]({ ok: true, json: async () => ({ year: 2024 }) });
+  await oldSuccess;
+  assert.equal(select.value, "2025");
+  assert.equal(csv.href, "api/reports/2025.csv");
+  // Initial failure has no previously rendered report to export.
+  context.reportData = null;
+  const empty = load(2026);
+  pending[6]({ ok: false });
+  await empty;
+  assert.equal(csv.hidden, true);
+});

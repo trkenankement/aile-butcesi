@@ -19,7 +19,7 @@ import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
 from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version, require_space
-from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, require_object, turkish_fold
+from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, clean_name, require_object, turkish_fold
 from plan import keep_old_limits
 
 # Bu tablolar eski dışa aktarma dosyalarında bulunmayabilir; öteki eksik tablo dosyanın yarım olduğunu gösterir.
@@ -70,6 +70,25 @@ def check_restored(connection: sqlite3.Connection) -> None:
     for rule in connection.execute("SELECT interest_rule, kind, track_balance, opening_date FROM accounts WHERE interest_rule IS NOT NULL"):
         interest.decode_rule(rule[0], rule[1], bool(rule[2]), rule[3])
     interest.check_postings(connection)
+    # A database can pass SQLite's structural checks while containing values the
+    # application never writes. Validate the durable financial invariants before
+    # taking a safety backup or replacing current records. Historic free-standing
+    # refunds are negative expenses; they do not need a refund_of link.
+    if connection.execute(
+            "SELECT 1 FROM transactions WHERE amount_minor = 0"
+            " OR (amount_minor < 0 AND transaction_type <> 'expense')"
+            " OR (refund_of IS NOT NULL AND (transaction_type <> 'expense' OR amount_minor >= 0))"
+            " LIMIT 1").fetchone():
+        raise ApiError(400, "Dosyada geçersiz işlem tutarı veya iade işareti var")
+    for table, column, label in (
+            ("members", "name", "Üye adı"),
+            ("accounts", "name", "Hesap adı"),
+            ("transactions", "title", "İşlem başlığı")):
+        for value, in connection.execute(f"SELECT DISTINCT {column} FROM {table}"):
+            # Check the visible value but retain historical spelling/spacing.
+            # Length caps were tightened over time: historical real values remain
+            # readable, even if they cannot be entered today.
+            clean_name(value, label, max(1, len(value)) if isinstance(value, str) else 1)
     # Toplamı 64 bite sığmayan tutarlar burada hata verir; yüklenseydi hiçbir sayfa açılmazdı.
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM transactions").fetchone()
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM goal_entries").fetchone()
@@ -138,6 +157,11 @@ def build_from_export(payload: object, work: sqlite3.Connection) -> None:
                 expected = int if "INT" in declared[column] else str
                 if value is not None and (type(value) is not expected):
                     raise ApiError(400, f"{table} tablosunda geçersiz değer var ({column})")
+                if isinstance(value, str):
+                    try:
+                        value.encode("utf-8")
+                    except UnicodeEncodeError:
+                        raise ApiError(400, f"{table} tablosunda geçersiz Unicode metni var ({column})") from None
                 if column.endswith("_date") and value is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
                     raise ApiError(400, f"{table} tablosunda geçersiz tarih var ({column})")
             columns = list(row)

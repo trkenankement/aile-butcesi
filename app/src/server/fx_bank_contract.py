@@ -180,9 +180,17 @@ def check_restored_scope(connection: sqlite3.Connection) -> None:
             if connection.execute("SELECT 1 FROM sqlite_master WHERE name='interest_postings'").fetchone() and connection.execute("SELECT 1 FROM interest_postings WHERE account_id=? LIMIT 1",(account["id"],)).fetchone():
                 raise ApiError(400,"Yedekte döviz hesabına faiz kaydı bağlı.")
             native[account["id"]]={}
+    refunded_ids = {row[0] for row in connection.execute(
+        "SELECT DISTINCT refund_of FROM transactions WHERE refund_of IS NOT NULL")}
     for row in connection.execute("SELECT * FROM transactions ORDER BY transaction_date,id"):
         if not is_foreign_movement(row):
             continue
+        # Older edited rows may contain links that the new FX write path rejects.
+        # Preserve the backup as supplied, never silently strip links or alter amounts.
+        if row["recurring_id"] is not None:
+            raise ApiError(400, "Yedekte tekrar kuralına bağlı döviz işlemi var; bağlantıyı kaynakta düzeltin.")
+        if row["refund_of"] is not None or row["id"] in refunded_ids:
+            raise ApiError(400, "Yedekte iade bağlantısı olan döviz işlemi var; bağlantıyı kaynakta düzeltin.")
         source=accounts.get(row["account_id"])
         target=accounts.get(row["target_account_id"])
         if (not eligible(source) or row["member_id"]!=source["owner_member_id"]

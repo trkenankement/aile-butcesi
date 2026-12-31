@@ -639,6 +639,7 @@ test("rapor istegi basarisizsa secim ve CSV son goruntulenen yilla uyumlu kalir"
   const pending = [], messages = [];
   const context = vm.createContext({
     reportYear: 2025, reportData: { year: 2025 }, settings: { today: "2026-12-31" },
+    canManage: () => true, reportPageActive: () => true,
     byId: (id) => id === "report-year" ? select : csv,
     fetch: () => new Promise(resolve => pending.push(resolve)),
     showToast: (text) => messages.push(text), console: { error() {} },
@@ -687,4 +688,58 @@ test("rapor istegi basarisizsa secim ve CSV son goruntulenen yilla uyumlu kalir"
   pending[6]({ ok: false });
   await empty;
   assert.equal(csv.hidden, true);
+});
+
+
+test("bekleyen rapor yili sirasinda enflasyon eski yila yazilmaz", async () => {
+  const source = readFileSync(new URL("../src/web/js/reports.js", import.meta.url), "utf8");
+  const cut = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
+  const fields = {
+    "report-year": { value: "2025" },
+    "report-csv": { hidden: false },
+    "report-inflation": { value: "12,34", disabled: false },
+    "report-inflation-save": { disabled: false },
+    "report-inflation-fetch": { disabled: false }
+  };
+  const pending = [], writes = [];
+  let active = true, manage = true;
+  const ctx = vm.createContext({
+    reportYear: 2025, reportData: { year: 2025 }, settings: { today: "2026-12-31" },
+    byId: id => fields[id], localNumber: v => v, canManage: () => manage,
+    reportPageActive: () => active, fetch: () => new Promise(resolve => pending.push(resolve)),
+    showToast: () => {}, console: { error() {} },
+    holdButtons: () => () => {},
+    sessionRequest: async (method, path, data) => { writes.push({method, path, data}); return {through: "2024-12"}; },
+    MONTH_NAMES: ["Jan"],
+    renderReport: () => { fields["report-year"].value = String(ctx.reportData.year); }
+  });
+  vm.runInContext(cut("let reportRequest = 0;", "function renderReport()"), ctx);
+  vm.runInContext(cut("async function saveInflation(", 'document.getElementById("report-inflation-form")'), ctx);
+  vm.runInContext(cut("async function fetchInflation(", 'document.getElementById("report-inflation-fetch")'), ctx);
+  const select = year => { ctx.reportYear = year; fields["report-year"].value = String(year); return vm.runInContext("loadReport()", ctx); };
+  const save = () => vm.runInContext("saveInflation({preventDefault(){}})", ctx);
+  const fetchInflation = () => vm.runInContext("fetchInflation()", ctx);
+  const waiting = select(2024);
+  assert.equal(fields["report-inflation"].disabled, true);
+  assert.equal(fields["report-inflation-save"].disabled, true);
+  assert.equal(fields["report-inflation-fetch"].disabled, true);
+  await save();
+  await fetchInflation();
+  assert.equal(writes.length, 0);
+  pending[0]({ok:true,json:async()=>({year:2024})});
+  await waiting;
+  assert.equal(fields["report-inflation"].disabled, false);
+  assert.equal(fields["report-inflation-save"].disabled, false);
+  // The data for the current selection is loaded; the handler may now write it.
+  const saved = save();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(writes[0])), {method:"PUT",path:"api/inflation",data:{year:2024,rate_bp:1234}});
+  pending[1]({ok:true,json:async()=>({year:2024})});
+  await saved;
+  // Hidden report page or removed management permission must not start writes.
+  active = false;
+  await save(); await fetchInflation();
+  active = true; manage = false;
+  await save(); await fetchInflation();
+  assert.equal(writes.length, 1);
 });

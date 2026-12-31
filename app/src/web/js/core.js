@@ -259,6 +259,11 @@ async function loadPersistedTransactions(automatic = false) {
       private: Boolean(transaction.private),
       date: normalizeDate(transaction.transaction_date),
       amount: transaction.amount_minor / 100,
+      fx: transaction.reporting_currency && (transaction.source_currency !== transaction.reporting_currency ||
+               (transaction.target_currency && transaction.target_currency !== transaction.reporting_currency))
+        ? {source:transaction.source_currency,target:transaction.target_currency,
+           sourceMinor:transaction.source_native_minor,targetMinor:transaction.target_native_minor,
+           targetReport:transaction.target_reporting_minor,report:transaction.reporting_currency} : null,
       type: transaction.transaction_type
     }));
     transactionsLoaded = true;

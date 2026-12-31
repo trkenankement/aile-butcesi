@@ -53,7 +53,7 @@ function fillGoalAccountOptions(row, selected = "") {
   settings.accounts.filter((a) => {
     const sameOwner = String(a.owner_member_id || "") === owner;
     const original = row && a.id === row.account_id && String(row.member_id || "") === owner;
-    return original || (sameOwner && a.active && a.track_balance && a.kind && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
+    return original || (sameOwner && !fxRestrictedLink(a) && a.active && a.track_balance && a.kind && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
   }).forEach((a) => {
     const taken = settings.goals.some((g) => g.active && g.account_id === a.id && (!row || g.id !== row.id));
     const option = new Option(a.name + " bakiyesi" + (taken ? " (başka hedefte)" : ""), String(a.id));
@@ -112,6 +112,9 @@ function openSettingsDialog(kind, row, defaults = {}) {
     settings.members.filter((m) => (m.active && !hasOwnLogin(m.id) && (canManage() || m.id === viewerId())) || (row && m.id === row.owner_member_id))
       .forEach((m) => owner.add(new Option(m.name, String(m.id))));
     byId("settings-kind").value = row ? row.kind : defaults.kind || "banka";
+    byId("settings-account-currency-field").hidden = !settings.account_currency_candidate;
+    byId("settings-account-currency").value = row?.currency || familyCurrency;
+    byId("settings-account-currency").disabled = Boolean(row);
     byId("settings-is-kasa").checked = row ? Boolean(row.is_kasa) : byId("settings-kind").value === "ortak";
     owner.value = row && row.owner_member_id ? String(row.owner_member_id) : canManage() && !(viewerId() && !row && defaults.kind === "kredi_karti") ? "" : String(viewerId());
     const saving = byId("settings-saving");
@@ -124,7 +127,10 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-track").checked = row ? Boolean(row.track_balance) : false;
     byId("settings-opening").value = row && row.opening_date ? formatSigned(row.opening_balance_minor / 100) : "";
     byId("settings-opening-date").value = row && row.opening_date ? row.opening_date : currentDateValue();
-    const shown = row && row.track_balance && typeof row.balance_minor === "number";
+    const shown = row && !fxRestrictedLink(row) && row.track_balance && typeof row.balance_minor === "number";
+    const fixed=Boolean(row && fxRestrictedLink(row));
+    ["settings-owner","settings-kind","settings-track","settings-opening","settings-opening-date","settings-is-kasa","settings-saving"]
+      .forEach(id=>{byId(id).disabled=fixed;});
     byId("settings-real-field").hidden = !shown;
     byId("settings-real").setCustomValidity("");
     byId("settings-real-help").textContent = shown ? `Uygulamada ${formatMoneySigned(row.balance_minor / 100)} görünüyor. Gerçek tutarı yazarsanız açılış bakiyesi aradaki fark kadar düzeltilir; işlemleriniz değişmez.` : "";
@@ -276,7 +282,7 @@ function toggleBalanceFields() {
 
 function toggleInterestFields() {
   const kind = byId("settings-kind").value;
-  const allowed = byId("settings-track").checked && Boolean(byId("settings-owner").value) && !(!byId("settings-kasa-field").hidden && byId("settings-is-kasa").checked) && ["banka", "birikim", "kredi_karti"].includes(kind);
+  const allowed = (!settings.account_currency_candidate || byId("settings-account-currency").value===familyCurrency) && byId("settings-track").checked && Boolean(byId("settings-owner").value) && !(!byId("settings-kasa-field").hidden && byId("settings-is-kasa").checked) && ["banka", "birikim", "kredi_karti"].includes(kind);
   const enabled = byId("settings-interest-enabled");
   byId("settings-interest-field").hidden = !allowed;
   enabled.disabled = !allowed;
@@ -544,6 +550,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
   }
   if (kind === "accounts") {
     body.kind = byId("settings-kind").value;
+    if (settings.account_currency_candidate) body.currency = byId("settings-account-currency").value;
     body.owner_member_id = byId("settings-owner").value ? Number(byId("settings-owner").value) : null;
     const isCard = body.kind === "kredi_karti";
     body.payment_day = isCard && byId("settings-payment-day").value ? Number(byId("settings-payment-day").value) : null;

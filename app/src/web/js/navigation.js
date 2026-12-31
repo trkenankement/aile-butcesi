@@ -95,7 +95,13 @@ byId("split-add").addEventListener("click", () => {
   updateSplitRemaining();
 });
 byId("transaction-refund-of").addEventListener("change", applyRefundOriginal);
-byId("transaction-account").addEventListener("change", toggleInstallments);
+byId("transaction-account").addEventListener("change", ()=>{
+  if(settings.account_currency_candidate)fillTargetAccounts(byId("transaction-type").value,editingTransaction?.targetAccountId);
+  toggleInstallments();
+});
+byId("transaction-target").addEventListener("change", syncFxForm);
+["fx-target-amount","fx-transfer-rate","fx-transfer-date","fx-source-rate","fx-source-date","fx-target-rate","fx-target-date"].forEach((id)=>byId(id).addEventListener("input",syncFxForm));
+byId("settings-account-currency").addEventListener("change",syncFxAccountForm);
 ["transaction-category", "transaction-member", "transaction-date", "transaction-target"].forEach((id) => byId(id).addEventListener("change", describeEntry));
 byId("transaction-installments").addEventListener("change", updateInstallmentHint);
 byId("refund-from").addEventListener("click", () => {
@@ -150,6 +156,7 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     body.member_id, body.target_account_id, amountMinor);
   if (transferProblem) { showToast(transferProblem); return; }
   if (contributionMemberId) body.contribution = true;
+  try { applyFxPayload(body,amountMinor); } catch(error) { showToast(error.message); return; }
   if (type === "income") body.outside_budget = !byId("outside-field").hidden && byId("transaction-outside").checked;
   const installments = installmentCount();
   if (installments > 1 || (editingTransaction && editingTransaction.installmentGroup)) body.installments = installments;
@@ -192,7 +199,9 @@ byId("transaction-form").addEventListener("submit", async (event) => {
     if (!editing) selectedMonth = body.transaction_date.slice(0, 7) || selectedMonth;
     const accountName = settings.accounts.find((account) => account.id === body.account_id)?.name || "";
     const day = body.transaction_date === (settings.today || currentDateValue()) ? "" : `, ${formatDate(body.transaction_date)}`;
-    const where = `${formatMoney(amount)} ${categoryName}, ${accountName}${day}`;
+    const displayed=body.source_native_minor ? fxMoney(body.source_native_minor,fxAccount(body.account_id)?.currency||familyCurrency)
+      + " ("+formatMoney(body.amount_minor/100)+")" : formatMoney(amount);
+    const where = `${displayed} ${categoryName}, ${accountName}${day}`;
     const contributionAgain = contributionMemberId;
     closeDialog();
     // Yeni form yanıt beklenmeden açılır: yavaş bağlantıda sonradan açılırsa o arada yazılanlar silinirdi.

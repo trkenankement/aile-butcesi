@@ -11,6 +11,8 @@ import access
 import db
 import vault
 from fields import ApiError, ensure_year_open
+from currency_ledger import is_foreign_movement, is_foreign_transfer
+from fx_bank_contract import preview_bank_transfer, preview_foreign_movement
 from investments import linked_transfer
 
 KEEP_SECONDS = 600
@@ -66,6 +68,17 @@ def restore(connection: sqlite3.Connection, viewer: access.Viewer | None, token:
     try:
         for row in kept["rows"]:
             ensure_year_open(connection, row["transaction_date"])
+            if is_foreign_movement(row):
+                source=connection.execute("SELECT * FROM accounts WHERE id=?",(row["account_id"],)).fetchone()
+                if source is None:
+                    raise failed
+                if is_foreign_transfer(row):
+                    target=connection.execute("SELECT * FROM accounts WHERE id=?",(row["target_account_id"],)).fetchone()
+                    if target is None:
+                        raise failed
+                    preview_bank_transfer(connection,row,dict(source),dict(target))
+                else:
+                    preview_foreign_movement(connection,row,dict(source))
             if row["refund_of"] is not None and row["refund_of"] not in restored and not fits(connection, row):
                 row = {**row, "refund_of": None}  # harcaması bu arada silinmiş ya da değişmiş: bağımsız iade olarak döner
             if row["recurring_id"] is not None and connection.execute("SELECT 1 FROM recurring WHERE id = ?", (row["recurring_id"],)).fetchone() is None:

@@ -201,7 +201,7 @@ function entryPage(language, amount = "") {
     localStorage: { getItem: () => null }, MutationObserver: class { observe() {} },
     formatMoneySigned: String
   });
-  for (const file of ["en.js", "i18n.js", "js/core.js", "js/budget.js", "js/entry.js", "js/transactions.js"]) {
+  for (const file of ["en.js", "i18n.js", "js/core.js", "js/budget.js", "js/fx-candidate.js", "js/entry.js", "js/transactions.js"]) {
     vm.runInContext(readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8"), context, { filename: file });
   }
   return (code) => vm.runInContext(code, context);
@@ -574,4 +574,14 @@ test("pasif banka güncel kişisel varlık listesine girmez", () => {
     assert.equal(list.children.some(r=>r.label==="Etkin"),true);
     assert.match(list.children.find(r=>r.label==="Net toplam").value,/900/);
   } finally {page.document=doc;page.valueRow=oldValueRow;page.makeElement=oldMake;}
+});
+
+
+test("FX exact native conversion", () => {
+  assert.equal(run('exactFxMicro("0,03125")'), 31250);
+  assert.equal(run('exactFxMinor(320000,31250)'),10000);
+  assert.equal(run('exactFxMinor(3,500000)'),2);
+  assert.equal(run('exactFxMinor(1,500000)'),1);
+  assert.throws(()=>run('exactFxMicro("0.0000001")'));
+  assert.throws(()=>run('exactFxMinor(1,1)'));
 });

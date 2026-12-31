@@ -44,7 +44,8 @@ const regularChosen = () => regularIncome.has(Number(byId("transaction-category"
 function keepDraft() {
   if (!dialogDirty(byId("transaction-dialog"))) return;
   tabStore.setItem("draft", JSON.stringify({ viewer: viewerId(), id: editingId, type: byId("transaction-type").value, contributionMemberId,
-    fields: DRAFT_FIELDS.map((name) => byId(`transaction-${name}`).value), parts: splitActive ? splitParts() : null, outside: byId("transaction-outside").checked }));
+    fields: DRAFT_FIELDS.map((name) => byId(`transaction-${name}`).value), parts: splitActive ? splitParts() : null, outside: byId("transaction-outside").checked,
+    fx: settings.account_currency_candidate ? FX_FIELD_IDS.map((id)=>byId(id).value) : null }));
 }
 
 function restoreDraft() {
@@ -64,6 +65,8 @@ function restoreDraft() {
   if (draft.parts) setSplitMode(true, draft.parts.map((part) => ({ ...part, amount: part.amount || 0 })));
   DRAFT_FIELDS.forEach((name, index) => { byId(`transaction-${name}`).value = draft.fields[index]; });
   byId("transaction-outside").checked = Boolean(draft.outside);
+  if(settings.account_currency_candidate&&Array.isArray(draft.fx)&&draft.fx.length===FX_FIELD_IDS.length&&draft.fx.every(v=>typeof v==="string"))
+    FX_FIELD_IDS.forEach((id,i)=>{byId(id).value=draft.fx[i]});
   toggleInstallments();
   byId("transaction-dialog").dataset.dirty = "1";
   showToast("Oturumunuz sona ermişti; yazdıklarınız duruyor.");
@@ -155,10 +158,11 @@ function optionsFor(rows, keepId, label, also = () => false) {
 }
 
 // Hesaplar türlerine göre gruplanır.
-function addAccountOptions(select, keepId, allowed = () => true, also = () => false) {
+function addAccountOptions(select, keepId, allowed = () => true, also = () => false, includeForeign = false) {
   Object.entries(ACCOUNT_KIND_LABELS).forEach(([kind, label]) => {
-    const rows = settings.accounts.filter((account) => account.kind === kind && (allowed(account.id) || account.id === keepId));
-    const options = optionsFor(rows, keepId, (account) => account.name, also);
+    const rows = settings.accounts.filter((account) => account.kind === kind &&
+      (includeForeign || !fxForeignAccount(account)) && (allowed(account.id) || account.id === keepId));
+    const options = optionsFor(rows, keepId, (account) => account.name + (fxForeignAccount(account) ? " ("+account.currency+")" : ""), also);
     if (!options.length) return;
     const group = document.createElement("optgroup");
     group.label = label;
@@ -300,8 +304,12 @@ function fillTargetAccounts(type, keepId) {
   } else {
     select.replaceChildren(new Option("Hedef hesap seçin", ""));
     // Kullanımdan kalkan kartın borcu ödenebilir.
-    if (type === "transfer") addAccountOptions(select, keepId,
-      contributionMemberId ? (id) => settings.accounts.some((a) => a.id === id && a.is_kasa && a.active) : undefined, owesOnCard);
+    if (type === "transfer") {
+      const source=fxAccount(byId("transaction-account").value);
+      addAccountOptions(select, keepId,
+        contributionMemberId ? (id) => settings.accounts.some((a)=>a.id===id&&a.is_kasa&&a.active&&!fxForeignAccount(a))
+          : (id)=>fxPairAllowed(source,fxAccount(id)), owesOnCard, !contributionMemberId);
+    }
   }
   if ([...select.options].some((option) => option.value === chosen)) select.value = chosen;
 }
@@ -332,6 +340,7 @@ function describeEntry() {
   const transferProblem = transferSourceProblem(type, account, Number(byId("transaction-member").value),
     Number(byId("transaction-target").value), toMinor(byId("transaction-amount").value));
   byId("pay-note").textContent = transferProblem || payingFromSavings(type, account);
+  syncFxForm();
   const day = byId("transaction-date").value;
   byId("date-note").textContent = [beforeOpeningNote(account, day), editingId ? "" : farDateNote(day)].filter(Boolean).join(" ");
 }
@@ -374,6 +383,12 @@ function farDateNote(date) {
 // Yatırım ve birikim hesabından ödeme: yalnız hesapta nakit duran para harcanabilir.
 function payingFromSavings(type, account) {
   const amountMinor = Math.round(parseAmount(byId("transaction-amount").value) * 100);
+  if (fxForeignAccount(account)) {
+    if (type === "income") return "";
+    return account.native_balance_minor < amountMinor
+      ? "Kaynak hesapta yeterli yerel bakiye yok."
+      : "Yerel bakiye: "+fxMoney(account.native_balance_minor,account.currency);
+  }
   if (account && account.kind === "kredi_karti" && type === "expense" && !editingId
       && account.track_balance && typeof account.credit_limit_minor === "number") {
     const available = account.credit_limit_minor + account.balance_minor;
@@ -426,6 +441,7 @@ function updateInstallmentHint() {
   byId("installment-hint").textContent = installmentHint(amount, count);
   byId("split-toggle").hidden = type !== "expense" || splitActive || count > 1;
   byId("repeat-field").hidden = Boolean(editingId) || type === "refund" || splitActive || count > 1;
+  syncFxForm();
 }
 
 function setInstallments(count) {
@@ -607,9 +623,9 @@ function fillSourceAccounts(keepId) {
   const eligible = (id) => {
     const a = settings.accounts.find((row) => row.id === id);
     return (!contributionMemberId || (a?.owner_member_id === contributionMemberId && !a.is_kasa && a.kind !== "kredi_karti"))
-      && !boxes.has(id) && mayRecordFrom(id, type === "saving" ? "transfer" : type);
+      && (!fxForeignAccount(a) || (!contributionMemberId && ["transfer","income","expense"].includes(type))) && !boxes.has(id) && mayRecordFrom(id, type === "saving" ? "transfer" : type);
   };
   if (contributionMemberId) select.add(new Option("Üyenin kaynak hesabını seçin", ""));
-  addAccountOptions(select, contributionMemberId ? null : keepId, eligible);
+  addAccountOptions(select, contributionMemberId ? null : keepId, eligible, undefined, !contributionMemberId);
   if ([...select.options].some((option) => option.value === chosen)) select.value = chosen;
 }

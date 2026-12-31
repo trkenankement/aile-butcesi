@@ -508,7 +508,7 @@ function fillAssetAccountOptions(asset, selected = "") {
   fillSelect(account, settings.accounts.filter((a) => {
     const sameOwner = !a.owner_member_id || String(a.owner_member_id) === owner;
     const original = asset && a.id === asset.account_id && String(asset.owner_member_id || "") === owner;
-    return original || (sameOwner && a.active && a.kind && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
+    return original || (sameOwner && !fxRestrictedLink(a) && a.active && a.kind && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
   }), label, "Hesaba bağlı değil");
   account.value = [...account.options].some((option) => option.value === selected) ? selected : "";
 }
@@ -555,7 +555,7 @@ function openInvestDialog(mode, row) {
     if (!asset) {
       // Yeni varlık, yatırım payının tutulduğu hesaba bağlı gelir.
       const investment = savingCategories().find((c) => c.behavior === "investment_allocation");
-      const box = investment && boxAccounts(investment).find((a) => a.active && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
+      const box = investment && boxAccounts(investment).find((a) => a.active && !fxForeignAccount(a) && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
       if (box && [...byId("asset-account").options].some((option) => option.value === String(box.id))) byId("asset-account").value = String(box.id);
     }
     applyAssetType();
@@ -653,7 +653,7 @@ function fillTradeTarget(asset, type) {
   const shown = Boolean(source) && PAYING_TYPES.includes(type) && mayRecordFrom(source.id, "transfer");
   byId("trade-target-field").hidden = !shown;
   if (!shown) return;
-  fillSelect(select, settings.accounts.filter((a) => a.id !== source.id && ((a.active && a.kind !== "kredi_karti" && !a.name_hidden) || a.id === kept)),
+  fillSelect(select, settings.accounts.filter((a) => a.id !== source.id && ((a.active && !fxForeignAccount(a) && a.kind !== "kredi_karti" && !a.name_hidden) || a.id === kept)),
     (a) => a.name, `${source.name} hesabında kalsın`);
   select.value = chosen;
   if (select.selectedIndex < 0) select.value = "";

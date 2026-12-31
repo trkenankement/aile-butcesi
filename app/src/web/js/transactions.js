@@ -29,7 +29,7 @@ function filteredTransactions() {
     if (account && t.accountId !== account && t.targetAccountId !== account) return false;
     if (txFilter.member && t.memberId !== Number(txFilter.member)) return false;
     if (txFilter.category && t.categoryId !== Number(txFilter.category) && savingMove(t)?.category.id !== Number(txFilter.category)) return false;
-    const amount = Math.abs(t.amount);
+    const amount = Math.abs(t.fx?.targetReport!=null && account && t.targetAccountId===account ? t.fx.targetReport/100 : t.amount);
     if (amount < min || amount > max) return false;
     if (!words.length) return true;
     const haystack = searchFold([t.title, t.category, savingMove(t)?.category.name || "", t.member, t.account, t.targetAccount, formatMoney(amount), localNumber(amount.toFixed(2).replace(".", ","))].join(" "));
@@ -49,7 +49,8 @@ function filterSummary(rows) {
   add("harcama", total((t) => t.type === "expense"));
   add("gelir", total((t) => t.type === "income"));
   if (account) {
-    add("gelen transfer", total((t) => t.type === "transfer" && t.targetAccountId === account));
+    add("gelen transfer", rows.filter(t=>t.type==="transfer"&&t.targetAccountId===account)
+        .reduce((sum,t)=>sum+(t.fx?.targetReport!=null ? t.fx.targetReport/100 : t.amount),0));
     add("giden transfer", total((t) => t.type === "transfer" && t.accountId === account));
   } else {
     add("transfer", total((t) => t.type === "transfer"));
@@ -248,6 +249,13 @@ function transactionRow(transaction, allowDelete) {
   const move = savingMove(transaction);
   const sub = makeElement("span", "tx-sub", move ? `${move.category.name}: ${move.saved ? "ayrılan" : "geri alınan"}` : transfer ? "Transfer" : transaction.category);
   if (!transaction.private) sub.appendChild(makeElement("span", "tx-who", `, ${transaction.member}, ${account}`));
+  if (transaction.fx) {
+    const fx=transaction.fx;
+    const legs=fxMoney(fx.sourceMinor,fx.source)+(fx.target ? " → "+fxMoney(fx.targetMinor,fx.target) : "");
+    const difference=fx.targetReport==null?0:fx.targetReport/100-transaction.amount;
+    sub.appendChild(makeElement("span","tx-who"," · "+legs+(fx.targetReport!=null ? " · Hedef rapor: "+formatMoney(fx.targetReport/100) : "")
+      +(Math.abs(difference)>=0.005 ? " · Kur farkı: "+formatMoneySigned(difference) : "")));
+  }
   textBox.append(title, sub);
   cell.append(move ? categoryBadge(move.category.name) : categoryBadge(transaction.category, transaction.type, refund), textBox);
   main.appendChild(cell);
@@ -256,7 +264,8 @@ function transactionRow(transaction, allowDelete) {
   addCell(row, account, "tx-account");
   const incoming = transaction.type === "income" || refund;
   const sign = incoming ? "+" : transaction.type === "expense" ? "−" : "";
-  addCell(row, `${sign}${formatMoney(Math.abs(transaction.amount))}`, `tx-amount ${incoming ? "amount-in" : transfer ? "amount-transfer" : "amount-out"}`);
+  const reportAmount=transaction.fx?.targetReport!=null && Number(txFilter.account)===transaction.targetAccountId ? transaction.fx.targetReport/100 : transaction.amount;
+  addCell(row, `${sign}${formatMoney(Math.abs(reportAmount))}`, `tx-amount ${incoming ? "amount-in" : transfer ? "amount-transfer" : "amount-out"}`);
   if (allowDelete) {
     const actionCell = makeElement("td", "tx-actions");
     const closed = yearClosed(Number(transaction.date.slice(0, 4)));
@@ -266,7 +275,7 @@ function transactionRow(transaction, allowDelete) {
       actionCell.appendChild(lock);
     } else if (transaction.id && !transaction.private && canChangeRecord(transaction.memberId, transaction.accountId, transaction.type)) {
       const actions = makeElement("div", "row-actions");
-      actions.appendChild(actionButton("Düzenle", `${transaction.title} işlemini düzenle`, () => openDialog(transaction)));
+      if (!transaction.fx) actions.appendChild(actionButton("Düzenle", `${transaction.title} işlemini düzenle`, () => openDialog(transaction)));
       actions.appendChild(actionButton("Sil", `${transaction.title} işlemini sil`, () => deleteTransaction(transaction)));
       actionCell.appendChild(actions);
     }

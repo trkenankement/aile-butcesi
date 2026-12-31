@@ -1,0 +1,77 @@
+"""Actual local HTTP test for the independently gated FX account candidate."""
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import test_server as fixture
+from currency_ledger import candidate_schema
+
+SQL=Path(__file__).resolve().parents[2]/"docs"/"hesap-para-birimleri-goc-taslak.sql"
+
+
+class FxCandidateApiTests(unittest.TestCase):
+    setUp=fixture.TransactionApiTests.setUp
+    tearDown=fixture.TransactionApiTests.tearDown
+    request=fixture.TransactionApiTests.request
+    json_request=fixture.TransactionApiTests.json_request
+
+    def activate_for_test(self):
+        """Use existing active migration or disposable copy, not a real user DB."""
+        db=fixture.db
+        with db.database() as connection:
+            if candidate_schema(connection):
+                return
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder=Path(temp.name)
+        for _,path in db.migration_files():
+            shutil.copyfile(path,folder/path.name)
+        latest=db.latest_version()+1
+        shutil.copyfile(SQL,folder/f"{latest:03d}_candidate_account_currency.sql")
+        change=patch.object(db,"MIGRATIONS_DIR",folder)
+        change.start();self.addCleanup(change.stop)
+        with db.database() as connection:db.apply_migrations(connection)
+
+    def call(self,method,path,payload=None,expect=200):
+        status,data=self.json_request(method,path,payload)
+        self.assertEqual(status,expect,(method,path,data))
+        return data
+
+    def test_private_bank_native_report_and_backup(self):
+        self.activate_for_test()
+        source=self.call("POST","/api/accounts",{"name":"QA base tracked","kind":"banka","owner_member_id":1,
+                         "currency":"TRY","track_balance":True,"opening_balance_minor":1000000,
+                         "opening_date":"2020-01-01"},201)["id"]
+        target=self.call("POST","/api/accounts",{"name":"QA USD tracked","kind":"banka","owner_member_id":1,
+                         "currency":"USD","track_balance":True,"opening_date":"2020-01-01"},201)["id"]
+        self.call("POST","/api/fx",{"currency":"USD","rate_date":"2020-01-01","rate_micro":32000000})
+        move=dict(title="QA FX",transaction_type="transfer",transaction_date="2020-01-02",member_id=1,
+                  account_id=source,target_account_id=target,amount_minor=320000,source_native_minor=320000,
+                  target_native_minor=10000,transfer_rate_micro=31250,transfer_rate_date="2020-01-02",
+                  target_reporting_rate_micro=32000000,target_reporting_rate_date="2020-01-02")
+        self.call("POST","/api/transactions",{**move,"target_native_minor":9999},400)
+        record=self.call("POST","/api/transactions",move,201)["id"]
+        accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
+        self.assertEqual(accounts[source]["balance_minor"],680000)
+        self.assertEqual((accounts[target]["native_balance_minor"],accounts[target]["balance_minor"]),(10000,320000))
+        row=next(r for r in self.call("GET","/api/transactions") if r["id"]==record)
+        self.assertEqual((row["source_currency"],row["target_currency"],row["target_native_minor"]),("TRY","USD",10000))
+        self.call("PUT",f"/api/transactions/{record}",move,409)
+        self.call("POST","/api/goals",{"name":"QA forbidden","target_minor":1000,"account_id":target,"member_id":1},409)
+        self.call("POST","/api/assets",{"name":"QA forbidden asset","asset_type":"fon","account_id":target},409)
+        token=self.call("DELETE",f"/api/transactions/{record}",{})["undo"]
+        self.call("POST","/api/transactions/undo",{"undo":token})
+        # Shared direct test fixture seeds member rows without historical salary rows.
+        # Normalize its existing legacy state before asserting byte-for-field round trip.
+        with fixture.db.database() as connection:
+            connection.execute("INSERT INTO member_incomes(member_id,effective_month,monthly_income_minor) "
+                               "SELECT id,'2000-01',monthly_income_minor FROM members "
+                               "WHERE id NOT IN (SELECT member_id FROM member_incomes)")
+        export=self.call("GET","/api/export")
+        self.call("POST","/api/restore?dry_run=1",export)
+        self.call("POST","/api/restore",export)
+        after=self.call("GET","/api/export")
+        self.assertEqual(after["tables"],export["tables"])
+        damaged=export.copy();damaged["tables"]={**export["tables"],"transactions":[{**r,"target_native_minor":10001} if r["id"]==record else r for r in export["tables"]["transactions"]]}
+        self.call("POST","/api/restore?dry_run=1",damaged,400)

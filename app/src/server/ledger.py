@@ -8,6 +8,8 @@ from datetime import date
 import clock
 from access import ApiError
 from balances import account_balance, day_of_month
+from currency_ledger import is_foreign_account, is_foreign_movement
+from fx_bank_contract import preview_bank_transfer, preview_foreign_movement
 from fields import (EXPENSE_BEHAVIORS, MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TEXT_LIMITS, TRANSACTION_TYPES,
     clean_active, clean_int, clean_name, ensure_year_open, parse_iso_date, require_object, resolve, shift_date)
 
@@ -61,6 +63,8 @@ def refund_original(connection: sqlite3.Connection, refund_of: object, amount: i
     if original is None or original["transaction_type"] != "expense" or original["amount_minor"] <= 0 \
             or (existing is not None and original["id"] == existing["id"]):
         raise ApiError(400, "İadesi yapılan harcama bulunamadı")
+    if is_foreign_movement(original):
+        raise ApiError(409,"Döviz işleminin iadesi bu kapsamda desteklenmiyor.")
     cap = original["amount_minor"]
     if original["installment_group"] is not None:
         if original["id"] != original["installment_group"]:
@@ -201,7 +205,24 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if outside is None and extra and existing is not None:
         outside = existing["outside_budget"]
 
+    # Private FX bank transfers are available only to the isolated candidate schema.
+    # The candidate migration stays outside app/migrations until every consumer supports it.
+    metadata = {}
+    existing_foreign = existing is not None and ("reporting_currency" in existing.keys()
+                        and existing["reporting_currency"] is not None
+                        and (existing["source_currency"] != existing["reporting_currency"]
+                             or existing["target_currency"] not in (None,existing["reporting_currency"])))
+    if existing_foreign:
+        raise ApiError(409, "Döviz işlemi yerinde düzenlenemez; gerekiyorsa güvenli silip yeniden girin.")
+    if is_foreign_account(connection,account) or is_foreign_account(connection,target):
+        if refund or rule is not None:
+            raise ApiError(409, "Döviz hesaplarında iade ve tekrar eden işlem desteklenmiyor.")
+        metadata = (preview_bank_transfer(connection,payload,dict(account),dict(target)) if transaction_type=="transfer"
+                    else preview_foreign_movement(connection,payload,dict(account)))
+    elif any(key in payload for key in ("source_native_minor","target_native_minor","transfer_rate_micro")):
+        raise ApiError(400, "Baz para birimi işlemlerinde döviz bilgisi kullanılamaz.")
     return {
+        **metadata,
         "title": title,
         "transaction_date": transaction_date,
         "amount_minor": -amount if refund else amount,

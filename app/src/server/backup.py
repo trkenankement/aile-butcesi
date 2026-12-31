@@ -220,6 +220,12 @@ def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = No
         # Eski sürüm, 2100'ün sonundaki tekrarı takvimin dışına taşıyabiliyordu.
         work.execute("UPDATE recurring SET next_date = ?, active = 0 WHERE next_date LIKE '2101-%'", (MAX_DATE.isoformat(),))
         check_restored(work)
+        # Dormant until the account currency migration is explicitly activated.
+        from currency_ledger import candidate_schema
+        if candidate_schema(work):
+            from fx_bank_contract import check_restored_scope
+            work.row_factory = sqlite3.Row if key is None else vault.sqlcipher.Row
+            check_restored_scope(work)
         counts(work)  # her tablonun sayfaları okunabiliyor mu
         work.row_factory = sqlite3.Row if key is None else vault.sqlcipher.Row
         keep_old_limits(work)

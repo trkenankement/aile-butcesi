@@ -27,7 +27,7 @@ function payCard(card, suggestedAmount = null) {
     showToast("Kart borcu izlenmiyor; önce bakiyesini tanımlayın veya hesap transferi kullanın.");
     return;
   }
-  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer")
+  const sources = settings.accounts.filter((a) => a.active && !fxForeignAccount(a) && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer")
     && (a.owner_member_id === card.owner_member_id || (!a.owner_member_id && canManage())));
   if (!sources.length) {
     showToast("Önce Aile ve Hesaplar'dan ödemenin çıkacağı banka hesabını ekleyin.");
@@ -230,6 +230,6 @@ function renderBalances() {
     list.appendChild(row);
   });
   const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100;
-  byId("balance-total").textContent = formatMoney(total);
+  byId("balance-total").textContent = tracked.some((a)=>a.valuation_missing) ? "Kur eksik" : formatMoney(total);
   byId("balance-date").textContent = settings.today ? `${formatDate(settings.today)} itibarıyla` : "";
 }

@@ -18,6 +18,7 @@ import clock
 from backup import export_data
 from family import load_settings
 from investments import portfolio
+from currency_ledger import METADATA, candidate_schema
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_ROWS = 1_048_576
@@ -70,6 +71,10 @@ def financial_tables(connection, tables):
     if any(row[1] == "interest_rule" for row in connection.execute("PRAGMA table_info(accounts)")):
         result = [(table,name,fields + " interest_rule" if table == "accounts" else fields)
                   for table,name,fields in result]
+    if candidate_schema(connection):
+        result = [(table,name,fields + (" currency" if table=="accounts" else
+                   " " + " ".join(METADATA) if table=="transactions" else ""))
+                  for table,name,fields in result]
     return result + [spec for spec in OPTIONAL_TABLES if spec[0] in tables]
 
 
@@ -81,6 +86,13 @@ PORTFOLIO_FIELDS = "asset_id name symbol asset_type currency owner_member_id acc
 # Excel cells use base units, not internal scaled integers. Header suffixes
 # explicitly describe the scaling; source IDs and dates stay reconstructable.
 HEADER_NAMES = {
+    "native_balance":"Yerel bakiye", "reporting_currency":"Raporlama para birimi",
+    "source_currency":"Kaynak para birimi", "target_currency":"Hedef para birimi",
+    "source_native":"Kaynak yerel tutar", "target_native":"Hedef yerel tutar", "target_reporting":"Hedef rapor tutarı",
+    "source_reporting_rate":"Kaynak raporlama kuru", "target_reporting_rate":"Hedef raporlama kuru",
+    "transfer_rate":"Transfer kuru", "source_reporting_rate_date":"Kaynak rapor kur tarihi",
+    "target_reporting_rate_date":"Hedef rapor kur tarihi", "transfer_rate_date":"Transfer kur tarihi",
+    "valuation_rate_date":"Değerleme kur tarihi", "valuation_missing":"Değerleme kuru eksik",
     "id":"ID", "name":"Ad", "title":"Açıklama", "note":"Not", "owner_name":"Aile sahibi",
     "currency":"Para birimi", "role_id":"Rol ID", "member_id":"Üye ID", "owner_member_id":"Sahip üye ID",
     "account_id":"Hesap ID", "target_account_id":"Hedef hesap ID", "category_id":"Kategori ID",
@@ -226,9 +238,29 @@ def financial_workbook(connection) -> bytes:
             {"alan":"Bağlar", "değer":"Sayfalar arası ilişkiler ID sütunlarıyla kurulabilir; boş değerler boştur."},
         ])
     ]
+    fx_enabled=candidate_schema(connection)
     specs = financial_tables(connection, tables)
     for table, name, fields in specs:
-        records.append((name, fields.split(), tables[table]))
+        rows=tables[table]
+        if fx_enabled and table=="accounts":
+            rows=[{**row,"currency":row.get("currency") or currency} for row in rows]
+        elif fx_enabled and table=="transactions":
+            # Legacy/generated base-only rows represent the base unit; do not
+            # expose a blank unit as though the amount were ambiguous.
+            def base_fields(row):
+                if row.get("reporting_currency") is not None:
+                    return row
+                values={**row,"source_currency":currency,"reporting_currency":currency,
+                        "source_native_minor":row["amount_minor"],"source_reporting_rate_micro":1_000_000,
+                        "source_reporting_rate_date":row["transaction_date"]}
+                if row["transaction_type"]=="transfer":
+                    values.update(target_currency=currency,target_native_minor=row["amount_minor"],
+                                  transfer_rate_micro=1_000_000,transfer_rate_date=row["transaction_date"],
+                                  target_reporting_rate_micro=1_000_000,target_reporting_rate_date=row["transaction_date"],
+                                  target_reporting_minor=row["amount_minor"])
+                return values
+            rows=[base_fields(row) for row in rows]
+        records.append((name, fields.split(), rows))
     if any(table == "accounts" and "interest_rule" in fields.split() for table,_,fields in specs):
         rules = []
         for account in tables["accounts"]:
@@ -241,13 +273,19 @@ def financial_workbook(connection) -> bytes:
                           **{key:rule.get(key) for key in RULE_FIELDS}})
         records.append(("Faiz Kuralları", RULE_SHEET_FIELDS, rules))
     accounts = load_settings(connection)["accounts"]
-    balances = [{**a, "currency":currency} for a in accounts]
+    balances = [{**a, "currency":a.get("currency") or currency,
+                 "reporting_currency":currency,
+                 "native_balance_minor":a.get("native_balance_minor",a["balance_minor"]),
+                 "valuation_missing":a.get("valuation_missing",False)} for a in accounts] if fx_enabled else [{**a, "currency":currency} for a in accounts]
     cards = [{**a, **a["card"], "currency":currency} for a in accounts if a.get("card")]
     periods = [{"account_id":card["id"], "name":card["name"], "currency":currency,
                 "period_start":period["start"], "period_end":period["end"], "spent_minor":period["spent_minor"]}
                for card in cards for period in card.get("periods", [])]
     p = portfolio(connection, clock.today().isoformat())
-    records.extend((("Hesap Bakiyeleri", BALANCE_FIELDS, balances),
+    balance_fields = BALANCE_FIELDS + ["reporting_currency","native_balance_minor","valuation_rate_date","valuation_missing"] if fx_enabled else BALANCE_FIELDS
+    if fx_enabled:
+        records[0][2].append({"alan":"Döviz birimleri","değer":"İşlemler Tutar alanında kaynak rapor tutarı; yerel kaynak ve hedef tutarları kendi para birimleriyle ayrı. Hesap bakiyesi aile raporlama biriminde; yerel bakiye hesap biriminde. Eksik kur rapor tutarı boş bırakılır."})
+    records.extend((("Hesap Bakiyeleri", balance_fields, balances),
                     ("Kart Durumları", CARD_FIELDS, cards),
                     ("Kart Dönemleri", CARD_PERIOD_FIELDS, periods),
                     ("Portföy Özeti", PORTFOLIO_FIELDS, p["assets"])))

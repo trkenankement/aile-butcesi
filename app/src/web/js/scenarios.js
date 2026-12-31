@@ -103,7 +103,8 @@ function scenarioOutcome(scenario, rules) {
 // Bakiyesi izlenen nakit, banka, ortak ve birikim hesapları; kart borcu düşülür, yatırımlar sayılmaz.
 function liquidSavings() {
   const tracked = (settings.accounts || []).filter((account) => account.active && account.track_balance
-    && account.kind !== "yatirim" && account.balance_minor !== null);
+    && account.kind !== "yatirim");
+  if (tracked.some(a=>a.valuation_missing)) return null;
   return tracked.length ? tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100 : null;
 }
 

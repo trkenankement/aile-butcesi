@@ -10,6 +10,9 @@ import clock
 import interest
 from access import ApiError
 from balances import account_balance
+from account_currency import currency
+from currency_ledger import account_has_foreign_transfer, candidate_schema, effective_account_currency, is_foreign_account
+from currency_projection import base_currency
 from investments import portfolio
 from fields import (ACCOUNT_KINDS, CATEGORY_BEHAVIORS, FIRST_MONTH, KASA_KINDS, MAX_AMOUNT_MINOR,
     MAX_DATE, MIN_DATE, SAVING_BEHAVIORS, clean_active, clean_date, clean_int, clean_month, clean_name, clean_new_name, next_month,
@@ -182,7 +185,9 @@ def validate_goal(connection: sqlite3.Connection, payload: object, current: sqli
     active = clean_active(payload, current["active"] if current else 1)
     if account is not None:
         clean_int(account, "Hesap", 1, 2**62)
-        row = connection.execute("SELECT kind, track_balance, owner_member_id FROM accounts WHERE id = ?", (account,)).fetchone()
+        row = connection.execute("SELECT * FROM accounts WHERE id = ?", (account,)).fetchone()
+        if is_foreign_account(connection,row) or (row is not None and account_has_foreign_transfer(connection,account)):
+            raise ApiError(409,"Döviz hesabı veya döviz transferi geçmişi olan hesap hedefe bağlanamaz.")
         if row is None or row["kind"] == "kredi_karti" or not row["track_balance"]:
             raise ApiError(400, "Hedefe yalnız bakiyesi izlenen, kredi kartı olmayan bir hesap bağlanabilir")
         # Bir hedef hesap bakiyesinin tamamını okur: kişisel ve ortak parayı karıştırma.
@@ -383,6 +388,31 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
     opening = payload.get("opening_balance_minor", current["opening_balance_minor"] if current else 0)
     opening_date = payload.get("opening_date", current["opening_date"] if current else None)
     real = payload.get("real_balance_minor")
+    currency_fields = {}
+    if candidate_schema(connection):
+        base=base_currency(connection)
+        previous=effective_account_currency(connection,current) if current is not None else base
+        unit=currency(payload.get("currency",previous))
+        if current is not None and unit != previous:
+            raise ApiError(409,"Hesabın para birimi değiştirilemez.")
+        if current is not None and account_has_foreign_transfer(connection,current["id"]):
+            if (owner != current["owner_member_id"] or kind != current["kind"] or not track or kasa
+                    or saving is not None or opening != current["opening_balance_minor"]
+                    or opening_date != current["opening_date"] or real is not None):
+                raise ApiError(409,"Döviz transferi geçmişi varken hesap yapısı değiştirilemez.")
+        if unit != base:
+            if kind not in ("banka","nakit") or not track or owner is None or kasa or saving is not None:
+                raise ApiError(409,"Döviz hesabı bakiyesi izlenen kişisel banka/nakit hesabı olmalıdır.")
+            if payload.get("interest_rule") not in (None,""):
+                raise ApiError(409,"Döviz hesabında faiz kuralı desteklenmiyor.")
+            if opening or real is not None:
+                raise ApiError(409,"Döviz bakiyesi düzeltilemez; para girişini açık işlemle kaydedin.")
+            if current is not None and (owner != current["owner_member_id"] or kind != current["kind"]
+                                        or opening_date != current["opening_date"]):
+                raise ApiError(409,"Döviz hesabının sahibi, türü ve açılış tarihi değiştirilemez.")
+        currency_fields = {"currency":unit}
+    elif "currency" in payload:
+        raise ApiError(409,"Hesap para birimi bu sürümde kullanılamaz.")
     if real is not None:
         # Fark sunucudaki bakiyeye göre bulunur: form açıkken başkasının girdiği işlem düzeltmeyi kaydırmaz.
         clean_int(real, "Bugünkü tutar", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
@@ -402,10 +432,13 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
             raise ApiError(400, "Açılış tarihi YYYY-MM-DD biçiminde, 2000-2100 aralığında olmalıdır")
     rule = (interest.validate_rule(payload["interest"], kind, track, opening_date)
             if "interest" in payload else interest.decode_rule(current["interest_rule"], kind, track, opening_date) if current else None)
+    if rule is not None and currency_fields.get("currency") not in (None,base_currency(connection)):
+        raise ApiError(409,"Döviz hesabında faiz kuralı desteklenmiyor.")
     if rule is not None and (owner is None or kasa and kind in KASA_KINDS):
         raise ApiError(400, "Faiz kaydı yalnız aktif, izlenen, kişisel hesapta yapılabilir")
     return {
         "interest_rule": interest.encode_rule(rule),
+        **currency_fields,
         "name": clean_new_name(connection, "accounts", payload.get("name", current["name"] if current else None), "Ad", current),
         "kind": kind,
         "owner_member_id": owner,

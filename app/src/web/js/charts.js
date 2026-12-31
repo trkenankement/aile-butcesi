@@ -26,7 +26,7 @@ function renderSideAccounts() {
   const portfolioValue = (portfolioData.assets || []).filter((asset) => mine(assetOwner(asset)))
     .reduce((sum, asset) => sum + (asset.value_minor || 0), 0) / 100;
   let net = 0;
-  let counted = false;
+  let counted = false, missing = false;
   SIDE_GROUPS.forEach(([title, kinds]) => {
     const rows = settings.accounts.filter((account) => account.active && !account.private && mine(account.owner_member_id) && kinds.includes(account.kind));
     const portfolio = kinds.includes("yatirim") ? portfolioValue : 0;
@@ -36,15 +36,18 @@ function renderSideAccounts() {
     const group = makeElement("div", "side-group");
     const head = makeElement("div", "side-group-head", title);
     if (tracked.length || portfolio) {
-      head.appendChild(makeElement("span", total < 0 ? "negative" : "", wholeSigned(total)));
+      const unknown=tracked.some(a=>a.valuation_missing);
+      head.appendChild(makeElement("span", total < 0 ? "negative" : "", unknown ? "Kur eksik" : wholeSigned(total)));
+      missing=missing||unknown;
       net += total;
       counted = true;
     }
     group.appendChild(head);
     rows.forEach((account) => {
-      const value = account.track_balance ? account.balance_minor / 100 : null;
-      const balance = value === null ? "bakiye izlenmiyor" : formatMoney(value);
-      group.appendChild(sideAccount(account.name, value, `${account.name}: ${balance}. İşlemlerini gösterir.`, () => showTransactions({ account: String(account.id) })));
+      const value = account.track_balance && account.balance_minor!=null ? account.balance_minor / 100 : null;
+      const balance = account.valuation_missing ? "kur eksik" : value === null ? "bakiye izlenmiyor" : formatMoney(value);
+      const name=account.name+(fxForeignAccount(account) ? " ("+fxMoney(account.native_balance_minor,account.currency)+")" : "");
+      group.appendChild(sideAccount(name, value, `${name}: ${balance}. İşlemlerini gösterir.`, () => showTransactions({ account: String(account.id) })));
     });
     if (portfolio) group.appendChild(sideAccount("Yatırım portföyü", portfolio, `Güncel değer ${formatMoney(portfolio)}`, () => showPage("investments")));
     box.appendChild(group);
@@ -52,7 +55,7 @@ function renderSideAccounts() {
   if (!counted) return;
   const total = makeElement("div", "side-total", viewerId() ? "Net varlığınız" : "Net varlık");
   if (viewerId()) total.title = "Yalnız kendi hesaplarınız; ortak hesaplar Aile Kasası sayfasındadır";
-  total.appendChild(makeElement("span", net < 0 ? "negative" : "", wholeSigned(net)));
+  total.appendChild(makeElement("span", net < 0 ? "negative" : "", missing ? "Kur eksik" : wholeSigned(net)));
   box.appendChild(total);
 }
 

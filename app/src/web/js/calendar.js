@@ -169,8 +169,11 @@ function renderCalendar() {
   const cash = settings.accounts.filter((a) => a.active && ["banka", "nakit", "ortak"].includes(a.kind) && !a.saving_category_id && a.track_balance && !a.private && controlsOwner(a.owner_member_id));
   const available = cash.reduce((sum, a) => sum + a.balance_minor, 0) / 100;
   byId("calendar-cash").closest(".stat").hidden = !current || !cash.length;
-  byId("calendar-cash").textContent = formatMoneySigned(available);
-  byId("calendar-cash-note").textContent = available < totals.left ? `Kalan ödemelere ${formatMoney(totals.left - available)} yetmiyor` : "Kalan ödemelere yetiyor";
+  const missing=cash.some(a=>a.valuation_missing), foreign=cash.some(fxForeignAccount);
+  byId("calendar-cash").textContent = missing ? "Kur eksik" : formatMoneySigned(available);
+  byId("calendar-cash-note").textContent = missing ? "Eksik kur nedeniyle toplam bilinmiyor" : foreign
+    ? "Döviz dahil rapor karşılığı; ödeme öncesi kur kontrolü gerekir"
+    : available < totals.left ? `Kalan ödemelere ${formatMoney(totals.left - available)} yetmiyor` : "Kalan ödemelere yetiyor";
   const undated = settings.accounts.filter((a) => a.active && a.card && !a.payment_day && controlsOwner(a.owner_member_id)).map((a) => a.name);
   byId("calendar-undated").hidden = !undated.length;
   byId("calendar-undated").textContent = `${undated.join(", ")}: son ödeme günü girilmediği için takvimde yok. Aile ve Hesaplar'dan ekleyin.`;

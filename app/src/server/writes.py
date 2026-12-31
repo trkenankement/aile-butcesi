@@ -11,6 +11,8 @@ import clock
 from access import ApiError
 from balances import account_balance, savings_summary
 from fields import MAX_AMOUNT_MINOR, MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
+from currency_ledger import is_foreign_account, is_foreign_movement, is_foreign_transfer
+from fx_bank_contract import minimum_native_balance
 from investments import check_positions, linked_transfer, to_try, trade_cash_minor, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
     require_transfer_funds, save_split, validate_recurring, validate_transaction)
@@ -95,6 +97,10 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
 
     if resource == "transactions" and method != "DELETE":
         installments = payload.get("installments") if isinstance(payload, dict) else None
+        if isinstance(payload,dict) and ("splits" in payload or installments not in (None,1)):
+            account=connection.execute("SELECT * FROM accounts WHERE id=?",(payload.get("account_id"),)).fetchone()
+            if is_foreign_account(connection,account):
+                raise ApiError(409,"Döviz hesabında bölme ve taksit desteklenmiyor.")
         grouped = current is not None and current["installment_group"] is not None
         if grouped and installments is None:
             raise ApiError(400, "Taksitli alışveriş bütün olarak düzenlenir (installments)")
@@ -229,6 +235,13 @@ def update_record(connection: sqlite3.Connection, resource: str, payload: dict, 
 def delete_record(connection: sqlite3.Connection, resource: str, item_id: int, current: sqlite3.Row, viewer: access.Viewer | None) -> tuple[int, dict]:
     """Kullanılmış kayıt silinmez, pasifleştirilir; silinen işlem kısa süre geri alınabilir."""
     table = table_of(resource)
+    if resource == "transactions" and is_foreign_movement(current):
+        if is_foreign_transfer(current) or current["transaction_type"]=="income":
+            target_id=current["target_account_id"] if is_foreign_transfer(current) else current["account_id"]
+            debit=current["target_native_minor"] if is_foreign_transfer(current) else current["source_native_minor"]
+            target=connection.execute("SELECT * FROM accounts WHERE id=?",(target_id,)).fetchone()
+            if target is None or minimum_native_balance(connection,dict(target),current["transaction_date"],clock.today().isoformat()) < debit:
+                raise ApiError(409,"Bu döviz işleminin silinmesi hesabı eksiye düşürür.")
     if resource == "transactions" and current["installment_group"] is not None:
         rows = installment_rows(connection, current)
         for row in rows:

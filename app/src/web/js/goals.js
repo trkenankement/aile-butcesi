@@ -27,7 +27,7 @@ function closeGoalEntry() {
 
 // Hesaba bağlı hedefte birikim gerçek bir transferdir: form hedef hesaba hazır açılır.
 function transferToGoal(goal) {
-  const accounts = settings.accounts.filter((a) => a.active && a.id !== goal.account_id && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
+  const accounts = settings.accounts.filter((a) => a.active && !fxForeignAccount(a) && a.id !== goal.account_id && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
   const source = goal.member_id
     ? accounts.find((a) => a.owner_member_id === goal.member_id && a.kind === "banka") || accounts.find((a) => a.owner_member_id === goal.member_id)
     : accounts.find((a) => a.kind === "ortak");

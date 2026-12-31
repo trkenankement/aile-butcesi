@@ -111,7 +111,7 @@ function openCloseYear(summary) {
   byId("close-year-note").textContent = `Bu tutarlar için birikime ya da yatırıma aktarma girilmemiş. 31/12/${year} tarihiyle ${year} birikimlerine aktarılsın mı? Tutarı değiştirebilirsiniz. ${year + 1} yılına tutar geçmez.`;
   byId("close-year-warning").textContent = closeWarning(summary);
   byId("close-year-error").hidden = true;
-  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer"));
+  const sources = settings.accounts.filter((a) => a.active && !fxForeignAccount(a) && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer"));
   const preferred = sources.find((a) => a.is_kasa && a.kind === "ortak") || sources.find((a) => a.is_kasa) || sources[0];
   byId("close-year-source").replaceChildren(...sources.map((a) => new Option(a.name, String(a.id))));
   if (preferred) byId("close-year-source").value = String(preferred.id);

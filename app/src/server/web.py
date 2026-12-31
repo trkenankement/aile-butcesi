@@ -38,6 +38,7 @@ from db import backup_dir, backup_files, create_backup, database, delete_backup,
 from family import (approve_join_request, check_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
+from currency_ledger import METADATA, candidate_schema
 from investments import portfolio, upsert_fx, upsert_price
 from networth import net_worth
 from market import check_price, fetch_inflation, fetch_prices, fetch_tcmb
@@ -967,7 +968,15 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/transactions":
             with database() as connection:
                 viewer = self.signed_in(connection)
-                rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date DESC, t.id DESC")]
+                query=TRANSACTION_QUERY
+                if candidate_schema(connection):
+                    query=query.replace("t.version", "t.version, " + ", ".join("t."+field for field in METADATA))
+                rows = [dict(row) for row in connection.execute(query + " ORDER BY t.transaction_date DESC, t.id DESC")]
+                if viewer is not None and candidate_schema(connection):
+                    for row in rows:
+                        if not viewer.sees_account(row["account_id"]) or (row["target_account_id"] is not None and not viewer.sees_account(row["target_account_id"])):
+                            for field in METADATA:
+                                row.pop(field,None)
             if viewer is not None:
                 shown, totals, _ = access.hidden_totals(viewer, rows)
                 rows = shown + totals

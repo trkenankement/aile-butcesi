@@ -17,6 +17,8 @@ import interest
 from access import ApiError
 from balances import card_summary, investment_flow, kasa_summary, movement_history, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
+from currency_ledger import account_has_foreign_transfer, candidate_schema, is_foreign_account
+from currency_projection import tracked_value
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
 from investments import asset_kind, linked_transfer, to_try, trade_cash_minor
 from market import CURRENCIES, TCMB_STATE
@@ -78,6 +80,14 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row["moved_to_account_id"] = transfer["target_account_id"] if transfer is not None else None
             if table == "accounts":
                 row["balance_minor"] = row["opening_balance_minor"] + sum(movements[row["id"]].values()) if row["track_balance"] else None
+                if candidate_schema(connection):
+                    row["foreign_transfer_history"]=account_has_foreign_transfer(connection,row["id"])
+                if is_foreign_account(connection,row):
+                    value=tracked_value(connection,row,today)
+                    row["native_balance_minor"]=value.native_minor if value else None
+                    row["balance_minor"]=value.reporting_minor if value else None
+                    row["valuation_rate_date"]=value.rate_date if value else None
+                    row["valuation_missing"]=bool(value and value.reporting_minor is None)
                 row["track_balance"] = bool(row["track_balance"])
                 row["is_kasa"] = bool(row["is_kasa"])
                 raw_rule = row.pop("interest_rule")
@@ -111,6 +121,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         year_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
     result["year_rates"] = year_rates
     result["household"] = household_settings(connection)
+    if candidate_schema(connection):
+        result["account_currency_candidate"]=True
     result["demo"] = db.demo_active()
     if viewer is None or viewer.is_admin:
         result["currency_change_allowed"] = currency_change_allowed(connection)
@@ -295,6 +307,10 @@ def currency_change_allowed(connection: sqlite3.Connection) -> bool:
         "SELECT 1 FROM plan_limits WHERE amount_minor <> 0",
         "SELECT 1 FROM scenarios WHERE extra_income_minor <> 0",
     )
+    if candidate_schema(connection):
+        base=household_settings(connection)["currency"]
+        if connection.execute("SELECT 1 FROM accounts WHERE currency IS NOT NULL AND currency<>? LIMIT 1",(base,)).fetchone():
+            return False
     return not any(connection.execute(query + " LIMIT 1").fetchone() for query in money)
 
 
@@ -305,6 +321,8 @@ def change_currency(connection: sqlite3.Connection, old: str, new: str) -> None:
     if not currency_change_allowed(connection):
         raise ApiError(409, "Parasal kayıtlar bulunduğu için para birimi değiştirilemez. Mevcut tutarlar ve kurlar korunur.")
     connection.execute("DELETE FROM fx_rates")
+    if candidate_schema(connection):
+        connection.execute("UPDATE accounts SET currency=? WHERE currency=?",(new,old))
     # Eski birimdeki varlıklar (nakit, mevduat) yeni birime geçer; eski birimdeki fiyatları anlamını yitirir.
     connection.execute("DELETE FROM asset_prices WHERE asset_id IN (SELECT id FROM assets WHERE currency = ?)", (old,))
     connection.execute("UPDATE assets SET currency = ? WHERE currency = ?", (new, old))

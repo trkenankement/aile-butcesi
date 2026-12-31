@@ -8,6 +8,8 @@ from collections import defaultdict
 import access
 from balances import day_of_month, movement_history
 from investments import portfolio_history
+from currency_ledger import is_foreign_account
+from currency_projection import valuation
 
 NET_WORTH_MONTHS = 24
 GROUPS = {"ortak": "cash_minor", "banka": "cash_minor", "nakit": "cash_minor", "kredi_karti": "cards_minor",
@@ -77,11 +79,21 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
                     # Pasif kartın ödenmemiş borcu net varlıktan düşmeye devam eder.
                     if not active and not (account["kind"] == "kredi_karti" and running[key] < 0):
                         continue
-                entry[GROUPS[account["kind"]]] += running[key]
+                amount=running[key]
+                if is_foreign_account(connection,account):
+                    converted=valuation(connection,amount,account["currency"],day)
+                    if converted.reporting_minor is None:
+                        entry.setdefault("missing_currencies",[])
+                        if converted.currency not in entry["missing_currencies"]:
+                            entry["missing_currencies"].append(converted.currency)
+                        continue
+                    amount=converted.reporting_minor
+                entry[GROUPS[account["kind"]]] += amount
                 if account["start"] == day[:7] and account["opening_balance_minor"]:
                     entry["started"].append(account["name"])
             entry["savings_minor"] += sum(asset["value_minor"] or 0 for asset in assets
                                           if mine or viewer.assets.get(asset["asset_id"]) == viewer.id)
-            entry["total_minor"] = entry["cash_minor"] + entry["cards_minor"] + entry["savings_minor"]
+            entry["total_minor"] = (None if entry.get("missing_currencies") else
+                                    entry["cash_minor"] + entry["cards_minor"] + entry["savings_minor"])
             points.append(entry)
     return result

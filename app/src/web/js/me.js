@@ -50,7 +50,7 @@ function renderMyWealth(member) {
     return;
   }
   const total = accounts.reduce((sum, a) => sum + (a.balance_minor || 0), 0) + assets.reduce((sum, a) => sum + (a.value_minor || 0), 0) + cardBalance;
-  const row = valueRow("Net toplam", null, formatMoneySigned(total / 100));
+  const row = valueRow("Net toplam", null, accounts.some(a=>a.valuation_missing) ? "Kur eksik" : formatMoneySigned(total/100));
   row.className = "value-total";
   list.appendChild(row);
 }

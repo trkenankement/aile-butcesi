@@ -9,6 +9,7 @@ from datetime import date
 
 import access
 from access import ApiError
+from currency_ledger import account_has_foreign_transfer, is_foreign_account
 from fields import (MAX_AMOUNT_MINOR, MAX_SCALED, TEXT_LIMITS, clean_active, clean_date, clean_int, clean_name, div_round,
     ensure_year_open, optional_ref, require_object, turkish_fold)
 from market import CURRENCIES, MICRO, PRICE_E10_MAX, PRICE_E10_PER_MINOR, base_currency, clean_price_source, prices_status, tcmb_status
@@ -55,7 +56,9 @@ def validate_asset(connection: sqlite3.Connection, payload: object, current: sql
     account_id = optional_ref(connection, "accounts", get("account_id"), "Hesap", keep("account_id"))
     owner = optional_ref(connection, "members", get("owner_member_id"), "Üye", keep("owner_member_id"))
     if account_id is not None:
-        account = connection.execute("SELECT kind, owner_member_id FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        account = connection.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if is_foreign_account(connection,account) or account_has_foreign_transfer(connection,account_id):
+            raise ApiError(409,"Döviz hesabı veya döviz transferi geçmişi olan hesap yatırıma bağlanamaz.")
         if account["kind"] == "kredi_karti":
             raise ApiError(400, "Varlık kredi kartı hesabına bağlanamaz")
         # Ortak hesapta kişi adına yatırım açıkça tutulabilir; özel hesap başka kişiye/ortak varlığa bağlanamaz.

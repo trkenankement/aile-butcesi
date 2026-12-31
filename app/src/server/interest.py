@@ -80,6 +80,9 @@ def permitted_account(connection, viewer, account_id):
     if raw is None or (viewer is not None and not viewer.sees_account(account_id)):
         raise ApiError(404, "Hesap bulunamadı")
     account = dict(raw)
+    from currency_ledger import is_foreign_account
+    if is_foreign_account(connection,account):
+        raise ApiError(409,"Döviz hesabında faiz kuralı desteklenmiyor.")
     owner = account["owner_member_id"]
     if viewer is not None and not viewer.owns(owner):
         raise ApiError(403, access.DENIED)

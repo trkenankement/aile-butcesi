@@ -15,16 +15,19 @@ def movement_history(connection: sqlite3.Connection, accounts: list[dict], today
     """Hesap ve ay bazında (net hareket, yatırımın nakit etkisi). Her hesabın açılış günü ayrı uygulanır."""
     net = {a["id"]: {} for a in accounts}
     trades = {a["id"]: {} for a in accounts}
+    candidate = bool(accounts) and "currency" in accounts[0].keys()
+    source_amount = "COALESCE(t.source_native_minor,t.amount_minor)" if candidate else "t.amount_minor"
+    target_amount = "COALESCE(t.target_native_minor,t.amount_minor)" if candidate else "t.amount_minor"
     # Eski SQLite sürümlerindeki 999 parametre sınırının altında kal.
     for offset in range(0, len(accounts), 400):
         batch = accounts[offset:offset + 400]
         params = [value for a in batch for value in (a["id"], a["opening_date"] or "0000-00-00")]
         scope = "WITH tracked(id, start) AS (VALUES " + ",".join("(?,?)" for _ in batch) + ") "
-        for key, month, amount in connection.execute(scope + """
+        for key, month, amount in connection.execute(scope + f"""
                 SELECT a.id, substr(t.transaction_date, 1, 7), SUM(CASE
-                    WHEN t.transaction_type = 'income' AND t.account_id = a.id THEN t.amount_minor
-                    WHEN t.transaction_type IN ('expense', 'transfer') AND t.account_id = a.id THEN -t.amount_minor
-                    WHEN t.transaction_type = 'transfer' AND t.target_account_id = a.id THEN t.amount_minor
+                    WHEN t.transaction_type = 'income' AND t.account_id = a.id THEN {source_amount}
+                    WHEN t.transaction_type IN ('expense', 'transfer') AND t.account_id = a.id THEN -{source_amount}
+                    WHEN t.transaction_type = 'transfer' AND t.target_account_id = a.id THEN {target_amount}
                     ELSE 0 END)
                 FROM tracked a JOIN transactions t ON t.account_id = a.id OR t.target_account_id = a.id
                 WHERE t.transaction_date BETWEEN a.start AND ?

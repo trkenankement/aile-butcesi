@@ -190,6 +190,11 @@ test("İngilizce çeviri: kayıt adı sözcüğün ortasından korunmaz", async 
   window.confirm("Mutfak birikimi");
   assert.deepEqual(shown, ['The bank account receiving salary and paying bills. An account owned by "Shared" belongs to the family.', "Delete the Maaş entry", "Refund: Market", "Groceries savings"]);
   assert.equal(vm.runInContext('inLanguage("{0} iadesi", "Market")', english), "Refund: Market");
+  shown.length = 0;
+  for (const text of ["Dosyada geçersiz işlem tutarı veya iade işareti var", "transactions tablosunda geçersiz Unicode metni var (title)",
+    "İşlem başlığı görünmez karakterden oluşamaz", "Üye adı görünmez karakterden oluşamaz"]) window.confirm(text);
+  assert.deepEqual(shown, ["The file has an invalid transaction amount or refund mark", "Invalid Unicode text in table transactions (title)",
+    "Transaction title cannot consist of invisible characters", "Member name cannot consist of invisible characters"]);
   assert.equal(run('inLanguage("{0} iadesi", "Market")'), "Market iadesi");
 });
 

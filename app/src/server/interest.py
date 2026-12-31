@@ -347,7 +347,8 @@ def auto_status(connection, account_id, viewer):
         rule = decode_rule(account["interest_rule"], account["kind"], bool(account["track_balance"]), account["opening_date"])
         out["end_date"] = rule["end_date"]
     row = connection.execute("SELECT * FROM interest_auto_rules WHERE account_id=?", (account_id,)).fetchone()
-    if row:
+    # Biten dönemin sonucu (kaydedildi, süre geçti, engellendi) yalnız o dönemi anlatır; yeni dönem yeniden onay ister.
+    if row and (row["status"] in ("scheduled", "revoked") or row["maturity_date"] == out["end_date"]):
         out.update(enabled=row["status"] == "scheduled", status=row["status"],
                    category_id=row["category_id"], enabled_date=row["enabled_date"], error=row["error"])
         category = connection.execute("SELECT * FROM categories WHERE id=?", (row["category_id"],)).fetchone()

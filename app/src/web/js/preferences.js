@@ -47,7 +47,7 @@ function renderSettingsPage() {
     return item;
   }));
   byId("session-minutes").value = String(household.session_minutes);
-  byId("settings-currency").value = household.currency;
+  renderCurrencyChoice("settings-currency");
   byId("settings-auto-fx").closest("li").hidden = settings.market_enabled === false;
   byId("settings-offline").hidden = settings.market_enabled !== false;
   byId("settings-auto-fx").checked = household.auto_fx;
@@ -103,7 +103,11 @@ async function switchDemo(open) {
 
 byId("settings-currency").addEventListener("change", async (event) => {
   const code = event.target.value;
-  if (!window.confirm(`Para birimi ${CURRENCY_NAMES[code]} olsun mu?\n\nKayıtlardaki tutarlar çevrilmez; aynı sayılar yeni birimle gösterilir. Girilmiş döviz kurları silinir ve yeniden alınır.`)) {
+  if (settings.currency_change_allowed !== true) {
+    renderCurrencyChoice("settings-currency");
+    return;
+  }
+  if (!window.confirm(`Para birimi ${CURRENCY_NAMES[code]} olsun mu?\n\nHenüz parasal kayıt yok. Girilmiş döviz kurları sıfırlanacak.`)) {
     event.target.value = familyCurrency;
     return;
   }

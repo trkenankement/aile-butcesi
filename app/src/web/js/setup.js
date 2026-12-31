@@ -201,12 +201,22 @@ function showSetupStep(step) {
   delete byId("setup-dialog").dataset.dirty;
 }
 
+function renderCurrencyChoice(id) {
+  const input = byId(id);
+  const allowed = settings.currency_change_allowed === true;
+  input.value = familyCurrency;
+  input.disabled = !allowed;
+  byId(id + "-note").textContent = allowed
+    ? "Yalnız parasal kayıt yokken değiştirilebilir."
+    : "Parasal kayıtlar bulunduğu için kilitli. Mevcut tutarlar ve kurlar korunur.";
+}
+
 function openSetup(mode) {
   setupMode = mode;
   const household = settings.household || {};
   // Hazır gelen aile adı seçili dilde gösterilir; kullanıcının yazdığı ad olduğu gibi kalır.
   byId("setup-family").value = household.name === "Bizim Aile" ? inLanguage("Bizim Aile") : household.name || "";
-  byId("setup-currency").value = familyCurrency;
+  renderCurrencyChoice("setup-currency");
   const session = byId("setup-session");
   session.closest("label").hidden = mode !== "wizard" || !isAdmin();
   session.replaceChildren(...Array.from(byId("session-minutes").options, (option) => option.cloneNode(true)));
@@ -356,7 +366,14 @@ async function saveHousehold(body) {
     body: JSON.stringify(body)
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "Kaydedilemedi.");
+  if (!response.ok) {
+    if (response.status === 409 && body.currency && body.currency !== familyCurrency) {
+      settings.currency_change_allowed = false;
+      renderCurrencyChoice("settings-currency");
+      renderCurrencyChoice("setup-currency");
+    }
+    throw new Error(result.error || "Kaydedilemedi.");
+  }
   settings.household = result;
   setCurrency(result.currency);
   renderHousehold();

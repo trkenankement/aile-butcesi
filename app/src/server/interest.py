@@ -70,7 +70,7 @@ import re
 from datetime import timedelta
 import access
 import clock
-from balances import account_balance, card_summary
+from balances import account_balance, card_summary, statement_cuts
 from fields import ensure_year_open, clean_int
 
 
@@ -109,11 +109,14 @@ def principal_days(connection, account, rule, end):
         if account["payment_day"] is None:
             raise ApiError(400, "Kart gecikme faizi için ödeme günü gereklidir")
         summary = card_summary(connection, account, start)
-        overdue = summary["remaining_minor"] if summary["due_date"] and summary["due_date"] < start.isoformat() else summary["overdue_minor"]
-        # Daha önce kaydedilmiş faiz hiçbir zaman yeni faiz anaparasına sessizce katılmaz.
+        last_is_overdue = bool(summary["due_date"] and summary["due_date"] < start.isoformat())
+        overdue = summary["remaining_minor"] if last_is_overdue else summary["overdue_minor"]
+        # Yalnız gecikmiş ekstrenin kesimine dahil olmuş faizleri anaparadan çıkar.
+        # Daha yeni (henüz vadesi gelmemiş) faiz, bu borcun zaten parçası değildir.
+        overdue_cut = summary["statement_date"] if last_is_overdue else statement_cuts(account["statement_day"], start)[-3].isoformat()
         earlier_interest = connection.execute(
             "SELECT COALESCE(SUM(net_minor),0) FROM interest_postings WHERE account_id=? AND kind='card_late' AND posted_date <= ?",
-            (account["id"], start.isoformat())).fetchone()[0]
+            (account["id"], overdue_cut)).fetchone()[0]
         if principal > max(0, overdue - earlier_interest):
             raise ApiError(400, "Faiz anaparası başlangıç günündeki uygun gecikmiş kart borcunu aşıyor")
         # Sabit eski borç yöntemi: daha sonraki ödeme, gelir ve iadeler bu borcu azaltır; yeni harcamalar

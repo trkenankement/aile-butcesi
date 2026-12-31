@@ -9,7 +9,7 @@ services:
     build:
       context: ../..
       dockerfile: deployment/docker/Dockerfile
-    image: ghcr.io/trkenankement/aile-butcesi:2.3.2
+    image: ghcr.io/trkenankement/aile-butcesi:2.4.0
     restart: unless-stopped
     init: true
     # Uygulamanın hiçbir sistem yetkisine ihtiyacı yoktur.

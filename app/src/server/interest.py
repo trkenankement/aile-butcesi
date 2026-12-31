@@ -372,6 +372,9 @@ def configure_auto(connection, viewer, payload):
         if connection.execute("DELETE FROM interest_auto_rules WHERE account_id=?", (account_id,)).rowcount:
             security_log.add(connection, "interest_auto_off", viewer.id)
         return 200, auto_status(connection, account_id, viewer)
+    import recovery
+    if recovery.auto_disarm_pending():
+        raise ApiError(409, AUTO_CHANGED)
     if demo_active():
         raise ApiError(409, AUTO_DEMO)
     if payload.get("confirmed") is not True:
@@ -488,11 +491,11 @@ def run_automatic():
     import config
     import recovery
     import vault
-    if recovery.problem is not None or vault.locked() or db.demo_active():
+    if recovery.problem is not None or recovery.auto_disarm_pending() or vault.locked() or db.demo_active():
         return []
     with db.using(config.DATABASE_PATH), db.database() as connection:
         connection.execute("BEGIN IMMEDIATE")
         # Recheck after the DB gate, in case a concurrent restore/lock/demo began.
-        if recovery.problem is not None or vault.locked() or db.demo_active():
+        if recovery.problem is not None or recovery.auto_disarm_pending() or vault.locked() or db.demo_active():
             return []
         return run_due(connection)

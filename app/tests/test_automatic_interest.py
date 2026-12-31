@@ -153,3 +153,26 @@ class AutoInterestTests(DirectCase):
                 self.assertEqual(interest.run_due(work),[])
             finally:
                 work.close()
+
+    def test_raw_local_recovery_disarms_before_scheduler_can_write(self):
+        import recovery
+        from test_gaps import config
+        with db.database() as c:
+            a,v,cat=self.fixture(c)
+            self.enable(c,a,v,cat)
+        saved=db.create_backup("elle")
+        self.today=date(2026,12,20)
+        config.DATABASE_PATH.write_bytes(b"broken synthetic test data")
+        def restart():
+            self.assertTrue(recovery.auto_disarm_pending())
+            # Even if recovery's HTTP state cleared, the persistent marker blocks scheduler.
+            with mock.patch.object(recovery,"problem",None):
+                self.assertEqual(interest.run_automatic(),[])
+            recovery.disarm_restored_interest()
+        with mock.patch.object(recovery,"problem",recovery.BROKEN), mock.patch.object(recovery,"offer_backups",True), mock.patch.object(recovery,"code",""), mock.patch.object(recovery,"restart",restart):
+            recovery.return_to(saved.name)
+        self.assertFalse(recovery.auto_disarm_pending())
+        with db.database() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM interest_auto_rules").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],0)
+        self.assertEqual(interest.run_automatic(),[])

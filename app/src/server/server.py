@@ -159,6 +159,7 @@ def prepare() -> None:
     """Kayıtlar okunabilir olunca (açılışta ya da kilit açılınca) bir kez çalışır."""
     with using(config.DATABASE_PATH):
         initialize_database()
+        recovery.disarm_restored_interest()
     if demo_active():
         try:
             initialize_database()

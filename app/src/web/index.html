@@ -847,6 +847,24 @@
             <label>Bakiye tutmuyor mu? Hesapta bugün gerçekten olan para (TL)<input id="settings-real" type="text" inputmode="decimal" autocomplete="off" placeholder="Tutuyorsa boş bırakın" aria-describedby="settings-real-help"></label>
             <p class="field-help" id="settings-real-help"></p>
           </div>
+          <div id="settings-interest-field" hidden>
+            <label class="checkbox-label"><input id="settings-interest-enabled" type="checkbox"> Faiz tahmini göster</label>
+            <div id="settings-interest-fields" hidden>
+              <p class="field-help">Sabit anaparaya basit faiz hesaplanır. Oranı ve gün esasını siz belirlersiniz. Yeni kart ödemeleri ve iadeleri eski borcu azaltır; yeni harcamalar faiz anaparasına eklenmez. Vadeli anapara değişirse dönemi düzeltin. Faiz yalnız açık onayla kaydedilir.</p>
+              <div class="form-row">
+                <label>Faiz anaparası (TL)<input id="settings-interest-principal" type="text" inputmode="decimal" required></label>
+                <label>Yıllık faiz (%)<input id="settings-interest-rate" type="text" inputmode="decimal" required></label>
+              </div>
+              <div class="form-row">
+                <label>Faiz başlangıcı<input id="settings-interest-start" type="date" required></label>
+                <label>Faiz bitişi<input id="settings-interest-end" type="date" required></label>
+              </div>
+              <div class="form-row">
+                <label>Faiz gün esası<select id="settings-interest-basis" required><option value="">Seçin</option><option value="360">360</option><option value="365">365</option><option value="366">366</option></select></label>
+                <label id="settings-interest-tax-field">Stopaj (%)<input id="settings-interest-tax" type="text" inputmode="decimal" placeholder="0"></label>
+              </div>
+            </div>
+          </div>
         </div>
         <div data-kind="recurring">
           <p class="dialog-note" id="settings-recurring-what"></p>
@@ -889,6 +907,21 @@
         <label id="settings-active-field" class="checkbox-label"><input id="settings-active" name="active" type="checkbox"> Etkin</label>
       </div>
       <div class="dialog-actions"><button type="button" class="btn btn-ghost-danger" id="settings-delete">Sil</button><span class="spacer"></span><button type="button" class="btn" id="settings-cancel">Vazgeç</button><button type="submit" class="btn btn-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="interest-post-dialog" class="app-dialog" aria-labelledby="interest-post-title">
+    <form id="interest-post-form">
+      <div class="dialog-heading"><h2 id="interest-post-title">Faiz kaydını onayla</h2><button type="button" id="interest-post-close" class="btn-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <p id="interest-post-account"></p>
+        <label>Kategori<select id="interest-post-category" required></select></label>
+        <button type="button" id="interest-post-preview" class="btn">Faizi önizle</button>
+        <p id="interest-post-summary" class="dialog-note" aria-live="polite"></p>
+        <p class="field-help">Kayıt bugünün tarihine, yalnız bir kez işlenir. Kapalı yıllara kayıt yapılmaz. Vadeli faiz net, bütçe dışı ek gelir olarak işlenir; brüt ve stopaj bilgisi saklanır.</p>
+        <p id="interest-post-error" class="notice danger" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" id="interest-post-cancel" class="btn">Vazgeç</button><button type="submit" id="interest-post-save" class="btn btn-primary" disabled>Faizi kaydet</button></div>
     </form>
   </dialog>
 

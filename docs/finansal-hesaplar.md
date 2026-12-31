@@ -39,3 +39,11 @@ python -m unittest discover -s app/tests -p test_financial_consistency.py
 python -m unittest discover -s app/tests -p test_rules.py
 node --test app/tests/web.test.mjs
 ```
+
+### İsteğe bağlı basit faiz tahakkuku
+
+Kullanıcı kişisel ve bakiyesi izlenen banka/birikim hesabı veya kredi kartında anapara, yıllık oran, 360/365/366 gün esası, başlangıç ve bitiş tarihini seçer. Vadeli hesap için isteğe bağlı stopaj oranı vardır. Varsayılan kapalı; banka/yasal oran öngörülmez. Aile kasası, sahipsiz ve bağlı yatırımı olan vadeli hesaplar kapsam dışıdır.
+
+Başlangıç dahil, bitiş hariç; vadenin ötesinde faiz birikmez. Vadeli faiz = anapara × oran × gün / gün esası; her günün bakiyesi anaparayı karşılamalıdır. Kart için başlangıçtaki gecikmiş eski ekstre anaparası üst sınırdır. Başlangıçtan sonra ödeme, gelir ve iade bu anaparayı azaltır, yeni harcama artırmaz. Yalnız basit faiz ve eski borca önce ödeme varsayımı desteklenir; geçmişte kaydedilen kart faizi konservatif olarak yeni uygun anaparadan çıkarılır, otomatik bileşik faiz yapılmaz. Değişken faiz ve anapara değişimini sözleşmeye göre otomatik yeniden bölme desteklenmez.
+
+Tahmin bakiyeyi değiştirmez. Kullanıcı uygun gider/ek gelir kategorisini seçip güncel önizlemeyi açıkça onaylarsa sunucu hesabı, sahibini, yetkiyi, açık yılı, kuralları ve tutarı yeniden doğrular ve aynı işlemin tek kayıt olmasını sağlar. Kart faizi kart hesabına gider, vadeli faiz ise stopaj düşülmüş net ek gelir (bütçe dışı) olarak bugün kaydedilir. Brüt, stopaj, net ve kullanılan parametreler kayıtla bağlı kalır. Kapalı yıllara veya açılış öncesine geriye dönük otomatik kayıt yoktur. Bir dönem kaydedildikten sonra yeni dönem kuralı gerekir; çakışan döneme, yinelenen onaya ve eski önizlemeye kayıt açılamaz. Onaylanmış faiz kaydı doğrudan silinemez/düzenlenemez. Yanlış kayıt için ayrı düzeltme politikası gerekir; bileşik faiz, otomatik geçmiş tahakkuk yazımı ve çoklu para birimi entegrasyonu kapsam dışıdır. Faiz kuralı/kaydı varsa aile para birimi değiştirilemez.

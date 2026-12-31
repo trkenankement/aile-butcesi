@@ -83,6 +83,11 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             ensure_year_open(connection, current["transaction_date"])
     access.check_write(connection, viewer, method, resource, current, payload)
     secret = None
+    if resource == "transactions":
+        from interest import protect_transaction
+        protect_transaction(connection, item_id)
+        if isinstance(payload, dict) and type(payload.get("refund_of")) is int:
+            protect_transaction(connection, payload["refund_of"])
     if resource == "members":
         secret = check_admin_change(connection, viewer, method, current, payload)
         if isinstance(payload, dict) and "limits" in payload and viewer is not None and not viewer.can_manage:

@@ -128,6 +128,14 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-real-field").hidden = !shown;
     byId("settings-real").setCustomValidity("");
     byId("settings-real-help").textContent = shown ? `Uygulamada ${formatMoneySigned(row.balance_minor / 100)} görünüyor. Gerçek tutarı yazarsanız açılış bakiyesi aradaki fark kadar düzeltilir; işlemleriniz değişmez.` : "";
+    const rule = row?.interest;
+    byId("settings-interest-enabled").checked = Boolean(rule);
+    byId("settings-interest-principal").value = rule ? formatSigned(rule.principal_minor / 100) : "";
+    byId("settings-interest-rate").value = rule ? formatSigned(rule.annual_rate_bp / 100) : "";
+    byId("settings-interest-start").value = rule?.start_date || "";
+    byId("settings-interest-end").value = rule?.end_date || "";
+    byId("settings-interest-basis").value = rule ? String(rule.day_basis) : "";
+    byId("settings-interest-tax").value = rule ? formatSigned(rule.withholding_bp / 100) : "";
     toggleBalanceFields();
     togglePaymentDay();
   }
@@ -263,6 +271,21 @@ function describeAccountKind() {
 function toggleBalanceFields() {
   byId("settings-balance-fields").hidden = !byId("settings-track").checked;
   byId("settings-opening-help").hidden = !byId("settings-track").checked;
+  toggleInterestFields();
+}
+
+function toggleInterestFields() {
+  const kind = byId("settings-kind").value;
+  const allowed = byId("settings-track").checked && Boolean(byId("settings-owner").value) && !(!byId("settings-kasa-field").hidden && byId("settings-is-kasa").checked) && ["banka", "birikim", "kredi_karti"].includes(kind);
+  const enabled = byId("settings-interest-enabled");
+  byId("settings-interest-field").hidden = !allowed;
+  enabled.disabled = !allowed;
+  const visible = allowed && enabled.checked;
+  const fields = byId("settings-interest-fields");
+  fields.hidden = !visible;
+  fields.querySelectorAll("input, select").forEach((field) => { field.disabled = !visible; });
+  byId("settings-interest-tax-field").hidden = kind === "kredi_karti";
+  byId("settings-interest-tax").disabled = !visible || kind === "kredi_karti";
 }
 
 function togglePaymentDay() {
@@ -270,6 +293,7 @@ function togglePaymentDay() {
   byId("settings-kasa-field").hidden = !canManage() || ["kredi_karti", "yatirim"].includes(byId("settings-kind").value);
   byId("settings-saving-field").hidden = !canManage() || byId("settings-kind").value === "kredi_karti" || Boolean(byId("settings-owner").value);
   describeAccountKind();
+  toggleInterestFields();
 }
 
 function toggleRate() {
@@ -558,6 +582,26 @@ byId("settings-form").addEventListener("submit", async (event) => {
         body.real_balance_minor = Math.round(value * 100) * (/^[-−]/.test(real) ? -1 : 1);
       }
     }
+    body.interest = null;
+    if (!byId("settings-interest-fields").hidden) {
+      const principal = parseAmount(byId("settings-interest-principal").value);
+      const rate = parseAmount(byId("settings-interest-rate").value);
+      const rawTax = isCard ? "" : byId("settings-interest-tax").value.trim();
+      const tax = rawTax ? parseAmount(rawTax) : 0;
+      if (!(principal > 0) || !Number.isFinite(rate) || rate > 1000 || !Number.isFinite(tax) || tax > 100) {
+        showToast("Faiz anaparası, oranı veya stopajı geçersiz.");
+        return;
+      }
+      body.interest = {
+        kind: isCard ? "card_late" : "term_deposit",
+        principal_minor: Math.round(principal * 100),
+        annual_rate_bp: Math.round(rate * 100),
+        start_date: byId("settings-interest-start").value,
+        end_date: byId("settings-interest-end").value,
+        day_basis: Number(byId("settings-interest-basis").value),
+        withholding_bp: Math.round(tax * 100),
+      };
+    }
   }
   if (kind === "recurring") {
     body.title = body.name;
@@ -696,6 +740,8 @@ byId("settings-goal-member").addEventListener("change", () => {
   const row = settings.goals.find((goal) => goal.id === settingsEditing?.id);
   fillGoalAccountOptions(row, byId("settings-goal-account").value);
 });
+byId("settings-interest-enabled").addEventListener("change", toggleInterestFields);
+byId("settings-is-kasa").addEventListener("change", toggleInterestFields);
 byId("open-distribute").addEventListener("click", openDistribute);
 byId("distribute-form").addEventListener("submit", submitDistribute);
 byId("distribute-close").addEventListener("click", closeDistribute);

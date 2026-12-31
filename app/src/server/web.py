@@ -1212,6 +1212,24 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path in ("/api/backups", "/api/restore") or (path.startswith("/api/backups/") and path.endswith("/restore")):
             self.data_action(path)
             return
+        if path in ("/api/interest/quote", "/api/interest/post"):
+            if not self.host_allowed() or not self.same_origin():
+                return
+            payload = self.read_json_body()
+            if payload is None:
+                return
+            import interest
+            try:
+                status, body = self.run_once(None, lambda connection, viewer: (200, interest.quote(connection, viewer, payload))
+                    if path.endswith("/quote") else interest.post(connection, viewer, payload))
+            except ApiError as error:
+                self.send_json(error.status, {"error": str(error)})
+                return
+            except vault.IntegrityError:
+                self.send_json(409, {"error": "Faiz dönemi daha önce kaydedildi"})
+                return
+            self.send_json(status, body)
+            return
         if path == "/api/kasa/distribute":
             self.once_action(path, distribute, status=201)
             return

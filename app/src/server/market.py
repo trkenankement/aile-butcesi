@@ -203,7 +203,22 @@ def fetch_tcmb(automatic: bool) -> dict[str, object]:
                 connection.execute("BEGIN IMMEDIATE")
                 base = base_currency(connection)
                 rates = rates_in(base, lira)
+                from currency_projection import validate_market_rate
+                import clock
                 for currency, rate in rates.items():
+                    if not 0 < rate <= MAX_SCALED:
+                        raise PriceError("Alınan kur güvenli sayısal sınırın dışında")
+                    # A manual quote for this date will not be overwritten.
+                    manual = connection.execute(
+                        "SELECT 1 FROM fx_rates WHERE currency=? AND rate_date=? AND source='elle'",
+                        (currency,rate_date)).fetchone()
+                    if manual:
+                        kept_manual.append(currency)
+                        continue
+                    try:
+                        validate_market_rate(connection,currency,rate_date,rate,clock.today().isoformat())
+                    except ApiError as error:
+                        raise PriceError(str(error)) from None
                     # Aynı gün için elle girilmiş kur korunur.
                     cursor = connection.execute(
                         "INSERT INTO fx_rates (currency, rate_date, rate_micro, source) VALUES (?, ?, ?, ?)"

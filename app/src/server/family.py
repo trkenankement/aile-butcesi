@@ -99,6 +99,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                     row["balance_minor"]=value.reporting_minor if value else None
                     row["valuation_rate_date"]=value.rate_date if value else None
                     row["valuation_missing"]=bool(value and value.reporting_minor is None)
+                    if value and value.problem == "out_of_range":
+                        row["valuation_problem"] = value.problem
                 row["track_balance"] = bool(row["track_balance"])
                 row["is_kasa"] = bool(row["is_kasa"])
                 raw_rule = row.pop("interest_rule")

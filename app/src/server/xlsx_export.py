@@ -93,6 +93,7 @@ HEADER_NAMES = {
     "transfer_rate":"Transfer kuru", "source_reporting_rate_date":"Kaynak rapor kur tarihi",
     "target_reporting_rate_date":"Hedef rapor kur tarihi", "transfer_rate_date":"Transfer kur tarihi",
     "valuation_rate_date":"Değerleme kur tarihi", "valuation_missing":"Değerleme kuru eksik",
+    "valuation_problem":"Değerleme sorunu",
     "id":"ID", "name":"Ad", "title":"Açıklama", "note":"Not", "owner_name":"Aile sahibi",
     "currency":"Para birimi", "role_id":"Rol ID", "member_id":"Üye ID", "owner_member_id":"Sahip üye ID",
     "account_id":"Hesap ID", "target_account_id":"Hedef hesap ID", "category_id":"Kategori ID",
@@ -276,13 +277,14 @@ def financial_workbook(connection) -> bytes:
     balances = [{**a, "currency":a.get("currency") or currency,
                  "reporting_currency":currency,
                  "native_balance_minor":a.get("native_balance_minor",a["balance_minor"]),
-                 "valuation_missing":a.get("valuation_missing",False)} for a in accounts] if fx_enabled else [{**a, "currency":currency} for a in accounts]
+                 "valuation_missing":a.get("valuation_missing",False),
+                 "valuation_problem":"Değerleme sınır dışında" if a.get("valuation_problem")=="out_of_range" else None} for a in accounts] if fx_enabled else [{**a, "currency":currency} for a in accounts]
     cards = [{**a, **a["card"], "currency":currency} for a in accounts if a.get("card")]
     periods = [{"account_id":card["id"], "name":card["name"], "currency":currency,
                 "period_start":period["start"], "period_end":period["end"], "spent_minor":period["spent_minor"]}
                for card in cards for period in card.get("periods", [])]
     p = portfolio(connection, clock.today().isoformat())
-    balance_fields = BALANCE_FIELDS + ["reporting_currency","native_balance_minor","valuation_rate_date","valuation_missing"] if fx_enabled else BALANCE_FIELDS
+    balance_fields = BALANCE_FIELDS + ["reporting_currency","native_balance_minor","valuation_rate_date","valuation_missing","valuation_problem"] if fx_enabled else BALANCE_FIELDS
     if fx_enabled:
         records[0][2].append({"alan":"Döviz birimleri","değer":"İşlemler Tutar alanında kaynak rapor tutarı; yerel kaynak ve hedef tutarları kendi para birimleriyle ayrı. Hesap bakiyesi aile raporlama biriminde; yerel bakiye hesap biriminde. Eksik kur rapor tutarı boş bırakılır."})
     records.extend((("Hesap Bakiyeleri", balance_fields, balances),

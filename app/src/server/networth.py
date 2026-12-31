@@ -8,7 +8,7 @@ from collections import defaultdict
 import access
 from balances import day_of_month, movement_history
 from investments import portfolio_history
-from currency_projection import base_currency, value_with_rate
+from currency_projection import MAX_SAFE_MINOR, base_currency, value_with_rate
 
 NET_WORTH_MONTHS = 24
 GROUPS = {"ortak": "cash_minor", "banka": "cash_minor", "nakit": "cash_minor", "kredi_karti": "cards_minor",
@@ -84,6 +84,8 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
                 if unit!=base:
                     converted=value_with_rate(amount,unit,base,day,rates.get(unit))
                     if converted.reporting_minor is None:
+                        if converted.problem == "out_of_range":
+                            entry["valuation_range"] = True
                         entry.setdefault("missing_currencies",[])
                         if converted.currency not in entry["missing_currencies"]:
                             entry["missing_currencies"].append(converted.currency)
@@ -94,7 +96,13 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
                     entry["started"].append(account["name"])
             entry["savings_minor"] += sum(asset["value_minor"] or 0 for asset in assets
                                           if mine or viewer.assets.get(asset["asset_id"]) == viewer.id)
-            entry["total_minor"] = (None if entry.get("missing_currencies") else
-                                    entry["cash_minor"] + entry["cards_minor"] + entry["savings_minor"])
+            groups = ("cash_minor", "cards_minor", "savings_minor")
+            total = sum(entry[key] for key in groups)
+            unsafe_groups = [key for key in groups if abs(entry[key]) > MAX_SAFE_MINOR]
+            if unsafe_groups or abs(total) > MAX_SAFE_MINOR:
+                entry["valuation_range"] = True
+                for key in unsafe_groups:
+                    entry[key] = None
+            entry["total_minor"] = None if entry.get("missing_currencies") or entry.get("valuation_range") else total
             points.append(entry)
     return result

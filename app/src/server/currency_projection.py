@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import date, timedelta
 from collections.abc import Iterable, Mapping
 
 from access import ApiError
 from account_currency import DatedRate, currency, rate_for
-from currency_ledger import native_movements
+from currency_ledger import candidate_schema, native_movements
 from fields import clean_int, div_round, parse_iso_date
 from market import MICRO
 
@@ -26,6 +27,7 @@ class BalanceValue:
     reporting_minor: int | None
     rate_micro: int | None
     rate_date: str | None
+    problem: str | None = None
 
 
 def base_currency(connection: sqlite3.Connection) -> str:
@@ -43,10 +45,13 @@ def value_with_rate(native_minor: int, unit: str, base: str, as_of: str, rate: M
     if not native_minor:
         return BalanceValue(unit,0,base,0,None,None)
     if rate is None:
-        return BalanceValue(unit,native_minor,base,None,None,None)
+        return BalanceValue(unit,native_minor,base,None,None,None,"missing_rate")
     used=rate_for(unit,base,as_of,DatedRate(rate["rate_micro"],rate["rate_date"]))
     result=div_round(native_minor*used.rate_micro,MICRO)
-    clean_int(result,"Raporlama bakiyesi",-MAX_SAFE_MINOR,MAX_SAFE_MINOR)
+    if abs(result) > MAX_SAFE_MINOR:
+        # A historical quote may be out of range despite valid original ledger amounts.
+        # Keep the exact local balance; never return an unsafe JSON integer or zero.
+        return BalanceValue(unit,native_minor,base,None,used.rate_micro,used.rate_date,"out_of_range")
     return BalanceValue(unit,native_minor,base,result,used.rate_micro,used.rate_date)
 
 
@@ -58,6 +63,45 @@ def valuation(connection: sqlite3.Connection, native_minor: int, unit: str, as_o
     rate=connection.execute("SELECT rate_micro,rate_date FROM fx_rates WHERE currency=? AND rate_date<=? ORDER BY rate_date DESC LIMIT 1",
                             (unit,as_of)).fetchone() if unit!=base and native_minor else None
     return value_with_rate(native_minor,unit,base,as_of,rate)
+
+
+def validate_market_rate(connection: sqlite3.Connection, unit: str, day: str, rate_micro: int, today: str) -> None:
+    """Reject a manual rate that would overflow a known native account valuation.
+
+    Evaluate the interval governed by this quote (through the day before the next
+    quote) and every dated movement in that interval, including inactive accounts.
+    No balances, transaction amounts or rates are modified by this check.
+    """
+    if not candidate_schema(connection):
+        return
+    next_rate = connection.execute("SELECT MIN(rate_date) FROM fx_rates WHERE currency=? AND rate_date>?",
+                                   (unit,day)).fetchone()[0]
+    end = min(today, (date.fromisoformat(next_rate)-timedelta(days=1)).isoformat()) if next_rate else today
+    for account in connection.execute("SELECT * FROM accounts WHERE track_balance=1 AND currency=?", (unit,)):
+        start = max(day, account["opening_date"] or day)
+        if start > end:
+            continue
+        amount = tracked_balance(connection, dict(account), start)
+        if amount is None:
+            continue
+        def check(value):
+            if abs(div_round(value*rate_micro,MICRO)) > MAX_SAFE_MINOR:
+                raise ApiError(400, "Kur bu hesabın değerlemesini güvenli sayısal sınırın dışına çıkarıyor.")
+        check(amount)
+        for _, change in connection.execute("""
+                SELECT transaction_date, SUM(CASE
+                    WHEN transaction_type='income' AND account_id=:id THEN source_native_minor
+                    WHEN transaction_type IN ('expense','transfer') AND account_id=:id THEN -source_native_minor
+                    WHEN transaction_type='transfer' AND target_account_id=:id THEN target_native_minor
+                    ELSE 0 END)
+                FROM transactions WHERE transaction_date>:start AND transaction_date<=:end
+                AND (account_id=:id OR target_account_id=:id)
+                GROUP BY transaction_date ORDER BY transaction_date
+                """, {"id":account["id"],"start":start,"end":end}):
+            if change is None:
+                raise ApiError(409, "Yerel tutar bilgisi eksik; bakiye hesaplanamıyor.")
+            amount += change
+            check(amount)
 
 
 def reporting_total(values: Iterable[BalanceValue], expected_base: str) -> dict[str, object]:

@@ -760,6 +760,24 @@ test("family editor sends only changed fields with persisted preconditions", () 
   assert.deepEqual(JSON.parse(clear), {owner_name:"",expected:{owner_name:"Old"}});
 });
 
+test("50 MB'tan buyuk ya da bos yedek dosyasi gonderilmeden nedeni soylenir", async () => {
+  const source = readFileSync(new URL("../src/web/js/data.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const start = source.indexOf("async function restoreData(");
+  const sent = [], shown = [];
+  const context = vm.createContext({
+    fetch: async url => { sent.push(url); return { ok: false, status: 400, json: async () => ({ error: "Dosya okunamadı" }) }; },
+    sentence: text => `${text}.`, showToast: text => shown.push(text),
+  });
+  vm.runInContext(source.slice(start, source.indexOf("\n}\n", start) + 3), context);
+  const restore = size => { context.file = { size }; return vm.runInContext('restoreData("api/restore", file, "application/json", "x")', context); };
+  await restore(50 * 1024 * 1024 + 1);
+  await restore(0);
+  assert.equal(sent.length, 0);
+  assert.deepEqual(shown, Array(2).fill("Geri yüklenmedi: Dosya boş ya da 50 MB'tan büyük. Mevcut veriler değişmedi."));
+  await restore(50 * 1024 * 1024);
+  assert.deepEqual(sent, ["api/restore?dry_run=1"]);
+});
+
 test("FX valuation range has a distinct unavailable label", () => {
   assert.equal(run('fxUnavailableLabel([{valuation_problem:"out_of_range"}])'),"Değerleme sınır dışında");
   assert.equal(run('fxUnavailableLabel([{valuation_missing:true}])'),"Kur eksik");

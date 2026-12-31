@@ -365,6 +365,8 @@ async function restoreData(url, body, contentType, label, key = "") {
   const headers = { ...(contentType && { "Content-Type": contentType }), ...(key && { "X-Backup-Key": encodeURIComponent(key) }) };
   const options = { method: "POST", headers, body: body || undefined };
   try {
+    // Sunucu büyük dosyayı okumadan bağlantıyı kapatır; tarayıcı da bunu "sunucuya ulaşılamıyor" sanır.
+    if (body && (!body.size || body.size > 50 * 1024 * 1024)) throw new Error("Dosya boş ya da 50 MB'tan büyük");
     const preview = await fetch(`${url}?dry_run=1`, options);
     const previewResult = await preview.json().catch(() => ({}));
     if (preview.status === 428) { // başka bir anahtarla şifrelenmiş yedek

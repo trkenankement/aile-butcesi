@@ -15,6 +15,7 @@ Bu sürüm kayıtların, hesapların ve raporların doğruluğuna odaklanır.
 - Döviz hesabı işlemlerinde desteklenmeyen iade ve tekrar bağlantıları engellenir. Kuru bilinmeyen değerler raporda ve Excel dosyasında sıfır yerine eksik olarak gösterilir.
 - Dövizli yatırımda masraf girilmişse yıl raporu, hesap ve portföyle aynı kuruşu gösterir.
 - Yedekten geri yüklemede mali kayıtların tutarlılığı daha sıkı denetlenir. Geçersiz dosya mevcut kayıtların üzerine yazılmaz; eski sürümlerin yedekleri yüklenmeyi sürdürür.
+- 50 MB'tan büyük yedek dosyası seçilince sunucuya ulaşılamadığı değil, dosyanın büyük olduğu söylenir.
 - Windows kurulumunda seçmediğiniz masaüstü ve başlangıç kısayolları kaldırılır. Kaldırılamayan kısayol olursa kurulum bunu bildirir. Windows kurulum dosyası imzasızdır.
 - Kullanım kılavuzuna faiz, döviz hesabı, Excel ve iki adımlı giriş eklendi.
 - Şema sürümü 47. Güncellemeden önce **Ayarlar → Veri ve yedek** bölümünden yedek alın.

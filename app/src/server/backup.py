@@ -19,7 +19,7 @@ import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
 from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version, require_space
-from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, clean_name, require_object, turkish_fold
+from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, NAME_LIMIT, TEXT_LIMITS, clean_name, require_object, turkish_fold
 from plan import keep_old_limits
 
 # Bu tablolar eski dışa aktarma dosyalarında bulunmayabilir; öteki eksik tablo dosyanın yarım olduğunu gösterir.
@@ -68,7 +68,9 @@ def check_restored(connection: sqlite3.Connection) -> None:
                     f"SELECT 1 FROM {table} WHERE " + " OR ".join(f"typeof({c}) NOT IN ('{kind}', 'null')" for c, kind in declared.items())).fetchone():
                 raise ApiError(400, "Dosyanın içindeki tablolar uygulamanınkiyle uyuşmuyor; dosya bozulmuş olabilir")
             # Kimlikler sınıra dayanırsa sonraki kayıt eklenemez, tarayıcı da numarayı yuvarlar.
-            if "id" in declared and connection.execute(f"SELECT 1 FROM {table} WHERE id >= ?", (2**52,)).fetchone():
+            if "id" in declared and connection.execute(f"SELECT 1 FROM {table} WHERE id >= :top UNION ALL"
+                                                       " SELECT 1 FROM sqlite_sequence WHERE name = :table AND seq >= :top",
+                                                       {"top": 2**52, "table": table}).fetchone():
                 raise ApiError(400, f"{table} tablosunda geçersiz kimlik var")
     for rule in connection.execute("SELECT interest_rule, kind, track_balance, opening_date FROM accounts WHERE interest_rule IS NOT NULL"):
         interest.decode_rule(rule[0], rule[1], bool(rule[2]), rule[3])
@@ -83,15 +85,15 @@ def check_restored(connection: sqlite3.Connection) -> None:
             " OR (refund_of IS NOT NULL AND (transaction_type <> 'expense' OR amount_minor >= 0))"
             " LIMIT 1").fetchone():
         raise ApiError(400, "Dosyada geçersiz işlem tutarı veya iade işareti var")
-    for table, column, label in (
-            ("members", "name", "Üye adı"),
-            ("accounts", "name", "Hesap adı"),
-            ("transactions", "title", "İşlem başlığı")):
+    for table, column, label, limit in (
+            ("members", "name", "Üye adı", NAME_LIMIT),
+            ("accounts", "name", "Hesap adı", NAME_LIMIT),
+            ("transactions", "title", "İşlem başlığı", TEXT_LIMITS["title"])):
         for value, in connection.execute(f"SELECT DISTINCT {column} FROM {table}"):
             # Check the visible value but retain historical spelling/spacing.
             # Length caps were tightened over time: historical real values remain
             # readable, even if they cannot be entered today.
-            clean_name(value, label, max(1, len(value)) if isinstance(value, str) else 1)
+            clean_name(value, label, max(limit, len(value)) if isinstance(value, str) else limit)
     # Toplamı 64 bite sığmayan tutarlar burada hata verir; yüklenseydi hiçbir sayfa açılmazdı.
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM transactions").fetchone()
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM goal_entries").fetchone()

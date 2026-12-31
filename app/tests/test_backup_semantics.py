@@ -55,6 +55,13 @@ class BackupSemanticsTests(unittest.TestCase):
                 target.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (value, identity))
                 target.commit()
             copies.append((path.read_bytes(), "application/vnd.sqlite3"))
+        path = Path(self.temp_dir.name) / "bad-sequence.sqlite3"
+        with closing(sqlite3.connect(path)) as target:
+            with db.database() as source:
+                source.backup(target)
+            target.execute("UPDATE sqlite_sequence SET seq=? WHERE name='transactions'", (2**63 - 1,))
+            target.commit()
+        copies.append((path.read_bytes(), "application/vnd.sqlite3"))
         data = copy.deepcopy(original)
         data["tables"]["transactions"][0]["title"] = chr(0xd800)
         copies.append((json.dumps(data).encode(), "application/json"))
@@ -63,6 +70,7 @@ class BackupSemanticsTests(unittest.TestCase):
                 with self.subTest(mime=mime, endpoint=endpoint):
                     status, response, _ = self.raw("POST", endpoint, body, mime)
                     self.assertEqual(status, 400, response)
+                    self.assertNotRegex(json.loads(response)["error"], r"1-\d karakter")  # sınır, bozuk değerin kendi boyu değildir
                     self.assertEqual(json.loads(self.raw("GET", "/api/export")[1])["tables"], tables)
                     self.assertEqual(db.backup_files(), [])
         # Genuine backup roundtrip still preserves both refund records precisely.

@@ -78,7 +78,7 @@ local-data/         yerel kayıtlar; depoya girmez
 
 ## Uygulanan veri modeli (şema sürümü 47)
 
-Cihazda kalan, yedekten geri yüklenmeyen otomatik faiz onayı: `interest_auto_rules`. Hesap sahibi `POST /api/interest/auto` ile gelecekteki tek vadeye açık onay verir. `interest_postings` elle/otomatik kayıt türü, otomatik onayı veren üye ve onay tarihini taşır. Yerel sunucu 60 saniyede bir vadesi gelen onayları denetler; vade +7 günden sonra otomatik kayıt yapmaz.
+Cihazda kalan, uygulama içinden yedek yüklenince geri gelmeyen otomatik faiz onayı: `interest_auto_rules`. Hesap sahibi `POST /api/interest/auto` ile gelecekteki tek vadeye açık onay verir. `interest_postings` elle/otomatik kayıt türü, otomatik onayı veren üye ve onay tarihini taşır. Yerel sunucu 60 saniyede bir vadesi gelen onayları denetler; vade +7 günden sonra otomatik kayıt yapmaz.
 
 İsteğe bağlı ikinci faktör ve güvenlik olayları ayrı, cihazda kalan tablolardır: `second_factors` ve `security_events`. Kullanım ve dışa aktarma sınırları için [İki adımlı giriş ve güvenlik olayları](iki-adimli-giris.md).
 

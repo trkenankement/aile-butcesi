@@ -41,6 +41,7 @@ class BackupSemanticsTests(unittest.TestCase):
             ("transactions", rid, "title", "   "),
             ("transactions", rid, "amount_minor", 0),
             ("transactions", rid, "amount_minor", -100),
+            ("transactions", rid, "id", 2**63 - 1),
         ]
         copies = []
         for table, identity, column, value in cases:

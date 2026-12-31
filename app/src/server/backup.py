@@ -67,6 +67,9 @@ def check_restored(connection: sqlite3.Connection) -> None:
             if set(declared) - found or connection.execute(
                     f"SELECT 1 FROM {table} WHERE " + " OR ".join(f"typeof({c}) NOT IN ('{kind}', 'null')" for c, kind in declared.items())).fetchone():
                 raise ApiError(400, "Dosyanın içindeki tablolar uygulamanınkiyle uyuşmuyor; dosya bozulmuş olabilir")
+            # Kimlikler sınıra dayanırsa sonraki kayıt eklenemez, tarayıcı da numarayı yuvarlar.
+            if "id" in declared and connection.execute(f"SELECT 1 FROM {table} WHERE id >= ?", (2**52,)).fetchone():
+                raise ApiError(400, f"{table} tablosunda geçersiz kimlik var")
     for rule in connection.execute("SELECT interest_rule, kind, track_balance, opening_date FROM accounts WHERE interest_rule IS NOT NULL"):
         interest.decode_rule(rule[0], rule[1], bool(rule[2]), rule[3])
     interest.check_postings(connection)

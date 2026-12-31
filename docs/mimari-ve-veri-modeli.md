@@ -38,6 +38,7 @@ local-data/         yerel kayıtlar; depoya girmez
 `members.pin_hash` (PBKDF2-SHA512, tuzlu), `members.sharing` (0/1; şema 23) ve `categories`, `transactions`, `recurring` üzerinde `is_family`. Kurallar `app/src/server/access.py` içindedir ve sunucuda uygulanır: her yanıt giriş yapana göre süzülür (`Viewer`), yazma istekleri sahipliğe ve role göre denetlenir. Arayüzün sayfa gizlemesi yalnız kolaylıktır.
 
 - Paylaşmayan üyenin satır, hesap, kart, yatırım ve hedefleri başka üyeye gitmez. Bütçeyi gören üyeye harcamaları ay, üye ve kategori toplamı olarak döner (`private` satırları). Grafik için gizli tutarlar günlere eşit dağıtılır (`spread_evenly`); gün bilgisi verilmez.
+- Home Assistant Ingress çerezi, yapılandırılmış vekilin bildirdiği `X-Forwarded-Prefix` veya eski `X-Ingress-Path` eklenti yoluyla sınırlanır. Geçerli eklenti yolu bildirilmezse tarayıcının varsayılan istek klasörü kullanılır; Home Assistant köküne yayılmaz. Bağımsız kurulumun kök yolu değişmez.
 - Oturumlar bellekte tutulur (`GET`, `POST`, `DELETE /api/session`; `HttpOnly`, `SameSite=Strict` çerez). Her 5 yanlış denemede bekleme uzar: 1, 5, 15 dakika, sonra 1 saat.
 - `PUT /api/me` paylaşımı ve PIN'i, `DELETE /api/members/{id}/pin` yöneticinin sıfırlamasını yapar.
 

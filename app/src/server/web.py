@@ -303,10 +303,15 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def session_cookie(self, token: str) -> str:
         # Home Assistant altında çerez yalnız bu uygulamanın adresine gönderilsin.
-        prefix = self.headers.get("X-Ingress-Path") or "" if config.INGRESS_PROXY else ""
-        path = f"{prefix}/" if INGRESS_PATH_PATTERN.fullmatch(prefix) else "/"
+        # parse_request, yapılandırılmış ingress vekili dışındaki istemcileri zaten reddeder.
+        path = "; Path=/"
+        if config.INGRESS_PROXY:
+            sent = [(self.headers.get(name) or "").strip().rstrip("/") for name in ("X-Forwarded-Prefix", "X-Ingress-Path")]
+            prefix = next((value for value in sent if INGRESS_PATH_PATTERN.fullmatch(value)), "")
+            # Vekil yolu bildirmiyorsa tarayıcının istek klasörünü kullan; tüm HA köküne yayma.
+            path = f"; Path={prefix}/" if prefix else ""
         secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").strip().lower() == "https" else ""
-        return f"ab_oturum_{PORT}={token}; HttpOnly; SameSite=Strict; Path={path}{secure}"
+        return f"ab_oturum_{PORT}={token}; HttpOnly; SameSite=Strict{path}{secure}"
 
     def end_headers(self) -> None:
         for name, value in SECURITY_HEADERS.items():

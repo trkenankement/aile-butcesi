@@ -121,6 +121,20 @@ confirmationDialog.addEventListener("cancel", (event) => {
   event.preventDefault();
   confirmationDialog.close("cancel");
 });
+// The native modal blocks the underlying page, but Tab can still reach browser chrome.
+// Keep both keyboard directions inside the two explicit decision buttons.
+confirmationDialog.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab" || !confirmationDialog.open) return;
+  const first = byId("confirm-cancel");
+  const last = byId("confirm-accept");
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
 
 const dialogDirty = (dialog) => Boolean(dialog?.open && dialog.dataset.dirty);
 const mayDiscard = async (dialog) => !dialogDirty(dialog) || await confirmAction("Yazdıklarınız kaydedilmedi. Silinsin mi?");

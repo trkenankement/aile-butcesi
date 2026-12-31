@@ -146,6 +146,9 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
     win.confirm = (question) => { prompts.push(question); return false; };
     for (const link of [page.get("export-json"), page.get("report-csv"), page.all("#backup-rows a")[0]]) {
       assert.equal(link.dispatchEvent(new win.MouseEvent("click", { cancelable: true })), false);
+      // The application warning is asynchronous; settle each question while
+      // the explicit cancel override is active, before opening the next one.
+      await page.settle();
     }
     win.confirm = confirm;
     assert.equal(prompts.length, 3);

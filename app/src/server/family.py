@@ -104,6 +104,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 raw_rule = row.pop("interest_rule")
                 rule = interest.decode_rule(raw_rule, row["kind"], row["track_balance"], row["opening_date"])
                 row["interest"] = interest.account_estimate(connection, row, rule, today_date) if rule is not None else None
+                if rule is not None:
+                    row["interest_auto"] = interest.auto_status(connection, row["id"], viewer)
                 if row["kind"] == "kredi_karti":
                     row["card"] = card_summary(connection, row, today_date, row["balance_minor"])
         result[key] = rows

@@ -1236,7 +1236,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path in ("/api/backups", "/api/restore") or (path.startswith("/api/backups/") and path.endswith("/restore")):
             self.data_action(path)
             return
-        if path in ("/api/interest/quote", "/api/interest/post"):
+        if path in ("/api/interest/quote", "/api/interest/post", "/api/interest/auto"):
             if not self.host_allowed() or not self.same_origin():
                 return
             payload = self.read_json_body()
@@ -1245,7 +1245,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             import interest
             try:
                 status, body = self.run_once(None, lambda connection, viewer: (200, interest.quote(connection, viewer, payload))
-                    if path.endswith("/quote") else interest.post(connection, viewer, payload))
+                    if path.endswith("/quote") else interest.configure_auto(connection, viewer, payload)
+                    if path.endswith("/auto") else interest.post(connection, viewer, payload))
             except ApiError as error:
                 self.send_json(error.status, {"error": str(error)})
                 return

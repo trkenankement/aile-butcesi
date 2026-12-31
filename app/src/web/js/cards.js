@@ -33,6 +33,8 @@ function statementFigure(account) {
   box.querySelector(".stat-label").appendChild(makeElement("span", tag[1], tag[0]));
   if (account.interest && !account.private) box.appendChild(makeElement("small", "stat-note", interestNote(account)));
   if (editsAccount(account) && interestPostable(account)) box.appendChild(actionButton("Faizi kaydet", account.name, () => openInterestPost(account)));
+  if (account.interest_auto) box.appendChild(makeElement("small", "stat-note", automaticInterestNote(account)));
+  if (automaticInterestVisible(account)) box.appendChild(actionButton("Otomatik faiz", account.name, () => openInterestAuto(account)));
   return box;
 }
 

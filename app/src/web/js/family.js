@@ -96,10 +96,12 @@ function renderMembers() {
     if (account.payment_day) days.push(`son ödeme ${account.payment_day}`);
     addCell(row, account.kind === "kredi_karti" && days.length ? days.join(", ") : "—");
     if (!account.private && account.interest) nameCell.appendChild(makeElement("div", "type-label", interestNote(account)));
+    if (account.interest_auto) nameCell.appendChild(makeElement("div", "type-label", automaticInterestNote(account)));
     const balance = balanceText(account);
     addCell(row, balance.text, `align-right ${balance.className}`);
     const actions = document.createElement("td");
     if (editsAccount(account) && interestPostable(account)) actions.appendChild(actionButton("Faizi kaydet", account.name, () => openInterestPost(account)));
+    if (automaticInterestVisible(account)) actions.appendChild(actionButton("Otomatik faiz", account.name, () => openInterestAuto(account)));
     if (editsAccount(account)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     row.appendChild(actions);
     body.appendChild(row);
@@ -223,3 +225,83 @@ function addDays(isoDate, days) {
   const value = new Date(Date.UTC(y, m - 1, d + days));
   return value.toISOString().slice(0, 10);
 }
+
+
+// Per-period, local owner consent; manual interest continues independently.
+let autoInterestAccount = null;
+function automaticInterestVisible(account) {
+  return Boolean(!settings.demo && account.interest_auto && account.interest && !account.private
+    && account.owner_member_id === viewerId());
+}
+function automaticInterestNote(account) {
+  const auto = account.interest_auto;
+  if (!auto) return "";
+  const labels = {
+    off: "Otomatik faiz: kapalı", scheduled: "Otomatik faiz: açık",
+    completed: "Otomatik faiz: dönem kaydedildi", expired: "Otomatik faiz: süre geçti",
+    revoked: "Otomatik faiz: onay iptal edildi", blocked: "Otomatik faiz: kayıt yapılmadı"
+  };
+  const label = inLanguage(labels[auto.status] || labels.off);
+  return auto.error ? label + " — " + inLanguage(auto.error) : label;
+}
+function syncAutomaticInterestForm() {
+  const enabled = byId("interest-auto-enabled").checked;
+  byId("interest-auto-category-field").hidden = !enabled;
+  byId("interest-auto-category").disabled = !enabled;
+  byId("interest-auto-category").required = enabled;
+  byId("interest-auto-confirm-field").hidden = !enabled;
+  byId("interest-auto-confirm").disabled = !enabled;
+  byId("interest-auto-confirm").required = enabled;
+  if (!enabled) byId("interest-auto-confirm").checked = false;
+  byId("interest-auto-save").disabled = enabled && (!byId("interest-auto-category").value || !byId("interest-auto-confirm").checked);
+}
+function openInterestAuto(account) {
+  if (!automaticInterestVisible(account)) return;
+  autoInterestAccount = account;
+  const auto = account.interest_auto, rule = account.interest;
+  byId("interest-auto-form").reset();
+  byId("interest-auto-account").textContent = account.name;
+  byId("interest-auto-state").textContent = automaticInterestNote(account);
+  byId("interest-auto-period").textContent = inLanguage("Dönem: {0} - {1} | Ana para: {2} | Yıllık oran: {3} | Gün esası: {4} | Stopaj: {5}",
+    formatDate(rule.start_date), formatDate(rule.end_date), formatMoney(rule.principal_minor / 100),
+    new Intl.NumberFormat(NUM_LOCALE,{style:"percent",maximumFractionDigits:2}).format(rule.annual_rate_bp / 10000),
+    String(rule.day_basis), new Intl.NumberFormat(NUM_LOCALE,{style:"percent",maximumFractionDigits:2}).format(rule.withholding_bp / 10000));
+  byId("interest-auto-enabled").checked = !!auto.enabled;
+  byId("interest-auto-enabled").disabled = !auto.enabled && (!account.active || !account.track_balance || rule.posted || rule.end_date <= (settings.today || currentDateValue()));
+  const expense = rule.kind === "card_late";
+  const choices = settings.categories.filter(c => c.active && c.behavior === (expense ? "expense" : "income") && (expense || !c.is_regular));
+  byId("interest-auto-category").replaceChildren(new Option(inLanguage("Seçin"), ""), ...choices.map(c => new Option(c.name,String(c.id))));
+  if (auto.category_id != null) byId("interest-auto-category").value = String(auto.category_id);
+  byId("interest-auto-confirm").checked = false;
+  byId("interest-auto-error").hidden = true;
+  syncAutomaticInterestForm();
+  byId("interest-auto-dialog").showModal();
+}
+["interest-auto-enabled", "interest-auto-category", "interest-auto-confirm"].forEach(id =>
+  byId(id).addEventListener("change", syncAutomaticInterestForm));
+byId("interest-auto-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const account = autoInterestAccount;
+  if (!account) return;
+  const enabled = byId("interest-auto-enabled").checked;
+  const category_id = Number(byId("interest-auto-category").value);
+  const confirmed = byId("interest-auto-confirm").checked;
+  if (enabled && (!confirmed || !category_id)) return;
+  const release = holdButtons(byId("interest-auto-save"));
+  try {
+    await sessionRequest("POST", "api/interest/auto", {
+      account_id: account.id, enabled,
+      ...(enabled ? { category_id, confirmed, rule_fingerprint: account.interest_auto.rule_fingerprint } : {})
+    });
+    byId("interest-auto-dialog").close();
+    await refreshAfterSettingsChange();
+    showToast(inLanguage(enabled ? "Otomatik faiz açıldı." : "Otomatik faiz kapatıldı."));
+  } catch (error) {
+    showProblem("interest-auto-error", error.message);
+  } finally {
+    release();
+    syncAutomaticInterestForm();
+  }
+});
+["interest-auto-cancel", "interest-auto-close"].forEach(id =>
+  byId(id).addEventListener("click", () => byId("interest-auto-dialog").close()));

@@ -3019,7 +3019,38 @@ class HomeAssistantTests(unittest.TestCase):
                                        Origin="https://baska.ornek")[0], 403)
             self.assertEqual(self.call("POST", "/api/session", member, Host="ha.ornek", Sec_Fetch_Site="cross-site")[0], 403)
             odd = self.call("POST", "/api/session", member, X_Ingress_Path="/x; Domain=ornek")[2]["Set-Cookie"]
-            self.assertTrue(odd.endswith("Path=/"))
+            self.assertNotIn("; Path=", odd)
+
+    def test_ingress_cookie_prefix_is_compatible_with_normal_proxy_headers(self) -> None:
+        prefix = "/api/hassio_ingress/qa-addon_123"
+        member = {"member_id": 1}
+        with mock.patch.object(config, "INGRESS_PROXY", "127.0.0.1"):
+            for sent in ({"X_Ingress_Path": prefix}, {"X_Forwarded_Prefix": prefix},
+                         {"X_Forwarded_Prefix": prefix + "/"}):
+                with self.subTest(sent=sent):
+                    status, _, headers = self.call("POST", "/api/session", member,
+                                                   X_Forwarded_Proto="https", **sent)
+                    self.assertEqual(status, 200)
+                    cookie = headers["Set-Cookie"]
+                    self.assertIn(f"; Path={prefix}/", cookie)
+                    for flag in ("; HttpOnly", "; SameSite=Strict", "; Secure"):
+                        self.assertIn(flag, cookie)
+                    status, _, headers = self.call("DELETE", "/api/session", Cookie=cookie.split(";", 1)[0], **sent)
+                    self.assertEqual(status, 200)
+                    self.assertIn(f"; Path={prefix}/", headers["Set-Cookie"])
+                    self.assertIn("Max-Age=0", headers["Set-Cookie"])
+            for sent in ({}, {"X_Forwarded_Prefix": "/"}):
+                status, _, headers = self.call("POST", "/api/session", member, **sent)
+                self.assertEqual(status, 200)
+                self.assertNotIn("; Path=", headers["Set-Cookie"])
+            status, _, headers = self.call("POST", "/api/session", member,
+                                           X_Forwarded_Prefix="/", X_Ingress_Path=prefix)
+            self.assertEqual(status, 200)
+            self.assertIn(f"; Path={prefix}/", headers["Set-Cookie"])
+        # Standalone installations keep the existing root path, independent of forwarded headers.
+        status, _, headers = self.call("POST", "/api/session", member, X_Forwarded_Prefix=prefix)
+        self.assertEqual(status, 200)
+        self.assertIn("; Path=/", headers["Set-Cookie"])
 
     def test_addon_option_resets_the_admin_once(self) -> None:
         def admin_exists() -> bool:

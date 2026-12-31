@@ -1062,7 +1062,7 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("PUT", f"/api/trades/{buy['id']}", {"asset_id": usd["id"]})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/trades", {"asset_id": fund["id"], "trade_type": "dividend", "trade_date": "2025-07-01", "amount_minor": 100, "fee_minor": 500})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/trades", {"asset_id": fund["id"], "trade_type": "sell", "trade_date": "2025-07-01", "quantity_micro": 1_000_000, "price_minor": 10, "fee_minor": 500})[0], 400)
-        future = (date.today().replace(year=date.today().year + 1)).isoformat()
+        future = (date.today() + timedelta(days=366)).isoformat()
         self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": fund["id"], "price_date": future, "price_minor": 1})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": future, "rate_micro": 1})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/prices", {"asset_id": usd["id"], "price_date": "2025-06-01", "price_minor": 100})[0], 200)
@@ -1518,42 +1518,44 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(by_name()["Elif işsiz"]["member_id"], elif_["id"])
 
     def test_rates_apply_from_their_year(self) -> None:
+        # Yıllar bugüne göredir; sabit yıl yazılırsa test takvim ilerleyince bozulur.
+        last, following, second, third = (date.today().year + step for step in (-1, 1, 2, 3))
         settings = lambda: self.json_request("GET", "/api/settings")[1]
         category = next(c for c in settings()["categories"] if c["name"] == "Mutfak")
         base = category["rate_bp"]
         path = f"/api/categories/{category['id']}"
         planned = lambda year: {row["category_id"]: row["rate_bp"] for row in self.json_request("GET", f"/api/years/{year}/close")[1]["categories"]}.get(category["id"], 0)
-        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_date="2027-02-01"))
-        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_date="2025-02-01"))
+        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_date=f"{following}-02-01"))
+        self.json_request("POST", "/api/transactions", self.valid_transaction(transaction_date=f"{last}-02-01"))
         # Oran yalnız plana eklenmiş yıla yazılır.
-        self.assertEqual(self.json_request("PUT", path, {"rate_bp": base - 100, "year": 2027})[0], 400)
+        self.assertEqual(self.json_request("PUT", path, {"rate_bp": base - 100, "year": following})[0], 400)
         with db.database() as connection:
-            connection.executemany("INSERT OR IGNORE INTO plan_years (year) VALUES (?)", [(2025,), (2027,)])
-        self.assertEqual(self.json_request("PUT", path, {"rate_bp": base - 100, "year": 2027})[0], 200)
-        self.assertEqual(settings()["year_rates"], {"2027": {str(category["id"]): base - 100}})
+            connection.executemany("INSERT OR IGNORE INTO plan_years (year) VALUES (?)", [(last,), (following,)])
+        self.assertEqual(self.json_request("PUT", path, {"rate_bp": base - 100, "year": following})[0], 200)
+        self.assertEqual(settings()["year_rates"], {str(following): {str(category["id"]): base - 100}})
         self.assertEqual(next(c for c in settings()["categories"] if c["id"] == category["id"])["rate_bp"], base)
-        self.assertEqual((planned(2025), planned(2027)), (base, base - 100))
+        self.assertEqual((planned(last), planned(following)), (base, base - 100))
         # Aynı oranla yeniden kaydetmek yeni satır açmaz.
         with db.database() as connection:
-            connection.executemany("INSERT INTO plan_years (year) VALUES (?)", [(2028,), (2029,)])
-        self.assertEqual(self.json_request("PUT", path, {"name": "Mutfak", "rate_bp": base - 100, "year": 2029})[0], 200)
-        self.assertEqual(list(settings()["year_rates"]), ["2027"])
+            connection.executemany("INSERT INTO plan_years (year) VALUES (?)", [(second,), (third,)])
+        self.assertEqual(self.json_request("PUT", path, {"name": "Mutfak", "rate_bp": base - 100, "year": third})[0], 200)
+        self.assertEqual(list(settings()["year_rates"]), [str(following)])
         # Toplam %100'ü aşamaz; reddedilen değişiklik kaydedilmez.
-        status, error = self.json_request("PUT", path, {"rate_bp": 9000, "year": 2028})
+        status, error = self.json_request("PUT", path, {"rate_bp": 9000, "year": second})
         self.assertEqual(status, 400, error)
-        self.assertEqual(list(settings()["year_rates"]), ["2027"])
+        self.assertEqual(list(settings()["year_rates"]), [str(following)])
         # Sonradan eklenen kategori önceki yıllarda pay almaz.
-        self.assertEqual(self.json_request("PUT", path, {"rate_bp": 0, "year": 2028})[0], 200)
-        status, made = self.json_request("POST", "/api/categories", {"name": "Bebek", "group_name": "Diğer", "behavior": "expense", "rate_bp": 100, "year": 2028})
+        self.assertEqual(self.json_request("PUT", path, {"rate_bp": 0, "year": second})[0], 200)
+        status, made = self.json_request("POST", "/api/categories", {"name": "Bebek", "group_name": "Diğer", "behavior": "expense", "rate_bp": 100, "year": second})
         self.assertEqual(status, 201, made)
         new = next(c for c in settings()["categories"] if c["id"] == made["id"])
-        self.assertEqual((new["rate_bp"], settings()["year_rates"]["2028"][str(made["id"])]), (0, 100))
+        self.assertEqual((new["rate_bp"], settings()["year_rates"][str(second)][str(made["id"])]), (0, 100))
         # Bir yıldaki değişiklik, eklenmiş sonraki yılın oranlarını oynatmaz.
-        self.assertEqual(settings()["year_rates"]["2029"], {str(category["id"]): base - 100, str(made["id"]): 0})
+        self.assertEqual(settings()["year_rates"][str(third)], {str(category["id"]): base - 100, str(made["id"]): 0})
         # Kapalı yılın oranı değiştirilemez.
-        self.assertEqual(self.json_request("POST", "/api/years/2025/close")[0], 200)
-        self.assertEqual(self.json_request("PUT", path, {"rate_bp": 500, "year": 2025})[0], 409)
-        self.assertEqual(planned(2025), base)
+        self.assertEqual(self.json_request("POST", f"/api/years/{last}/close")[0], 200)
+        self.assertEqual(self.json_request("PUT", path, {"rate_bp": 500, "year": last})[0], 409)
+        self.assertEqual(planned(last), base)
 
     def test_years_are_added_from_the_previous_plan(self) -> None:
         settings = lambda: self.json_request("GET", "/api/settings")[1]
@@ -2431,7 +2433,7 @@ class PrivacyTests(unittest.TestCase):
         return self.call("POST", "/api/transactions", payload, cookie)[:2]
 
     def test_personal_lines_are_hidden_but_totals_remain(self) -> None:
-        own = {"member_id": 1, "account_id": 2}
+        own = {"member_id": 1, "account_id": 2, "transaction_date": date.today().isoformat()}
         self.assertEqual(self.add(self.elif_cookie, title="Kuaför", amount_minor=50_000, category_id=self.personal, **own)[0], 201)
         self.assertEqual(self.add(self.elif_cookie, title="Cilt bakımı", amount_minor=20_000, category_id=self.personal, **own)[0], 201)
         self.assertEqual(self.add(self.elif_cookie, title="Pazar", amount_minor=30_000, category_id=self.kitchen, **own)[0], 201)
@@ -2567,7 +2569,8 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(self.call("DELETE", f"/api/transactions/{created['ids'][0]}", cookie=self.mert_cookie)[0], 200)
 
     def test_category_decides_whether_spending_is_the_familys(self) -> None:
-        self.add(self.elif_cookie, title="Pazar", amount_minor=30_000, category_id=self.kitchen, member_id=1, account_id=2)
+        self.add(self.elif_cookie, title="Pazar", amount_minor=30_000, category_id=self.kitchen, member_id=1, account_id=2,
+                 transaction_date=date.today().isoformat())
         self.add(self.elif_cookie, title="Hediye", amount_minor=10_000, category_id=self.personal, member_id=1, account_id=2, is_family=True)
         self.add(self.elif_cookie, title="Kasadan", amount_minor=5_000, category_id=self.personal, member_id=1, account_id=3, is_family=False)
         family = {t["title"]: t["is_family"] for t in self.call("GET", "/api/transactions", cookie=self.elif_cookie)[1]}

@@ -127,8 +127,9 @@ class BreakTests(ReviewCase):
     def test_unreadable_request_line_leaves_no_trace_in_the_log(self) -> None:
         with mock.patch("sys.stderr", new_callable=io.StringIO) as errors, socket.create_connection(("127.0.0.1", self.port)) as link:
             link.sendall(b"GET / HTTP/9.9\r\n\r\n")
-            answer = link.recv(200)
-            time.sleep(0.1)
+            # Hata sayfasının uzunluğu Python sürümüne göre değişir; yanıt bağlantı kapanana kadar okunur.
+            link.settimeout(5)
+            answer = b"".join(iter(lambda: link.recv(4096), b""))
         self.assertIn(b"505", answer)
         self.assertNotIn("Traceback", errors.getvalue())
 

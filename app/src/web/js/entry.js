@@ -525,7 +525,10 @@ async function deleteTransaction(transaction) {
   const refunds = transactions.some((t) => t.refundOf && (t.refundOf === transaction.id || t.refundOf === transaction.installmentGroup));
   if (!await confirmAction(refunds ? `${question} İadesi silinmez, bağımsız iade olarak kalır.` : question)) return;
   try {
-    const response = await fetch(`api/transactions/${transaction.id}`, { method: "DELETE" });
+    const response = await fetch(`api/transactions/${transaction.id}`, {
+      method: "DELETE", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: transaction.version })
+    });
     if (response.status === 404) {
       transactions = transactions.filter((item) => item.id !== transaction.id);
       renderSummary();

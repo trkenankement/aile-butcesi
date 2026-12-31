@@ -107,3 +107,187 @@ class FxCandidateApiTests(unittest.TestCase):
         self.assertIsNone(result["target_native_minor"])
         accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
         self.assertEqual((accounts[source]["balance_minor"],accounts[blocked]["balance_minor"]),(998800,1200))
+
+    def linked_fx_fixture(self):
+        self.activate_for_test()
+        source=self.call("POST","/api/accounts",{"name":"QA base link","kind":"banka","owner_member_id":1,
+                         "currency":"TRY","track_balance":True,"opening_balance_minor":1000000,
+                         "opening_date":"2024-01-01"},201)["id"]
+        foreign=self.call("POST","/api/accounts",{"name":"QA USD link","kind":"banka","owner_member_id":1,
+                         "currency":"USD","track_balance":True,"opening_date":"2024-01-01"},201)["id"]
+        self.call("POST","/api/fx",{"currency":"USD","rate_date":"2024-01-01","rate_micro":32000000})
+        categories=self.call("GET","/api/settings")["categories"]
+        income=next(c["id"] for c in categories if c["behavior"]=="income")
+        expense=next(c["id"] for c in categories if c["behavior"]=="expense")
+        self.call("POST","/api/transactions",dict(title="QA funding",transaction_type="income",
+                  transaction_date="2024-01-01",member_id=1,account_id=foreign,category_id=income,
+                  amount_minor=320000,source_native_minor=10000,source_reporting_rate_micro=32000000,
+                  source_reporting_rate_date="2024-01-01"),201)
+        base=dict(title="QA source expense",transaction_type="expense",transaction_date="2024-01-02",
+                  member_id=1,account_id=source,category_id=expense,amount_minor=6400)
+        fx={**base,"account_id":foreign,"source_native_minor":200,
+            "source_reporting_rate_micro":32000000,"source_reporting_rate_date":base["transaction_date"]}
+        return base,fx
+
+    def test_existing_recurring_transaction_cannot_be_converted_to_fx(self):
+        base,fx=self.linked_fx_fixture()
+        created=self.call("POST","/api/transactions",{**base,"repeat":"monthly"},201)
+        row_id=created["id"]
+        old=self.call("GET","/api/export")
+        self.call("POST","/api/restore?dry_run=1",old)
+        error=self.call("PUT",f"/api/transactions/{row_id}",fx,409)
+        self.assertIn("Tekrar kuralına bağlı",error["error"])
+        after=self.call("GET","/api/export")
+        self.assertEqual(old["tables"],after["tables"])
+        self.call("POST","/api/restore?dry_run=1",after)
+        # Existing base-only edits remain valid.
+        self.call("PUT",f"/api/transactions/{row_id}",{**base,"amount_minor":6300})
+        # Foreign standalone row is valid; an old corrupt recurring link cannot be restored.
+        foreign_id=self.call("POST","/api/transactions",fx,201)["id"]
+        data=self.call("GET","/api/export")
+        self.call("POST","/api/restore?dry_run=1",data)
+        import copy
+        damaged=copy.deepcopy(data)
+        rule_id=next(r["recurring_id"] for r in data["tables"]["transactions"] if r["id"]==row_id)
+        next(r for r in damaged["tables"]["transactions"] if r["id"]==foreign_id)["recurring_id"]=rule_id
+        err=self.call("POST","/api/restore?dry_run=1",damaged,400)
+        self.assertIn("tekrar kuralına bağlı döviz",err["error"])
+        self.assertEqual(self.call("GET","/api/export")["tables"],data["tables"])
+
+    def test_existing_refund_link_cannot_be_converted_to_fx(self):
+        base,fx=self.linked_fx_fixture()
+        original=self.call("POST","/api/transactions",base,201)["id"]
+        refund=self.call("POST","/api/transactions",{**base,"title":"QA refund",
+                         "transaction_type":"refund","transaction_date":"2024-01-03",
+                         "amount_minor":1000,"refund_of":original},201)["id"]
+        old=self.call("GET","/api/export")
+        self.call("POST","/api/restore?dry_run=1",old)
+        for row_id in (original,refund):
+            error=self.call("PUT",f"/api/transactions/{row_id}",fx,409)
+            self.assertIn("İade bağlantısı",error["error"])
+        self.assertEqual(self.call("GET","/api/export")["tables"],old["tables"])
+        self.call("POST","/api/restore?dry_run=1",old)
+        foreign_id=self.call("POST","/api/transactions",fx,201)["id"]
+        self.call("POST","/api/transactions",{**base,"transaction_type":"refund",
+            "transaction_date":"2024-01-03","amount_minor":1000,"refund_of":foreign_id},409)
+        data=self.call("GET","/api/export")
+        import copy
+        damaged=copy.deepcopy(data)
+        next(r for r in damaged["tables"]["transactions"] if r["id"]==refund)["refund_of"]=foreign_id
+        error=self.call("POST","/api/restore?dry_run=1",damaged,400)
+        self.assertIn("iade bağlantısı olan döviz",error["error"])
+        self.assertEqual(self.call("GET","/api/export")["tables"],data["tables"])
+        # Removing a link explicitly keeps the original base amount and allows repair.
+        self.call("PUT",f"/api/transactions/{refund}",{**base,"title":"QA refund",
+                  "transaction_type":"refund","transaction_date":"2024-01-03",
+                  "amount_minor":1000,"refund_of":None})
+        row=next(r for r in self.call("GET","/api/transactions") if r["id"]==refund)
+        self.assertEqual(row["amount_minor"],-1000)
+        self.assertIsNone(row["refund_of"])
+        self.call("POST","/api/restore?dry_run=1",self.call("GET","/api/export"))
+
+    def test_market_rate_overflow_rejected_and_legacy_quote_recoverable(self):
+        from datetime import date
+        from unittest.mock import patch
+        import clock
+        from test_xlsx_export import sheets, rows, value, N
+        self.activate_for_test()
+        with patch.object(clock,"today",lambda:date(2026,12,31)):
+            foreign=self.call("POST","/api/accounts",{"name":"QA USD range","kind":"banka","owner_member_id":1,
+                              "currency":"USD","track_balance":True,"opening_date":"2024-01-01"},201)["id"]
+            category=next(r["id"] for r in self.call("GET","/api/settings")["categories"] if r["behavior"]=="income")
+            for day in ("2024-01-01","2025-01-01","2026-01-01"):
+                self.call("POST","/api/fx",{"currency":"USD","rate_date":day,"rate_micro":900000})
+            self.call("POST","/api/transactions",dict(title="QA ordinary USD income",transaction_type="income",
+                member_id=1,account_id=foreign,category_id=category,transaction_date="2024-01-02",
+                amount_minor=1800000,source_native_minor=2000000,source_reporting_rate_micro=900000,
+                source_reporting_rate_date="2024-01-02"),201)
+            data=self.call("GET","/api/export")
+            for day in ("2024-01-01","2025-06-01","2026-12-31"):
+                error=self.call("POST","/api/fx",{"currency":"USD","rate_date":day,"rate_micro":9000000000000000},400)
+                self.assertIn("güvenli sayısal sınır",error["error"])
+                self.assertEqual(self.call("GET","/api/export")["tables"],data["tables"])
+            # No exposure before the first movement: do not reject all high quotes globally.
+            self.call("POST","/api/fx",{"currency":"USD","rate_date":"2023-12-31","rate_micro":9000000000000000})
+            # Simulate a quote previously accepted by 2.4.0, without altering stored ledger amounts.
+            with fixture.db.database() as connection:
+                connection.execute("UPDATE fx_rates SET rate_micro=9000000000000000 WHERE currency='USD' AND rate_date IN ('2025-01-01','2026-01-01')")
+            old=self.call("GET","/api/export")
+            account=next(a for a in self.call("GET","/api/settings")["accounts"] if a["id"]==foreign)
+            self.assertEqual(account["native_balance_minor"],2000000)
+            self.assertIsNone(account["balance_minor"])
+            self.assertEqual(account["valuation_problem"],"out_of_range")
+            worth=self.call("GET","/api/net-worth")["all"]
+            self.assertTrue(worth[-1]["valuation_range"])
+            self.assertIsNone(worth[-1]["total_minor"])
+            self.assertTrue(next(r for r in worth if r["date"]=="2025-01-31")["valuation_range"])
+            status,raw=self.request("GET","/api/export.xlsx")
+            self.assertEqual(status,200)
+            table=rows(sheets(raw)["Hesap Bakiyeleri"])
+            def column(cell):
+                return "".join(ch for ch in cell.attrib["r"] if ch.isalpha())
+            head={column(c):value(c) for c in table[0].findall("s:c",N)}
+            parsed=[]
+            for rr in table[1:]:
+                cells={column(c):value(c) for c in rr.findall("s:c",N)}
+                parsed.append({label:cells.get(col) for col,label in head.items()})
+            row=next(r for r in parsed if r["Ad"]=="QA USD range")
+            self.assertEqual(row["Bakiye (tutar)"],None)
+            self.assertEqual(float(row["Yerel bakiye (tutar)"]),20000)
+            self.assertEqual(row["Değerleme sorunu"],"Değerleme sınır dışında")
+            self.call("POST","/api/restore?dry_run=1",old)
+            # Correct the actual rate, not the historical movement.
+            self.call("POST","/api/fx",{"currency":"USD","rate_date":"2026-01-01","rate_micro":920000})
+            recovered=next(a for a in self.call("GET","/api/settings")["accounts"] if a["id"]==foreign)
+            self.assertEqual(recovered["native_balance_minor"],2000000)
+            self.assertEqual(recovered["balance_minor"],1840000)
+            self.assertNotIn("valuation_problem",recovered)
+            self.assertEqual(self.call("GET","/api/export")["tables"]["transactions"],old["tables"]["transactions"])
+
+    def test_safe_individual_fx_balances_do_not_overflow_aggregate(self):
+        from datetime import date
+        import clock
+        self.activate_for_test()
+        with patch.object(clock,"today",lambda:date(2026,12,31)):
+            self.call("POST","/api/accounts",dict(name="QA one cent",kind="banka",owner_member_id=1,
+                currency="TRY",track_balance=True,opening_date="2024-01-01",opening_balance_minor=1),201)
+            accounts=[self.call("POST","/api/accounts",dict(name=f"QA USD aggregate {i}",kind="banka",
+                owner_member_id=1,currency="USD",track_balance=True,opening_date="2024-01-01"),201)["id"] for i in range(2)]
+            category=next(r["id"] for r in self.call("GET","/api/settings")["categories"] if r["behavior"]=="income")
+            self.call("POST","/api/fx",dict(currency="USD",rate_date="2024-01-01",rate_micro=900000))
+            for account in accounts:
+                self.call("POST","/api/transactions",dict(title="QA native",transaction_type="income",transaction_date="2024-01-02",member_id=1,account_id=account,category_id=category,amount_minor=900000,source_native_minor=1000000,source_reporting_rate_micro=900000,source_reporting_rate_date="2024-01-02"),201)
+            self.call("POST","/api/fx",dict(currency="USD",rate_date="2026-12-31",rate_micro=9000000000000000))
+            current=self.call("GET","/api/settings")["accounts"]
+            self.assertEqual([a["balance_minor"] for a in current if a["id"] in accounts],[9000000000000000]*2)
+            point=self.call("GET","/api/net-worth")["all"][-1]
+            self.assertTrue(point["valuation_range"])
+            self.assertIsNone(point["total_minor"])
+            self.assertIsNone(point["cash_minor"])
+            self.call("POST","/api/fx",dict(currency="USD",rate_date="2026-12-31",rate_micro=920000))
+            self.assertEqual(self.call("GET","/api/net-worth")["all"][-1]["total_minor"],1840001)
+
+    def test_automatic_rate_cannot_make_existing_fx_balance_unreadable(self):
+        from datetime import date
+        import clock,market
+        self.activate_for_test()
+        with patch.object(clock,"today",lambda:date(2026,12,31)):
+            account=self.call("POST","/api/accounts",dict(name="QA USD provider",kind="banka",owner_member_id=1,
+                currency="USD",track_balance=True,opening_date="2024-01-01"),201)["id"]
+            category=next(c["id"] for c in self.call("GET","/api/settings")["categories"] if c["behavior"]=="income")
+            self.call("POST","/api/fx",dict(currency="USD",rate_date="2024-01-01",rate_micro=900000))
+            self.call("POST","/api/transactions",dict(title="QA native",transaction_type="income",transaction_date="2024-01-02",member_id=1,account_id=account,category_id=category,amount_minor=1800000,source_native_minor=2000000,source_reporting_rate_micro=900000,source_reporting_rate_date="2024-01-02"),201)
+            self.call("PUT","/api/household",dict(auto_fx=True))
+            old=self.call("GET","/api/export")
+            state=dict(market.TCMB_STATE);self.addCleanup(lambda:market.TCMB_STATE.update(state))
+            market.TCMB_STATE["last_attempt"]=0
+            with patch.object(market,"read_tcmb_xml",return_value=b"<synthetic/>"), patch.object(market,"parse_tcmb",return_value=("2026-12-31",{"USD":9000000000000000})):
+                with self.assertRaises(fixture.access.ApiError) as error:
+                    market.fetch_tcmb(True)
+                self.assertEqual(error.exception.status,502)
+            self.assertEqual(self.call("GET","/api/export")["tables"],old["tables"])
+            market.TCMB_STATE["last_attempt"]=0
+            with patch.object(market,"read_tcmb_xml",return_value=b"<synthetic/>"), patch.object(market,"parse_tcmb",return_value=("2026-12-31",{"USD":920000})):
+                self.assertEqual(market.fetch_tcmb(True)["rates"]["USD"],920000)
+            recovered=next(a for a in self.call("GET","/api/settings")["accounts"] if a["id"]==account)
+            self.assertEqual(recovered["balance_minor"],1840000)

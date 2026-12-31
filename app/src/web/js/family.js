@@ -117,8 +117,8 @@ function renderMembers() {
     head.appendChild(name);
     for (let i = 0; i < 3; i += 1) head.appendChild(document.createElement("td"));  // dar ekranda sütunlarla birlikte gizlenir
     const tracked = rows.filter((a) => a.active && !a.private && a.track_balance && typeof a.balance_minor === "number");
-    const total = tracked.reduce((sum, a) => sum + a.balance_minor, 0);
-    addCell(head, rows.some((a)=>a.active && a.valuation_missing) ? "Kur eksik" : tracked.length ? formatMoneySigned(total / 100) : "", `align-right ${total < 0 ? "over-text" : ""}`);
+    const total = fxSafeSumMinor(tracked.map(a=>a.balance_minor));
+    addCell(head, total===null || rows.some(a=>a.active && a.valuation_missing) ? fxUnavailableLabel(rows.filter(a=>a.active),false,total===null) : tracked.length ? fxMinorMoney(total) : "", `align-right ${total < 0 ? "over-text" : ""}`);
     head.appendChild(document.createElement("td"));
     body.appendChild(head);
     rows.forEach(addAccountRow);
@@ -197,7 +197,7 @@ function balanceText(account) {
   if (account.private) return { text: "Gizli", className: "type-label" };
   if (fxForeignAccount(account) && account.track_balance) {
     const native=fxMoney(account.native_balance_minor,account.currency);
-    const report=account.valuation_missing ? "kur eksik" : formatMoneySigned(account.balance_minor/100);
+    const report=account.valuation_missing ? fxUnavailableLabel([account],true) : fxMinorMoney(account.balance_minor);
     return {text:native+" ("+report+")",className:"amount-in"};
   }
   if (!account.track_balance || account.balance_minor === null || account.balance_minor === undefined) {

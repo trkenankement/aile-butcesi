@@ -201,7 +201,7 @@ async function postRecurring(rule, skip, input) {
     const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ occurrence: rule.next_date, ...(!skip && { amount_minor: Math.round(amount * 100) }) })
+      body: JSON.stringify({ occurrence: rule.next_date, version: rule.version, ...(!skip && { amount_minor: Math.round(amount * 100) }) })
     });
     const result = await response.json().catch(() => ({}));
     if (response.status === 409) await refreshAfterSettingsChange();
@@ -229,7 +229,7 @@ function renderBalances() {
     row.append(label, makeElement("strong", balance.className, balance.text));
     list.appendChild(row);
   });
-  const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100;
-  byId("balance-total").textContent = tracked.some((a)=>a.valuation_missing) ? "Kur eksik" : formatMoney(total);
+  const total = fxSafeSumMinor(tracked.map(a=>a.balance_minor));
+  byId("balance-total").textContent = total===null || tracked.some(a=>a.valuation_missing) ? fxUnavailableLabel(tracked,false,total===null) : fxMinorMoney(total);
   byId("balance-date").textContent = settings.today ? `${formatDate(settings.today)} itibarıyla` : "";
 }

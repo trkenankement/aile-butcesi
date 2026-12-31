@@ -214,6 +214,14 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if existing_foreign:
         raise ApiError(409, "Döviz işlemi yerinde düzenlenemez; gerekiyorsa güvenli silip yeniden girin.")
     if is_foreign_account(connection,account) or is_foreign_account(connection,target):
+        # Existing base records may retain links not present in the edit payload.
+        # A conversion must not create an unsupported FX record or unreadable backup.
+        if existing is not None:
+            if existing["recurring_id"] is not None:
+                raise ApiError(409, "Tekrar kuralına bağlı işlem döviz işlemine dönüştürülemez.")
+            if existing["refund_of"] is not None or connection.execute(
+                    "SELECT 1 FROM transactions WHERE refund_of = ? LIMIT 1", (existing["id"],)).fetchone():
+                raise ApiError(409, "İade bağlantısı olan işlem döviz işlemine dönüştürülemez.")
         if refund or rule is not None:
             raise ApiError(409, "Döviz hesaplarında iade ve tekrar eden işlem desteklenmiyor.")
         metadata = (preview_bank_transfer(connection,payload,dict(account),dict(target)) if transaction_type=="transfer"
@@ -442,6 +450,11 @@ def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, 
     rule = connection.execute("SELECT * FROM recurring WHERE id = ?", (rule_id,)).fetchone()
     if rule is None:
         raise ApiError(404, "Kayıt bulunamadı")
+    # Görülen vade/tutar/tarih ile yapılan işlemler kuralın görülen sürümüne bağlıdır.
+    # Parametresiz eski API çağrısı açıkça sunucudaki güncel kuralı işler.
+    if any(key in payload for key in ("occurrence", "amount_minor", "transaction_date", "version")):
+        if type(payload.get("version")) is not int or payload["version"] != rule["version"]:
+            raise ApiError(409, "Bu kayıt siz açtıktan sonra değiştirilmiş. Sayfayı yenileyip yeniden deneyin.")
     if not rule["active"]:
         raise ApiError(400, "Bu tekrar eden işlem pasif")
     # İstemci hangi vadeyi gördüğünü söyler; başka bir ekrandan işlendiyse sonraki ayın kaydı yazılmaz.

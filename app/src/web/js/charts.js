@@ -23,39 +23,43 @@ function renderSideAccounts() {
   const box = byId("side-accounts");
   box.replaceChildren();
   const mine = (owner) => !viewerId() || owner === viewerId();
-  const portfolioValue = (portfolioData.assets || []).filter((asset) => mine(assetOwner(asset)))
-    .reduce((sum, asset) => sum + (asset.value_minor || 0), 0) / 100;
-  let net = 0;
-  let counted = false, missing = false;
+  const portfolioAmounts = (portfolioData.assets || []).filter(asset=>mine(assetOwner(asset))).map(asset=>asset.value_minor);
+  const portfolioTotal = fxSafeSumMinor(portfolioAmounts);
+  const netAmounts = [];
+  let counted = false, missing = false, rangeProblem = false;
   SIDE_GROUPS.forEach(([title, kinds]) => {
     const rows = settings.accounts.filter((account) => account.active && !account.private && mine(account.owner_member_id) && kinds.includes(account.kind));
-    const portfolio = kinds.includes("yatirim") ? portfolioValue : 0;
-    if (!rows.length && !portfolio) return;
-    const tracked = rows.filter((account) => account.track_balance);
-    const total = tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100 + portfolio;
+    const includePortfolio=kinds.includes("yatirim");
+    const portfolio=includePortfolio ? portfolioTotal : 0;
+    if (!rows.length && !portfolio && !(includePortfolio && portfolio===null)) return;
+    const tracked=rows.filter(account=>account.track_balance);
+    const amounts=[...tracked.map(a=>a.balance_minor), ...(includePortfolio ? portfolioAmounts : [])];
+    const total=fxSafeSumMinor(amounts);
     const group = makeElement("div", "side-group");
     const head = makeElement("div", "side-group-head", title);
-    if (tracked.length || portfolio) {
+    if (tracked.length || portfolio || (includePortfolio && portfolio===null)) {
       const unknown=tracked.some(a=>a.valuation_missing);
-      head.appendChild(makeElement("span", total < 0 ? "negative" : "", unknown ? "Kur eksik" : wholeSigned(total)));
+      head.appendChild(makeElement("span", total < 0 ? "negative" : "", unknown || total===null ? fxUnavailableLabel(tracked,false,total===null) : wholeSigned(total/100)));
       missing=missing||unknown;
-      net += total;
+      rangeProblem=rangeProblem||total===null||tracked.some(a=>a.valuation_problem==="out_of_range");
+      netAmounts.push(...amounts);
       counted = true;
     }
     group.appendChild(head);
     rows.forEach((account) => {
       const value = account.track_balance && account.balance_minor!=null ? account.balance_minor / 100 : null;
-      const balance = account.valuation_missing ? "kur eksik" : value === null ? "bakiye izlenmiyor" : formatMoney(value);
+      const balance = account.valuation_missing ? fxUnavailableLabel([account],true) : value === null ? "bakiye izlenmiyor" : fxMinorMoney(account.balance_minor);
       const name=account.name+(fxForeignAccount(account) ? " ("+fxMoney(account.native_balance_minor,account.currency)+")" : "");
       group.appendChild(sideAccount(name, value, `${name}: ${balance}. İşlemlerini gösterir.`, () => showTransactions({ account: String(account.id) })));
     });
-    if (portfolio) group.appendChild(sideAccount("Yatırım portföyü", portfolio, `Güncel değer ${formatMoney(portfolio)}`, () => showPage("investments")));
+    if (portfolio) group.appendChild(sideAccount("Yatırım portföyü", portfolio/100, `Güncel değer ${fxMinorMoney(portfolio)}`, () => showPage("investments")));
     box.appendChild(group);
   });
   if (!counted) return;
   const total = makeElement("div", "side-total", viewerId() ? "Net varlığınız" : "Net varlık");
   if (viewerId()) total.title = "Yalnız kendi hesaplarınız; ortak hesaplar Aile Kasası sayfasındadır";
-  total.appendChild(makeElement("span", net < 0 ? "negative" : "", missing ? "Kur eksik" : wholeSigned(net)));
+  const net=fxSafeSumMinor(netAmounts);
+  total.appendChild(makeElement("span", net < 0 ? "negative" : "", net===null || rangeProblem ? "Değerleme sınır dışında" : missing ? "Kur eksik" : wholeSigned(net/100)));
   box.appendChild(total);
 }
 

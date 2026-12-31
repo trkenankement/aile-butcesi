@@ -358,12 +358,16 @@ class SecurityLogTests(ProtectionCase):
         with mock.patch.object(security_log, "_insert", side_effect=OSError("disk")), contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(self.call("GET", "/api/session")[0], 200)
             for _ in range(100):  # bu yanıttan sonra yazılmaya çalışılır
-                if said.getvalue().endswith("OSError\n"):
+                if said.getvalue().endswith("OSError\n") and security_log._queue:
                     break
                 time.sleep(0.02)
         self.assertIn("yazılamadı", said.getvalue())
-        self.assertEqual(self.call("GET", "/api/session")[0], 200)  # sonraki istekte yazılır
-        self.assertIn("exported", self.kinds())
+        self.assertEqual(self.call("GET", "/api/session")[0], 200)  # sonraki istekte, yanıt gittikten sonra yazılır
+        for _ in range(100):
+            if "exported" in self.kinds():
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.kinds().count("exported"), 1)
 
     def test_the_log_stays_out_of_exports_and_downloaded_backups(self) -> None:
         exported = json.dumps(self.ok(self.call("GET", "/api/export", cookie=self.admin))[0])

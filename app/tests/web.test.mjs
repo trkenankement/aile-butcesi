@@ -593,3 +593,38 @@ test("FX transfer options respect server eligibility", () => {
   assert.equal(run('fxPairAllowed({id:1,currency:"USD",owner_member_id:1,fx_transfer_eligible:true},{id:2,currency:"TRY",owner_member_id:2,fx_transfer_eligible:true})'),false);
   run('settings.account_currency_candidate=false;');
 });
+
+
+test("geciken eski yil kapanis hatasi yeni paneli gizlemez", async () => {
+  const source = readFileSync(new URL("../src/web/js/data.js", import.meta.url), "utf8");
+  const start = source.indexOf("let yearCloseRequest = 0;");
+  const end = source.indexOf("function renderYearClose(summary)");
+  assert.ok(start >= 0 && end > start);
+  const panel = { hidden: true, year: null };
+  const pending = [];
+  let year = 2024;
+  const context = vm.createContext({
+    settings: { household: {}, today: "2026-12-31" },
+    sees: () => true,
+    byId: () => panel,
+    planYear: () => year,
+    fetch: () => new Promise(resolve => pending.push(resolve)),
+    renderYearClose: (summary) => { panel.year = summary.year; }
+  });
+  vm.runInContext(source.slice(start, end), context);
+  const load = () => vm.runInContext("loadYearClose()", context);
+  const old = load();
+  year = 2025;
+  const current = load();
+  pending[1]({ ok: true, json: async () => ({ year: 2025 }) });
+  await current;
+  assert.deepEqual(panel, { hidden: false, year: 2025 });
+  pending[0]({ ok: false });
+  await old;
+  assert.deepEqual(panel, { hidden: false, year: 2025 });
+  // A failure of the current, not obsolete, request must still hide the panel.
+  const latest = load();
+  pending[2]({ ok: false });
+  await latest;
+  assert.equal(panel.hidden, true);
+});

@@ -450,6 +450,11 @@ def post_recurring(connection: sqlite3.Connection, rule_id: int, payload: dict, 
     rule = connection.execute("SELECT * FROM recurring WHERE id = ?", (rule_id,)).fetchone()
     if rule is None:
         raise ApiError(404, "Kayıt bulunamadı")
+    # Görülen vade/tutar/tarih ile yapılan işlemler kuralın görülen sürümüne bağlıdır.
+    # Parametresiz eski API çağrısı açıkça sunucudaki güncel kuralı işler.
+    if any(key in payload for key in ("occurrence", "amount_minor", "transaction_date", "version")):
+        if type(payload.get("version")) is not int or payload["version"] != rule["version"]:
+            raise ApiError(409, "Bu kayıt siz açtıktan sonra değiştirilmiş. Sayfayı yenileyip yeniden deneyin.")
     if not rule["active"]:
         raise ApiError(400, "Bu tekrar eden işlem pasif")
     # İstemci hangi vadeyi gördüğünü söyler; başka bir ekrandan işlendiyse sonraki ayın kaydı yazılmaz.

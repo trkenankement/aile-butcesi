@@ -111,10 +111,58 @@ class MoneyReviewTests(ReviewCase):
 
     def test_p01_second_save_of_the_same_due_date_is_refused(self) -> None:
         rule = self.rule()["id"]
-        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/post", {"occurrence": "2026-12-31"})[0], 201)
+        snapshot = next(r for r in self.settings()["recurring"] if r["id"] == rule)
+        body = {"occurrence": snapshot["next_date"], "version": snapshot["version"]}
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/post", body)[0], 201)
         for action in ("post", "skip"):
-            self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/{action}", {"occurrence": "2026-12-31"})[0], 409)
+            self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/{action}", body)[0], 409)
         self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), 1)
+
+    def test_stale_recurring_snapshot_cannot_debit_edited_account_or_skip(self) -> None:
+        banks = [self.add("accounts", {"name": name, "kind": "banka", "track_balance": True,
+                                       "opening_date": "2026-12-01", "opening_balance_minor": 5000})["id"]
+                 for name in ("Version test bank one", "Version test bank two")]
+        rule = self.rule(title="Recurring version", account_id=banks[0], amount_minor=1000)["id"]
+        def snapshot():
+            return next(r for r in self.settings()["recurring"] if r["id"] == rule)
+        def balances():
+            return {a["id"]: a["balance_minor"] for a in self.settings()["accounts"] if a["id"] in banks}
+        first = snapshot()
+        self.change(f"recurring/{rule}", {"account_id": banks[1], "amount_minor": 1500})
+        current = snapshot()
+        self.assertEqual(current["next_date"], first["next_date"])
+        self.assertNotEqual(current["version"], first["version"])
+        before_balances, before_rows = balances(), self.json_request("GET", "/api/transactions")[1]
+        stale = {"occurrence": first["next_date"], "version": first["version"], "amount_minor": 1000}
+        # Old cached clients lacking a version, even with valid date/amount, must refresh.
+        for body in (stale, {k:v for k,v in stale.items() if k != "version"},
+                     {"amount_minor": 1000}, {"transaction_date": current["next_date"]},
+                     {"occurrence": current["next_date"], "version": True},
+                     {"occurrence": current["next_date"], "version": str(current["version"])}):
+            for action in ("post", "skip"):
+                status, result = self.json_request("POST", f"/api/recurring/{rule}/{action}", body)
+                self.assertEqual(status, 409, result)
+                self.assertIn("yenile", result["error"].lower())
+                self.assertEqual(snapshot(), current)
+                self.assertEqual(balances(), before_balances)
+                self.assertEqual(self.json_request("GET", "/api/transactions")[1], before_rows)
+        # Fresh explicit snapshot can override the amount/date intentionally.
+        fresh = {"occurrence": current["next_date"], "version": current["version"], "amount_minor": 1700,
+                 "transaction_date": current["next_date"]}
+        status, result = self.json_request("POST", f"/api/recurring/{rule}/post", fresh)
+        self.assertEqual(status, 201, result)
+        row = next(t for t in self.json_request("GET", "/api/transactions")[1] if t["id"] == result["transaction_id"])
+        self.assertEqual((row["account_id"], row["amount_minor"]), (banks[1], 1700))
+        self.assertEqual(balances(), {banks[0]: before_balances[banks[0]], banks[1]: before_balances[banks[1]] - 1700})
+        # Retry of the already processed snapshot cannot post or skip the next period.
+        for action in ("post", "skip"):
+            self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/{action}", fresh)[0], 409)
+        after_post = snapshot()
+        status, skipped = self.json_request("POST", f"/api/recurring/{rule}/skip",
+                                             {"occurrence": after_post["next_date"], "version": after_post["version"]})
+        self.assertEqual(status, 200, skipped)
+        self.assertNotEqual(snapshot()["next_date"], after_post["next_date"])
+        self.assertEqual(len(self.json_request("GET", "/api/transactions")[1]), len(before_rows) + 1)
 
     def test_p04_refund_of_same_numbered_expense_does_not_lock_rule(self) -> None:
         first = self.add("transactions", self.valid_transaction(transaction_date="2026-12-01"))["id"]
@@ -122,7 +170,8 @@ class MoneyReviewTests(ReviewCase):
         rule = self.rule()["id"]
         self.assertEqual(rule, first)
         self.change(f"recurring/{rule}", {"amount_minor": 2100000})
-        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/post", {"occurrence": "2026-12-31"})[0], 201)
+        snapshot = next(r for r in self.settings()["recurring"] if r["id"] == rule)
+        self.assertEqual(self.json_request("POST", f"/api/recurring/{rule}/post", {"occurrence": snapshot["next_date"], "version": snapshot["version"]})[0], 201)
 
     def test_p06_editing_in_february_keeps_day_31(self) -> None:
         rule = self.rule(next_date="2027-01-31")["id"]

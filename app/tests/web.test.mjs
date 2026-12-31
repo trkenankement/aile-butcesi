@@ -628,3 +628,27 @@ test("geciken eski yil kapanis hatasi yeni paneli gizlemez", async () => {
   await latest;
   assert.equal(panel.hidden, true);
 });
+
+
+test("tekrar kaydet ve atla gorulen kural surumunu gonderir", async () => {
+  const source = readFileSync(new URL("../src/web/js/overview.js", import.meta.url), "utf8");
+  const start = source.indexOf("async function postRecurring("), end = source.indexOf("function renderBalances()", start);
+  assert.ok(start >= 0 && end > start);
+  const requests = [], toasts = [];
+  let refreshed = 0;
+  const context = vm.createContext({
+    parseAmount: value => Number(value.replace(",", ".")), dueAmount: rule => rule.amount_minor,
+    fetch: async (path, options) => { requests.push([path, JSON.parse(options.body)]); return {status:409,ok:false,json:async()=>({error:"Yenileyin"})}; },
+    refreshAfterSettingsChange: async () => { refreshed++; }, showToast: text => toasts.push(text)
+  });
+  vm.runInContext(source.slice(start,end), context);
+  const rule = {id:7,version:3,next_date:"2027-01-15",amount_minor:1500,title:"QA"};
+  await context.postRecurring(rule,false,{value:"17,00"});
+  await context.postRecurring(rule,true);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [
+    ["api/recurring/7/post",{occurrence:"2027-01-15",version:3,amount_minor:1700}],
+    ["api/recurring/7/skip",{occurrence:"2027-01-15",version:3}]
+  ]);
+  assert.equal(refreshed,2);
+  assert.ok(toasts.every(text=>text.includes("Yenileyin")));
+});

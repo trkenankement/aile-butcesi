@@ -201,7 +201,7 @@ async function postRecurring(rule, skip, input) {
     const response = await fetch(`api/recurring/${rule.id}/${skip ? "skip" : "post"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ occurrence: rule.next_date, ...(!skip && { amount_minor: Math.round(amount * 100) }) })
+      body: JSON.stringify({ occurrence: rule.next_date, version: rule.version, ...(!skip && { amount_minor: Math.round(amount * 100) }) })
     });
     const result = await response.json().catch(() => ({}));
     if (response.status === 409) await refreshAfterSettingsChange();

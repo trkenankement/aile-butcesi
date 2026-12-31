@@ -345,7 +345,9 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual((status, posted["occurrence"], posted["next_date"]), (201, "2026-11-30", "2026-12-31"))
         status, skipped = self.json_request("POST", f"/api/recurring/{rule_id}/skip")
         self.assertEqual((status, skipped["next_date"]), (200, "2027-01-31"))
-        status, posted = self.json_request("POST", f"/api/recurring/{rule_id}/post", {"amount_minor": 2300000, "transaction_date": "2027-02-01"})
+        snapshot = next(r for r in self.json_request("GET", "/api/settings")[1]["recurring"] if r["id"] == rule_id)
+        status, posted = self.json_request("POST", f"/api/recurring/{rule_id}/post", {"amount_minor": 2300000, "transaction_date": "2027-02-01",
+                                                                                     "version": snapshot["version"]})
         self.assertEqual(posted["next_date"], "2027-02-28")
         rows = [r for r in self.json_request("GET", "/api/transactions")[1] if r["recurring_id"] == rule_id]
         self.assertEqual(sorted((r["transaction_date"], r["amount_minor"]) for r in rows),

@@ -254,6 +254,7 @@ function warnPlainDownload(link) {
   });
 }
 warnPlainDownload(byId("export-json"));
+warnPlainDownload(byId("export-xlsx"));
 warnPlainDownload(byId("report-csv"));
 
 let backupRequest = 0;

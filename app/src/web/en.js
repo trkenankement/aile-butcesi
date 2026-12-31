@@ -2195,6 +2195,7 @@ window.EN_TEXT = {
 "Yetkileriniz değişti; ekran yenilendi. Açık formda yazdıklarınız korundu.": "Your permissions changed; the screen was refreshed. Your open form draft was preserved.",
 "Yetkileriniz değişti; izin verilen seçenekleri yeniden denetleyin. Yazdıklarınız korundu.": "Your permissions changed; review the allowed selections again. Your draft was preserved.",
 "Yetkileriniz değişti; ekran yenileninceye kadar kayıt yapılamaz. Yeniden denenecek.": "Your permissions changed; saving is unavailable until the screen refreshes. We will retry.",
+"İki adımlı giriş aile üyeleri içindir. Yönetici olarak iki adımlı giriş kullanmak için Yönetici rolündeki aile üyenizle giriş yapın.": "Two-step login is for family members. To use two-step login as an administrator, sign in as your family member with the Administrator role.",
 "İki adımlı giriş": "Two-step login",
 "İki adımlı girişi aç": "Turn on two-step login",
 "İki adımlı girişi kapat": "Turn off two-step login",

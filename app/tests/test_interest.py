@@ -113,6 +113,7 @@ class InterestEstimateTests(DirectCase):
                 self.assertEqual(interest.decode_rule(raw, "banka", True, "2026-01-01"), self.rule())
             data["schema_version"] = 40
             data["tables"].pop("interest_postings")
+            data["tables"].pop("account_activity")
             for row in data["tables"]["accounts"]:
                 row.pop("interest_rule")
             with sqlite3.connect(":memory:", isolation_level=None) as work:

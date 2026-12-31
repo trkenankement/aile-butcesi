@@ -73,6 +73,9 @@ class AccountActivityTests(test_review.ReviewCase):
             self.assertEqual(self.points(), after)
             old = {**exported, "schema_version": 40, "tables": dict(exported["tables"])}
             old["tables"].pop("account_activity")
+            old["tables"].pop("interest_postings")
+            old["tables"]["accounts"] = [{key: value for key, value in row.items() if key != "interest_rule"}
+                                           for row in old["tables"]["accounts"]]
             status, result = self.json_request("POST", "/api/restore", old)
             self.assertEqual(status, 200, result)
             with db.database() as c:

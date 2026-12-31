@@ -1,6 +1,6 @@
 """Synthetic opt-in interest estimate regression tests; no ledger postings."""
 
-from datetime import date
+from datetime import date, timedelta
 import sqlite3
 
 from test_gaps import DirectCase, db
@@ -284,6 +284,72 @@ class InterestEstimateTests(DirectCase):
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],2)
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],2)
             backup.check_restored(connection)
+
+
+    def test_card_nonoverlapping_period_excludes_only_due_interest(self):
+        with db.database() as c:
+            account = self.account(c, self.rule("card_late", end_date="2026-12-15"), kind="kredi_karti")
+            self.today = date(2026,12,15)
+            first = self.quote(c,account,"expense")
+            self.assertEqual((first["principal_days"],first["net_minor"]),(3_000_000,1000))
+            self.assertEqual(self.approve(c,first)[0],201)
+            for start,end,rate,net in (("2026-12-16","2027-01-15",1800,1500),
+                                        ("2027-01-16","2027-02-15",2400,2000),
+                                        ("2027-02-16","2027-03-18",1200,1000)):
+                self.today=date.fromisoformat(start)
+                apply_write(c,"PUT","accounts",account,{"interest":self.rule("card_late",start_date=start,end_date=end,annual_rate_bp=rate)})
+                self.today=date.fromisoformat(start)+timedelta(days=1)
+                early=self.quote(c,account,"expense")
+                self.assertEqual(early["principal_days"],100_000)
+                apply_write(c,"PUT","accounts",account,{"interest":self.rule("card_late",start_date=start,end_date=end,annual_rate_bp=rate,principal_minor=100001)})
+                with self.assertRaises(access.ApiError):
+                    self.quote(c,account,"expense")
+                apply_write(c,"PUT","accounts",account,{"interest":self.rule("card_late",start_date=start,end_date=end,annual_rate_bp=rate)})
+                self.today=date.fromisoformat(end)
+                q=self.quote(c,account,"expense")
+                self.assertEqual((q["principal_days"],q["net_minor"]),(3_000_000,net))
+                self.assertEqual(self.approve(c,q)[0],201)
+                self.assertEqual(self.approve(c,q)[0],200)
+            self.assertEqual([r[0] for r in c.execute("SELECT net_minor FROM interest_postings ORDER BY id")],[1000,1500,2000,1000])
+            self.assertEqual(self.row(c,account)["balance_minor"],-105500)
+            backup.check_restored(c)
+
+    def test_card_prior_interest_at_statement_due_boundary(self):
+        for start,end in (("2027-01-01","2027-01-31"),("2027-01-02","2027-02-01")):
+            with self.subTest(start=start), db.database() as c:
+                owner=self.add(c,"members",name="Boundary owner "+start,sharing=False)
+                a=self.add(c,"accounts",name="Boundary card "+start,kind="kredi_karti",owner_member_id=owner,
+                    track_balance=True,opening_date="2026-01-01",opening_balance_minor=-100000,statement_day=20,payment_day=1,
+                    interest=self.rule("card_late",end_date="2026-12-15"))
+                self.today=date(2026,12,15)
+                q=self.quote(c,a,"expense");self.assertEqual(self.approve(c,q)[0],201)
+                self.today=date.fromisoformat(end)
+                apply_write(c,"PUT","accounts",a,{"interest":self.rule("card_late",start_date=start,end_date=end,annual_rate_bp=1800)})
+                q=self.quote(c,a,"expense")
+                self.assertEqual((q["principal_days"],q["net_minor"]),(3_000_000,1500))
+                self.assertEqual(self.approve(c,q)[0],201)
+
+    def test_card_open_prior_interest_partial_credit_and_no_new_spend_principal(self):
+        with db.database() as c:
+            a=self.account(c,self.rule("card_late",end_date="2026-12-15"),kind="kredi_karti")
+            owner=c.execute("SELECT owner_member_id FROM accounts WHERE id=?",(a,)).fetchone()[0]
+            bank=self.add(c,"accounts",name="Fixture funding",kind="banka",owner_member_id=owner,
+                          track_balance=True,opening_date="2026-01-01",opening_balance_minor=100000)
+            cat=self.category(c,"expense")
+            self.today=date(2026,12,15)
+            self.assertEqual(self.approve(c,self.quote(c,a,"expense"))[0],201)
+            self.today=date(2027,1,16)
+            self.add(c,"transactions",title="New spend",transaction_type="expense",amount_minor=10000,
+                transaction_date="2026-12-16",member_id=owner,account_id=a,category_id=cat)
+            for day,amount in (("2026-12-16",20000),("2026-12-27",10000)):
+                self.add(c,"transactions",title="Fixture repayment",transaction_type="transfer",amount_minor=amount,
+                    transaction_date=day,member_id=owner,account_id=bank,target_account_id=a)
+            apply_write(c,"PUT","accounts",a,{"interest":self.rule("card_late",principal_minor=80000,
+                start_date="2026-12-17",end_date="2027-01-16",annual_rate_bp=1800)})
+            q=self.quote(c,a,"expense")
+            self.assertEqual((q["principal_days"],q["net_minor"]),(2_200_000,1100))
+            self.assertEqual(self.approve(c,q)[0],201)
+            self.assertEqual(self.row(c,a)["balance_minor"],-82100)
 
 
 class InterestHttpTests(DirectCase):

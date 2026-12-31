@@ -1,4 +1,4 @@
-"""Private bank/cash FX transfer preview for the inactive schema candidate.
+"""Private bank/cash FX transfer validation.
 
 Scope intentionally excludes cards, joint cash, goals, investments, settlement,
 installments and recurring writes. Integrate this with the existing generic

@@ -585,3 +585,11 @@ test("FX exact native conversion", () => {
   assert.throws(()=>run('exactFxMicro("0.0000001")'));
   assert.throws(()=>run('exactFxMinor(1,1)'));
 });
+
+test("FX transfer options respect server eligibility", () => {
+  run('settings.account_currency_candidate=true; familyCurrency="TRY"');
+  assert.equal(run('fxPairAllowed({id:1,currency:"USD",owner_member_id:1,fx_transfer_eligible:true},{id:2,currency:"TRY",owner_member_id:1,fx_transfer_eligible:false})'),false);
+  assert.equal(run('fxPairAllowed({id:1,currency:"USD",owner_member_id:1,fx_transfer_eligible:true},{id:2,currency:"TRY",owner_member_id:1,fx_transfer_eligible:true})'),true);
+  assert.equal(run('fxPairAllowed({id:1,currency:"USD",owner_member_id:1,fx_transfer_eligible:true},{id:2,currency:"TRY",owner_member_id:2,fx_transfer_eligible:true})'),false);
+  run('settings.account_currency_candidate=false;');
+});

@@ -1,6 +1,6 @@
-"""Database-row contract for the inactive account-currency candidate.
+"""Database-row contract for private foreign bank/cash accounts.
 
-These helpers are intentionally not connected to production write paths yet.
+The write path calls these helpers after existing authorization.
 A caller must perform existing ownership, year and version validation in the
 same database transaction; this module supplies amount/unit validation only.
 """

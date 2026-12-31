@@ -205,8 +205,7 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if outside is None and extra and existing is not None:
         outside = existing["outside_budget"]
 
-    # Private FX bank transfers are available only to the isolated candidate schema.
-    # The candidate migration stays outside app/migrations until every consumer supports it.
+    # The migrated schema supports narrow personal bank/cash FX movements only.
     metadata = {}
     existing_foreign = existing is not None and ("reporting_currency" in existing.keys()
                         and existing["reporting_currency"] is not None

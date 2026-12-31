@@ -1,5 +1,4 @@
-/* Inactive account-currency candidate. The server only advertises it when the
- * isolated candidate schema has been applied, never in normal schema 40. */
+/* Native personal bank/cash movements; the server advertises schema support. */
 function fxForeignAccount(account) {
   return Boolean(settings.account_currency_candidate && account?.currency && account.currency !== familyCurrency);
 }
@@ -66,7 +65,7 @@ function syncFxForm() {
   for (const id of ["fx-transfer-date","fx-source-date","fx-target-date"]) {
     if (!byId(id).value) byId(id).value=byId("transaction-date").value;
   }
-  let summary=ctx.type==="transfer" ? "Döviz transferi yalnız bağlantısız, bakiyesi izlenen aynı üyeye ait banka/nakit hesaplarında yapılabilir. " : "";
+  let summary=ctx.type==="transfer" ? (document.documentElement.lang==="en" ? "FX transfers require unlinked tracked bank/cash accounts owned by the same member. " : "Döviz transferi yalnız bağlantısız, bakiyesi izlenen aynı üyeye ait banka/nakit hesaplarında yapılabilir. ") : "";
   summary+="Kaynak: "+ctx.source+(transfer?" · Hedef: "+ctx.target:"")+" · Rapor: "+familyCurrency;
   try {
     const entered=Math.round(parseAmount(byId("transaction-amount").value)*100);

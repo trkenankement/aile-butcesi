@@ -1,4 +1,4 @@
-"""Read-side projection for the inactive account currency migration candidate.
+"""Read-side projection for native balances and date-specific reporting.
 
 Native balances and date-specific report valuations are deliberately distinct.
 Missing rates never make a foreign balance zero. No external price lookup.

@@ -1,8 +1,8 @@
 # Hesap para birimi: birinci güvenli kapsam (aday)
 
 Bu geliştirme, var olan tek baz para birimli aileleri aynı kayıtlarla korur.
-Aday göç SQL'i uygulamanın otomatik göç listesine alınmadan önce entegrasyon
-ve yayın geçidi gereklidir.
+Bu ilk kapsam için otomatik göç uygulanır; yayına alma için tam regresyon ve
+bağımsız sentetik kontrol zorunludur.
 
 ## Desteklenenler
 
@@ -39,9 +39,11 @@ kayıtlar varken mevcut ayar değiştirilerek yeniden etiketlenmez.
 
 ## Göç ve alanlar
 
-Aday SQL mevcut hesap para birimini hane para biriminden alır; yeni işlem
+Göç SQL'i mevcut hesap para birimini hane para biriminden alır; yeni işlem
 alanları eski tutarları birebir kopyalar. Eski baz işlemlerin yeni metadata
-alanları boş kalırsa yalnız aynı baz-birim kayıt olarak yorumlanır.
+alanları yeni oluşturma/düzenlemede boş kalabilir; yalnız aynı baz-birim kayıt olarak yorumlanır.
+Excel dışa aktarımı bu kayıtların baz birimini açıkça gösterir; yerel ve raporlama
+tutarları ayrı sütunlardadır. Kur eksikse rapor değeri boş, yerel bakiye korunur.
 İşlem kaydındaki amount_minor her zaman kaynak rapor tutarıdır; source_native_minor,
 target_native_minor ve target_reporting_minor farklı anlam taşır. Kur alanları
 milyonda ölçekli ve ISO tarihli, tutarlar küçük birimde tam sayıdır.

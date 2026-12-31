@@ -1,6 +1,7 @@
 # Hesap para birimleri: geçiş sözleşmesi (taslak)
 
-Bu çalışma **henüz kullanıcıya açılan özellik değildir**. Aynı para birimiyle çalışan güncel kayıt, API, ekran ve veritabanı davranışı değişmez. Bu taslak `account_currency.py` içindeki kesin hesap ve doğrulama çekirdeğini, çalışır göç adayını ve sentetik yükseltme regresyonlarını sağlar. Aday SQL bu belgeyle birlikte tutulur ve otomatik göç listesine eklenmez. Aşağıdaki geçişin tamamı bitmeden hesaplarda farklı para birimi seçimi açılmamalıdır.
+Bu belge geniş kapsamlı gelecek çalışmanın taslağıdır. Etkinleştirilen dar kapsam
+[ilk güvenli kapsam belgesinde](hesap-para-birimleri-kapsam-aday.md) açıklanmıştır. Aynı para birimiyle çalışan güncel kayıt, API, ekran ve veritabanı davranışı değişmez. Bu taslak `account_currency.py` içindeki kesin hesap ve doğrulama çekirdeğini, çalışır göç adayını ve sentetik yükseltme regresyonlarını sağlar. Tarihsel aday SQL bu belgeyle birlikte tutulur; uygulama göçü ayrı dosyadadır. Aşağıdaki geçişin tamamı bitmeden hesaplarda farklı para birimi seçimi açılmamalıdır.
 
 ## Verinin anlamı ve geçiş
 

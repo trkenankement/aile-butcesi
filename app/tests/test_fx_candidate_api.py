@@ -75,3 +75,35 @@ class FxCandidateApiTests(unittest.TestCase):
         self.assertEqual(after["tables"],export["tables"])
         damaged=export.copy();damaged["tables"]={**export["tables"],"transactions":[{**r,"target_native_minor":10001} if r["id"]==record else r for r in export["tables"]["transactions"]]}
         self.call("POST","/api/restore?dry_run=1",damaged,400)
+
+    def test_selector_eligibility_and_migrated_base_edit(self):
+        self.activate_for_test()
+        source=self.call("POST","/api/accounts",{"name":"QA eligible","kind":"banka","owner_member_id":1,
+                         "currency":"TRY","track_balance":True,"opening_balance_minor":1000000,
+                         "opening_date":"2020-01-01"},201)["id"]
+        blocked=self.call("POST","/api/accounts",{"name":"QA linked","kind":"banka","owner_member_id":1,
+                         "currency":"TRY","track_balance":True,"opening_date":"2020-01-01"},201)["id"]
+        foreign=self.call("POST","/api/accounts",{"name":"QA foreign","kind":"nakit","owner_member_id":1,
+                         "currency":"USD","track_balance":True,"opening_date":"2020-01-01"},201)["id"]
+        self.call("POST","/api/goals",{"name":"QA linked goal","target_minor":1000,"account_id":blocked,"member_id":1},201)
+        accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
+        self.assertEqual([accounts[x]["fx_transfer_eligible"] for x in (source,blocked,foreign)],[True,False,True])
+        # A schema-40 transaction's identity metadata is present after migration.
+        # Editing must update the scalar amount and never retain the old native value.
+        tx=dict(title="QA old transfer",transaction_type="transfer",transaction_date="2020-01-02",member_id=1,
+                  account_id=source,target_account_id=blocked,amount_minor=1000)
+        row_id=self.call("POST","/api/transactions",tx,201)["id"]
+        with fixture.db.database() as connection:
+            connection.execute("UPDATE transactions SET source_currency='TRY',target_currency='TRY',reporting_currency='TRY',"
+                               "source_native_minor=1000,target_native_minor=1000,transfer_rate_micro=1000000,"
+                               "source_reporting_rate_micro=1000000,target_reporting_rate_micro=1000000,target_reporting_minor=1000,"
+                               "transfer_rate_date=transaction_date,source_reporting_rate_date=transaction_date,"
+                               "target_reporting_rate_date=transaction_date WHERE id=?",(row_id,))
+        row=next(r for r in self.call("GET","/api/transactions") if r["id"]==row_id)
+        self.call("PUT",f"/api/transactions/{row_id}",{**row,"amount_minor":1200})
+        result=next(r for r in self.call("GET","/api/transactions") if r["id"]==row_id)
+        self.assertEqual(result["amount_minor"],1200)
+        self.assertIsNone(result["source_native_minor"])
+        self.assertIsNone(result["target_native_minor"])
+        accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
+        self.assertEqual((accounts[source]["balance_minor"],accounts[blocked]["balance_minor"]),(998800,1200))

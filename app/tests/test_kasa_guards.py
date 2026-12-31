@@ -145,5 +145,127 @@ class TransferGuardTests(unittest.TestCase):
         with db.database() as c:
             self.assertEqual(account_balance(c,c.execute("SELECT * FROM accounts WHERE id=3").fetchone(),today),0)
 
+class TransferUndoGuardTests(unittest.TestCase):
+    setUp = test_server.TransactionApiTests.setUp
+    tearDown = test_server.TransactionApiTests.tearDown
+    call = test_server.PrivacyTests.call
+
+    def prepare(self, cash=2000):
+        self.today = date.today().isoformat()
+        with db.database() as c:
+            c.execute("UPDATE accounts SET owner_member_id=1,track_balance=1,opening_date='2000-01-01',opening_balance_minor=? WHERE id=1", (cash,))
+            c.execute("UPDATE accounts SET owner_member_id=2,track_balance=1,opening_date='2000-01-01',opening_balance_minor=1000 WHERE id=2")
+            c.execute("UPDATE accounts SET is_kasa=1,track_balance=1,opening_date='2000-01-01',opening_balance_minor=0 WHERE id=3")
+            c.execute("INSERT INTO accounts(id,name,kind,owner_member_id,track_balance,opening_date,opening_balance_minor) VALUES(10,'Test card','kredi_karti',1,1,'2000-01-01',-1000)")
+            self.cat = c.execute("SELECT id FROM categories WHERE behavior='expense' LIMIT 1").fetchone()[0]
+
+    def state(self):
+        with db.database() as c:
+            balances = tuple(account_balance(c, c.execute("SELECT * FROM accounts WHERE id=?", (i,)).fetchone(), self.today) for i in (1, 3, 10))
+            n = c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+        return balances, n
+
+    def transfer(self, target=10, amount=1000, cookie=None, when=None, **extra):
+        status, result, _ = self.call("POST", "/api/transactions", {
+            "title": "Test transfer", "transaction_type": "transfer", "transaction_date": when or self.today,
+            "amount_minor": amount, "member_id": 1, "account_id": 1, "target_account_id": target, **extra}, cookie)
+        self.assertEqual(status, 201, result)
+        return result["id"]
+
+    def delete(self, id, cookie=None):
+        status, response, _ = self.call("DELETE", f"/api/transactions/{id}", None, cookie)
+        self.assertEqual(status, 200, response)
+        return response["undo"]
+
+    def undo(self, token, cookie=None):
+        return self.call("POST", "/api/transactions/undo", {"undo": token}, cookie)[:2]
+
+    def expense(self, amount):
+        status, result, _ = self.call("POST", "/api/transactions", {
+            "title": "Ordinary expense", "transaction_type": "expense", "transaction_date": self.today,
+            "amount_minor": amount, "member_id": 1, "account_id": 1, "category_id": self.cat})
+        self.assertEqual(status, 201, result)
+
+    def test_repayment_undo_rechecks_debt_and_can_retry_after_correction(self):
+        self.prepare()
+        first = self.transfer(card_payment=True)
+        token = self.delete(first)
+        replacement = self.transfer(card_payment=True)
+        before = self.state()
+        self.assertEqual(before, ((1000, 0, 0), 1))
+        self.assertEqual(self.undo(token)[0], 409)
+        self.assertEqual(self.state(), before)
+        self.delete(replacement)
+        self.assertEqual(self.undo(token)[0], 200)
+        self.assertEqual(self.state(), before)
+        self.assertEqual(self.undo(token)[0], 410)
+
+    def test_repayment_and_contribution_undo_recheck_released_cash(self):
+        self.prepare(cash=1000)
+        for target, flag in ((10, "card_payment"), (3, "contribution")):
+            with db.database() as c:
+                c.execute("DELETE FROM transactions")
+            token = self.delete(self.transfer(target=target, **{flag: True}))
+            self.expense(1000)
+            before = self.state()
+            self.assertEqual(self.undo(token)[0], 409)
+            self.assertEqual(self.state(), before)
+            # An ordinary expense remains a lawful accounting entry, even negative.
+            self.expense(1)
+            self.assertEqual(self.state()[0][0], -1)
+
+    def test_existing_generic_card_credit_and_negative_history_restore_exactly(self):
+        self.prepare(cash=1000)
+        token = self.delete(self.transfer(amount=1100))  # explicitly general transfer
+        self.assertEqual(self.undo(token)[0], 200)
+        self.assertEqual(self.state(), ((-100, 0, 100), 1))
+        with db.database() as c:
+            record = c.execute("SELECT id FROM transactions").fetchone()[0]
+        token = self.delete(record)
+        self.expense(1)
+        before = self.state()
+        self.assertEqual(self.undo(token)[0], 409)
+        self.assertEqual(self.state(), before)
+
+    def test_valid_contribution_undo_and_closed_year_remain_atomic(self):
+        self.prepare(cash=1000)
+        token = self.delete(self.transfer(target=3, contribution=True))
+        self.assertEqual(self.undo(token)[0], 200)
+        self.assertEqual(self.state(), ((0, 1000, -1000), 1))
+        with db.database() as c:
+            c.execute("DELETE FROM transactions")
+        from plan import close_year
+        year = date.today().year - 1
+        token = self.delete(self.transfer(card_payment=True, when=f"{year}-12-31"))
+        with db.database() as c:
+            close_year(c, year)
+        before = self.state()
+        self.assertGreaterEqual(self.undo(token)[0], 400)
+        self.assertEqual(self.state(), before)
+
+    def test_token_owner_and_changed_account_block_restore(self):
+        self.prepare(cash=1000)
+        # Distinct real synthetic member sessions. The original owner can undo,
+        # another member cannot use their token, and account owner changes fail.
+        from access import SESSIONS
+        self.addCleanup(SESSIONS.clear)
+        from test_server import config
+        with db.database() as c:
+            c.execute("UPDATE members SET role_id=(SELECT id FROM roles WHERE is_admin=0 LIMIT 1) WHERE id IN (1,2)")
+        first = f"ab_oturum_{config.PORT}=" + SESSIONS.create(1)
+        other = f"ab_oturum_{config.PORT}=" + SESSIONS.create(2)
+        token = self.delete(self.transfer(card_payment=True, cookie=first), first)
+        self.assertEqual(self.undo(token, other)[0], 410)
+        self.assertEqual(self.undo(token, first)[0], 200)
+        with db.database() as c:
+            id = c.execute("SELECT id FROM transactions").fetchone()[0]
+        token = self.delete(id, first)
+        with db.database() as c:
+            c.execute("UPDATE accounts SET owner_member_id=2 WHERE id=1")
+        before = self.state()
+        self.assertGreaterEqual(self.undo(token, first)[0], 400)
+        self.assertEqual(self.state(), before)
+
+
 if __name__=="__main__":
     unittest.main()

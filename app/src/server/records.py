@@ -232,6 +232,14 @@ def validate_goal_entry(connection: sqlite3.Connection, payload: object, current
                        -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
     if not amount:
         raise ApiError(400, "Tutar sıfır olamaz")
+    # Bir katkı başka hedefe taşınırken kaynak hedef eksiye düşmemeli.
+    # Bu denetim, hedef kaydı silmedeki bakiye kuralıyla aynıdır.
+    if current is not None and current["goal_id"] != goal_id:
+        source_left = connection.execute(
+            "SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id != ?",
+            (current["goal_id"], current["id"])).fetchone()[0]
+        if source_left < 0:
+            raise ApiError(409, "Bu kayıt taşınırsa kaynak hedefteki birikim eksiye düşer; önce ilgili çekimi düzeltin")
     others = connection.execute("SELECT COALESCE(SUM(amount_minor), 0) FROM goal_entries WHERE goal_id = ? AND id IS NOT ?",
                                 (goal_id, current["id"] if current else None)).fetchone()[0]
     if others + amount < 0:

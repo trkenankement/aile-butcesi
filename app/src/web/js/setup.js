@@ -46,6 +46,21 @@ function showTitle() {
 
 let setupStep = 1;
 let setupMode = "wizard";
+let setupInitialFields = null;
+let setupOriginalFields = null;
+
+// Compare with the displayed form (the default family name can be translated),
+// but send the original persisted value as the conflict precondition.
+function householdEditChanges(initial, current, original) {
+  const changes = {}, expected = {};
+  for (const key of ["name", "owner_name", "currency"]) {
+    if (current[key] !== initial[key]) {
+      changes[key] = current[key];
+      expected[key] = original[key];
+    }
+  }
+  return Object.keys(changes).length ? { ...changes, expected } : null;
+}
 
 const setupError = (message) => showProblem("setup-error", message);
 
@@ -236,7 +251,11 @@ function openSetup(mode) {
   session.replaceChildren(...Array.from(byId("session-minutes").options, (option) => option.cloneNode(true)));
   const fresh = !household.setup_completed && !settings.accounts.length && settings.members.length <= 1 && !transactions.length;
   session.value = String(fresh && household.session_minutes === 720 ? 60 : household.session_minutes);
-  byId("setup-owner").value = household.owner_name || (settings.members || []).find((member) => member.id === viewerId())?.name || "";
+  byId("setup-owner").value = mode === "wizard"
+    ? household.owner_name || (settings.members || []).find((member) => member.id === viewerId())?.name || ""
+    : household.owner_name || "";
+  setupOriginalFields = { name: household.name || "Bizim Aile", owner_name: household.owner_name || "", currency: household.currency || familyCurrency };
+  setupInitialFields = { name: byId("setup-family").value.trim(), owner_name: byId("setup-owner").value.trim(), currency: byId("setup-currency").value };
   byId("setup-members").replaceChildren();
   byId("setup-accounts").replaceChildren();
   const dialog = byId("setup-dialog");
@@ -333,9 +352,18 @@ async function submitSetup(event) {
     if (setupStep === 1) {
       const name = byId("setup-family").value.trim();
       if (!name) throw new Error("Aile adını yazın.");
-      const changes = { name, owner_name: byId("setup-owner").value.trim(), currency: byId("setup-currency").value };
-      if (setupMode === "wizard" && isAdmin()) changes.session_minutes = Number(byId("setup-session").value);
-      await saveHousehold(changes);
+      const values = { name, owner_name: byId("setup-owner").value.trim(), currency: byId("setup-currency").value };
+      if (setupMode === "wizard") {
+        if (isAdmin()) values.session_minutes = Number(byId("setup-session").value);
+        await saveHousehold(values);
+      } else {
+        const changes = householdEditChanges(setupInitialFields, values, setupOriginalFields);
+        if (changes) await saveHousehold(changes);
+        else {
+          await loadSettings();
+          renderHousehold();
+        }
+      }
       if (setupMode !== "wizard") {
         byId("setup-dialog").close();
         showToast("Aile bilgisi güncellendi.");
@@ -381,7 +409,7 @@ async function saveHousehold(body) {
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 409 && body.currency && body.currency !== familyCurrency) {
+    if (response.status === 409 && result.code !== "household_conflict" && body.currency && body.currency !== familyCurrency) {
       settings.currency_change_allowed = false;
       renderCurrencyChoice("settings-currency");
       renderCurrencyChoice("setup-currency");

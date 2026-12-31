@@ -252,6 +252,9 @@ def upsert_fx(connection: sqlite3.Connection, payload: object) -> dict[str, obje
         raise ApiError(400, "Kur, ailenin para biriminden farklı bir para birimi (TRY, USD, EUR, GBP) için girilir")
     rate_date = clean_date(payload.get("rate_date"), "Kur tarihi", future_ok=False)
     rate = clean_int(payload.get("rate_micro"), "Kur", 1, MAX_SCALED)
+    from currency_projection import validate_market_rate
+    import clock
+    validate_market_rate(connection, currency, rate_date, rate, clock.today().isoformat())
     connection.execute(
         "INSERT INTO fx_rates (currency, rate_date, rate_micro, source) VALUES (?, ?, ?, 'elle')"
         " ON CONFLICT (currency, rate_date) DO UPDATE SET rate_micro = excluded.rate_micro, source = excluded.source", (currency, rate_date, rate))

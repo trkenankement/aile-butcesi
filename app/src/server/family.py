@@ -99,6 +99,8 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                     row["balance_minor"]=value.reporting_minor if value else None
                     row["valuation_rate_date"]=value.rate_date if value else None
                     row["valuation_missing"]=bool(value and value.reporting_minor is None)
+                    if value and value.problem == "out_of_range":
+                        row["valuation_problem"] = value.problem
                 row["track_balance"] = bool(row["track_balance"])
                 row["is_kasa"] = bool(row["is_kasa"])
                 raw_rule = row.pop("interest_rule")
@@ -343,6 +345,17 @@ def change_currency(connection: sqlite3.Connection, old: str, new: str) -> None:
 def save_household(connection: sqlite3.Connection, payload: object) -> dict[str, object]:
     payload = require_object(payload)
     current = connection.execute("SELECT * FROM household WHERE id = 1").fetchone()
+    saved = household_settings(connection)
+    # Edit clients compare only the fields they actually changed. Check inside the
+    # same write transaction before changing currency or any other persisted value.
+    if "expected" in payload:
+        expected = require_object(payload["expected"])
+        editable = {"name", "owner_name", "currency"}
+        changed = editable & payload.keys()
+        if not expected or set(expected) != changed or any(not isinstance(value, str) for value in expected.values()):
+            raise ApiError(400, "Aile bilgisi karşılaştırması geçersiz.")
+        if any(saved[key] != value for key, value in expected.items()):
+            raise ApiError(409, "Aile bilgisi başka bir oturumda değişti. Formu kapatıp yeniden açın.", code="household_conflict")
     name = clean_name(payload.get("name", current["name"] if current else "Bizim Aile"), "Aile adı")
     owner = payload.get("owner_name", current["owner_name"] if current else "")
     owner = "" if owner is None else owner
@@ -354,7 +367,6 @@ def save_household(connection: sqlite3.Connection, payload: object) -> dict[str,
     auto_fx = payload.get("auto_fx", bool(current["auto_fx"]) if current else True)
     if not isinstance(auto_fx, bool):
         raise ApiError(400, "auto_fx true ya da false olmalıdır")
-    saved = household_settings(connection)
     hidden = payload.get("hidden_pages", saved["hidden_pages"])
     if not isinstance(hidden, list) or any(page not in OPTIONAL_PAGES for page in hidden):
         raise ApiError(400, "Gizlenecek sayfa tanınmadı")

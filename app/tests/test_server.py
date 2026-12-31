@@ -52,6 +52,8 @@ class TransactionApiTests(unittest.TestCase):
             connection.executemany("INSERT INTO members (name, monthly_income_minor) VALUES (?, ?)", [("Elif", 4750000), ("Mert", 5300000)])
             connection.executemany("INSERT INTO accounts (name, kind) VALUES (?, ?)", [("Banka hesabı", "banka"), ("Elif vadesiz", "banka"), ("Ortak hesap", "ortak")])
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.RequestHandler)
+        # Wait for post-response writes before resetting globals or removing the test DB.
+        self.httpd.daemon_threads = False
         self.thread = threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True)
         self.thread.start()
         self.port = self.httpd.server_address[1]
@@ -1271,6 +1273,37 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/restore", data)[0], 200)
         self.assertEqual(household(), {"name": "Bizim Aile", "owner_name": "", "setup_completed": True, "auto_fx": True, "hidden_pages": [], "session_minutes": 720, "currency": "TRY"})
         self.assertEqual(self.json_request("PUT", "/api/household", {"owner_name": "Burak"})[0], 200)
+
+    def test_household_field_conflicts_are_atomic(self) -> None:
+        household = lambda: self.json_request("GET", "/api/settings")[1]["household"]
+        original = household()
+        status, first = self.json_request("PUT", "/api/household", {
+            "name": "Tab A", "expected": {"name": original["name"]}})
+        self.assertEqual(status, 200, first)
+        status, second = self.json_request("PUT", "/api/household", {
+            "owner_name": "Tab B", "expected": {"owner_name": original["owner_name"]}})
+        self.assertEqual(status, 200, second)
+        self.assertEqual((second["name"], second["owner_name"]), ("Tab A", "Tab B"))
+        status, conflict = self.json_request("PUT", "/api/household", {
+            "name": "Stale tab", "currency": "EUR",
+            "expected": {"name": original["name"], "currency": original["currency"]}})
+        self.assertEqual((status, conflict.get("code")), (409, "household_conflict"))
+        self.assertEqual(household(), second)
+        for invalid in (
+            {"name": "Bad", "expected": {}},
+            {"name": "Bad", "owner_name": "Bad", "expected": {"name": "Tab A"}},
+            {"name": "Bad", "expected": {"auto_fx": "true"}},
+            {"name": "Bad", "expected": {"name": None}},
+        ):
+            self.assertEqual(self.json_request("PUT", "/api/household", invalid)[0], 400, invalid)
+            self.assertEqual(household(), second)
+        status, cleared = self.json_request("PUT", "/api/household", {
+            "owner_name": "", "expected": {"owner_name": "Tab B"}})
+        self.assertEqual(status, 200, cleared)
+        self.assertEqual((cleared["name"], cleared["owner_name"]), ("Tab A", ""))
+        # Existing clients and setup wizard can still submit ordinary partial updates.
+        self.assertEqual(self.json_request("PUT", "/api/household", {"auto_fx": False})[0], 200)
+        self.assertFalse(household()["auto_fx"])
 
     def test_year_report(self) -> None:
         settings = self.json_request("GET", "/api/settings")[1]

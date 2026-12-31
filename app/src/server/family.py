@@ -77,7 +77,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row["is_kasa"] = bool(row["is_kasa"])
                 raw_rule = row.pop("interest_rule")
                 rule = interest.decode_rule(raw_rule, row["kind"], row["track_balance"], row["opening_date"])
-                row["interest"] = interest.estimate(rule, today_date) if rule is not None else None
+                row["interest"] = interest.account_estimate(connection, row, rule, today_date) if rule is not None else None
                 if row["kind"] == "kredi_karti":
                     row["card"] = card_summary(connection, row, today_date, row["balance_minor"])
         result[key] = rows
@@ -256,6 +256,8 @@ def change_currency(connection: sqlite3.Connection, old: str, new: str) -> None:
     onların olmaması gerekir; eski birime göre kurlar silinir."""
     if connection.execute("SELECT 1 FROM investment_trades LIMIT 1").fetchone() is not None:
         raise ApiError(409, "Yatırım işlemi girilmişken para birimi değiştirilemez")
+    if connection.execute("SELECT 1 FROM interest_postings LIMIT 1").fetchone() or connection.execute("SELECT 1 FROM accounts WHERE interest_rule IS NOT NULL LIMIT 1").fetchone():
+        raise ApiError(409, "Faiz kuralı ya da kaydı varken para birimi değiştirilemez")
     connection.execute("DELETE FROM fx_rates")
     # Eski birimdeki varlıklar (nakit, mevduat) yeni birime geçer; eski birimdeki fiyatları anlamını yitirir.
     connection.execute("DELETE FROM asset_prices WHERE asset_id IN (SELECT id FROM assets WHERE currency = ?)", (old,))

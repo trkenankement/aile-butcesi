@@ -266,7 +266,7 @@ function toggleBalanceFields() {
 
 function toggleInterestFields() {
   const kind = byId("settings-kind").value;
-  const allowed = byId("settings-track").checked && ["banka", "birikim", "kredi_karti"].includes(kind);
+  const allowed = byId("settings-track").checked && Boolean(byId("settings-owner").value) && !(!byId("settings-kasa-field").hidden && byId("settings-is-kasa").checked) && ["banka", "birikim", "kredi_karti"].includes(kind);
   const enabled = byId("settings-interest-enabled");
   byId("settings-interest-field").hidden = !allowed;
   enabled.disabled = !allowed;
@@ -727,6 +727,7 @@ byId("settings-kind").addEventListener("change", () => {
 byId("settings-track").addEventListener("change", toggleBalanceFields);
 byId("settings-interest-enabled").addEventListener("change", toggleInterestFields);
 byId("settings-owner").addEventListener("change", togglePaymentDay);
+byId("settings-is-kasa").addEventListener("change", toggleInterestFields);
 byId("open-distribute").addEventListener("click", openDistribute);
 byId("distribute-form").addEventListener("submit", submitDistribute);
 byId("distribute-close").addEventListener("click", closeDistribute);

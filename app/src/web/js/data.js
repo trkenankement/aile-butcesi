@@ -288,7 +288,7 @@ async function deleteBackup(name, when) {
   loadBackups();
 }
 
-const RESTORE_COUNTS = [["members", "üye"], ["accounts", "hesap"], ["categories", "kategori"], ["transactions", "işlem"], ["recurring", "tekrar eden kural"],
+const RESTORE_COUNTS = [["members", "üye"], ["accounts", "hesap"], ["categories", "kategori"], ["transactions", "işlem"], ["interest_postings", "faiz kaydı"], ["recurring", "tekrar eden kural"],
   ["goals", "hedef"], ["assets", "yatırım varlığı"], ["investment_trades", "yatırım işlemi"], ["scenarios", "senaryo"], ["year_closings", "kapatılmış yıl"]];
 
 // Bugün kaydı olup dosyada hiç olmayan türler ayrıca söylenir: geri yükleyince silinirler.

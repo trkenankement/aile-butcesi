@@ -75,7 +75,7 @@ local-data/         yerel kayıtlar; depoya girmez
 
 `year_rates` (yıl, kategori, oran): bir kategorinin bir yıldaki oranı, o yıl ya da daha önceki bir yıl için en son girilen satırdır; satır yoksa `categories.rate_bp` kullanılır. Kapalı yılda her zamanki gibi `plan_rates` geçerlidir. `POST` ve `PUT /api/categories` gövdesinde `year` verilirse `rate_bp` o yıldan itibaren geçerli olur; yeni kategori önceki yıllarda pay almaz. Etkilenen her açık yılda toplam %100'ü aşamaz.
 
-## Uygulanan veri modeli (şema sürümü 40)
+## Uygulanan veri modeli (şema sürümü 42)
 
 | Tablo | Alanlar | Not |
 |---|---|---|
@@ -83,6 +83,7 @@ local-data/         yerel kayıtlar; depoya girmez
 | `members` | ad, düzenli aylık gelir (kuruş), etkin, `role_id`, `sharing`, `pin_hash`, `has_password`, `kasa_expected_minor`, `kasa_expected_from` | Plan, işlem girilmemiş aylarda bu gelirlerin toplamını kullanır |
 | `member_incomes` | üye, geçerli olduğu ay (YYYY-AA), aylık düzenli gelir | Bir ayın beklenen geliri, her üyenin o aya kadarki son kaydıdır; zam yalnız geçerli olduğu aydan sonrasını değiştirir. Aylara göre girişte `PUT /api/members/{id}` gövdesindeki `incomes` ({yıl: 12 tutar}) yalnız değişen ayları yazar. Pasifleştirilen üyeye sonraki aydan 0 yazılır, geri etkinleştirince kaldırılır. `members.monthly_income_minor` bugünkü değerin önbelleğidir; ekrana her istekte geçmişten hesaplanan değer gider |
 | `accounts` | ad, tür (nakit, banka, ortak, kredi_karti, birikim, yatirim), sahibi, kart hesap kesim günü, son ödeme günü ve limiti, aile kasası işareti, bakiye takibi, açılış bakiyesi ve tarihi, etkin | Sahibi boşsa ortak hesaptır. Bakiye = açılış bakiyesi + açılış tarihinden bugüne gelir − gider − giden transfer + gelen transfer; gelecek tarihli kayıtlar sayılmaz. Kredi kartında eksi bakiye borçtur. Bakiyesi izlenmeyen hesapta rakam gösterilmez. `PUT` gövdesinde `real_balance_minor` bugünkü gerçek tutardır; açılış bakiyesi aradaki fark kadar düzeltilir |
+| `interest_postings` | hesap, onaylı dönem, kayıt tarihi, anapara, faiz oranı/gün esası, brüt/stopaj/net, para birimi ve bağlı işlem kimliği | `accounts.interest_rule` isteğe bağlı kural; `POST /api/interest/quote` önizleme, `POST /api/interest/post` kullanıcı onayı ve atomik tek kayıt. Çakışan dönem, yinelenen onay ve doğrudan düzenleme/silme engellenir; kapalı yıla kayıt yok. |
 | `categories` | ad, grup, davranış (expense, donation, reserve, investment_allocation, personal_goal, income), oran (baz puan), sıra, etkin | Gider/bağış dışındaki tahsisler kalan bütçeye girmez; etkin oranların toplamı %100'ü aşamaz |
 | `transactions` | başlık, tarih, tutar (kuruş), tür, `member_id`, `account_id`, `target_account_id`, `category_id`, `recurring_id`, `split_group`, `refund_of`, `outside_budget` | Ad sütunları kayıt anındaki adı saklar; ekranda tablodaki güncel ad gösterilir. Bölünmüş giderin parçaları aynı `split_group` (ilk parçanın kimliği) değerini taşır. İade eksi tutarlı giderdir; `refund_of` iadesi yapılan harcamayı gösterir |
 | `inflation_rates` | yıl, önceki yıla göre ortalama enflasyon (baz puan) | `PUT /api/inflation`; yıllık raporda önceki yılı bu yılın parasına çevirir |

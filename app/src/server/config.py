@@ -40,7 +40,7 @@ EXPORT_FORMAT = 1
 
 
 # Tablolar yabancı anahtar sırasıyla yazılır.
-DATA_TABLES = ("household", "roles", "members", "member_incomes", "kasa_expectations", "accounts", "categories", "member_limits", "plan_years", "year_rates", "recurring", "transactions", "year_closings", "plan_rates", "plan_limits", "inflation_rates",
+DATA_TABLES = ("household", "roles", "members", "member_incomes", "kasa_expectations", "accounts", "categories", "member_limits", "plan_years", "year_rates", "recurring", "transactions", "interest_postings", "year_closings", "plan_rates", "plan_limits", "inflation_rates",
                "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "goals", "goal_entries",
                "admin_account")
 # Eski dışa aktarma dosyalarında bulunabilen, artık olmayan tablolar da okunur (yabancı anahtar sırasındaki yerlerinde).

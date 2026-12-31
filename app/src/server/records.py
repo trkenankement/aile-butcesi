@@ -389,6 +389,8 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
             raise ApiError(400, "Açılış tarihi YYYY-MM-DD biçiminde, 2000-2100 aralığında olmalıdır")
     rule = (interest.validate_rule(payload["interest"], kind, track, opening_date)
             if "interest" in payload else interest.decode_rule(current["interest_rule"], kind, track, opening_date) if current else None)
+    if rule is not None and (owner is None or kasa and kind in KASA_KINDS):
+        raise ApiError(400, "Faiz kaydı yalnız aktif, izlenen, kişisel hesapta yapılabilir")
     return {
         "interest_rule": interest.encode_rule(rule),
         "name": clean_new_name(connection, "accounts", payload.get("name", current["name"] if current else None), "Ad", current),

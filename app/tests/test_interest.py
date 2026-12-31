@@ -20,8 +20,8 @@ class InterestEstimateTests(DirectCase):
     def account(self, connection, rule=None, kind="banka", **extra):
         owner = self.add(connection, "members", name="Fixture owner", sharing=False)
         return self.add(connection, "accounts", name="Fixture account", kind=kind, owner_member_id=owner,
-                        track_balance=True, opening_date="2026-01-01", opening_balance_minor=100_000,
-                        interest=rule, **extra)
+                        track_balance=True, opening_date="2026-01-01", opening_balance_minor=-100_000 if kind == "kredi_karti" else 100_000,
+                        interest=rule, **({"statement_day":20,"payment_day":1} if kind == "kredi_karti" else {}), **extra)
 
     def row(self, connection, account_id, viewer=None):
         return next(row for row in family.load_settings(connection, viewer)["accounts"] if row["id"] == account_id)
@@ -33,7 +33,7 @@ class InterestEstimateTests(DirectCase):
             second = self.row(connection, account)
             self.assertEqual(first["interest"], second["interest"])
             self.assertEqual((first["interest"]["elapsed_days"], first["interest"]["net_minor"]), (30, 1000))
-            self.assertEqual(first["balance_minor"], 100_000)
+            self.assertEqual(first["balance_minor"], -100_000)
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], 0)
             self.assertNotIn("interest_rule", first)
 
@@ -112,6 +112,7 @@ class InterestEstimateTests(DirectCase):
                 raw = work.execute("SELECT interest_rule FROM accounts WHERE id=?", (account,)).fetchone()[0]
                 self.assertEqual(interest.decode_rule(raw, "banka", True, "2026-01-01"), self.rule())
             data["schema_version"] = 40
+            data["tables"].pop("interest_postings")
             for row in data["tables"]["accounts"]:
                 row.pop("interest_rule")
             with sqlite3.connect(":memory:", isolation_level=None) as work:
@@ -128,3 +129,197 @@ class InterestEstimateTests(DirectCase):
                 backup.build_from_export(data, work)
                 with self.assertRaises(access.ApiError):
                     backup.check_restored(work)
+
+
+    def category(self, connection, kind):
+        if kind=="expense":
+            return connection.execute("SELECT id FROM categories WHERE behavior='expense' AND active=1").fetchone()[0]
+        return connection.execute("SELECT id FROM categories WHERE behavior='income' AND active=1 AND is_regular=0").fetchone()[0]
+
+    def quote(self, connection, account, kind="income", viewer=None):
+        return interest.quote(connection,viewer,{"account_id":account,"category_id":self.category(connection,kind)})
+
+    def approve(self, connection, q, viewer=None, **extra):
+        return interest.post(connection,viewer,{"account_id":q["account_id"],"category_id":q["category_id"],"fingerprint":q["fingerprint"],"confirmed":True,**extra})
+
+    def test_term_deposit_post_once_and_protect_ledger(self):
+        with db.database() as connection:
+            account=self.account(connection,self.rule())
+            q=self.quote(connection,account)
+            self.assertEqual((q["gross_minor"],q["withholding_minor"],q["net_minor"]),(1000,150,850))
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],0)
+            status,saved=self.approve(connection,q)
+            self.assertEqual(status,201)
+            self.assertEqual(self.approve(connection,q)[0],200)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],1)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],1)
+            self.assertEqual(self.row(connection,account)["balance_minor"],100850)
+            self.assertTrue(self.row(connection,account)["interest"]["posted"])
+            with self.assertRaises(access.ApiError):
+                apply_write(connection,"DELETE","transactions",saved["transaction_id"],None)
+            with self.assertRaises(access.ApiError):
+                apply_write(connection,"PUT","transactions",saved["transaction_id"],{"amount_minor":1})
+            backup.check_restored(connection)
+
+    def test_card_payment_refund_reduce_fixed_principal(self):
+        with db.database() as connection:
+            account=self.account(connection,self.rule("card_late"),kind="kredi_karti")
+            owner=connection.execute("SELECT owner_member_id FROM accounts WHERE id=?",(account,)).fetchone()[0]
+            bank=self.add(connection,"accounts",name="Fixture funding",kind="banka",owner_member_id=owner,track_balance=True,
+                          opening_date="2026-01-01",opening_balance_minor=100000)
+            cat=self.category(connection,"expense")
+            charge=self.add(connection,"transactions",title="Fixture purchase",transaction_type="expense",amount_minor=10000,
+                            transaction_date="2026-11-20",member_id=owner,account_id=account,category_id=cat)
+            self.add(connection,"transactions",title="Fixture repayment",transaction_type="transfer",amount_minor=20000,
+                     transaction_date="2026-11-25",member_id=owner,account_id=bank,target_account_id=account)
+            self.add(connection,"transactions",title="Fixture refund",transaction_type="refund",amount_minor=5000,
+                     transaction_date="2026-12-05",member_id=owner,account_id=account,category_id=cat,refund_of=charge)
+            q=self.quote(connection,account,"expense")
+            self.assertEqual(q["principal_days"],10*100000+10*80000+10*75000)
+            self.assertEqual(q["net_minor"],850)
+            self.assertEqual(self.approve(connection,q)[0],201)
+            self.assertEqual(self.approve(connection,q)[0],200)
+            self.assertEqual(self.row(connection,account)["balance_minor"],-85850)
+
+    def test_term_shortfall_rejected_and_payment_stale_quote(self):
+        with db.database() as connection:
+            account=self.account(connection,self.rule())
+            q=self.quote(connection,account)
+            member=connection.execute("SELECT owner_member_id FROM accounts WHERE id=?",(account,)).fetchone()[0]
+            self.add(connection,"transactions",title="Fixture change",transaction_type="expense",amount_minor=1,
+                     transaction_date="2026-12-01",member_id=member,account_id=account,category_id=self.category(connection,"expense"))
+            with self.assertRaises(access.ApiError):
+                self.approve(connection,q)
+            self.assertFalse(self.row(connection,account)["interest"]["eligible"])
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],0)
+
+    def test_closed_year_role_and_explicit_confirmation(self):
+        with db.database() as connection:
+            account=self.account(connection,self.rule())
+            owner=connection.execute("SELECT owner_member_id FROM accounts WHERE id=?",(account,)).fetchone()[0]
+            other=self.add(connection,"members",name="Fixture nonowner")
+            with self.assertRaises(access.ApiError):
+                self.quote(connection,account,viewer=access.Viewer(connection,other))
+            q=self.quote(connection,account,viewer=access.Viewer(connection,owner))
+            with self.assertRaises(access.ApiError):
+                interest.post(connection,access.Viewer(connection,owner),{"account_id":account,"category_id":q["category_id"],"fingerprint":q["fingerprint"]})
+            with self.assertRaises(access.ApiError):
+                self.approve(connection,q,viewer=access.Viewer(connection,other))
+            from writes import close_and_move
+            self.today=date(2026,12,31)
+            close_and_move(connection,2026,{},None)
+            with self.assertRaises(access.ApiError):
+                self.quote(connection,account,viewer=access.Viewer(connection,owner))
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],0)
+
+    def test_quote_fingerprint_recalculates_on_rule_change_and_overlap(self):
+        with db.database() as connection:
+            account=self.account(connection,self.rule())
+            q=self.quote(connection,account)
+            apply_write(connection,"PUT","accounts",account,{"interest":self.rule(annual_rate_bp=1000)})
+            with self.assertRaises(access.ApiError):
+                self.approve(connection,q)
+            q2=self.quote(connection,account)
+            self.assertEqual(self.approve(connection,q2)[0],201)
+            self.today=date(2027,1,1)
+            apply_write(connection,"PUT","accounts",account,{"interest":self.rule(start_date="2026-12-01")})
+            with self.assertRaises(access.ApiError):
+                self.quote(connection,account)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],1)
+
+    def test_posted_backup_roundtrip_and_tamper(self):
+        with db.database() as connection:
+            account=self.account(connection,self.rule())
+            q=self.quote(connection,account)
+            self.approve(connection,q)
+            data=backup.export_data(connection)
+            with sqlite3.connect(":memory:",isolation_level=None) as work:
+                backup.build_from_export(data,work)
+                backup.check_restored(work)
+                self.assertEqual(work.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],1)
+                work.execute("UPDATE transactions SET amount_minor=amount_minor+1")
+                with self.assertRaises(access.ApiError):
+                    backup.check_restored(work)
+
+
+    def test_due_day_boundary_zero_rate_and_currency_guard(self):
+        with db.database() as connection:
+            member=self.add(connection,"members",name="Fixture due owner")
+            account=self.add(connection,"accounts",name="Fixture due card",kind="kredi_karti",owner_member_id=member,
+                          track_balance=True,opening_date="2026-01-01",opening_balance_minor=0,
+                          statement_day=20,payment_day=1)
+            self.add(connection,"transactions",title="Fixture due purchase",transaction_type="expense",amount_minor=100000,
+                     transaction_date="2026-11-10",member_id=member,account_id=account,category_id=self.category(connection,"expense"))
+            apply_write(connection,"PUT","accounts",account,{"interest":self.rule("card_late",start_date="2026-12-01")})
+            self.assertFalse(self.row(connection,account)["interest"]["eligible"])
+            with self.assertRaises(access.ApiError):
+                self.quote(connection,account,"expense")
+            apply_write(connection,"PUT","accounts",account,{"interest":self.rule("card_late",start_date="2026-12-02")})
+            self.assertEqual(self.quote(connection,account,"expense")["elapsed_days"],13)
+            with self.assertRaises(access.ApiError):
+                family.change_currency(connection,"TRY","EUR")
+            apply_write(connection,"PUT","accounts",account,{"interest":self.rule("card_late",start_date="2026-12-02",annual_rate_bp=0)})
+            self.assertEqual(self.row(connection,account)["interest"]["net_minor"],0)
+            with self.assertRaises(access.ApiError):
+                self.quote(connection,account,"expense")
+
+    def test_nonoverlapping_new_period_requires_new_confirmation(self):
+        with db.database() as connection:
+            account=self.account(connection,self.rule())
+            q=self.quote(connection,account)
+            self.approve(connection,q)
+            self.today=date(2027,1,15)
+            apply_write(connection,"PUT","accounts",account,{"interest":self.rule(start_date="2026-12-15")})
+            q2=self.quote(connection,account)
+            self.assertEqual(q2["elapsed_days"],31)
+            self.assertNotEqual(q["fingerprint"],q2["fingerprint"])
+            self.assertEqual(self.approve(connection,q2)[0],201)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],2)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],2)
+            backup.check_restored(connection)
+
+
+class InterestHttpTests(DirectCase):
+    def test_concurrent_real_http_confirmation_is_idempotent(self):
+        import concurrent.futures, threading, http.client, json
+        import server, web
+        from pathlib import Path
+        with db.database() as connection:
+            member=self.add(connection,"members",name="Fixture HTTP owner")
+            account=self.add(connection,"accounts",name="Fixture HTTP deposit",kind="banka",owner_member_id=member,
+                 track_balance=True,opening_date="2026-01-01",opening_balance_minor=100_000,interest={
+                     "kind":"term_deposit","principal_minor":100000,"annual_rate_bp":1200,
+                     "start_date":"2026-11-15","end_date":"2027-01-15","day_basis":360,"withholding_bp":1500})
+            category=connection.execute("SELECT id FROM categories WHERE behavior='income' AND is_regular=0 AND active=1").fetchone()[0]
+        service=server.Server(("127.0.0.1",0),web.RequestHandler)
+        thread=threading.Thread(target=service.serve_forever,daemon=True)
+        thread.start()
+        port=service.server_address[1]
+        try:
+            def call(path,body):
+                conn=http.client.HTTPConnection("127.0.0.1",port,timeout=20)
+                conn.request("POST",path,json.dumps(body),{"Content-Type":"application/json","Origin":f"http://127.0.0.1:{port}"})
+                response=conn.getresponse()
+                status,payload=response.status,json.loads(response.read())
+                conn.close()
+                return status,payload
+            status,q=call("/api/interest/quote",{"account_id":account,"category_id":category})
+            self.assertEqual(status,200,q)
+            self.assertEqual(q["net_minor"],850)
+            posting={"account_id":account,"category_id":category,"fingerprint":q["fingerprint"],"confirmed":True}
+            barrier=threading.Barrier(2)
+            def confirm():
+                barrier.wait()
+                return call("/api/interest/post",posting)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                futures=[pool.submit(confirm) for _ in range(2)]
+                replies=[f.result() for f in futures]
+            self.assertEqual(sorted(status for status,_ in replies),[200,201],replies)
+            self.assertEqual(replies[0][1]["transaction_id"],replies[1][1]["transaction_id"])
+            self.assertEqual(call("/api/interest/post",posting)[0],200)
+            with db.database() as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],1)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],1)
+                backup.check_restored(connection)
+        finally:
+            service.shutdown();service.server_close();thread.join()

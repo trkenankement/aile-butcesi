@@ -39,8 +39,10 @@ python -m unittest discover -s app/tests -p test_rules.py
 node --test app/tests/web.test.mjs
 ```
 
-### İsteğe bağlı faiz tahmini (taslak)
+### İsteğe bağlı basit faiz tahakkuku
 
-Bakiye izlenen banka/birikim hesabı veya kredi kartında kullanıcı sabit anapara, yıllık oran, 360/365/366 gün esası, başlangıç ve bitiş tarihlerini seçer. Vadeli hesap için isteğe bağlı stopaj oranı vardır. Eski ve yeni hesaplarda kural varsayılan olarak kapalıdır; banka/yasal oran öngörülmez.
+Kullanıcı kişisel ve bakiyesi izlenen banka/birikim hesabı veya kredi kartında anapara, yıllık oran, 360/365/366 gün esası, başlangıç ve bitiş tarihini seçer. Vadeli hesap için isteğe bağlı stopaj oranı vardır. Varsayılan kapalı; banka/yasal oran öngörülmez. Aile kasası, sahipsiz ve bağlı yatırımı olan vadeli hesaplar kapsam dışıdır.
 
-Basit faiz = anapara × yıllık oran × geçen gün / gün esası. Başlangıç günü 0 gün, bitiş ve sonrasında vade günü sayısı sabit kalır; stopaj hesaplanan brüt kuruşa uygulanır ve net değer brütten düşülür. Faiz tahmini deftere, hesap bakiyesine veya kapalı yıl raporuna yazılmaz. Kısmi ödeme, değişen anapara, bileşik faiz veya birden çok dönem otomatik izlenmez; kullanıcı kuralı günceller. Doğrulanmış bankacılık faizi, tahakkuk onayı ve yinelenmeyen defter kaydı bu taslağın kapsamı dışındadır.
+Başlangıç dahil, bitiş hariç; vadenin ötesinde faiz birikmez. Vadeli faiz = anapara × oran × gün / gün esası; her günün bakiyesi anaparayı karşılamalıdır. Kart için başlangıçtaki gecikmiş eski ekstre anaparası üst sınırdır. Başlangıçtan sonra ödeme, gelir ve iade bu anaparayı azaltır, yeni harcama artırmaz. Yalnız basit faiz ve eski borca önce ödeme varsayımı desteklenir; geçmişte kaydedilen kart faizi konservatif olarak yeni uygun anaparadan çıkarılır, otomatik bileşik faiz yapılmaz. Değişken faiz ve anapara değişimini sözleşmeye göre otomatik yeniden bölme desteklenmez.
+
+Tahmin bakiyeyi değiştirmez. Kullanıcı uygun gider/ek gelir kategorisini seçip güncel önizlemeyi açıkça onaylarsa sunucu hesabı, sahibini, yetkiyi, açık yılı, kuralları ve tutarı yeniden doğrular ve aynı işlemin tek kayıt olmasını sağlar. Kart faizi kart hesabına gider, vadeli faiz ise stopaj düşülmüş net ek gelir (bütçe dışı) olarak bugün kaydedilir. Brüt, stopaj, net ve kullanılan parametreler kayıtla bağlı kalır. Kapalı yıllara veya açılış öncesine geriye dönük otomatik kayıt yoktur. Bir dönem kaydedildikten sonra yeni dönem kuralı gerekir; çakışan döneme, yinelenen onaya ve eski önizlemeye kayıt açılamaz. Onaylanmış faiz kaydı doğrudan silinemez/düzenlenemez. Yanlış kayıt için ayrı düzeltme politikası gerekir; bileşik faiz, otomatik geçmiş tahakkuk yazımı ve çoklu para birimi entegrasyonu kapsam dışıdır. Faiz kuralı/kaydı varsa aile para birimi değiştirilemez.

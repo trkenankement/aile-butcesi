@@ -19,6 +19,7 @@ function signedPercent(change, digits) {
 
 async function saveInflation(event) {
   event.preventDefault();
+  if (!reportInflationReady()) return;
   const raw = localNumber(byId("report-inflation").value).trim().replace("%", "").replace(",", ".");
   const rate = raw === "" ? null : Math.round(Number(raw) * 100);
   if (rate !== null && !(rate >= -5000 && rate <= 100000)) {
@@ -37,6 +38,7 @@ document.getElementById("report-inflation-form").addEventListener("submit", save
 
 const MONTH_NAMES = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 async function fetchInflation() {
+  if (!reportInflationReady()) return;
   const release = holdButtons(byId("report-inflation-fetch"));
   try {
     const result = await sessionRequest("POST", "api/inflation/fetch", { year: reportData.year });
@@ -48,6 +50,7 @@ async function fetchInflation() {
     showToast(error.message);
   } finally {
     release();
+    syncReportInflationControls();
   }
 }
 document.getElementById("report-inflation-fetch").addEventListener("click", fetchInflation);
@@ -61,9 +64,23 @@ function changeText(current, previous, hasPrevious) {
 }
 
 let reportRequest = 0;
+let reportLoading = false;
+function reportInflationReady() {
+  return !reportLoading && reportData && (!reportYear || reportData.year === reportYear)
+    && canManage() && reportPageActive();
+}
+function syncReportInflationControls() {
+  const disabled = !reportInflationReady();
+  for (const id of ["report-inflation", "report-inflation-save", "report-inflation-fetch"]) byId(id).disabled = disabled;
+}
 async function loadReport() {
   const year = reportYear || Number((settings.today || currentDateValue()).slice(0, 4));
   const request = ++reportRequest;
+  reportLoading = true;
+  syncReportInflationControls();
+  const csv = byId("report-csv");
+  // Bekleyen yıl seçimine önceki yılın indirme bağlantısı ait değildir.
+  csv.hidden = true;
   try {
     const response = await fetch(`api/reports/${year}`);
     if (!response.ok) throw new Error("Rapor yüklenemedi");
@@ -74,7 +91,20 @@ async function loadReport() {
     renderReport();
   } catch (error) {
     console.error(error);
-    if (request === reportRequest) showToast("Rapor yüklenemedi; sunucunun çalıştığını kontrol edin.");
+    if (request !== reportRequest) return;
+    // Son başarıyla gösterilen raporun yılına dön; kullanıcı başarısız yılı tekrar seçebilir.
+    if (reportData) {
+      reportYear = reportData.year;
+      byId("report-year").value = String(reportYear);
+      csv.href = `api/reports/${reportYear}.csv`;
+      csv.hidden = false;
+    }
+    showToast("Rapor yüklenemedi; sunucunun çalıştığını kontrol edin.");
+  } finally {
+    if (request === reportRequest) {
+      reportLoading = false;
+      syncReportInflationControls();
+    }
   }
 }
 
@@ -103,7 +133,7 @@ function renderReport() {
   byId("report-invested-foot").textContent = `Alım ${money(inv.buy_minor)}, satış ${money(inv.sell_minor)}, temettü ${money(inv.income_minor)}`;
   byId("report-inflation-label").textContent = `${report.year} yılının ortalama enflasyonu (%)`;
   byId("report-inflation").value = realRate() === null ? "" : localNumber(String(realRate() / 100).replace(".", ","));
-  byId("report-inflation").disabled = !canManage();
+  syncReportInflationControls();
   byId("report-inflation-save").hidden = !canManage();
   byId("report-inflation-fetch").hidden = settings.market_enabled === false || familyCurrency !== "TRY" || !canManage();
   byId("report-real-head").hidden = realRate() === null;

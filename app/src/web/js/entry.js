@@ -623,7 +623,7 @@ function fillSourceAccounts(keepId) {
   const eligible = (id) => {
     const a = settings.accounts.find((row) => row.id === id);
     return (!contributionMemberId || (a?.owner_member_id === contributionMemberId && !a.is_kasa && a.kind !== "kredi_karti"))
-      && (!fxForeignAccount(a) || (!contributionMemberId && ["transfer","income","expense"].includes(type))) && !boxes.has(id) && mayRecordFrom(id, type === "saving" ? "transfer" : type);
+      && (!fxForeignAccount(a) || (!contributionMemberId && a.fx_transfer_eligible===true && ["transfer","income","expense"].includes(type))) && !boxes.has(id) && mayRecordFrom(id, type === "saving" ? "transfer" : type);
   };
   if (contributionMemberId) select.add(new Option("Üyenin kaynak hesabını seçin", ""));
   addAccountOptions(select, contributionMemberId ? null : keepId, eligible, undefined, !contributionMemberId);

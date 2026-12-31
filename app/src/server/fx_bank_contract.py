@@ -18,10 +18,23 @@ from currency_projection import base_currency, tracked_balance, valuation
 from fields import ensure_year_open, parse_iso_date
 
 
+def bank_transfer_eligible(account: Mapping) -> bool:
+    """Non-sensitive account capability; record linkage is checked separately."""
+    return (account["kind"] in ("banka","nakit") and bool(account["track_balance"]) and bool(account["active"])
+            and account["owner_member_id"] is not None and not account["is_kasa"]
+            and account["saving_category_id"] is None and bool(account["opening_date"]))
+
+
+def linked_bank_ids(connection: sqlite3.Connection) -> set[int]:
+    """Same linked-record policy as bank_account, batched for selectors."""
+    return {row[0] for row in connection.execute(
+        "SELECT account_id FROM assets UNION SELECT account_id FROM goals "
+        "UNION SELECT account_id FROM recurring UNION SELECT target_account_id FROM recurring") if row[0] is not None}
+
+
 def bank_account(connection: sqlite3.Connection, account: Mapping) -> None:
     """Keep unsupported purposes and nontracked/joint accounts out of this first scope."""
-    if (account["kind"] not in ("banka","nakit") or not account["track_balance"] or not account["active"]
-            or account["owner_member_id"] is None or account["is_kasa"] or account["saving_category_id"] is not None):
+    if not bank_transfer_eligible(account):
         raise ApiError(409,"Döviz transferi için etkin, bakiyesi izlenen kişisel banka/nakit hesapları gerekir.")
     if not account["opening_date"]:
         raise ApiError(409,"Hesap açılış tarihi zorunludur.")

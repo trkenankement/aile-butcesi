@@ -696,7 +696,7 @@ def filter_settings(viewer: Viewer, result: dict, own: set[int]) -> None:
                            credit_limit_minor=None, statement_day=None, payment_day=None, used=True)
             account.pop("card", None)
             account.pop("interest", None)
-            for field in ("native_balance_minor","valuation_rate_date","valuation_missing","currency","foreign_transfer_history"):
+            for field in ("native_balance_minor","valuation_rate_date","valuation_missing","currency","foreign_transfer_history","fx_transfer_eligible"):
                 account.pop(field,None)
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]
     result["trades"] = [row for row in result["trades"] if viewer.sees_asset(row["asset_id"])]

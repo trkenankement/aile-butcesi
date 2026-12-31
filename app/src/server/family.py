@@ -19,6 +19,7 @@ from balances import card_summary, investment_flow, kasa_summary, movement_histo
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from currency_ledger import account_has_foreign_transfer, candidate_schema, is_foreign_account
 from currency_projection import value_with_rate
+from fx_bank_contract import bank_transfer_eligible, linked_bank_ids
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
 from investments import asset_kind, linked_transfer, to_try, trade_cash_minor
 from market import CURRENCIES, TCMB_STATE
@@ -37,6 +38,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     today = today_date.isoformat()
     fx_enabled = candidate_schema(connection)
     family_unit = household_settings(connection)["currency"] if fx_enabled else None
+    fx_linked_ids = linked_bank_ids(connection) if fx_enabled else set()
     foreign_history = set()
     rates = {}
     if fx_enabled:
@@ -90,6 +92,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row["balance_minor"] = row["opening_balance_minor"] + sum(movements[row["id"]].values()) if row["track_balance"] else None
                 if fx_enabled:
                     row["foreign_transfer_history"]=row["id"] in foreign_history
+                    row["fx_transfer_eligible"]=bank_transfer_eligible(row) and row["id"] not in fx_linked_ids
                 if fx_enabled and row.get("currency") not in (None,family_unit):
                     value=value_with_rate(row["balance_minor"],row["currency"],family_unit,today,rates.get(row["currency"])) if row["balance_minor"] is not None else None
                     row["native_balance_minor"]=value.native_minor if value else None

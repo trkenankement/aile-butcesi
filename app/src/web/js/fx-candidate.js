@@ -28,8 +28,7 @@ function fxAccount(id) {return settings.accounts.find(a=>a.id===Number(id));}
 function fxRestrictedLink(account){return fxForeignAccount(account)||Boolean(account?.foreign_transfer_history);}
 function fxPairAllowed(source,target) {
   if (!fxForeignAccount(source)&&!fxForeignAccount(target)) return true;
-  const eligible=(a)=>a?.active && a.track_balance && ["banka","nakit"].includes(a.kind)
-    && a.owner_member_id!=null && !a.is_kasa && !a.saving_category_id;
+  const eligible=(a)=>a?.fx_transfer_eligible===true;
   return eligible(source)&&eligible(target)&&source.id!==target.id&&source.owner_member_id===target.owner_member_id;
 }
 function fxContext() {
@@ -67,7 +66,8 @@ function syncFxForm() {
   for (const id of ["fx-transfer-date","fx-source-date","fx-target-date"]) {
     if (!byId(id).value) byId(id).value=byId("transaction-date").value;
   }
-  let summary="Kaynak: "+ctx.source+(transfer?" · Hedef: "+ctx.target:"")+" · Rapor: "+familyCurrency;
+  let summary=ctx.type==="transfer" ? "Döviz transferi yalnız bağlantısız, bakiyesi izlenen aynı üyeye ait banka/nakit hesaplarında yapılabilir. " : "";
+  summary+="Kaynak: "+ctx.source+(transfer?" · Hedef: "+ctx.target:"")+" · Rapor: "+familyCurrency;
   try {
     const entered=Math.round(parseAmount(byId("transaction-amount").value)*100);
     const sourceRate=ctx.source===familyCurrency?1000000:exactFxMicro(byId("fx-source-rate").value);

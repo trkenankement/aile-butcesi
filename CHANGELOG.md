@@ -18,6 +18,7 @@ Bu sürüm kayıtların, hesapların ve raporların doğruluğuna odaklanır.
 - 50 MB'tan büyük yedek dosyası seçilince sunucuya ulaşılamadığı değil, dosyanın büyük olduğu söylenir.
 - Windows kurulumunda seçmediğiniz masaüstü ve başlangıç kısayolları kaldırılır. Kaldırılamayan kısayol olursa kurulum bunu bildirir. Windows kurulum dosyası imzasızdır.
 - Kullanım kılavuzuna faiz, döviz hesabı, Excel ve iki adımlı giriş eklendi.
+- Docker belgesindeki yönetici şifresi sıfırlama adımları düzeltildi; eski komut uygulama açıkken çalışmıyordu.
 - Şema sürümü 47. Güncellemeden önce **Ayarlar → Veri ve yedek** bölümünden yedek alın; eski sürüme dönmek isterseniz bu yedek gerekir.
 
 ## 2.4.0 (31 Aralık 2026)

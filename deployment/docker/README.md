@@ -103,15 +103,21 @@ Bilgisayardaki kayıtları taşımak için orada yönetici olarak **Dışa aktar
 
 ## Yönetici şifresi unutulursa
 
+Uygulama açıkken kayıt klasörü kilitlidir; bu yüzden önce durdurulur:
+
 ```bash
-docker compose exec aile-butcesi python3 -B /opt/aile/app/src/server/server.py --yonetici-sifirla
+docker compose stop
 ```
 
 ```bash
-docker compose restart
+docker compose run --rm aile-butcesi python3 -B /opt/aile/app/src/server/server.py --yonetici-sifirla
 ```
 
-İlk komut yönetici üyenin adını ve 6 haneli bir kod yazar. Yönetici giriş ekranında adına dokunur, bu kodu yazar ve
+```bash
+docker compose up -d
+```
+
+İkinci komut yönetici üyenin adını ve 6 haneli bir kod yazar. Yönetici giriş ekranında adına dokunur, bu kodu yazar ve
 yeni şifresini belirler. Kayıtlar silinmez.
 
 ## Güvenlik

@@ -938,6 +938,23 @@
     </form>
   </dialog>
 
+  <dialog id="interest-auto-dialog" class="app-dialog" aria-labelledby="interest-auto-title">
+    <form id="interest-auto-form">
+      <div class="dialog-heading"><h2 id="interest-auto-title">Otomatik faiz</h2><button type="button" id="interest-auto-close" class="btn-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <p id="interest-auto-account"></p>
+        <p id="interest-auto-state" class="dialog-note" aria-live="polite"></p>
+        <p id="interest-auto-period" class="field-help"></p>
+        <p class="field-help">Yalnız bu tanımlı faiz döneminin bitiş tarihinde tek kayıt oluşturulur. Uygulama kapalı veya kilitliyse, bitiş tarihinden sonraki en fazla 7 takvim günü içinde açıldığında bugünün tarihine kaydedilir; geçmişe işlenmez. Elle kayıt önce yapılmışsa otomatik kayıt oluşmaz. Yedekten geri yükleme otomatik onayı kapatır.</p>
+        <label class="checkbox-label"><input type="checkbox" id="interest-auto-enabled"> Bu faiz dönemini otomatik kaydet</label>
+        <label id="interest-auto-category-field" hidden>Kategori<select id="interest-auto-category"></select></label>
+        <label id="interest-auto-confirm-field" class="checkbox-label" hidden><input type="checkbox" id="interest-auto-confirm"> Yukarıdaki dönem için hesaplanan tutarın seçtiğim kategoriye otomatik kaydedilmesine onay veriyorum.</label>
+        <p id="interest-auto-error" class="notice danger" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" id="interest-auto-cancel" class="btn">Vazgeç</button><button type="submit" id="interest-auto-save" class="btn btn-primary">Kaydet</button></div>
+    </form>
+  </dialog>
+
   <dialog id="code-dialog" class="app-dialog" aria-labelledby="code-title">
     <div class="dialog-heading"><h2 id="code-title">Giriş kodu</h2><button type="button" class="btn-close" id="code-close" aria-label="Kapat"></button></div>
     <div class="dialog-body">

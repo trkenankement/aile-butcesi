@@ -61,7 +61,7 @@ TABLES = (
 # No private/security table is discovered or exported automatically.
 OPTIONAL_TABLES = (
     ("account_activity", "Hesap Hareket Geçmişi", "account_id effective_date active prior_visible"),
-    ("interest_postings", "Faiz Tahakkukları", "id account_id transaction_id member_id category_id period_start period_end posted_date kind currency principal_minor annual_rate_bp day_basis withholding_bp principal_days gross_minor withholding_minor net_minor fingerprint"),
+    ("interest_postings", "Faiz Tahakkukları", "id account_id transaction_id member_id category_id period_start period_end posted_date kind currency principal_minor annual_rate_bp day_basis withholding_bp principal_days gross_minor withholding_minor net_minor fingerprint posting_mode authorized_member_id authorized_date"),
 )
 RULE_FIELDS = "kind principal_minor annual_rate_bp start_date end_date day_basis withholding_bp".split()
 RULE_SHEET_FIELDS = ["account_id", "name", *RULE_FIELDS]
@@ -126,6 +126,7 @@ HEADER_NAMES = {
     "realized":"Gerçekleşen kâr/zarar", "fees":"Komisyonlar",
     "interest_rule":"Faiz kuralı (JSON)", "effective_date":"Geçerli tarih", "prior_visible":"Önceki kayıtlar görünür",
     "transaction_id":"İşlem ID", "posted_date":"Tahakkuk tarihi", "principal":"Ana para",
+    "posting_mode":"Kayıt yöntemi", "authorized_member_id":"Onaylayan üye ID", "authorized_date":"Onay tarihi",
     "annual_rate":"Yıllık faiz", "day_basis":"Gün esası", "withholding":"Stopaj", "principal_days":"Ana para-gün (kuruş×gün)",
     "gross":"Brüt faiz", "net":"Net faiz", "fingerprint":"Tahakkuk benzersiz ID", "start_date":"Başlangıç tarihi",
 

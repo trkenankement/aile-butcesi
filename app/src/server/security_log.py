@@ -21,7 +21,7 @@ KINDS = {
     "second_factor_on", "second_factor_off", "second_factor_reset", "backup_codes_renewed", "backup_code_used",
     "member_added", "member_off", "member_on", "member_deleted", "admin_role_given", "admin_role_taken", "role_changed",
     "exported", "backup_downloaded", "restored", "encryption_on", "encryption_off", "auto_open_on", "auto_open_off",
-    "recovery_key_renewed", "recovery_key_used"}
+    "recovery_key_renewed", "recovery_key_used", "interest_auto_on", "interest_auto_off", "interest_auto_post"}
 # Dışarıdan çok sayıda yanlış deneme yapılsa da öteki satırlar silinmesin diye beklemeler ayrı sayılır.
 KEEP, KEEP_LOCKOUTS = 500, 200
 SHOWN = 200

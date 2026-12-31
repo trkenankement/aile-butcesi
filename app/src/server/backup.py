@@ -25,7 +25,7 @@ from plan import keep_old_limits
 # Bu tablolar eski dışa aktarma dosyalarında bulunmayabilir; öteki eksik tablo dosyanın yarım olduğunu gösterir.
 OPTIONAL_TABLES = {"member_incomes", "member_shares"}
 # Kimlik doğrulama verileri dışa aktarma dosyasına girmez.
-PRIVATE_TABLES = ("second_factors", "security_events")
+PRIVATE_TABLES = ("second_factors", "security_events", "interest_auto_rules")
 
 def export_data(connection: sqlite3.Connection) -> dict[str, object]:
     if not connection.in_transaction:
@@ -247,6 +247,8 @@ def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = No
         work.execute("DELETE FROM scenario_rules WHERE category_id IN (SELECT id FROM categories WHERE behavior = 'income')")
         # Eski sürüm, 2100'ün sonundaki tekrarı takvimin dışına taşıyabiliyordu.
         work.execute("UPDATE recurring SET next_date = ?, active = 0 WHERE next_date LIKE '2101-%'", (MAX_DATE.isoformat(),))
+        # Automatic finance authorizations are local and cannot travel in a backup.
+        work.execute("DELETE FROM interest_auto_rules")
         check_restored(work)
         # Dormant until the account currency migration is explicitly activated.
         from currency_ledger import candidate_schema

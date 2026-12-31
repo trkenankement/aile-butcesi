@@ -34,7 +34,10 @@ const SECURITY_EVENTS = {
   auto_open_on: ({ member }) => `${member} kayıtların yeniden başlatınca kendiliğinden açılmasını seçti.`,
   auto_open_off: ({ member }) => `${member} yeniden başlatınca şifre istenmesini seçti.`,
   recovery_key_renewed: ({ member }) => `${member} kurtarma anahtarını yeniledi.`,
-  recovery_key_used: () => "Kayıtların kilidi kurtarma anahtarıyla açıldı."
+  recovery_key_used: () => "Kayıtların kilidi kurtarma anahtarıyla açıldı.",
+  interest_auto_on: ({ member }) => inLanguage("{0} otomatik faiz kaydını açtı.", member),
+  interest_auto_off: ({ member }) => inLanguage("{0} otomatik faiz kaydını kapattı.", member),
+  interest_auto_post: ({ member }) => inLanguage("{0} için onaylı otomatik faiz kaydedildi.", member)
 };
 const SECURITY_WARNINGS = new Set(["lockout", "new_device", "admin_reset", "second_factor_off", "second_factor_reset", "backup_code_used", "encryption_off", "recovery_key_used"]);
 const SECURITY_FIRST = 10;

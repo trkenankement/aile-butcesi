@@ -1,4 +1,4 @@
-"""Opt-in simple interest estimate; never creates a ledger movement."""
+"""Opt-in simple interest estimate, explicit manual entry and one-shot owner-authorized maturity entry."""
 
 from __future__ import annotations
 
@@ -210,7 +210,7 @@ def quote(connection, viewer, payload):
     return info
 
 
-def post(connection, viewer, payload):
+def post(connection, viewer, payload, *, automatic=None):
     payload = require_object(payload)
     account = permitted_account(connection, viewer, payload.get("account_id"))
     fingerprint = payload.get("fingerprint")
@@ -231,7 +231,7 @@ def post(connection, viewer, payload):
         raise ApiError(409,"Faiz dönemi daha önce kaydedildi")
     from writes import apply_write
     status, row = apply_write(connection,"POST","transactions",None,{
-        "title":"Kart gecikme faizi" if value["kind"]=="card_late" else "Vadeli faiz (net)",
+        "title":("Otomatik " if automatic is not None else "") + ("Kart gecikme faizi" if value["kind"]=="card_late" else "Vadeli faiz (net)"),
         "transaction_type":value["transaction_type"],"transaction_date":value["posted_date"],
         "amount_minor":value["net_minor"],"member_id":value["member_id"],
         "account_id":account["id"],"category_id":category,
@@ -241,7 +241,16 @@ def post(connection, viewer, payload):
           "day_basis","withholding_bp","principal_days","gross_minor","withholding_minor","net_minor","fingerprint")
     values={k:value[k] for k in keys}
     values.update(period_start=value["start_date"],transaction_id=row["id"])
+    if automatic is not None:
+        values.update(posting_mode="automatic", authorized_member_id=automatic["owner_member_id"],
+                      authorized_date=automatic["enabled_date"])
     item_id=connection.execute(f"INSERT INTO interest_postings ({','.join(values)}) VALUES ({','.join(':'+k for k in values)})",values).lastrowid
+    # The same interval is authoritative for both manual and scheduled writing.
+    connection.execute("UPDATE interest_auto_rules SET status='completed', error=NULL WHERE account_id=? AND status='scheduled'",
+                       (account["id"],))
+    if automatic is not None:
+        import security_log
+        security_log.add(connection, "interest_auto_post", account["owner_member_id"], "Otomatik faiz")
     return 201, {"id":item_id,"transaction_id":row["id"],"already_posted":False}
 
 
@@ -275,7 +284,221 @@ def check_postings(connection):
             raise ApiError(400,"Faiz kaydı hesaplama kuralı geçersiz")
         if (p["account_id"],p["member_id"],p["category_id"],p["posted_date"],"expense" if p["kind"]=="card_late" else "income",p["net_minor"])!=(p["tx_account"],p["tx_member"],p["tx_category"],p["tx_date"],p["tx_type"],p["tx_amount"]):
             raise ApiError(400,"Faiz kaydı bağlı defter işlemiyle uyuşmuyor")
+        mode = p["posting_mode"]
+        authorized = p["authorized_date"]
+        if mode == "automatic":
+            if (p["authorized_member_id"] != p["member_id"] or not authorized
+                    or clean_date(authorized, "Faiz onay tarihi") >= end
+                    or (date.fromisoformat(posted)-date.fromisoformat(end)).days > AUTO_CATCHUP_DAYS):
+                raise ApiError(400, "Otomatik faiz onay bilgisi geçersiz")
+        elif mode != "manual" or authorized is not None or p["authorized_member_id"] is not None:
+            raise ApiError(400, "Otomatik faiz onay bilgisi geçersiz")
         for previous_start,previous_end in intervals.setdefault(p["account_id"],[]):
             if start<previous_end and end>previous_start:
                 raise ApiError(400,"Faiz dönemleri çakışıyor")
         intervals[p["account_id"]].append((start,end))
+
+# A one-shot explicit authorization is local device state, not financial data.
+# Never infer an authorization from a rule, imported backup or old posting.
+AUTO_CATCHUP_DAYS = 7
+AUTO_FIELDS = ("id", "version", "owner_member_id", "kind", "currency", "active", "track_balance",
+               "is_kasa", "opening_date", "opening_balance_minor", "statement_day",
+               "payment_day", "interest_rule")
+AUTO_CATEGORY_FIELDS = ("id", "version", "name", "active", "behavior", "is_regular", "is_family")
+AUTO_CHANGED = "Faiz kuralı veya kategori değişti; otomatik kayıt için yeniden onay verin"
+AUTO_OWNER = "Otomatik faizi yalnız hesabın giriş yapmış sahibi ayarlayabilir"
+AUTO_FUTURE = "Otomatik kayıt için faiz bitiş tarihi bugünden sonra olmalıdır"
+AUTO_DEMO = "Deneme verisinde otomatik faiz kaydı etkinleştirilemez"
+AUTO_CONFIRM = "Otomatik faiz kaydı için açık onay gerekli"
+AUTO_EXPIRED = "Otomatik kayıt için yedi günlük bekleme süresi geçti; elle değerlendirin"
+
+
+def _digest(row, fields):
+    data = {key: row[key] for key in fields}
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def auto_fingerprint(account, owner=None, role=None):
+    base = _digest(account, AUTO_FIELDS)
+    if owner is None:
+        return base
+    owner_fields = {key: owner[key] for key in ("id","version","role_id","active")}
+    return hashlib.sha256(json.dumps({"account":base,"owner":owner_fields,"role_version":role["version"] if role else None}, sort_keys=True,
+                                    separators=(",", ":")).encode()).hexdigest()
+
+
+def _auto_category(connection, category_id, kind):
+    category_id = clean_int(category_id, "Kategori", 1, 2**62)
+    category = connection.execute("SELECT * FROM categories WHERE id=? AND active=1", (category_id,)).fetchone()
+    if category is None or category["behavior"] != kind or (kind == "income" and category["is_regular"]):
+        raise ApiError(400, "Faiz kaydı için uygun gider veya ek gelir kategorisi seçin")
+    return category
+
+
+def auto_status(connection, account_id, viewer):
+    # No authorization token or category/consent details to other users.
+    account = connection.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+    if account is None or viewer is None or viewer.account or viewer.id != account["owner_member_id"]:
+        return None
+    owner = connection.execute("SELECT * FROM members WHERE id=?", (viewer.id,)).fetchone()
+    out = {"enabled": False, "status": "off", "category_id": None, "enabled_date": None,
+           "rule_fingerprint": auto_fingerprint(account, owner, connection.execute("SELECT version FROM roles WHERE id=?", (owner["role_id"],)).fetchone()), "error": None, "end_date": None}
+    if account["interest_rule"] is not None:
+        rule = decode_rule(account["interest_rule"], account["kind"], bool(account["track_balance"]), account["opening_date"])
+        out["end_date"] = rule["end_date"]
+    row = connection.execute("SELECT * FROM interest_auto_rules WHERE account_id=?", (account_id,)).fetchone()
+    if row:
+        out.update(enabled=row["status"] == "scheduled", status=row["status"],
+                   category_id=row["category_id"], enabled_date=row["enabled_date"], error=row["error"])
+        category = connection.execute("SELECT * FROM categories WHERE id=?", (row["category_id"],)).fetchone()
+        if row["status"] == "scheduled" and (row["rule_fingerprint"] != out["rule_fingerprint"]
+                or category is None or row["category_fingerprint"] != _digest(category,AUTO_CATEGORY_FIELDS)):
+            out.update(enabled=False, status="revoked", error=AUTO_CHANGED)
+    return out
+
+
+def configure_auto(connection, viewer, payload):
+    from db import demo_active
+    import security_log
+    payload = require_object(payload)
+    if set(payload) - {"account_id", "enabled", "category_id", "confirmed", "rule_fingerprint"}:
+        raise ApiError(400, "Otomatik faiz alanları geçersiz")
+    account_id = clean_int(payload.get("account_id"), "Hesap", 1, 2**62)
+    raw = connection.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+    if raw is None or (viewer is not None and not viewer.sees_account(account_id)):
+        raise ApiError(404, "Hesap bulunamadı")
+    if viewer is None or viewer.account or viewer.id != raw["owner_member_id"]:
+        raise ApiError(403, AUTO_OWNER)
+    if type(payload.get("enabled")) is not bool:
+        raise ApiError(400, "Otomatik faiz alanları geçersiz")
+    if not payload["enabled"]:
+        if connection.execute("DELETE FROM interest_auto_rules WHERE account_id=?", (account_id,)).rowcount:
+            security_log.add(connection, "interest_auto_off", viewer.id)
+        return 200, auto_status(connection, account_id, viewer)
+    import recovery
+    if recovery.auto_disarm_pending():
+        raise ApiError(409, AUTO_CHANGED)
+    if demo_active():
+        raise ApiError(409, AUTO_DEMO)
+    if payload.get("confirmed") is not True:
+        raise ApiError(400, AUTO_CONFIRM)
+    account = permitted_account(connection, viewer, account_id)
+    rule = decode_rule(account["interest_rule"], account["kind"], bool(account["track_balance"]), account["opening_date"])
+    if rule is None:
+        raise ApiError(400, "Faiz kuralı etkin değil")
+    owner = connection.execute("SELECT * FROM members WHERE id=?", (viewer.id,)).fetchone()
+    fingerprint = auto_fingerprint(account, owner, connection.execute("SELECT version FROM roles WHERE id=?", (owner["role_id"],)).fetchone())
+    if payload.get("rule_fingerprint") != fingerprint:
+        raise ApiError(409, AUTO_CHANGED)
+    today = clock.today()
+    maturity = date.fromisoformat(rule["end_date"])
+    if maturity <= today:
+        raise ApiError(409, AUTO_FUTURE)
+    if prior_period(connection, account_id, rule["start_date"], rule["end_date"]):
+        raise ApiError(409, "Faiz dönemi daha önce kaydedildi")
+    for year in range(date.fromisoformat(rule["start_date"]).year, (maturity-timedelta(days=1)).year+1):
+        ensure_year_open(connection, f"{year:04d}-01-01")
+    ensure_year_open(connection, today.isoformat())
+    kind = "expense" if rule["kind"] == "card_late" else "income"
+    category = _auto_category(connection, payload.get("category_id"), kind)
+    category_fingerprint = _digest(category,AUTO_CATEGORY_FIELDS)
+    previous = connection.execute("SELECT * FROM interest_auto_rules WHERE account_id=?", (account_id,)).fetchone()
+    if previous and previous["status"] == "scheduled" and previous["rule_fingerprint"] == fingerprint \
+            and previous["category_fingerprint"] == category_fingerprint:
+        return 200, auto_status(connection, account_id, viewer)
+    # No re-arming beyond maturity, including after a restore of an older snapshot.
+    # Check the exact owner role/category and current confidence again when due.
+    connection.execute("""INSERT INTO interest_auto_rules
+        (account_id,owner_member_id,category_id,rule_fingerprint,category_fingerprint,enabled_date,maturity_date,status,error)
+        VALUES (?,?,?,?,?,?,?,'scheduled',NULL)
+        ON CONFLICT(account_id) DO UPDATE SET owner_member_id=excluded.owner_member_id,
+        category_id=excluded.category_id,rule_fingerprint=excluded.rule_fingerprint,
+        category_fingerprint=excluded.category_fingerprint,enabled_date=excluded.enabled_date,
+        maturity_date=excluded.maturity_date,status='scheduled',error=NULL""",
+        (account_id,viewer.id,category["id"],fingerprint,category_fingerprint,today.isoformat(),rule["end_date"]))
+    security_log.add(connection, "interest_auto_on", viewer.id)
+    return 200, auto_status(connection, account_id, viewer)
+
+
+def revoke_auto(connection, resource, current, values=None):
+    """A changed account, owner role/status or category must never resurrect old consent."""
+    if current is None or resource not in ("accounts", "members", "categories", "roles"):
+        return
+    if resource == "roles":
+        connection.execute("UPDATE interest_auto_rules SET status='revoked',error=? WHERE owner_member_id IN (SELECT id FROM members WHERE role_id=?) AND status='scheduled'",
+                           (AUTO_CHANGED,current["id"]))
+        return
+    fields, column = {
+        "accounts": (AUTO_FIELDS, "account_id"),
+        "members": (("active", "role_id"), "owner_member_id"),
+        "categories": (AUTO_CATEGORY_FIELDS, "category_id"),
+    }[resource]
+    # Versioned financial definitions must be reauthorized even after an ABA edit.
+    if values is None or resource in ("accounts","categories","members") and "version" in current.keys() \
+            or any(key in values and values[key] != current[key] for key in fields):
+        connection.execute(f"UPDATE interest_auto_rules SET status='revoked',error=? WHERE {column}=? AND status='scheduled'",
+                           (AUTO_CHANGED,current["id"]))
+
+
+def run_due(connection):
+    """Run under one IMMEDIATE transaction; savepoint isolates an invalid rule, never a half entry."""
+    if not connection.in_transaction:
+        connection.execute("BEGIN IMMEDIATE")
+    today=clock.today()
+    done=[]
+    for raw in connection.execute("SELECT * FROM interest_auto_rules WHERE status='scheduled' AND maturity_date<=? ORDER BY account_id",
+                                  (today.isoformat(),)).fetchall():
+        schedule=dict(raw)
+        aid=schedule["account_id"]
+        maturity=date.fromisoformat(schedule["maturity_date"])
+        if today > maturity+timedelta(days=AUTO_CATCHUP_DAYS):
+            connection.execute("UPDATE interest_auto_rules SET status='expired',error=? WHERE account_id=?",(AUTO_EXPIRED,aid))
+            continue
+        connection.execute("SAVEPOINT automatic_interest")
+        try:
+            viewer=access.Viewer(connection,schedule["owner_member_id"])
+            account=permitted_account(connection,viewer,aid)
+            owner = connection.execute("SELECT * FROM members WHERE id=?", (viewer.id,)).fetchone()
+            if account["owner_member_id"] != viewer.id or viewer.account or not owner or not owner["active"] \
+                    or auto_fingerprint(account, owner, connection.execute("SELECT version FROM roles WHERE id=?", (owner["role_id"],)).fetchone())!=schedule["rule_fingerprint"]:
+                raise ApiError(409,AUTO_CHANGED)
+            rule=decode_rule(account["interest_rule"],account["kind"],bool(account["track_balance"]),account["opening_date"])
+            if rule is None or rule["end_date"]!=schedule["maturity_date"] or schedule["enabled_date"]>=rule["end_date"]:
+                raise ApiError(409,AUTO_CHANGED)
+            kind="expense" if rule["kind"]=="card_late" else "income"
+            cat=_auto_category(connection,schedule["category_id"],kind)
+            if _digest(cat,AUTO_CATEGORY_FIELDS)!=schedule["category_fingerprint"]:
+                raise ApiError(409,AUTO_CHANGED)
+            if prior_period(connection,aid,rule["start_date"],rule["end_date"]):
+                connection.execute("UPDATE interest_auto_rules SET status='completed',error=NULL WHERE account_id=?",(aid,))
+            else:
+                value=quote(connection,viewer,{"account_id":aid,"category_id":cat["id"]})
+                if value["period_end"]!=rule["end_date"] or not value["matured"]:
+                    raise ApiError(409,AUTO_CHANGED)
+                status,result=post(connection,viewer,{"account_id":aid,"category_id":cat["id"],
+                    "fingerprint":value["fingerprint"],"confirmed":True},automatic=schedule)
+                if status==201:
+                    done.append(result)
+            connection.execute("RELEASE automatic_interest")
+        except ApiError as error:
+            connection.execute("ROLLBACK TO automatic_interest")
+            connection.execute("RELEASE automatic_interest")
+            connection.execute("UPDATE interest_auto_rules SET status='blocked',error=? WHERE account_id=?",
+                               (str(error),aid))
+    return done
+
+
+def run_automatic():
+    """Only the local unlocked real database; skip demo, recovery and locked state."""
+    import db
+    import config
+    import recovery
+    import vault
+    if recovery.problem is not None or recovery.auto_disarm_pending() or vault.locked() or db.demo_active():
+        return []
+    with db.using(config.DATABASE_PATH), db.database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        # Recheck after the DB gate, in case a concurrent restore/lock/demo began.
+        if recovery.problem is not None or recovery.auto_disarm_pending() or vault.locked() or db.demo_active():
+            return []
+        return run_due(connection)

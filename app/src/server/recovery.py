@@ -65,6 +65,26 @@ def open_records(steps) -> None:
         report(BROKEN, True)
 
 
+def consent_reset_marker():
+    """Crash-safe local interlock: recovered backups must never re-arm consent."""
+    return config.DATA_DIR / "otomatik-faiz-onayi-sifirla"
+
+
+def auto_disarm_pending() -> bool:
+    return consent_reset_marker().exists()
+
+
+def disarm_restored_interest() -> None:
+    if not auto_disarm_pending():
+        return
+    # Called after migrations and (for encrypted data) while the vault is not ready.
+    with db.using(config.DATABASE_PATH), db.database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("DELETE FROM interest_auto_rules")
+    # Only remove after committed disarm; crash before removal replays a safe DELETE.
+    consent_reset_marker().unlink(missing_ok=True)
+
+
 def return_to(name: str, given: str = "") -> None:
     """Seçilen yedeği kayıt dosyası yapar ve uygulamayı yeniden açar."""
     if problem is None or not offer_backups:
@@ -90,6 +110,8 @@ def return_to(name: str, given: str = "") -> None:
                 copy.close()
             if not sound:
                 raise ApiError(409, "Bu yedek de bozuk; başka bir yedek seçin")
+        # Lock automatic postings before the recovered file can become live.
+        vault.write_file(consent_reset_marker(), b"1", private=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         if config.DATABASE_PATH.exists():
             os.replace(config.DATABASE_PATH, config.DATA_DIR / f"acilamayan-{stamp}.sqlite3")

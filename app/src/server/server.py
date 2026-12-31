@@ -26,6 +26,7 @@ from db import backup_dir, daily_backup, database, demo_active, initialize_datab
 from web import RequestHandler
 
 BACKUP_CHECK_SECONDS = 60 * 60
+AUTO_INTEREST_CHECK_SECONDS = 60
 FINISH_REQUESTS_SECONDS, FINISH_BACKUPS_SECONDS = 12, 10
 
 # Eski Windows konsolu Türkçe harfi yazamazsa program durmaz; yazılamayan harf "?" olur.
@@ -40,6 +41,18 @@ def keep_daily_backups(stop: threading.Event) -> None:
         if recovery.problem is None:
             daily_backup()
             checkup.run(force=False)
+
+
+def keep_automatic_interest(stop: threading.Event) -> None:
+    """One local periodic check, including startup; never opens a locked database."""
+    import interest
+    while not stop.is_set():
+        try:
+            interest.run_automatic()
+        except (OSError, access.ApiError, *vault.AnyError) as error:
+            # A transient locked/busy operation is retried; no partial write survives.
+            print(f"Otomatik faiz denetlenemedi: {type(error).__name__}", file=sys.stderr)
+        stop.wait(AUTO_INTEREST_CHECK_SECONDS)
 
 
 def apply_addon_options() -> None:
@@ -146,6 +159,7 @@ def prepare() -> None:
     """Kayıtlar okunabilir olunca (açılışta ya da kilit açılınca) bir kez çalışır."""
     with using(config.DATABASE_PATH):
         initialize_database()
+        recovery.disarm_restored_interest()
     if demo_active():
         try:
             initialize_database()
@@ -195,6 +209,8 @@ def run_claimed() -> None:
     server = Server((HOST, PORT), RequestHandler)
     backup_thread = threading.Thread(target=keep_daily_backups, args=(stop,), daemon=True)
     backup_thread.start()
+    interest_thread = threading.Thread(target=keep_automatic_interest, args=(stop,), daemon=True)
+    interest_thread.start()
     note = f" (yalnız {config.INGRESS_PROXY} adresinden)" if config.INGRESS_PROXY else \
         " (ev ağına açık; tarayıcıya sunucunun IP adresini yazın)" if config.network_access() else ""
     print(f"Aile Bütçesi: http://{HOST}:{PORT}{note}")
@@ -214,7 +230,8 @@ def run_claimed() -> None:
         server.server_close()
         requests_done = server.finish_requests(FINISH_REQUESTS_SECONDS)
         backup_thread.join(FINISH_BACKUPS_SECONDS)
-        if not requests_done or backup_thread.is_alive():
+        interest_thread.join(FINISH_BACKUPS_SECONDS)
+        if not requests_done or backup_thread.is_alive() or interest_thread.is_alive():
             raise DrainTimeout("Kapanma bekleme süresi doldu; süren işlemler tamamlanmamış olabilir.")
         print("Kapandı.", flush=True)
 

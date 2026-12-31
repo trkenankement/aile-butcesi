@@ -207,6 +207,9 @@ def update_record(connection: sqlite3.Connection, resource: str, payload: dict, 
     connection.execute(
         f"UPDATE {table_of(resource)} SET {', '.join(f'{c} = :{c}' for c in values)}{extra} WHERE id = :id", {**values, "id": item_id}
     )
+    if resource in ("accounts", "members", "categories", "roles"):
+        from interest import revoke_auto
+        revoke_auto(connection, resource, current, values)
     if resource == "members":
         closed_before = closed_incomes(connection, item_id)
         sync_member_income(connection, item_id, values["monthly_income_minor"], extras.get("_income_from"),
@@ -235,6 +238,9 @@ def update_record(connection: sqlite3.Connection, resource: str, payload: dict, 
 def delete_record(connection: sqlite3.Connection, resource: str, item_id: int, current: sqlite3.Row, viewer: access.Viewer | None) -> tuple[int, dict]:
     """Kullanılmış kayıt silinmez, pasifleştirilir; silinen işlem kısa süre geri alınabilir."""
     table = table_of(resource)
+    if resource in ("accounts", "members", "categories", "roles"):
+        from interest import revoke_auto
+        revoke_auto(connection, resource, current)
     if resource == "transactions" and is_foreign_movement(current):
         if is_foreign_transfer(current) or current["transaction_type"]=="income":
             target_id=current["target_account_id"] if is_foreign_transfer(current) else current["account_id"]

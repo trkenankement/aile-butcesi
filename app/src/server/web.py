@@ -1411,7 +1411,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     raise ApiError(403, "Bu ayarı yalnız yönetici değiştirir")
                 body = save_household(connection, payload)
         except ApiError as error:
-            self.send_json(error.status, {"error": str(error)})
+            self.send_json(error.status, {"error": str(error), **error.details})
             return
         self.send_json(200, body)
 

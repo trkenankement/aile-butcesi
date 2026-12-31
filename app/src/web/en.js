@@ -1115,6 +1115,8 @@ window.EN_TEXT = {
 "En az bir hesap ekleyin.": "Add at least one account.",
 "Aile adını yazın.": "Type the family name.",
 "Aile bilgisi güncellendi.": "Family information updated.",
+  "Aile bilgisi karşılaştırması geçersiz.": "Invalid family information comparison.",
+  "Aile bilgisi başka bir oturumda değişti. Formu kapatıp yeniden açın.": "Family information changed in another session. Close and reopen the form.",
 "Tutar okunamadı; 1.234,56 biçiminde yazın": "Amount not readable; type it like 1,234.56",
 "Başlangıç tarihi bitişten sonra": "Start date is after end date",
 "0 kayıt": "0 records",

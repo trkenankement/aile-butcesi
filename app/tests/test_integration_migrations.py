@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import test_server
@@ -14,7 +15,7 @@ import backup
 class IntegratedMigrationTests(ReviewCase):
     def verify_legacy_schema(self, version: int) -> None:
         path = config.DATA_DIR / f"synthetic-old-{version}.sqlite3"
-        with sqlite3.connect(path, isolation_level=None) as connection:
+        with closing(sqlite3.connect(path, isolation_level=None)) as connection:
             connection.row_factory = sqlite3.Row
             db.apply_migrations(connection, upto=40)
             role = connection.execute("SELECT id FROM roles WHERE is_admin=1").fetchone()[0]
@@ -40,6 +41,7 @@ class IntegratedMigrationTests(ReviewCase):
                 self.assertIsNotNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone())
             self.assertEqual(tuple(connection.execute("SELECT opening_balance_minor,interest_rule FROM accounts WHERE id=?", (account,)).fetchone()), (10001,None))
             self.assertEqual(connection.execute("SELECT monthly_income_minor FROM members WHERE id=?", (member,)).fetchone()[0], 12345)
+            self.assertEqual(connection.execute("SELECT currency FROM accounts WHERE id=?", (account,)).fetchone()[0],"TRY")
             if version == 41:
                 self.assertEqual(connection.execute("SELECT last_step FROM second_factors WHERE member_id=?", (member,)).fetchone()[0], 123)
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM security_events").fetchone()[0], 1)

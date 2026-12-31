@@ -34,8 +34,9 @@ class AccountCurrencyMigrationTests(unittest.TestCase):
         return connection
 
     def run_candidate(self, connection):
+        present={row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         before = {table: [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid")]
-                  for table in DATA_TABLES}
+                  for table in DATA_TABLES if table in present}
         connection.executescript("BEGIN;\n" + CANDIDATE_SQL.read_text(encoding="utf-8") + "\nCOMMIT;")
         for table, old in before.items():
             new = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid")]
@@ -82,7 +83,12 @@ class AccountCurrencyMigrationTests(unittest.TestCase):
 
     def test_old_json_restore_then_candidate_migration(self):
         legacy = self.fixture("EUR")
-        exported = export_data(legacy)
+        present={row[0] for row in legacy.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        from config import EXPORT_FORMAT
+        exported={"app":"aile-butcesi","format":EXPORT_FORMAT,"schema_version":40,
+                  "tables":{table:[dict(row) for row in legacy.execute(f"SELECT * FROM {table} ORDER BY rowid")]
+                            for table in DATA_TABLES if table in present}}
+        exported["tables"].setdefault("admin_account",[])
         restored = sqlite3.connect(":memory:", isolation_level=None)
         restored.row_factory = sqlite3.Row
         self.addCleanup(restored.close)

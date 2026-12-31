@@ -208,6 +208,18 @@ class RoleTests(unittest.TestCase):
             self.assertEqual(undone(token, member), 403)
         self.assertEqual(self.snapshot(), before)
 
+    def test_undo_after_the_account_is_deleted_says_so(self) -> None:
+        with db.database() as connection:
+            category = connection.execute("SELECT id FROM categories WHERE behavior = 'expense' AND is_family = 1 AND active = 1").fetchone()[0]
+        cookie = self.cookies[MEMBER]
+        account = self.call("POST", "/api/accounts", {"name": "Yeni hesabım", "kind": "banka", "owner_member_id": MEMBER}, cookie)[1]["id"]
+        record = self.call("POST", "/api/transactions", {"title": "Pazar", "transaction_type": "expense", "transaction_date": DAY, "amount_minor": 600,
+                                                         "category_id": category, "member_id": MEMBER, "account_id": account}, cookie)[1]["id"]
+        token = self.call("DELETE", f"/api/transactions/{record}", cookie=cookie)[1]["undo"]
+        self.assertEqual(self.call("DELETE", f"/api/accounts/{account}", cookie=cookie)[0], 200)
+        status, answer, _ = self.call("POST", "/api/transactions/undo", {"undo": token}, cookie)
+        self.assertEqual((status, answer["error"].split(":")[0]), (409, "Geri alınamadı"))
+
     def test_hidden_account_does_not_reveal_an_interest_rule(self) -> None:
         with db.database() as connection:
             connection.execute("UPDATE accounts SET track_balance = 1, opening_date = '2026-01-01', opening_balance_minor = 100000,"

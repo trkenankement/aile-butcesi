@@ -9,16 +9,16 @@ Bu sürüm kayıtların, hesapların ve raporların doğruluğuna odaklanır.
 - Yıl kapanışı ve raporlarda geç gelen eski yanıt, seçtiğiniz yılın yerine geçmez. CSV her zaman ekrandaki yılı indirir; rapor yüklenirken yanlış yıla enflasyon yazılmaz.
 - Aile ayarlarında yalnız değiştirdiğiniz alan kaydedilir. Başka bir sekmede değişmiş bilginin üzerine eski hali yazılmaz.
 - Eski kalmış bir sekmeden işlem silinirken ya da tekrar eden ödeme kaydedilirken güncel kayıt denetlenir. Silinen kasa katkısı ya da kart ödemesi geri alınırken hesap, kart ve kasa tutarları yeniden denetlenir.
-- Rolü düşen ya da hesabı başkasına geçen üye, önceden sildiği kaydı "Geri al" ile geri yazamaz.
+- Rolü düştüğü ya da hesap başkasına geçtiği için bir kaydı artık değiştiremeyen üye, önceden sildiği o kaydı "Geri al" ile de geri yazamaz.
 - Excel ile dışa aktarma da güvenlik kaydında görünür.
 - Bir hedefe yazılan katkı başka hedefe taşınırken ilk hedefin birikimi eksiye düşmez.
 - Döviz hesabı işlemlerinde desteklenmeyen iade ve tekrar bağlantıları engellenir. Kuru bilinmeyen değerler raporda ve Excel dosyasında sıfır yerine eksik olarak gösterilir.
 - Dövizli yatırımda masraf girilmişse yıl raporu, hesap ve portföyle aynı kuruşu gösterir.
-- Yedekten geri yüklemede mali kayıtların tutarlılığı daha sıkı denetlenir. Geçersiz dosya mevcut kayıtların üzerine yazılmaz; eski sürümlerin yedekleri yüklenmeyi sürdürür.
+- Yedekten geri yüklemede mali kayıtların tutarlılığı daha sıkı denetlenir. Geçersiz dosya mevcut kayıtların üzerine yazılmaz; eski sürümlerin yedekleri yüklenmeyi sürdürür. Yalnız bir hedefin birikimi eksiye düşmüşse ya da bir döviz işlemi iadeye bağlıysa dosya reddedilir; önce o kayıt düzeltilmelidir.
 - 50 MB'tan büyük yedek dosyası seçilince sunucuya ulaşılamadığı değil, dosyanın büyük olduğu söylenir.
 - Windows kurulumunda seçmediğiniz masaüstü ve başlangıç kısayolları kaldırılır. Kaldırılamayan kısayol olursa kurulum bunu bildirir. Windows kurulum dosyası imzasızdır.
 - Kullanım kılavuzuna faiz, döviz hesabı, Excel ve iki adımlı giriş eklendi.
-- Şema sürümü 47. Güncellemeden önce **Ayarlar → Veri ve yedek** bölümünden yedek alın.
+- Şema sürümü 47. Güncellemeden önce **Ayarlar → Veri ve yedek** bölümünden yedek alın; eski sürüme dönmek isterseniz bu yedek gerekir.
 
 ## 2.4.0 (31 Aralık 2026)
 

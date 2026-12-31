@@ -14,7 +14,7 @@ Ailenin gelir, harcama, birikim ve yatırım kayıtları. Kayıtlar yalnız bu H
    "Sınırlı üye" rolünü verin.
 
 Dil (Türkçe / English) ve para birimi kurulumun ilk adımından seçilir; sonra **Ayarlar**'dan değiştirilir. Para birimi
-yatırım işlemi girildikten sonra değiştirilemez.
+tutar içeren ilk kayıttan (maaş, açılış bakiyesi, işlem) sonra değiştirilemez; kurulumda doğru seçin.
 
 ## Bilgisayardaki kayıtları taşımak
 

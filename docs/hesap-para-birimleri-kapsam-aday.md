@@ -1,8 +1,7 @@
-# Hesap para birimi: birinci güvenli kapsam (aday)
+# Hesap para birimi: desteklenen kapsam
 
-Bu geliştirme, var olan tek baz para birimli aileleri aynı kayıtlarla korur.
-Bu ilk kapsam için otomatik göç uygulanır; yayına alma için tam regresyon ve
-bağımsız sentetik kontrol zorunludur.
+2.4.0 ile yayımlandı. Tek para birimi kullanan ailelerin kayıtları aynen korunur;
+göç uygulama açılırken kendiliğinden yapılır.
 
 ## Desteklenenler
 
@@ -30,7 +29,7 @@ bağımsız sentetik kontrol zorunludur.
 
 ## Bu kapsamda desteklenmeyenler
 
-Yabancı kredi kartı/ortak kasa/bağlı hedef/bağlı yatırım/interest kuralı;
+Yabancı kredi kartı/ortak kasa/bağlı hedef/bağlı yatırım/faiz kuralı;
 farklı üyeler arasında döviz transferi; iade, taksit, bölme, tekrarlayan ve ileri
 tarihli hareket. Bunlar arayüzden engellenir ve API ile denenirse reddedilir.
 Eski baz-birim kart, hedef, kasa, yatırım, faiz ve bütün diğer akışlar devam eder.

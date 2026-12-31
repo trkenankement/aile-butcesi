@@ -75,6 +75,8 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne gösterir:** kartın bu dönemki harcaması, son ekstrenin durumu, borç, kalan limit, süren taksitler.
 - **Ne yapılır:** kesim ve ödeme günü kartın tanımına yazılır. Bankanıza ödeme yapınca "Borcu ödedim" denir.
 - **Neye bağlı:** karttan yapılan harcama o ayın bütçesinden düşer; ekstre ödemesi ikinci kez harcama sayılmaz.
+- **Gecikme faizi:** kartın tanımında "Faiz tahmini göster" işaretlenirse tahmin kartın altında görünür. Ayrıntısı
+  [Faiz](#faiz) bölümündedir.
 
 ### Ödeme Takvimi
 - **Ne gösterir:** seçili ayın faturaları, kirası, kart ödemeleri, taksitleri ve beklenen geliri; kalan ödemelere paranın yetip yetmediği.
@@ -119,7 +121,8 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 
 ### Raporlar
 - **Ne gösterir:** yılın gelir ve gideri, önceki yılla karşılaştırma, en büyük harcamalar.
-- **Ne yapılır:** CSV olarak indirilir ve Excel'de açılır.
+- **Ne yapılır:** seçili yıl CSV olarak indirilir. Bütün kayıtları tek Excel dosyasında almak için yönetici
+  **Ayarlar > Veri ve yedek** bölümünden "Excel indir (XLSX)" der.
 - **Net varlık grafiği:** ay sonlarında hesaplardaki para ve yatırımlar, eksi kart borcu. Yalnız bakiyesi izlenen hesaplar sayılır;
   hesap, izlenmeye başladığı aydan önce görünmez.
 - **Enflasyon:** yönetici ya da tam yetkili üye yılın ortalama enflasyonunu yazarsa (TÜİK, "on iki aylık ortalamalara göre"),
@@ -140,15 +143,34 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 
 Bunlar beklenen tutarlardır. Maaş hesaba gelip gelir olarak girilince o ayın bütçesi gelen tutarla hesaplanır.
 
+#### Döviz hesabı
+
+Bir kişiye ait ve bakiyesi izlenen banka ya da nakit hesabı TRY, USD, EUR veya GBP olarak açılabilir. Döviz hesabı sıfır
+bakiyeyle açılır; para, gelir ya da transfer olarak girilir. İşlemde hesaptaki tutarı ve kuru siz yazarsınız; sonradan
+değişen kur eski kaydı değiştirmez. Kur yoksa tutarın yerinde "Kur eksik" yazar. Döviz hesabında kredi kartı, aile kasası, taksit, iade, tekrar eden
+ödeme ve ileri tarihli kayıt desteklenmez. Yanlış döviz kaydını düzenlemek yerine silip yeniden girin.
+
+#### Faiz
+
+Vadeli hesabın ya da kartın tanımında "Faiz tahmini göster" işaretlenip anapara, yıllık oran, tarihler ve gün esası yazılır.
+Oranı siz belirlersiniz; uygulama banka oranı bilmez ve bileşik faiz hesaplamaz.
+
+- Tahmin bakiyeyi değiştirmez. "Faizi kaydet" o güne kadar işleyen faizi yazar ve dönemi kapatır; bu yüzden dönem bitince
+  kullanın. Kaydedilen faiz düzenlenemez ve silinemez; önce "Faizi önizle" ile tutarı kontrol edin.
+- Hesabın sahibi "Otomatik faiz"i açarsa aynı kayıt dönem bitince kendiliğinden yazılır. Onay yalnız o dönem içindir. Uygulama o gün
+  kapalı ya da kilitliyse 7 gün içinde açıldığında o günün tarihiyle yazar; daha geç açılırsa yazmaz.
+- Uygulamadan yedek geri yüklemek otomatik faiz onayını kapatır. Home Assistant yedeğini ya da veri klasörünün kopyasını geri
+  koyduysanız onay o günkü haliyle döner; "Otomatik faiz" durumunu yeniden kontrol edin.
+
 ### Ayarlar (yalnız yönetici)
 
 **Gizlilik ve yedekleme** bölümünde bir kutuyu seçerek ilgili ayara gidin. Ortak bilgisayarda 15 dakikalık oturum süresini seçebilirsiniz. Süre dolduğunda açık ekran kapanır. Kaydedilmemiş senaryo değişikliklerini kaybetmemek için bilgisayardan ayrılmadan önce kaydedin.
 
-İndirdiğiniz CSV ve JSON dosyaları şifresizdir. Şifreli yedek almak için **Şifreleme** bölümünde şifrelemeyi açın, kurtarma anahtarını ayrı ve güvenli bir yerde saklayın. Ardından **Veri ve yedek** bölümünden yeni bir yedek alıp başka bir diske kopyalayın.
+İndirdiğiniz CSV, JSON ve Excel dosyaları şifresizdir. Şifreli yedek almak için **Şifreleme** bölümünde şifrelemeyi açın, kurtarma anahtarını ayrı ve güvenli bir yerde saklayın. Ardından **Veri ve yedek** bölümünden yeni bir yedek alıp başka bir diske kopyalayın.
 
 - **Ne yapılır:** kullanılmayan sayfalar gizlenir, oturum süresi seçilir, yedek alınır, şifreleme açılır, demo verisi yüklenir ya da silinir.
 - **Para birimi:** Türk lirası, ABD doları, euro ya da sterlin. Parasal kayıtlar yokken seçilebilir; kayıtlar girdikten sonra mevcut tutarları ve kurları korumak için kilitlenir. Otomatik yeniden değerleme yapılmaz. Merkez Bankası kurları
-  seçilen birime göre hesaplanır. Yatırım işlemi girilmişse değiştirilemez, bu yüzden kurulumda doğru seçin.
+  seçilen birime göre hesaplanır. Kurulumda doğru seçin.
 
 ## Kim neyi görür
 
@@ -166,6 +188,8 @@ Kaydını paylaşmayan üyenin satırları ötekilere görünmez; bütçeyi gör
 - Uygulama her gün kendisi yedek alır. Ara sıra **Ayarlar > Veri ve yedek** bölümünden bir yedeği başka bir cihaza kopyalayın.
 - **Ayarlar > Şifreleme** açılırsa kayıtlar ve yedekler şifrelenir. Kurtarma anahtarını cihazın dışında saklayın; bütün
   yönetici şifreleri ve bu anahtar kaybolursa kayıtlar açılamaz.
+- **Benim Sayfam > İki adımlı giriş** açılırsa şifre ya da PIN'den sonra telefondaki doğrulama uygulamasının kodu da istenir.
+  Yedek kodları telefondan ayrı saklayın. Ayrıntılar: [İki adımlı giriş](iki-adimli-giris.md).
 - Telefona simge eklemek için tarayıcının menüsünden **Ana ekrana ekle** deyin.
 
 ## Terimler

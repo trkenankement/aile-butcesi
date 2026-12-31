@@ -16,6 +16,8 @@ import config
 import demo_mode
 import encryption
 import recovery
+import second_factor
+import security_log
 import vault
 from config import HOST, PORT
 from db import backup_dir, daily_backup, database, demo_active, initialize_database, using
@@ -137,6 +139,8 @@ def reset_pin(name: str) -> None:
         code = None
         if row is not None:
             access.store_secret(connection, row["id"], None)
+            second_factor.remove(connection, row["id"])
+            security_log.add(connection, "secret_reset", row["id"])
             if access.has_admin(connection) or access.is_locked(connection):
                 code = access.new_login_code(connection, row["id"])
     print(f"{name} adlı üye bulunamadı." if row is None else f"{name} adlı üyenin PIN'i kaldırıldı." + (f" Yeni girişte istenecek kod: {code}" if code else ""))
@@ -151,6 +155,7 @@ def reset_admin() -> None:
     initialize_database()
     with database() as connection:
         codes = access.clear_admin_secrets(connection)
+        security_log.add(connection, "admin_reset")
     print("Yönetici şifresi sıfırlandı. Yönetici giriş ekranında adına dokunur, aşağıdaki kodu yazar ve yeni şifre belirler."
           if codes else "Yönetici şifresi sıfırlandı; yönetici üye olmadığı için kurulum ekranı gelir.")
     for name, code in codes:

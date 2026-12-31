@@ -397,7 +397,7 @@ function drawSummary() {
   writeMonth(byId("month-select"), selectedMonth);
   byId("portfolio-total").textContent = formatMoney(totalInvestments());
   byId("cost-total").textContent = formatMoney(totalCost());
-  byId("overview-notices").replaceChildren(...[backupNotice(), missingYearNotice(monthYear()), openYearNotice(), investmentNotice(false)].filter(Boolean));
+  byId("overview-notices").replaceChildren(...[...securityNotices(), backupNotice(), missingYearNotice(monthYear()), openYearNotice(), investmentNotice(false)].filter(Boolean));
   renderWhoSpent();
   renderBudget(targets);
   renderTransactions("recent-transactions", 5);

@@ -10,6 +10,7 @@ import time
 import access
 import config
 import db
+import security_log
 import vault
 from access import ApiError
 
@@ -178,7 +179,10 @@ def unlock(secret: object, reset_admin: bool) -> int | None | list[tuple[str, st
                 raise
             vault.set_key(key)
     with db.using(config.DATABASE_PATH), db.database() as connection:
+        if slot["kind"] == "kurtarma":
+            security_log.add(connection, "recovery_key_used")
         if reset_admin:
+            security_log.add(connection, "admin_reset")
             return access.clear_admin_secrets(connection)
         for row in access.admin_members(connection):
             if row["pin_hash"] and vault.fingerprint(row["pin_hash"]) == slot["for"]:

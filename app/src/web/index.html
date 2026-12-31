@@ -40,6 +40,8 @@
   <script src="js/gelir.js" defer></script>
   <script src="js/preferences.js" defer></script>
   <script src="js/encryption.js" defer></script>
+  <script src="js/second-factor.js" defer></script>
+  <script src="js/security.js" defer></script>
   <script src="js/rehber.js" defer></script>
   <script src="js/navigation.js" defer></script>
   <script src="js/data.js" defer></script>
@@ -64,6 +66,12 @@
         <label><span id="login-secret-label">PIN</span><input class="form-control" id="login-pin" type="password" autocomplete="current-password" required></label>
         <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">Giriş yap</button></div>
         <p class="card-muted" id="login-forgot"></p>
+      </form>
+      <form id="login-otp-form" hidden>
+        <label><span id="login-otp-label">Doğrulama kodu</span><input class="form-control" id="login-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="20" autocapitalize="characters" spellcheck="false" required></label>
+        <div class="login-actions"><button type="button" class="btn login-back">Geri</button><button type="submit" class="btn btn-primary">Giriş yap</button></div>
+        <button type="button" class="btn btn-link login-join" id="login-otp-backup">Telefonum yanımda değil, yedek kod yazacağım</button>
+        <p class="card-muted" id="login-otp-help"></p>
       </form>
       <form id="login-unlock" hidden>
         <label>Yönetici şifresi ya da kurtarma anahtarı<input class="form-control" id="unlock-secret" type="password" autocomplete="current-password" maxlength="100" required></label>
@@ -389,6 +397,9 @@
                 <div class="pin-admin" id="pin-admin"></div>
               </form>
             </div>
+            <ul class="value-list toggle-list" id="second-factor" hidden>
+              <li><span class="toggle-text">İki adımlı giriş <span class="status-tag" id="second-factor-state"></span><small class="card-muted" id="second-factor-note"></small></span><div class="card-actions"><button type="button" class="btn btn-sm" id="second-factor-open">İki adımlı girişi aç</button><button type="button" class="btn btn-sm" id="second-factor-codes" hidden>Yedek kodları yenile</button><button type="button" class="btn btn-sm" id="second-factor-off" hidden>İki adımlı girişi kapat</button></div></li>
+            </ul>
           </section>
         </div>
         <section class="card">
@@ -545,6 +556,12 @@
             <li><span class="toggle-text">Kurtarma anahtarı<small class="card-muted">Kaybettiyseniz ya da başkası gördüyse yenileyin</small></span><button type="button" class="btn btn-sm" id="encryption-recovery">Yenisini oluştur</button></li>
             <li><span class="toggle-text">Şifrelemeyi kapat<small class="card-muted">Kayıtlar yeniden şifresiz saklanır</small></span><button type="button" class="btn btn-sm" id="encryption-close">Devre dışı bırak</button></li>
           </ul>
+        </section>
+        <section class="card" id="security-panel">
+          <div class="card-header"><h2 class="card-title">Güvenlik kaydı</h2><span class="card-meta">Girişler, yetki değişiklikleri ve yedek işlemleri</span></div>
+          <ul class="value-list toggle-list" id="security-rows"></ul>
+          <p class="card-footer card-muted" id="security-empty" hidden>Henüz bir olay yok.</p>
+          <div class="card-footer" id="security-more-row" hidden><button type="button" class="btn btn-sm" id="security-more">Hepsini göster</button></div>
         </section>
         <section class="card" id="data-panel">
           <div class="card-header"><h2 class="card-title">Veri ve yedek</h2></div>
@@ -970,6 +987,30 @@
         <p class="notice danger" id="encrypt-error" hidden role="alert"></p>
       </div>
       <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="encrypt-cancel">Vazgeç</button><button type="submit" class="btn btn-primary" id="encrypt-submit">Devam</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="second-dialog" class="app-dialog" aria-labelledby="second-title">
+    <form id="second-form">
+      <div class="dialog-heading"><h2 id="second-title">İki adımlı giriş</h2><button type="button" class="btn-close" id="second-close" aria-label="Kapat"></button></div>
+      <div class="dialog-body">
+        <p class="dialog-note" id="second-note"></p>
+        <div id="second-password-step"><label><span id="second-password-label">PIN'iniz</span><input id="second-password" type="password" autocomplete="current-password" maxlength="64"></label></div>
+        <div id="second-setup-step" hidden>
+          <p class="dialog-note">Doğrulama uygulamasında "hesap ekle"yi seçip bu QR kodunu okutun. Aynı telefondaysanız anahtarı kopyalayıp uygulamaya elle ekleyin.</p>
+          <svg class="qr" id="second-qr" role="img" aria-label="Doğrulama uygulaması için QR kodu"></svg>
+          <p class="recovery-key" id="second-key"></p>
+          <p><button type="button" class="btn btn-sm" id="second-key-copy">Anahtarı kopyala</button></p>
+        </div>
+        <div id="second-code-step" hidden><label><span id="second-code-label">Uygulamanın gösterdiği 6 haneli kod</span><input id="second-code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" autocapitalize="characters" spellcheck="false"></label></div>
+        <div id="second-backup-step" hidden>
+          <p class="dialog-note">Yedek kodlarınız aşağıdadır ve bir daha gösterilmez. Telefonunuz yanınızda değilken girişte bunlardan birini yazarsınız; her kod bir kez geçer. Kâğıda yazın ya da şifre yöneticinize kaydedin.</p>
+          <ul class="recovery-key backup-codes" id="second-backup"></ul>
+          <button type="button" class="btn btn-sm" id="second-copy">Kopyala</button>
+        </div>
+        <p class="notice danger" id="second-error" hidden role="alert"></p>
+      </div>
+      <div class="dialog-actions"><span class="spacer"></span><button type="button" class="btn" id="second-cancel">Vazgeç</button><button type="submit" class="btn btn-primary" id="second-submit">Devam</button></div>
     </form>
   </dialog>
 

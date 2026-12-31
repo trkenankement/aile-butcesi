@@ -73,6 +73,7 @@ function renderSettingsPage() {
   });
   byId("data-demo-note").hidden = !demo;
   byId("backup-problem").replaceChildren(...[backupNotice()].filter(Boolean));
+  if (!isAdmin() || byId("page-settings").classList.contains("active")) loadSecurityEvents();
 }
 
 async function saveSetting(body, done) {

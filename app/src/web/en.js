@@ -386,6 +386,7 @@ window.EN_TEXT = {
 "Tutar alanına alışverişin toplamını girin.": "Enter the purchase total in the amount field.",
 "Bağımsız iade": "Standalone refund",
 "Silinen işlem geri alındı.": "The deleted transaction was restored.",
+"Geri alınamadı: transferin hesabı veya bakiyesi değişti. İşlemi yeniden girin.": "Could not undo: the transfer account or balance changed. Enter the transaction again.",
 "“{0}” alışverişinin {1} taksiti birlikte silinsin mi?": "Delete all {1} instalments of the “{0}” purchase?",
 "“{0}” bölünmüş harcamasının {1} parçası birlikte silinsin mi?": "Delete all {1} parts of the split “{0}” expense?",
 "“{0}” işlemi silinsin mi?": "Delete the “{0}” transaction?",

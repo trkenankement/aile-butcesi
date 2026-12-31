@@ -47,7 +47,7 @@ function renderSettingsPage() {
     return item;
   }));
   byId("session-minutes").value = String(household.session_minutes);
-  byId("settings-currency").value = household.currency;
+  renderCurrencyChoice("settings-currency");
   byId("settings-auto-fx").closest("li").hidden = settings.market_enabled === false;
   byId("settings-offline").hidden = settings.market_enabled !== false;
   byId("settings-auto-fx").checked = household.auto_fx;
@@ -72,7 +72,8 @@ function renderSettingsPage() {
     item.classList.toggle("disabled", demo);
   });
   byId("data-demo-note").hidden = !demo;
-  byId("backup-problem").replaceChildren(...[backupNotice()].filter(Boolean));
+  byId("backup-problem").replaceChildren(...[backupNotice(), ...recordNotices()].filter(Boolean));
+  if (!isAdmin() || byId("page-settings").classList.contains("active")) loadSecurityEvents();
 }
 
 async function saveSetting(body, done) {
@@ -89,7 +90,7 @@ async function switchDemo(open) {
   const question = open
     ? "Demo verisi açılsın mı? Kendi kayıtlarınız olduğu gibi durur. Örnek üyelerin hepsine sizin şifrenizle girilir."
     : "Demo verisi silinsin mi? Demoda yaptığınız değişiklikler kaybolur, kendi kayıtlarınız geri gelir. Yeniden giriş yapmanız istenir.";
-  if (!window.confirm(question)) return;
+  if (!await confirmAction(question)) return;
   const release = holdButtons(...document.querySelectorAll(".demo-switch"));
   if (open) showToast("Örnek aile hazırlanıyor…");
   try {
@@ -103,7 +104,11 @@ async function switchDemo(open) {
 
 byId("settings-currency").addEventListener("change", async (event) => {
   const code = event.target.value;
-  if (!window.confirm(`Para birimi ${CURRENCY_NAMES[code]} olsun mu?\n\nKayıtlardaki tutarlar çevrilmez; aynı sayılar yeni birimle gösterilir. Girilmiş döviz kurları silinir ve yeniden alınır.`)) {
+  if (settings.currency_change_allowed !== true) {
+    renderCurrencyChoice("settings-currency");
+    return;
+  }
+  if (!await confirmAction(`Para birimi ${CURRENCY_NAMES[code]} olsun mu?\n\nHenüz parasal kayıt yok. Girilmiş döviz kurları sıfırlanacak.`)) {
     event.target.value = familyCurrency;
     return;
   }
@@ -150,7 +155,9 @@ function checkIdleSession() {
     shareTab("son-kullanim", String(lastUse));
   }
 }, true));
-window.addEventListener("focus", checkIdleSession);
+window.addEventListener("focus", () => {
+  if (!checkIdleSession()) checkSessionAccess();
+});
 window.addEventListener("storage", (event) => {
   if (event.key === "aile-butcesi-son-kullanim") lastUse = Math.max(lastUse, Number(event.newValue) || 0);
   // Başka sekmede başka biri girdiyse bu sekmede öncekinin kayıtları kalmaz.
@@ -165,9 +172,56 @@ window.addEventListener("pageshow", (event) => {
 });
 
 // Açık bırakılan sayfaya dönülünce kayıtlar yenilenir; ay değiştiyse ve "bu ay" açıktıysa yeni aya geçilir.
+let permissionRefreshPending = false;
+let accessCheck = null;
+
+function accessChanged(next) {
+  return ["is_admin", "sees_all", "can_manage"].some((key) => next[key] !== settings[key])
+    || ["budget", "kasa", "investments"].some((key) => next.permissions[key] !== settings.permissions?.[key]);
+}
+
+// Oturum yoklaması pasifken oturum süresini uzatmaz. Rol değişirse açık formu sıfırlamadan izinleri ve veriyi yenile.
+async function checkSessionAccess(keepAlive = false) {
+  if (session.member_id == null || !settings.household) return false;
+  if (accessCheck) return accessCheck;
+  accessCheck = (async () => {
+    try {
+      const current = await sessionRequest("GET", keepAlive ? "api/session" : "api/session?auto=1");
+      if (current.member_id !== session.member_id) {
+        keepDraft();
+        reloadPage();
+        return true;
+      }
+      if (!current.access || (!permissionRefreshPending && !accessChanged(current.access))) return false;
+      // Yeni yetkiyle veriler gelene kadar eskisi ekranda kalmasın.
+      permissionRefreshPending = true;
+      document.body.classList.add("access-refreshing");
+      await Promise.all([loadSettings(!keepAlive), loadPortfolio(!keepAlive)]);
+      await loadPersistedTransactions(!keepAlive);
+      if (!transactionsLoaded || portfolioData.outdated) throw new Error("Ekran yenilenemedi");
+      const reviewEntry = byId("transaction-dialog").open;
+      if (reviewEntry) refreshEntryPermissions();
+      permissionRefreshPending = false;
+      lastRefresh = Date.now();
+      document.body.classList.remove("access-refreshing");
+      showToast(reviewEntry ? "Yetkileriniz değişti; izin verilen seçenekleri yeniden denetleyin. Yazdıklarınız korundu."
+        : "Yetkileriniz değişti; ekran yenilendi. Açık formda yazdıklarınız korundu.");
+      return true;
+    } catch (error) {
+      if (permissionRefreshPending) showToast("Yetkileriniz değişti; ekran yenileninceye kadar kayıt yapılamaz. Yeniden denenecek.");
+      return permissionRefreshPending;
+    } finally {
+      accessCheck = null;
+    }
+  })();
+  return accessCheck;
+}
+
 let lastRefresh = Date.now();
 document.addEventListener("visibilitychange", async () => {
-  if (document.hidden || checkIdleSession() || !transactionsLoaded || document.querySelector("dialog[open]")) return;
+  if (document.hidden || checkIdleSession()) return;
+  if (await checkSessionAccess()) return;
+  if (!transactionsLoaded || document.querySelector("dialog[open]")) return;
   const before = (settings.today || currentDateValue()).slice(0, 7);
   if (before === currentDateValue().slice(0, 7) && Date.now() - lastRefresh < 5 * 60000) return;
   lastRefresh = Date.now();
@@ -179,5 +233,6 @@ window.setInterval(() => {
   const signedIn = session.member_id !== null && session.member_id !== undefined;
   if (checkIdleSession()) return;
   // Uzun süre form dolduran sunucuya istek göndermez; oturumu yazarken düşmesin.
-  if (signedIn && Date.now() - lastUse < 30000 && document.querySelector("dialog[open]")) fetch("api/session").catch(() => {});
+  const keepAlive = Date.now() - lastUse < 30000 && Boolean(document.querySelector("dialog[open]"));
+  if (signedIn && (!document.hidden || keepAlive)) checkSessionAccess(keepAlive);
 }, 30000);

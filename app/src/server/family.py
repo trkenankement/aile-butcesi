@@ -8,11 +8,18 @@ import sqlite3
 import access
 import clock
 import config
+import checkup
 import db
 import encryption
+import second_factor
+import security_log
+import interest
 from access import ApiError
 from balances import card_summary, investment_flow, kasa_summary, movement_history, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
+from currency_ledger import account_has_foreign_transfer, candidate_schema, is_foreign_account
+from currency_projection import value_with_rate
+from fx_bank_contract import bank_transfer_eligible, linked_bank_ids
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
 from investments import asset_kind, linked_transfer, to_try, trade_cash_minor
 from market import CURRENCIES, TCMB_STATE
@@ -29,6 +36,16 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result = {}
     today_date = clock.today()
     today = today_date.isoformat()
+    fx_enabled = candidate_schema(connection)
+    family_unit = household_settings(connection)["currency"] if fx_enabled else None
+    fx_linked_ids = linked_bank_ids(connection) if fx_enabled else set()
+    foreign_history = set()
+    rates = {}
+    if fx_enabled:
+        for source,target in connection.execute("SELECT account_id,target_account_id FROM transactions WHERE transaction_type='transfer' AND reporting_currency IS NOT NULL AND (source_currency<>reporting_currency OR target_currency<>reporting_currency)"):
+            foreign_history.update((source,target))
+        rates = {row["currency"]:row for row in connection.execute("SELECT f.* FROM fx_rates f WHERE f.rate_date=(SELECT MAX(rate_date) FROM fx_rates WHERE currency=f.currency AND rate_date<=?)",(today,))}
+    second = {row[0] for row in connection.execute("SELECT member_id FROM second_factors")}
     scenario_rules: dict[int, dict[str, int]] = {}
     for rule in connection.execute("SELECT scenario_id, category_id, cut_bp FROM scenario_rules"):
         scenario_rules.setdefault(rule["scenario_id"], {})[str(rule["category_id"])] = rule["cut_bp"]
@@ -51,6 +68,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row.pop("login_code_hash")
                 row.pop("login_code_date")
                 row["has_pin"] = row.pop("pin_hash") is not None
+                row["second_factor"] = row["id"] in second if viewer is not None and (viewer.is_admin or viewer.id == row["id"]) else None
                 row["sharing"] = bool(row["sharing"])
                 row["has_password"] = bool(row["has_password"])
             if table == "roles":
@@ -72,8 +90,20 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row["moved_to_account_id"] = transfer["target_account_id"] if transfer is not None else None
             if table == "accounts":
                 row["balance_minor"] = row["opening_balance_minor"] + sum(movements[row["id"]].values()) if row["track_balance"] else None
+                if fx_enabled:
+                    row["foreign_transfer_history"]=row["id"] in foreign_history
+                    row["fx_transfer_eligible"]=bank_transfer_eligible(row) and row["id"] not in fx_linked_ids
+                if fx_enabled and row.get("currency") not in (None,family_unit):
+                    value=value_with_rate(row["balance_minor"],row["currency"],family_unit,today,rates.get(row["currency"])) if row["balance_minor"] is not None else None
+                    row["native_balance_minor"]=value.native_minor if value else None
+                    row["balance_minor"]=value.reporting_minor if value else None
+                    row["valuation_rate_date"]=value.rate_date if value else None
+                    row["valuation_missing"]=bool(value and value.reporting_minor is None)
                 row["track_balance"] = bool(row["track_balance"])
                 row["is_kasa"] = bool(row["is_kasa"])
+                raw_rule = row.pop("interest_rule")
+                rule = interest.decode_rule(raw_rule, row["kind"], row["track_balance"], row["opening_date"])
+                row["interest"] = interest.account_estimate(connection, row, rule, today_date) if rule is not None else None
                 if row["kind"] == "kredi_karti":
                     row["card"] = card_summary(connection, row, today_date, row["balance_minor"])
         result[key] = rows
@@ -102,21 +132,24 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         year_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
     result["year_rates"] = year_rates
     result["household"] = household_settings(connection)
+    if fx_enabled:
+        result["account_currency_candidate"]=True
     result["demo"] = db.demo_active()
     if viewer is None or viewer.is_admin:
+        result["currency_change_allowed"] = currency_change_allowed(connection)
         result["encryption"] = encryption.status()
         result["backup_problem"] = db.backup_problem
+    if viewer is not None and viewer.is_admin:
+        result["lockout"] = security_log.last_lockout(connection)
+    if viewer is not None and viewer.is_admin and not db.demo_active():
+        result["record_problems"] = list(checkup.problems)
     result["today"] = today
     result["app_version"] = APP_VERSION
     result["market_enabled"] = config.MARKET_ENABLED
     result["viewer_id"] = viewer.id if viewer else None
-    result["is_admin"] = viewer.is_admin if viewer else True
-    result["sees_all"] = viewer.sees_all if viewer else True
+    result["second_factor"] = second_factor.status(connection, viewer.id) if viewer is not None and not viewer.account else None
+    result.update(viewer_access(viewer))
     result["has_admin"] = access.has_admin(connection)
-    result["can_manage"] = viewer.can_manage if viewer else True
-    # Arayüz, görülemeyen sayfaları gizler; veriyi asıl sunucu süzer (filter_settings).
-    result["permissions"] = {"budget": viewer.sees_budget if viewer else True, "kasa": viewer.sees_kasa if viewer else True,
-                             "investments": viewer.sees_investments if viewer else True}
     account = access.admin_account(connection)
     result["admin"] = {"name": account["name"]} if account else None
     result["join_requests"] = [dict(row) for row in connection.execute(
@@ -206,12 +239,23 @@ def approve_join_request(connection: sqlite3.Connection, request_id: int, viewer
     return {"id": body["id"]}
 
 
+def viewer_access(viewer: access.Viewer | None) -> dict[str, object]:
+    # Arayüz izinlere göre yenilenir; veriyi ve yazmayı asıl sunucu denetler.
+    return {"is_admin": viewer.is_admin if viewer else True,
+            "sees_all": viewer.sees_all if viewer else True,
+            "can_manage": viewer.can_manage if viewer else True,
+            "permissions": {"budget": viewer.sees_budget if viewer else True,
+                            "kasa": viewer.sees_kasa if viewer else True,
+                            "investments": viewer.sees_investments if viewer else True}}
+
+
 def session_info(connection: sqlite3.Connection, viewer: access.Viewer | None) -> dict[str, object]:
     account = access.admin_account(connection)
     admins = {row["id"] for row in access.admin_members(connection)}
     return {
         "locked": access.is_locked(connection),
         "member_id": viewer.id if viewer else None,
+        "access": viewer_access(viewer) if viewer else None,
         "admin": {"name": account["name"]} if account else None,
         "has_admin": access.has_admin(connection),
         "can_create_admin": may_create_admin(connection, viewer),
@@ -243,16 +287,53 @@ def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: obje
         if payload["pin"] is None and access.has_admin(connection):
             raise ApiError(400, "Yönetici şifresi kaldırılamaz" if admin else "PIN kaldırılamaz; unuttuysanız yönetici sıfırlayabilir")
         stored = None if payload["pin"] is None else access.hash_secret(payload["pin"], admin)
+        if stored is None and second_factor.is_on(connection, viewer.id):
+            raise ApiError(409, "Önce iki adımlı girişinizi kapatın")
         access.store_secret(connection, viewer.id, stored, password=admin)
     return {"id": viewer.id}
 
 
+def currency_change_allowed(connection: sqlite3.Connection) -> bool:
+    """Yalnız tutar içeren kayıt bulunmadığında baz para birimi seçilebilir.
+
+    Kullanıcının daha önce girdiği para hiçbir hesaplama yapılmadan başka
+    birimle gösterilmemelidir. Pasif hesap, iade ve kapatılan yıl da korunur.
+    Kur ayarı tek başına parasal kayıt değildir; boş kurulumda sıfırlanabilir.
+    """
+    money = (
+        "SELECT 1 FROM transactions",
+        "SELECT 1 FROM recurring",
+        "SELECT 1 FROM investment_trades",
+        "SELECT 1 FROM interest_postings",
+        "SELECT 1 FROM accounts WHERE interest_rule IS NOT NULL",
+        "SELECT 1 FROM asset_prices",
+        "SELECT 1 FROM year_closings",
+        "SELECT 1 FROM goals WHERE target_minor <> 0",
+        "SELECT 1 FROM goal_entries WHERE amount_minor <> 0",
+        "SELECT 1 FROM accounts WHERE opening_balance_minor <> 0 OR credit_limit_minor <> 0",
+        "SELECT 1 FROM members WHERE monthly_income_minor <> 0 OR kasa_expected_minor <> 0",
+        "SELECT 1 FROM member_incomes WHERE monthly_income_minor <> 0",
+        "SELECT 1 FROM kasa_expectations WHERE amount_minor <> 0",
+        "SELECT 1 FROM member_limits WHERE amount_minor <> 0",
+        "SELECT 1 FROM plan_limits WHERE amount_minor <> 0",
+        "SELECT 1 FROM scenarios WHERE extra_income_minor <> 0",
+    )
+    if candidate_schema(connection):
+        base=household_settings(connection)["currency"]
+        if connection.execute("SELECT 1 FROM accounts WHERE currency IS NOT NULL AND currency<>? LIMIT 1",(base,)).fetchone():
+            return False
+    return not any(connection.execute(query + " LIMIT 1").fetchone() for query in money)
+
+
 def change_currency(connection: sqlite3.Connection, old: str, new: str) -> None:
-    """Tutarlar çevrilmez, yalnız birimi değişir. Yatırım alım satımları eski birimin kuruyla yazıldığından önce
-    onların olmaması gerekir; eski birime göre kurlar silinir."""
-    if connection.execute("SELECT 1 FROM investment_trades LIMIT 1").fetchone() is not None:
-        raise ApiError(409, "Yatırım işlemi girilmişken para birimi değiştirilemez")
+    """Boş ailede birimi seç; dolu aile için açık ve ayrı bir dönüşüm gerekir."""
+    if connection.execute("SELECT 1 FROM interest_postings LIMIT 1").fetchone() or connection.execute("SELECT 1 FROM accounts WHERE interest_rule IS NOT NULL LIMIT 1").fetchone():
+        raise ApiError(409, "Faiz kuralı ya da kaydı varken para birimi değiştirilemez")
+    if not currency_change_allowed(connection):
+        raise ApiError(409, "Parasal kayıtlar bulunduğu için para birimi değiştirilemez. Mevcut tutarlar ve kurlar korunur.")
     connection.execute("DELETE FROM fx_rates")
+    if candidate_schema(connection):
+        connection.execute("UPDATE accounts SET currency=? WHERE currency=?",(new,old))
     # Eski birimdeki varlıklar (nakit, mevduat) yeni birime geçer; eski birimdeki fiyatları anlamını yitirir.
     connection.execute("DELETE FROM asset_prices WHERE asset_id IN (SELECT id FROM assets WHERE currency = ?)", (old,))
     connection.execute("UPDATE assets SET currency = ? WHERE currency = ?", (new, old))

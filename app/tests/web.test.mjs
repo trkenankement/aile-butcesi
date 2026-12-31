@@ -66,6 +66,15 @@ test("senaryo ile maaş değişikliği iki kez sayılmaz", () => {
   assert.equal(outcome([...normal, [2, "2026-12", 0]], { member_id: null, income_drop_bp: 3000, active_since: "2026-12-01" }), "[100000,42000,2000,1]");
 });
 
+test("senaryoda kuruşa yuvarlanan sıfır fark açık değildir", () => {
+  run(`members = [{ id: 1, name: "Elif", active: true }]; transactions = [];
+    categories = [{id:1,active:true,rate:33.33},{id:2,active:true,rate:33.33},{id:3,active:true,rate:33.34}];
+    settings = { today:"2026-12-10", accounts:[], members, member_incomes:[{member_id:1,effective_month:"2020-01",monthly_income_minor:19300050}] };`);
+  assert.equal(run('scenarioOutcome({member_id:null,income_drop_bp:0,extra_income_minor:0},{}).gap === 0'), true);
+  assert.equal(run('runwayText(0,193000.50)'), "Açık yok; birikim tüketilmiyor.");
+  assert.match(run('runwayText(-0.01,193000.50)'), /açık var/);
+});
+
 test("net varlık ekseni eksiyi de gösterir", () => {
   const scale = (values) => JSON.parse(run(`JSON.stringify(worthScale(${JSON.stringify(values)}))`));
   assert.deepEqual(scale([0, 40000]), { step: 10000, floor: 0, ceiling: 40000 });
@@ -192,7 +201,7 @@ function entryPage(language, amount = "") {
     localStorage: { getItem: () => null }, MutationObserver: class { observe() {} },
     formatMoneySigned: String
   });
-  for (const file of ["en.js", "i18n.js", "js/core.js", "js/budget.js", "js/entry.js", "js/transactions.js"]) {
+  for (const file of ["en.js", "i18n.js", "js/core.js", "js/budget.js", "js/fx-candidate.js", "js/entry.js", "js/transactions.js"]) {
     vm.runInContext(readFileSync(new URL(`../src/web/${file}`, import.meta.url), "utf8"), context, { filename: file });
   }
   return (code) => vm.runInContext(code, context);
@@ -470,4 +479,117 @@ test("tekrar uyarısı yalnız görünür ve aynı tekil işlemle eşleşir", ()
   const saved = { type: "transfer", categoryId: null, targetAccountId: 12 };
   assert.equal(match(saved, transfer), true);
   assert.equal(match({ ...saved, targetAccountId: 13 }, transfer), false);
+});
+
+test("gecikmiş eski kart borcu yeni ekstrenin vadesini beklemez", () => {
+  run(`controlsOwner = controlsAccount = () => true;
+    const oldDebtCard = { id: 90, name: "Kart", kind: "kredi_karti", active: true, track_balance: true,
+      statement_day: 28, payment_day: 8, owner_member_id: 1, balance_minor: -15003,
+      card: { statement_date: "2026-12-28", due_date: "2027-01-08", remaining_minor: 15003,
+        overdue_minor: 10001, overdue_due_date: "2026-12-08" } };
+    settings = { today: "2026-12-31", accounts: [oldDebtCard], recurring: [] };
+    transactions = [];`);
+  const shown = (month) => JSON.parse(run(`JSON.stringify(calendarEntries("${month}").map((row) => [row.date, row.amount, row.state, row.payable]))`));
+  assert.deepEqual(shown("2026-12"), [["2026-12-08", 100.01, "late", true]]);
+  assert.deepEqual(shown("2027-01"), [["2027-01-08", 50.02, "wait", true]]);
+  // Vadesi geçen iki kalem, Ocak'ın güncel listesinde de bir kez ve ayrı görünür.
+  run('settings.today = "2027-01-09"');
+  assert.deepEqual(shown("2027-01"), [["2026-12-08", 100.01, "late", true], ["2027-01-08", 50.02, "late", true]]);
+  assert.equal(run('Math.round(calendarTotals(calendarEntries("2027-01")).left * 100)'), 15003);
+  // Planlı ödeme aynı ay listesinde ayrı durur; önce eski borcu karşılar.
+  run('settings.today = "2026-12-05"; settings.accounts[0].statement_day = 1; settings.accounts[0].payment_day = 15; settings.accounts[0].card.statement_date = "2026-12-01"; settings.accounts[0].card.due_date = "2026-12-15"; settings.accounts[0].card.overdue_due_date = "2026-11-15"; transactions = [{date:"2026-12-08", title:"Planlı ödeme",type:"transfer",targetAccountId:90,accountId:1,amount:125.01}];');
+  assert.deepEqual(shown("2026-12"), [["2026-11-15", 0, "late", false], ["2026-12-08", 125.01, "planned", null], ["2026-12-15", 25.02, "wait", true]]);
+  assert.equal(run('Math.round(calendarTotals(calendarEntries("2026-12")).left * 100)'), 15003);
+  run('settings.today = "2027-01-09"; settings.accounts[0].statement_day = 28; settings.accounts[0].payment_day = 8; settings.accounts[0].card.statement_date = "2026-12-28"; settings.accounts[0].card.due_date = "2027-01-08"; transactions = [];');
+  // Önceki borcun tamamı ödenmişse yalnız yeni ekstre görünür.
+  run('settings.accounts[0].card.overdue_minor = 0; settings.accounts[0].card.remaining_minor = 5002; settings.accounts[0].card.overdue_due_date = null;');
+  assert.deepEqual(shown("2027-01"), [["2027-01-08", 50.02, "late", true]]);
+});
+
+test("hedef ve yatırım hesapları seçili sahibin kapsamına uyar", () => {
+  const doc = page.document, option = page.Option, may = page.mayRecordFrom;
+  const selectors = new Map();
+  const get = (id) => selectors.get(id) || selectors.set(id, {
+    value: "", options: [], replaceChildren(...items) { this.options = items; }, add(item) { this.options.push(item); }
+  }).get(id);
+  try {
+    page.Option = class { constructor(text, value) { Object.assign(this, { text, value, disabled: false }); } };
+    page.document = { getElementById: get };
+    page.mayRecordFrom = (id) => id !== 6;
+    run('settings = {accounts:[{id:1,name:"Özel 1",owner_member_id:1,kind:"banka",track_balance:true,active:true},{id:2,name:"Özel 2",owner_member_id:2,kind:"banka",track_balance:true,active:true},{id:3,name:"Ortak",owner_member_id:null,kind:"banka",track_balance:true,active:true},{id:4,name:"Kart",owner_member_id:1,kind:"kredi_karti",track_balance:true,active:true},{id:5,name:"Pasif",owner_member_id:1,kind:"banka",track_balance:true,active:false},{id:6,name:"Yetkisiz",owner_member_id:1,kind:"banka",track_balance:true,active:true},{id:7,name:"İzlenmeyen",owner_member_id:1,kind:"banka",track_balance:false,active:true}],goals:[{id:8,account_id:1,active:true}]};');
+    const values=(id)=>get(id).options.map(o=>o.value);
+    get("settings-goal-member").value="";
+    run('fillGoalAccountOptions(null, "1")');
+    assert.deepEqual(values("settings-goal-account"),["","3"]);
+    assert.equal(get("settings-goal-account").value,"");
+    get("settings-goal-member").value="1";
+    run('fillGoalAccountOptions(null, "3")');
+    assert.deepEqual(values("settings-goal-account"),["","1"]);
+    assert.equal(get("settings-goal-account").options[1].disabled,true);
+    run('fillGoalAccountOptions({id:8,member_id:1,account_id:1}, "1")');
+    assert.equal(get("settings-goal-account").value,"1");
+    get("settings-goal-member").value="2";
+    run('fillGoalAccountOptions({id:8,member_id:1,account_id:1}, "1")');
+    assert.deepEqual(values("settings-goal-account"),["","2"]);
+    assert.equal(get("settings-goal-account").value,"");
+    get("asset-owner").value="";
+    run('fillAssetAccountOptions(null, "1")');
+    assert.deepEqual(values("asset-account"),["","3"]);
+    assert.equal(get("asset-account").value,"");
+    get("asset-owner").value="1";
+    run('fillAssetAccountOptions(null, "3")');
+    assert.deepEqual(values("asset-account"),["","1","3","7"]);
+    assert.equal(get("asset-account").value,"3");
+    assert.match(get("asset-account").options.find(o=>o.value==="3").text,/ortak hesap/);
+    get("asset-owner").value="2";
+    run('fillAssetAccountOptions(null, "1")');
+    assert.deepEqual(values("asset-account"),["","2","3"]);
+    assert.equal(get("asset-account").value,"");
+  } finally { page.document=doc;page.Option=option;page.mayRecordFrom=may; }
+});
+
+test("hedefte nakit ve yatırım değerleri ayrı gösterilir", () => {
+  page.formatMoneySigned = (n) => String(n);
+  run('settings = {accounts:[{id:1,name:"Banka"}],goal_entries:[]};');
+  const result=run('goalSource({account_id:1,saved_minor:110000,linked_balance_minor:80000,linked_assets_minor:30000})');
+  assert.match(result,/nakit bakiyesi/);
+  assert.match(result,/bağlı varlıklar/);
+  assert.match(result,/800/);
+  assert.match(result,/300/);
+  assert.match(run('goalSource({account_id:1,saved_minor:80000,linked_balance_minor:80000,linked_assets_minor:0})'),/bakiyesi\./);
+  assert.match(run('goalSource({account_id:1,saved_minor:null})'),/izlenmiyor/);
+});
+test("pasif banka güncel kişisel varlık listesine girmez", () => {
+  page.formatMoneySigned = (n) => String(n);
+  const doc=page.document, oldValueRow=page.valueRow, oldMake=page.makeElement;
+  const rows=[];
+  const list={children:[],replaceChildren(){this.children=[];rows.length=0},appendChild(item){this.children.push(item)}};
+  try {
+    page.document={getElementById:()=>list};
+    // Sadece DOM üretimini yakala, gerçek hesaplama ve filtreleme renderMyWealth'e aittir.
+    run('valueRow = (label,note,value) => ({label,note,value})');
+    run('settings={accounts:[{id:1,name:"Etkin",kind:"banka",owner_member_id:1,active:true,track_balance:true,balance_minor:100000},{id:2,name:"Pasif",kind:"banka",owner_member_id:1,active:false,track_balance:true,balance_minor:150000},{id:3,name:"Kart",kind:"kredi_karti",owner_member_id:1,active:false,track_balance:true,balance_minor:-10000}]}; portfolioData={assets:[]};');
+    run('renderMyWealth({id:1})');
+    assert.equal(list.children.some(r=>r.label==="Pasif"),false);
+    assert.equal(list.children.some(r=>r.label==="Etkin"),true);
+    assert.match(list.children.find(r=>r.label==="Net toplam").value,/900/);
+  } finally {page.document=doc;page.valueRow=oldValueRow;page.makeElement=oldMake;}
+});
+
+
+test("FX exact native conversion", () => {
+  assert.equal(run('exactFxMicro("0,03125")'), 31250);
+  assert.equal(run('exactFxMinor(320000,31250)'),10000);
+  assert.equal(run('exactFxMinor(3,500000)'),2);
+  assert.equal(run('exactFxMinor(1,500000)'),1);
+  assert.throws(()=>run('exactFxMicro("0.0000001")'));
+  assert.throws(()=>run('exactFxMinor(1,1)'));
+});
+
+test("FX transfer options respect server eligibility", () => {
+  run('settings.account_currency_candidate=true; familyCurrency="TRY"');
+  assert.equal(run('fxPairAllowed({id:1,currency:"USD",owner_member_id:1,fx_transfer_eligible:true},{id:2,currency:"TRY",owner_member_id:1,fx_transfer_eligible:false})'),false);
+  assert.equal(run('fxPairAllowed({id:1,currency:"USD",owner_member_id:1,fx_transfer_eligible:true},{id:2,currency:"TRY",owner_member_id:1,fx_transfer_eligible:true})'),true);
+  assert.equal(run('fxPairAllowed({id:1,currency:"USD",owner_member_id:1,fx_transfer_eligible:true},{id:2,currency:"TRY",owner_member_id:2,fx_transfer_eligible:true})'),false);
+  run('settings.account_currency_candidate=false;');
 });

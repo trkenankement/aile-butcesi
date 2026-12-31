@@ -97,6 +97,15 @@ export class Page {
     for (let quiet = 0, turn = 0; quiet < 3; turn += 1) {
       assert(turn < 5000, "sayfa bir türlü durulmadı");
       await pause(3);
+      const confirmation = this.get("confirm-dialog");
+      if (confirmation?.open) {
+        this.question = this.get("confirm-question").textContent;
+        // Preserve an explicit cancel override used by existing screen regression tests.
+        const accepted = this.dom.window.confirm(this.question);
+        this.get(accepted ? "confirm-accept" : "confirm-cancel").click();
+        quiet = 0;
+        continue;
+      }
       quiet = this.waiting ? 0 : quiet + 1;
     }
     const store = this.dom.window.localStorage;

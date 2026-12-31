@@ -65,6 +65,7 @@ function renderMembers() {
     const actions = makeElement("div", "card-actions");
     if (settings.has_admin && isAdmin() && member.active && !member.has_pin) actions.appendChild(actionButton("Giriş kodu ver", `${member.name} için ilk giriş kodu ver`, () => giveLoginCode(member), "btn btn-sm"));
     if (settings.has_admin && seesAll() && member.active && member.has_pin && !isAdminMember(member)) actions.appendChild(actionButton("PIN'i sıfırla", `${member.name} için PIN'i sıfırla`, () => resetPin(member)));
+    if (seesAll() && member.second_factor && member.id !== viewerId()) actions.appendChild(actionButton("İki adımlı girişi kaldır", `${member.name} için iki adımlı girişi kaldır`, () => resetSecondFactor(member)));
     if (canManage() && member.active) actions.appendChild(actionButton("Aylık gelirler", `${member.name}: aylık gelirler`, () => openIncomes(member.id), "btn btn-sm"));
     if (isAdmin() || member.id === viewerId()) actions.appendChild(actionButton("Düzenle", `${member.name} üyesini düzenle`, () => openSettingsDialog("members", member)));
     card.append(heading, income, accounts, actions);
@@ -94,9 +95,11 @@ function renderMembers() {
     if (account.statement_day) days.push(`kesim ${account.statement_day}`);
     if (account.payment_day) days.push(`son ödeme ${account.payment_day}`);
     addCell(row, account.kind === "kredi_karti" && days.length ? days.join(", ") : "—");
+    if (!account.private && account.interest) nameCell.appendChild(makeElement("div", "type-label", interestNote(account)));
     const balance = balanceText(account);
     addCell(row, balance.text, `align-right ${balance.className}`);
     const actions = document.createElement("td");
+    if (editsAccount(account) && interestPostable(account)) actions.appendChild(actionButton("Faizi kaydet", account.name, () => openInterestPost(account)));
     if (editsAccount(account)) actions.appendChild(actionButton("Düzenle", `${account.name} hesabını düzenle`, () => openSettingsDialog("accounts", account)));
     row.appendChild(actions);
     body.appendChild(row);
@@ -113,16 +116,88 @@ function renderMembers() {
     for (let i = 0; i < 3; i += 1) head.appendChild(document.createElement("td"));  // dar ekranda sütunlarla birlikte gizlenir
     const tracked = rows.filter((a) => a.active && !a.private && a.track_balance && typeof a.balance_minor === "number");
     const total = tracked.reduce((sum, a) => sum + a.balance_minor, 0);
-    addCell(head, tracked.length ? formatMoneySigned(total / 100) : "", `align-right ${total < 0 ? "over-text" : ""}`);
+    addCell(head, rows.some((a)=>a.active && a.valuation_missing) ? "Kur eksik" : tracked.length ? formatMoneySigned(total / 100) : "", `align-right ${total < 0 ? "over-text" : ""}`);
     head.appendChild(document.createElement("td"));
     body.appendChild(head);
     rows.forEach(addAccountRow);
   });
 }
 
+function interestNote(account) {
+  const rule = account.interest;
+  if (!rule || account.private) return "";
+  if (rule.error) return rule.error;
+  if (rule.posted) return "Faiz kaydedildi: " + formatMoney(rule.net_minor / 100);
+  if (rule.kind === "card_late") return `Tahmini gecikme faizi: ${formatMoney(rule.net_minor / 100)} (${rule.elapsed_days} gün, kaydedilmemiş)`;
+  return `Tahmini vadeli faiz: brüt ${formatMoney(rule.gross_minor / 100)}, stopaj ${formatMoney(rule.withholding_minor / 100)}, net ${formatMoney(rule.net_minor / 100)} (${rule.elapsed_days} gün, kaydedilmemiş)`;
+}
+
+function interestPostable(account) {
+  return Boolean(account.interest?.eligible && !account.interest.posted && account.interest.net_minor > 0 && !account.private);
+}
+
+let interestPosting = null;
+let interestQuote = null;
+function resetInterestQuote() {
+  interestQuote = null;
+  byId("interest-post-summary").textContent = "";
+  byId("interest-post-save").disabled = !interestQuote;
+  byId("interest-post-error").hidden = true;
+}
+function openInterestPost(account) {
+  interestPosting = account.id;
+  resetInterestQuote();
+  byId("interest-post-account").textContent = account.name;
+  const expense = account.interest.kind === "card_late";
+  const choices = settings.categories.filter((c) => c.active && c.behavior === (expense ? "expense" : "income") && (expense || !c.is_regular));
+  byId("interest-post-category").replaceChildren(new Option("Seçin", ""), ...choices.map((c) => new Option(c.name, String(c.id))));
+  byId("interest-post-dialog").showModal();
+}
+byId("interest-post-category").addEventListener("change", resetInterestQuote);
+byId("interest-post-preview").addEventListener("click", async () => {
+  resetInterestQuote();
+  const account_id = interestPosting;
+  const category_id = Number(byId("interest-post-category").value);
+  if (!category_id) { byId("interest-post-category").reportValidity(); return; }
+  const release = holdButtons(byId("interest-post-preview"));
+  try {
+    const quote = await sessionRequest("POST", "api/interest/quote", { account_id, category_id });
+    if (interestPosting !== account_id || Number(byId("interest-post-category").value) !== category_id) return;
+    interestQuote = quote;
+    byId("interest-post-summary").textContent = "Dönem: " + formatDate(quote.start_date) + " – " + formatDate(quote.period_end)
+      + " | Brüt: " + formatMoney(quote.gross_minor / 100) + " | Stopaj: " + formatMoney(quote.withholding_minor / 100)
+      + " | Net: " + formatMoney(quote.net_minor / 100) + " | Kayıt tarihi: " + formatDate(quote.posted_date);
+    byId("interest-post-save").disabled = false;
+  } catch (error) { showProblem("interest-post-error", error.message); }
+  finally { release(); }
+});
+byId("interest-post-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!interestQuote) return;
+  const quote = interestQuote;
+  const release = holdButtons(byId("interest-post-save"), byId("interest-post-preview"));
+  try {
+    await sessionRequest("POST", "api/interest/post", { account_id: quote.account_id, category_id: quote.category_id,
+      fingerprint: quote.fingerprint, confirmed: true });
+    byId("interest-post-dialog").close();
+    await refreshAfterSettingsChange();
+    showToast("Faiz kaydedildi.");
+  } catch (error) {
+    resetInterestQuote();
+    showProblem("interest-post-error", error.message);
+  } finally { release(); byId("interest-post-save").disabled = !interestQuote; }
+});
+["interest-post-cancel", "interest-post-close"].forEach((id) => byId(id).addEventListener("click", () => byId("interest-post-dialog").close()));
+byId("interest-post-dialog").addEventListener("close", () => { interestPosting = null; resetInterestQuote(); });
+
 // Bakiye metni: izlenmeyen hesapta rakam gösterilmez; kartta eksi bakiye borçtur.
 function balanceText(account) {
   if (account.private) return { text: "Gizli", className: "type-label" };
+  if (fxForeignAccount(account) && account.track_balance) {
+    const native=fxMoney(account.native_balance_minor,account.currency);
+    const report=account.valuation_missing ? "kur eksik" : formatMoneySigned(account.balance_minor/100);
+    return {text:native+" ("+report+")",className:"amount-in"};
+  }
   if (!account.track_balance || account.balance_minor === null || account.balance_minor === undefined) {
     return { text: "İzlenmiyor", className: "type-label" };
   }

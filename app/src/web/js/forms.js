@@ -93,24 +93,85 @@ function reloadPage() {
   location.reload();
 }
 
+// An application question is a real modal, not a browser-native confirm. Only
+// one pending question can approve an operation; simultaneous requests fail closed.
+const confirmationDialog = document.getElementById("confirm-dialog");
+let confirmationPending = false;
+function confirmAction(question) {
+  if (confirmationPending || confirmationDialog.open) return Promise.resolve(false);
+  confirmationPending = true;
+  const previous = document.activeElement;
+  byId("confirm-question").textContent = translateQuestion(question);
+  confirmationDialog.returnValue = "";
+  return new Promise((resolve) => {
+    confirmationDialog.addEventListener("close", () => {
+      const accepted = confirmationDialog.returnValue === "confirm";
+      confirmationPending = false;
+      byId("confirm-question").textContent = "";
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      resolve(accepted);
+    }, { once: true });
+    confirmationDialog.showModal();
+    byId("confirm-cancel").focus();
+  });
+}
+document.getElementById("confirm-cancel").addEventListener("click", () => confirmationDialog.close("cancel"));
+document.getElementById("confirm-accept").addEventListener("click", () => confirmationDialog.close("confirm"));
+confirmationDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  confirmationDialog.close("cancel");
+});
+// The native modal blocks the underlying page, but Tab can still reach browser chrome.
+// Keep both keyboard directions inside the two explicit decision buttons.
+confirmationDialog.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab" || !confirmationDialog.open) return;
+  const first = byId("confirm-cancel");
+  const last = byId("confirm-accept");
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+
 const dialogDirty = (dialog) => Boolean(dialog?.open && dialog.dataset.dirty);
-const mayDiscard = (dialog) => !dialogDirty(dialog) || window.confirm("Yazdıklarınız kaydedilmedi. Silinsin mi?");
+const mayDiscard = async (dialog) => !dialogDirty(dialog) || await confirmAction("Yazdıklarınız kaydedilmedi. Silinsin mi?");
 
 document.addEventListener("input", (event) => {
+  // Yıl seçici yalnızca gelir görünümünü değiştirir; gerçek düzenlemeler kirli kalır.
+  if (event.target.id === "income-year") return;
+  // Language selection alone is not an edit to the dialog's data.
+  if (event.target.closest(".lang-select")) return;
   const dialog = event.target.closest("dialog");
-  if (dialog) dialog.dataset.dirty = "1";
+  if (dialog && dialog !== confirmationDialog) dialog.dataset.dirty = "1";
 }, true);
-document.addEventListener("close", (event) => { delete event.target.dataset.dirty; lostRequest = null; }, true);
-document.addEventListener("cancel", (event) => {
-  if (event.target.tagName !== "DIALOG" || mayDiscard(event.target)) return;
+document.addEventListener("close", (event) => {
+  if (event.target === confirmationDialog) return;
+  delete event.target.dataset.dirty;
+  lostRequest = null;
+}, true);
+document.addEventListener("cancel", async (event) => {
+  const dialog = event.target;
+  if (dialog.tagName !== "DIALOG" || dialog === confirmationDialog || !dialogDirty(dialog)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
+  if (!await mayDiscard(dialog) || !dialog.open) return;
+  delete dialog.dataset.dirty;
+  // Replay the dialog's own cancel handler, including any cleanup it performs.
+  if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })) && dialog.open) dialog.close();
 }, true);
-document.addEventListener("click", (event) => {
-  // ×, "Vazgeç" ve "Kapat" aynı soruyu sorar.
-  if (!event.target.closest?.('dialog .btn-close, dialog [id$="cancel"], #cancel-dialog') || mayDiscard(event.target.closest("dialog"))) return;
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest?.('dialog .btn-close, dialog [id$="cancel"], #cancel-dialog');
+  const dialog = button?.closest("dialog");
+  if (!button || dialog === confirmationDialog || !dialogDirty(dialog)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
+  if (!await mayDiscard(dialog) || !dialog.open) return;
+  delete dialog.dataset.dirty;
+  // Reuse the original button's action so the form resets exactly as before.
+  button.click();
 }, true);
 window.addEventListener("beforeunload", (event) => {
   if (!leavingPage && [...document.querySelectorAll("dialog[open]")].some(dialogDirty)) event.preventDefault();
@@ -167,7 +228,7 @@ function openAddress() {
   addressPage = activePage();
 }
 
-window.addEventListener("popstate", () => {
+window.addEventListener("popstate", async () => {
   if (!addressPage) return;
   const open = [...document.querySelectorAll("dialog[open]")].pop();
   if (!open) {
@@ -177,7 +238,7 @@ window.addEventListener("popstate", () => {
   }
   // Pencere açıkken geri tuşu sayfayı değil pencereyi kapatır.
   addressPage = null;
-  if (mayDiscard(open)) open.close();
+  if (await mayDiscard(open)) open.close();
   addressPage = readAddress().page || "overview";
   writeAddress();
 });

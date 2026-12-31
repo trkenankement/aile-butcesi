@@ -107,7 +107,9 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne yapılır:** "Yıl ekle" ile yeni yıl açılır, oranlar ve kategoriler düzenlenir, biten yıl kapatılır.
 - **Kişisel kategori:** bütçesi üyelere eşit bölünür. Yönetici bir üyeye sabit tutar yazarsa kalan ötekilere bölünür.
 - **Yıl kapanışı:** harcanmayan ve yatırıma ayrılmamış para sorulur, onaylanırsa 31 Aralık tarihiyle o yılın birikimine
-  aktarılır. Sonraki yıla bütçe tutarı geçmez; taksitler ve tekrar eden ödemeler sürer. Kapalı yıl gerekirse yeniden açılır.
+  aktarılır. Otomatik aktarım için kaynak hesabın bakiyesi izlenmeli; kapanış günü ve bugünkü bakiye, seçilen tüm tutarları karşılamalıdır.
+  Yetersiz veya bilinmeyen bakiye varsa aktarım yapmadan yılı kapatabilir ya da geçerli bir kaynak seçebilirsiniz.
+  Sonraki yıla bütçe tutarı geçmez; taksitler ve tekrar eden ödemeler sürer. Kapalı yıl gerekirse yeniden açılır.
 
 ### Senaryolar
 - **Ne gösterir:** gelir düşerse hangi kategorinin kısılacağı ve birikimin kaç ay yeteceği.
@@ -145,7 +147,7 @@ Bunlar beklenen tutarlardır. Maaş hesaba gelip gelir olarak girilince o ayın 
 İndirdiğiniz CSV ve JSON dosyaları şifresizdir. Şifreli yedek almak için **Şifreleme** bölümünde şifrelemeyi açın, kurtarma anahtarını ayrı ve güvenli bir yerde saklayın. Ardından **Veri ve yedek** bölümünden yeni bir yedek alıp başka bir diske kopyalayın.
 
 - **Ne yapılır:** kullanılmayan sayfalar gizlenir, oturum süresi seçilir, yedek alınır, şifreleme açılır, demo verisi yüklenir ya da silinir.
-- **Para birimi:** Türk lirası, ABD doları, euro ya da sterlin. Tutarlar çevrilmez, yalnız birimi değişir; Merkez Bankası kurları
+- **Para birimi:** Türk lirası, ABD doları, euro ya da sterlin. Parasal kayıtlar yokken seçilebilir; kayıtlar girdikten sonra mevcut tutarları ve kurları korumak için kilitlenir. Otomatik yeniden değerleme yapılmaz. Merkez Bankası kurları
   seçilen birime göre hesaplanır. Yatırım işlemi girilmişse değiştirilemez, bu yüzden kurulumda doğru seçin.
 
 ## Kim neyi görür
@@ -179,3 +181,7 @@ Kaydını paylaşmayan üyenin satırları ötekilere görünmez; bütçeyi gör
 | Kişisel kategori | Kişinin kendi gideri (harçlık, hobi) |
 | Devrede | Seçili senaryonun sınırlarıyla karşılaştırma açık |
 | Kapalı yıl | Kayıt eklenemeyen, oranları dondurulmuş yıl |
+
+### Yerel kayıt sağlığı
+
+Yönetici Genel Bakış ve Ayarlar sayfalarında kayıtlardaki tutarsızlıkların yalnızca toplam sayısını görür. Denetim açılışta ve uygulama açık kaldığında günde bir yapılır; hiçbir mali kaydı değiştirmez. Geri yüklemeden sonra eski sonuç temizlenir. Yedekleme, geri yükleme ve şifreleme gibi büyük yazma işlemleri önceden boş disk alanını denetler ve alan yetersizse işleme başlamadan uyarır. Bu kontroller yereldir; dışarıya telemetri göndermez.

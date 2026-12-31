@@ -231,7 +231,7 @@ class TransactionApiTests(unittest.TestCase):
         count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         connection.close()
         self.assertIn("target_account_name", columns)
-        self.assertEqual((version, count), (len(db.migration_files()), 1))
+        self.assertEqual((version, count), (db.latest_version(), 1))
         connection = sqlite3.connect(old_path)
         linked = connection.execute(
             "SELECT m.name, a.name, c.name FROM transactions t JOIN members m ON m.id = t.member_id "
@@ -680,7 +680,9 @@ class TransactionApiTests(unittest.TestCase):
             return created["id"]
 
         pot = account("Ev kasası", "ortak", track_balance=True, opening_balance_minor=10_000, opening_date=start.isoformat())
-        elif_bank, mert_bank = account("E banka", "banka", "Elif"), account("M banka", "banka", "Mert")
+        tracked = {"track_balance": True, "opening_balance_minor": 10_000, "opening_date": start.isoformat()}
+        elif_bank = account("E banka", "banka", "Elif", **tracked)
+        mert_bank = account("M banka", "banka", "Mert", **tracked)
         card, cash, savings = account("Kart", "kredi_karti", is_kasa=True), account("Cüzdan", "nakit"), account("Kenar", "birikim")
 
         def add(kind: str, amount: int, source: int, target: int | None = None, member: str = "Elif", when: str = day(5)) -> int:
@@ -693,8 +695,8 @@ class TransactionApiTests(unittest.TestCase):
             self.assertEqual(status, 201, created)
             return created["id"]
 
-        # Kaynağın sahibi kaydı girenden önce gelir; sahipsiz kaynakta işlemdeki üye yazılır.
-        add("transfer", 1_000, elif_bank, pot, member="Mert")
+        # Katkı kaydı ve kaynak hesabın sahibi aynı üye olmalı; eski sessiz yanlış atıf engellenir.
+        add("transfer", 1_000, elif_bank, pot, member="Elif")
         add("transfer", 2_000, mert_bank, pot, member="Mert")
         add("income", 300, pot, member="Mert")
         add("transfer", 50, cash, pot)
@@ -831,6 +833,12 @@ class TransactionApiTests(unittest.TestCase):
         seed_fixture()
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
+        for row in data["tables"]["accounts"]:
+            row.pop("currency", None)
+        for row in data["tables"]["transactions"]:
+            for key in ('source_currency', 'target_currency', 'reporting_currency', 'source_native_minor', 'target_native_minor', 'transfer_rate_micro', 'transfer_rate_date', 'source_reporting_rate_micro', 'source_reporting_rate_date', 'target_reporting_rate_micro', 'target_reporting_rate_date', 'target_reporting_minor'):
+                row.pop(key, None)
+
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
                       "goals", "goal_entries", "plan_years", "year_rates", "admin_account", "roles", "member_limits", "kasa_expectations", "inflation_rates"):
             data["tables"].pop(table)
@@ -839,6 +847,8 @@ class TransactionApiTests(unittest.TestCase):
             row.pop("split_group"), row.pop("refund_of")
             row.pop("installment_group"), row.pop("installment_no"), row.pop("installment_count")
         data["tables"].pop("plan_limits")
+        data["tables"].pop("account_activity")
+        data["tables"].pop("interest_postings")
         for table in ("transactions", "categories", "recurring"):
             for row in data["tables"][table]:
                 row.pop("is_family")
@@ -847,7 +857,7 @@ class TransactionApiTests(unittest.TestCase):
             # O sürümlerde hazır kategorinin adı yanlış yazılmıştı.
             row["name"] = row["name"].replace("Dışarıda Yemek", "Dışarda Yemek")
         for row in data["tables"]["accounts"]:
-            row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id")
+            row.pop("statement_day"), row.pop("credit_limit_minor"), row.pop("is_kasa"), row.pop("saving_category_id"), row.pop("interest_rule")
         for row in data["tables"]["members"]:
             row.pop("kasa_expected_minor"), row.pop("pin_hash"), row.pop("login_code_hash"), row.pop("sharing"), row.pop("role_id"), row.pop("kasa_expected_from")
             row.pop("has_password"), row.pop("inactive_from"), row.pop("login_code_date")
@@ -1204,6 +1214,11 @@ class TransactionApiTests(unittest.TestCase):
         self.assertTrue(all(r["refund_of"] is None for r in self.json_request("GET", "/api/transactions")[1]))
 
     def test_family_currency_changes_rates_and_cash(self) -> None:
+        # The shared fixture has salary amounts; clear them for the empty-family case.
+        with db.database() as connection:
+            connection.execute("UPDATE members SET monthly_income_minor = 0")
+            connection.execute("UPDATE member_incomes SET monthly_income_minor = 0")
+        self.assertTrue(self.json_request("GET", "/api/settings")[1]["currency_change_allowed"])
         self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "CHF"})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "TRY", "rate_date": "2026-01-02", "rate_micro": 29_000})[0], 400)
         self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "EUR"})[1]["currency"], "EUR")
@@ -1215,6 +1230,21 @@ class TransactionApiTests(unittest.TestCase):
         trade = {"asset_id": cash[1]["id"], "trade_type": "buy", "trade_date": "2026-01-02", "quantity_micro": 1_000_000, "price_minor": 100}
         self.assertEqual(self.json_request("POST", "/api/trades", trade)[0], 201)
         self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "USD"})[0], 409)
+
+    def test_currency_guard_rejects_stale_api_without_changing_amounts_or_fx(self) -> None:
+        self.assertFalse(self.json_request("GET", "/api/settings")[1]["currency_change_allowed"])
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": "2026-01-02", "rate_micro": 35_000_000})[0], 200)
+        with db.database() as connection:
+            original = [tuple(row) for row in connection.execute("SELECT * FROM fx_rates")]
+            incomes = [tuple(row) for row in connection.execute("SELECT * FROM members")]
+        for code in ("USD", "EUR", "GBP"):
+            self.assertEqual(self.json_request("PUT", "/api/household", {"currency": code, "name": "Changed"})[0], 409)
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"]["currency"], "TRY")
+        with db.database() as connection:
+            self.assertEqual([tuple(row) for row in connection.execute("SELECT * FROM fx_rates")], original)
+            self.assertEqual([tuple(row) for row in connection.execute("SELECT * FROM members")], incomes)
+        # Same unit is harmless; other preferences still save normally.
+        self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "TRY", "name": "Renamed"})[0], 200)
 
     def test_household_and_first_run(self) -> None:
         household = lambda: self.json_request("GET", "/api/settings")[1]["household"]
@@ -1718,7 +1748,7 @@ class TransactionApiTests(unittest.TestCase):
         # 1000 adet × 0,012345 TL = 12,35 TL (kuruşa yuvarlanmış fiyatla 12,00 olurdu).
         self.assertEqual((rows["Altın fonu"]["price_e10"], rows["Altın fonu"]["value_minor"], rows["Altın fonu"]["price_source"]), (123_450_000, 1235, "TEFAS"))
         self.assertEqual((rows["THY"]["price_e10"], rows["THY"]["price_source"]), (300 * 10 ** 10, "elle"))
-        self.assertEqual(rows["Bitcoin"]["value_minor"], 3_800_040)  # 0,01 × 95.000,50 USD = 950,01 USD × 40
+        self.assertEqual(rows["Bitcoin"]["value_minor"], 3_800_020)  # 0,01 × 95.000,50 USD × 40 = 38.000,20 TL
         self.assertEqual(rows["Bitcoin"]["auto_source"], "coingecko")
         self.assertIn("4 varlığın fiyatı alınamadı", portfolio["prices_auto"]["last_error"])
         # Bir kısmı alındıysa kendiliğinden deneme 3 saat bekler; hiçbiri alınamadıysa 15 dakika.
@@ -1932,7 +1962,7 @@ class SavingsBoxTests(unittest.TestCase):
     def boxes(self) -> tuple[dict, dict]:
         """(kategori adı -> kimlik, hesap adı -> kimlik)"""
         with db.database() as connection:
-            connection.execute("UPDATE accounts SET is_kasa = 1 WHERE name = 'Ortak hesap'")
+            connection.execute("UPDATE accounts SET is_kasa = 1, track_balance = 1, opening_balance_minor = ?, opening_date = '2000-01-01' WHERE name = 'Ortak hesap'", (1_000_000,))
             for name in ("Acil birikim", "Aracı kurum"):
                 connection.execute("INSERT INTO accounts (name, kind) VALUES (?, 'birikim')", (name,))
             categories = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM categories")}
@@ -2099,6 +2129,9 @@ class AdminAccountTests(unittest.TestCase):
     def family_records(self) -> str:
         """Elif paylaşıyor; aile harcaması, kasaya katkı, kasadan harcama, aile hedefi ve aile yatırımı."""
         self.assertEqual(self.call("PUT", "/api/members/1", {"monthly_income_minor": 5_000_000}, self.admin)[0], 200)
+        # Bu senaryoda katkı gerçek, bakiyesi izlenen nakitten karşılanır.
+        with db.database() as connection:
+            connection.execute("UPDATE accounts SET opening_balance_minor = ? WHERE id = 2", (10_000_000,))
         elif_cookie = self.call("POST", "/api/session", {"member_id": 1, "new_pin": "1111"})[2]
         self.assertEqual(self.call("PUT", "/api/me", {"sharing": True}, elif_cookie)[0], 200)
         own = {"member_id": 1, "account_id": 2}
@@ -2249,7 +2282,7 @@ class AdminAccountTests(unittest.TestCase):
 
     def test_member_without_manage_permission_changes_only_own_records(self) -> None:
         self.assertEqual(self.call("PUT", "/api/members/2", {"role_id": 2}, self.admin)[0], 200)
-        wallet = self.call("POST", "/api/accounts", {"name": "Mert cüzdan", "kind": "nakit", "owner_member_id": 2}, self.admin)[1]["id"]
+        wallet = self.call("POST", "/api/accounts", {"name": "Mert cüzdan", "kind": "nakit", "owner_member_id": 2, "track_balance": True, "opening_date": "2000-01-01", "opening_balance_minor": 100_000}, self.admin)[1]["id"]
         rent = self.add(self.admin, title="Ev kirası", category_id=self.kitchen, member_id=1, account_id=3)[1]["id"]
         mert = self.call("POST", "/api/session", {"member_id": 2, "new_pin": "2222"})[2]
         change = TransactionApiTests.valid_transaction(category_id=self.kitchen, member_id=2, account_id=3)
@@ -3019,7 +3052,38 @@ class HomeAssistantTests(unittest.TestCase):
                                        Origin="https://baska.ornek")[0], 403)
             self.assertEqual(self.call("POST", "/api/session", member, Host="ha.ornek", Sec_Fetch_Site="cross-site")[0], 403)
             odd = self.call("POST", "/api/session", member, X_Ingress_Path="/x; Domain=ornek")[2]["Set-Cookie"]
-            self.assertTrue(odd.endswith("Path=/"))
+            self.assertNotIn("; Path=", odd)
+
+    def test_ingress_cookie_prefix_is_compatible_with_normal_proxy_headers(self) -> None:
+        prefix = "/api/hassio_ingress/qa-addon_123"
+        member = {"member_id": 1}
+        with mock.patch.object(config, "INGRESS_PROXY", "127.0.0.1"):
+            for sent in ({"X_Ingress_Path": prefix}, {"X_Forwarded_Prefix": prefix},
+                         {"X_Forwarded_Prefix": prefix + "/"}):
+                with self.subTest(sent=sent):
+                    status, _, headers = self.call("POST", "/api/session", member,
+                                                   X_Forwarded_Proto="https", **sent)
+                    self.assertEqual(status, 200)
+                    cookie = headers["Set-Cookie"]
+                    self.assertIn(f"; Path={prefix}/", cookie)
+                    for flag in ("; HttpOnly", "; SameSite=Strict", "; Secure"):
+                        self.assertIn(flag, cookie)
+                    status, _, headers = self.call("DELETE", "/api/session", Cookie=cookie.split(";", 1)[0], **sent)
+                    self.assertEqual(status, 200)
+                    self.assertIn(f"; Path={prefix}/", headers["Set-Cookie"])
+                    self.assertIn("Max-Age=0", headers["Set-Cookie"])
+            for sent in ({}, {"X_Forwarded_Prefix": "/"}):
+                status, _, headers = self.call("POST", "/api/session", member, **sent)
+                self.assertEqual(status, 200)
+                self.assertNotIn("; Path=", headers["Set-Cookie"])
+            status, _, headers = self.call("POST", "/api/session", member,
+                                           X_Forwarded_Prefix="/", X_Ingress_Path=prefix)
+            self.assertEqual(status, 200)
+            self.assertIn(f"; Path={prefix}/", headers["Set-Cookie"])
+        # Standalone installations keep the existing root path, independent of forwarded headers.
+        status, _, headers = self.call("POST", "/api/session", member, X_Forwarded_Prefix=prefix)
+        self.assertEqual(status, 200)
+        self.assertIn("; Path=/", headers["Set-Cookie"])
 
     def test_addon_option_resets_the_admin_once(self) -> None:
         def admin_exists() -> bool:

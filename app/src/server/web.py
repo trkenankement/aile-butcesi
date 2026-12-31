@@ -24,17 +24,21 @@ import config
 import demo_mode
 import encryption
 import once
+import second_factor
+import security_log
 import recovery
 import undo
 import vault
 from access import ApiError
 from backup import export_data, restore_from, without_logins
+from xlsx_export import MIME as XLSX_MIME, financial_workbook
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
 from db import backup_dir, backup_files, create_backup, database, delete_backup, delete_unreadable, demo_active, is_manual, size_of
 from family import (approve_join_request, check_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
+from currency_ledger import METADATA, candidate_schema
 from investments import portfolio, upsert_fx, upsert_price
 from networth import net_worth
 from market import check_price, fetch_inflation, fetch_prices, fetch_tcmb
@@ -115,6 +119,10 @@ def guarded(handler):
     Günlüğe yalnız hatanın türü ve satırı yazılır; kayıt içeriği yazılmaz."""
     def wrapper(self) -> None:
         try:
+            if (self.command, self.path) == ("GET", "/api/health"):
+                if self.host_allowed():
+                    self.send_json(200, {"ok": True})
+                return
             if recovery.problem is not None:
                 self.recovery_action()
                 return
@@ -142,6 +150,8 @@ def guarded(handler):
                 or (isinstance(error, vault.BindingError) and "binding parameter" in str(error))
             self.send_json(400 if wrong_shape else 500,
                            {"error": "İstek beklenen biçimde değil" if wrong_shape else "İstek işlenemedi; kayıt değişmedi"})
+        finally:
+            security_log.flush()
     return wrapper
 
 
@@ -167,6 +177,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         # etkilemesin diye ara sunucunun bildirdiği kullanıcı ayrı "cihaz" sayılır (üye başına toplam sınır durur).
         user = (self.headers.get("X-Remote-User-Id") or "").strip()[:64] if config.INGRESS_PROXY else ""
         access.client.address = f"ha:{user}" if user else self.device_address()
+        name = (self.headers.get("X-Remote-User-Display-Name") or "").encode("latin-1", "replace").decode("utf-8", "replace")
+        name = "".join(letter for letter in name if letter.isprintable()).strip()[:40]
+        access.client.label = f"Home Assistant{f' ({name})' if name else ''}" if config.INGRESS_PROXY else self.device_address()
         return True
 
     def device_address(self) -> str:
@@ -244,10 +257,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             recovery.report(recovery.BROKEN, True)
             self.send_json(503, {"error": recovery.problem, "recovery": True})
             return
+        if isinstance(member_id, list):
+            self.send_json(200, {"member_id": None, "codes": dict(member_id)})
+            return
+        if member_id is not None:
+            with database() as connection:
+                if second_factor.is_on(connection, member_id):
+                    member_id = None
         if member_id is None:
             self.send_json(200, {"member_id": None})
-        elif isinstance(member_id, list):
-            self.send_json(200, {"member_id": None, "codes": dict(member_id)})
         else:
             self.start_session(200, member_id)
 
@@ -261,6 +279,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             data = require_object(payload)
             confirming = path.endswith("/confirm")
+            events = []
             with database() as connection:
                 viewer = self.signed_in(connection)
                 if not confirming:
@@ -269,21 +288,31 @@ class RequestHandler(BaseHTTPRequestHandler):
                     raise ApiError(403, "Şifrelemeyi yalnız yönetici değiştirebilir")
             if confirming:
                 body = encryption.finish(data.get("last"), data.get("understood"))
+                events = ["encryption_on"]
             elif self.command == "POST":
                 body = {"recovery_key": encryption.start(stored, data["password"])}
             else:
                 body = encryption.change(data)
+                events = ["encryption_off" if data.get("on") is False else "recovery_key_renewed" if "recovery_key" in body
+                          else "auto_open_on" if data["auto_open"] else "auto_open_off"]
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
+        for event in events:
+            security_log.later(event, viewer.id)
         self.send_json(200, body)
 
     def session_cookie(self, token: str) -> str:
         # Home Assistant altında çerez yalnız bu uygulamanın adresine gönderilsin.
-        prefix = self.headers.get("X-Ingress-Path") or "" if config.INGRESS_PROXY else ""
-        path = f"{prefix}/" if INGRESS_PATH_PATTERN.fullmatch(prefix) else "/"
+        # parse_request, yapılandırılmış ingress vekili dışındaki istemcileri zaten reddeder.
+        path = "; Path=/"
+        if config.INGRESS_PROXY:
+            sent = [(self.headers.get(name) or "").strip().rstrip("/") for name in ("X-Forwarded-Prefix", "X-Ingress-Path")]
+            prefix = next((value for value in sent if INGRESS_PATH_PATTERN.fullmatch(value)), "")
+            # Vekil yolu bildirmiyorsa tarayıcının istek klasörünü kullan; tüm HA köküne yayma.
+            path = f"; Path={prefix}/" if prefix else ""
         secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").strip().lower() == "https" else ""
-        return f"ab_oturum_{PORT}={token}; HttpOnly; SameSite=Strict; Path={path}{secure}"
+        return f"ab_oturum_{PORT}={token}; HttpOnly; SameSite=Strict{path}{secure}"
 
     def end_headers(self) -> None:
         for name, value in SECURITY_HEADERS.items():
@@ -347,7 +376,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return False
         if viewer is None:
             return True
-        data_file = path in ("/api/export", "/api/restore", "/api/unreadable-files") or path.startswith("/api/backups")
+        data_file = path in ("/api/export", "/api/export.xlsx", "/api/restore", "/api/unreadable-files") or path.startswith("/api/backups")
         if data_file and not viewer.is_admin:
             self.close_connection = True
             self.send_json(403, {"error": "Yedek ve dışa aktarma yalnız yöneticiye açıktır"})
@@ -394,6 +423,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 admin = access.is_admin_member(connection, member_id)
                 has_admin = access.has_admin(connection)
                 needs_code = row is not None and access.needs_login_code(connection, member_id)
+                factor = second_factor.identity(connection, member_id)
+            familiar = access.SESSIONS.knows(access.second_step_id(member_id) if factor is not None else member_id)
             # Şifre özeti bilerek yavaştır; veritabanı açık tutulmadan hesaplanır ki öteki üyelerin kaydı beklemesin.
             if member_id == access.ADMIN_ID:
                 if account is None:
@@ -408,6 +439,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 stored = row["pin_hash"]
                 if admin and data.get("pin"):
                     login = (stored, data["pin"])
+                if factor is not None:
+                    self.second_step(member_id, data.get("otp"), factor)
             elif has_admin or row["login_code_hash"] is not None:
                 # İlk giriş: üye, yöneticinin verdiği kodla kendi PIN'ini (yönetici ise şifresini) belirler.
                 if data.get("new_pin") is None:
@@ -419,6 +452,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if given and clock.today() > date.fromisoformat(given) + timedelta(days=access.LOGIN_CODE_DAYS):
                         raise ApiError(403, "Giriş kodunun süresi doldu; yöneticiden yeni kod isteyin")
                     access.SESSIONS.require_pin(member_id, data.get("code"), row["login_code_hash"], "Giriş kodu yanlış")
+                if factor is not None:
+                    self.second_step(member_id, data.get("otp"), factor)
                 # Yavaş özet, kod doğrulanmadan hesaplanmaz: girişsiz istekler sunucuyu oyalayamasın.
                 secret_hash = access.hash_secret(data["new_pin"], admin)
                 with database() as connection:
@@ -428,13 +463,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if same is None or access.is_admin_member(connection, member_id) != admin:
                         raise ApiError(409, "Bu üyenin girişi az önce değişti; sayfayı yenileyip yeniden deneyin")
                     access.store_secret(connection, member_id, secret_hash, password=admin)
-                stored = secret_hash
+                    security_log.add(connection, "first_login", member_id)
+                stored, familiar = secret_hash, True
             elif config.network_access():
                 # Ağa açık serviste kimse şifresiz oturum açamaz; önce yönetici kurulur. Yöneticisi olmayan eski
                 # kurulumda PIN'i olmayan ilk üye kodunu yönetici sıfırlama komutundan alır.
                 raise ApiError(403, "Önce yönetici hesabı kurulmalı")
         except ApiError as error:
-            self.send_json(error.status, {"error": str(error)})
+            self.send_json(error.status, {"error": str(error), **error.details})
             return
         if login and vault.encrypted() and not demo_active():
             # Şifreleme açıldıktan sonra ilk kez giren yöneticinin şifresi de kilidi açabilsin.
@@ -446,11 +482,38 @@ class RequestHandler(BaseHTTPRequestHandler):
             # önce bittiyse burada görülür, sonra başlarsa bu oturumu da kapatır.
             connection.execute("BEGIN IMMEDIATE")
             same = access.current_secret(connection, member_id) == (stored,)
-            token = access.SESSIONS.create(member_id) if same else None
+            factor_same = second_factor.identity(connection, member_id) == factor
+            token = access.SESSIONS.create(member_id) if same and factor_same else None
+            if token is not None and stored is not None and not familiar:
+                security_log.add(connection, "new_device", member_id)
         if token is None:
             self.send_json(409, {"error": "Bu üyenin girişi az önce değişti; sayfayı yenileyip yeniden deneyin"})
             return
         self.start_session(200, member_id, token)
+
+    @staticmethod
+    def second_step(member_id: int, given: object, factor: str) -> None:
+        """PIN/şifre doğrulandıktan sonra ikinci, bağımsız bir denetim gerekir."""
+        if given in (None, ""):
+            raise ApiError(401, second_factor.NEEDED, second_factor=True)
+        try:
+            RequestHandler.spend_code(member_id, given, factor)
+        except ApiError as error:
+            raise ApiError(error.status, str(error), second_factor=True) from None
+
+    @staticmethod
+    def spend_code(member_id: int, given: object, factor: str) -> None:
+        def check() -> bool:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                if second_factor.identity(connection, member_id) != factor:
+                    return False
+                kind = second_factor.use(connection, member_id, given)
+                if kind == "backup":
+                    security_log.add(connection, "backup_code_used", member_id,
+                                     detail=str(second_factor.status(connection, member_id)["backup_left"]))
+                return kind is not None
+        second_factor.require(member_id, given, check)
 
     def start_session(self, status: int, member_id: int, token: str | None = None) -> None:
         access.SESSIONS.drop(self.session_token())
@@ -482,6 +545,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 account = access.admin_account(connection)
                 if method == "POST":
                     member_id = create_first_admin(connection, viewer, data)
+                    security_log.add(connection, "admin_created", member_id)
                 elif method == "DELETE":
                     if viewer is None or not viewer.sees_all:
                         raise ApiError(403, "Yönetici hesabını yalnız yönetici kaldırabilir")
@@ -499,6 +563,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(error.status, {"error": str(error)})
             return
         if method == "POST":
+            access.SESSIONS.recognize(member_id)
             self.start_session(201, member_id)
             return
         if method == "DELETE":
@@ -536,6 +601,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                         raise ApiError(403, "Katılma isteklerini yalnız yönetici onaylar")
                     if method == "POST":
                         status, body = 201, approve_join_request(connection, request_id, viewer, payload)
+                        security_log.member_changed(connection, viewer, None, body["id"])
                     else:
                         connection.execute("DELETE FROM join_requests WHERE id = ?", (request_id,))
                         status, body = 200, {"deleted_id": request_id}
@@ -560,12 +626,100 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if viewer is None:
                     raise ApiError(401, "Önce giriş yapın")
                 body = save_me(connection, viewer, payload)
+                if "pin" in payload:
+                    security_log.add(connection, "secret_changed", viewer.id)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
         if "pin" in payload:
             access.SESSIONS.drop_member(viewer.id, keep=self.session_token())
         self.send_json(200, body)
+
+    def second_factor_action(self, step: str) -> None:
+        """Yalnız oturumu açık üye kendi ikinci faktörünü yönetebilir."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        payload = self.read_json_body()
+        if payload is None:
+            return
+        try:
+            data = require_object(payload)
+            with database() as connection:
+                viewer = self.signed_in(connection)
+                if viewer is None:
+                    raise ApiError(401, "Önce giriş yapın")
+                if demo_active():
+                    raise ApiError(409, "Demo verisi açıkken iki adımlı giriş açılamaz; önce demo verisini silin")
+                if viewer.account:
+                    raise ApiError(409, "İki adımlı giriş aile üyeleri içindir; önce bir üyeye Yönetici rolü verin")
+                stored = access.current_secret(connection, viewer.id)[0]
+                if not stored:
+                    raise ApiError(409, "Önce kendinize bir PIN belirleyin")
+                admin = access.is_admin_member(connection, viewer.id)
+                factor = second_factor.identity(connection, viewer.id)
+            if step == "cancel":
+                second_factor.cancel_pending(viewer.id, self.session_token(), stored, data.get("setup_id"))
+                self.send_json(200, {})
+                return
+            if step in ("codes", "off") and factor is None:
+                raise ApiError(409, second_factor.NOT_ON)
+            if step != "confirm":
+                access.SESSIONS.require_pin(viewer.id, data.get("password"), stored, "Şifre yanlış" if admin else "PIN yanlış")
+            if step in ("codes", "off"):
+                self.spend_code(viewer.id, data.get("code"), factor)
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                current = self.signed_in(connection)
+                if (current is None or current.id != viewer.id or
+                        access.current_secret(connection, viewer.id) != (stored,) or
+                        second_factor.identity(connection, viewer.id) != factor):
+                    raise ApiError(409, "Bu üyenin girişi az önce değişti; sayfayı yenileyip yeniden deneyin")
+                if step == "begin":
+                    body = second_factor.begin(connection, viewer.id, self.session_token(), stored)
+                elif step == "confirm":
+                    body = {"backup_codes": second_factor.finish(connection, viewer.id, data.get("code"), self.session_token(), stored)}
+                    security_log.add(connection, "second_factor_on", viewer.id)
+                    access.SESSIONS.drop_member(viewer.id, keep=self.session_token())
+                elif step == "codes":
+                    body = {"backup_codes": second_factor.renew_backup_codes(connection, viewer.id)}
+                    security_log.add(connection, "backup_codes_renewed", viewer.id)
+                else:
+                    second_factor.remove(connection, viewer.id)
+                    security_log.add(connection, "second_factor_off", viewer.id)
+                    access.SESSIONS.drop_member(viewer.id, keep=self.session_token())
+                    body = {}
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        if step == "confirm":
+            access.SESSIONS.recognize(access.second_step_id(viewer.id))
+        self.send_json(200, body)
+
+    def second_factor_reset(self, member_id: int) -> None:
+        """Telefonunu ve yedek kodlarını kaybeden üye için yalnız yönetici."""
+        if not self.host_allowed() or not self.same_origin():
+            return
+        self.close_connection = True
+        try:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                viewer = self.signed_in(connection)
+                if viewer is None or not viewer.is_admin:
+                    raise ApiError(403, "İki adımlı girişi yalnız yönetici kaldırabilir")
+                if not viewer.account and not access.has_pin(connection, viewer.id):
+                    raise ApiError(403, access.ADMIN_NEEDS_PIN)
+                if member_id == viewer.id:
+                    raise ApiError(400, "Kendi iki adımlı girişinizi Benim Sayfam'dan kapatın")
+                if not second_factor.remove(connection, member_id):
+                    raise ApiError(404, second_factor.NOT_ON)
+                security_log.add(connection, "second_factor_reset", member_id, viewer.id)
+                access.SESSIONS.drop_member(member_id)
+        except ApiError as error:
+            self.send_json(error.status, {"error": str(error)})
+            return
+        access.SESSIONS.forgive(member_id)
+        access.SESSIONS.forgive(access.second_step_id(member_id))
+        self.send_json(200, {"id": member_id})
 
     def pin_reset(self, member_id: int) -> None:
         """Yönetici, PIN'ini unutan üyenin PIN'ini kaldırır."""
@@ -585,6 +739,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(403, {"error": "Yönetici şifresi sıfırlanmaz; başka bir yönetici üyeyi düzenleyip yeni şifre verir"})
                 return
             changed = connection.execute("UPDATE members SET pin_hash = NULL, has_password = 0 WHERE id = ?", (member_id,)).rowcount
+            if changed:
+                security_log.add(connection, "secret_reset", member_id, viewer.id)
         if not changed:
             self.send_json(404, {"error": "Üye bulunamadı"})
             return
@@ -603,6 +759,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if viewer is None or not viewer.is_admin:
                     raise ApiError(403, "Giriş kodunu yalnız yönetici verir")
                 body = {"id": member_id, "code": access.new_login_code(connection, member_id)}
+                security_log.add(connection, "code_given", member_id, viewer.id)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
@@ -648,6 +805,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_json(200, body, {"ETag": tag})
 
     def send_json(self, status: int, payload: object, headers: dict[str, str] | None = None) -> None:
+        security_log.flush()
         body = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -662,6 +820,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def send_download(self, body: bytes, content_type: str, filename: str) -> None:
+        security_log.flush()
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -733,7 +892,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
         try:
             status, body = self.run_once(resource if item_id is None else None,
-                lambda connection, viewer: apply_write(connection, method, resource, item_id, payload, viewer))
+                lambda connection, viewer: self.apply_logged_write(connection, method, resource, item_id, payload, viewer))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return
@@ -741,6 +900,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(409, {"error": "Bu adla bir kayıt zaten var"})
             return
         self.send_json(status, body)
+
+    @staticmethod
+    def apply_logged_write(connection, method: str, resource: str, item_id: int | None, payload: object, viewer) -> tuple[int, dict]:
+        before = connection.execute("SELECT * FROM members WHERE id = ?", (item_id,)).fetchone() if resource == "members" else None
+        status, body = apply_write(connection, method, resource, item_id, payload, viewer)
+        if resource == "members":
+            security_log.member_changed(connection, viewer, before, item_id or body["id"])
+        return status, body
 
     def run_once(self, address: str | None, action) -> tuple[int, dict]:
         """`action(connection, viewer)` açık işlem içinde çalışır; durum kodunu ve yanıtı verir. Yanıtı yolda kaybolan
@@ -801,7 +968,15 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/transactions":
             with database() as connection:
                 viewer = self.signed_in(connection)
-                rows = [dict(row) for row in connection.execute(TRANSACTION_QUERY + " ORDER BY t.transaction_date DESC, t.id DESC")]
+                query=TRANSACTION_QUERY
+                if candidate_schema(connection):
+                    query=query.replace("t.version", "t.version, " + ", ".join("t."+field for field in METADATA))
+                rows = [dict(row) for row in connection.execute(query + " ORDER BY t.transaction_date DESC, t.id DESC")]
+                if viewer is not None and candidate_schema(connection):
+                    for row in rows:
+                        if not viewer.sees_account(row["account_id"]) or (row["target_account_id"] is not None and not viewer.sees_account(row["target_account_id"])):
+                            for field in METADATA:
+                                row.pop(field,None)
             if viewer is not None:
                 shown, totals, _ = access.hidden_totals(viewer, rows)
                 rows = shown + totals
@@ -846,11 +1021,26 @@ class RequestHandler(BaseHTTPRequestHandler):
             with database() as connection:
                 self.send_json(200, net_worth(connection, clock.today().isoformat(), self.signed_in(connection)))
             return
+        if path == "/api/export.xlsx":
+            with database() as connection:
+                body = financial_workbook(connection)
+            self.send_download(body, XLSX_MIME, f"aile-butcesi-{clock.today().isoformat()}.xlsx")
+            return
         if path == "/api/export":
             with database() as connection:
+                viewer = self.signed_in(connection)
                 data = export_data(connection)
+            security_log.later("exported", viewer.id if viewer else None)
             body = json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8")
             self.send_download(body, "application/json; charset=utf-8", f"aile-butcesi-{clock.today().isoformat()}.json")
+            return
+        if path == "/api/security-events":
+            with database() as connection:
+                viewer = self.signed_in(connection)
+                if viewer is None or not viewer.is_admin or (not viewer.account and not access.has_pin(connection, viewer.id)):
+                    self.send_json(403, {"error": "Güvenlik kaydını yalnız şifreli yönetici görür"})
+                    return
+                self.send_json(200, security_log.events(connection))
             return
         if path == "/api/backups":
             self.send_json(200, [
@@ -872,6 +1062,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             except ApiError as error:
                 self.send_json(error.status, {"error": str(error)})
                 return
+            with database() as connection:
+                viewer = self.signed_in(connection)
+            security_log.later("backup_downloaded", viewer.id if viewer else None, detail=name)
             self.send_download(body, "application/octet-stream" if encrypted else "application/vnd.sqlite3", name)
             return
 
@@ -1025,6 +1218,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path in ("/api/encryption", "/api/encryption/confirm"):
             self.encryption_action(path)
             return
+        second = re.fullmatch(r"/api/me/second-factor(?:/(confirm|codes|off|cancel))?", path)
+        if second:
+            self.second_factor_action(second.group(1) or "begin")
+            return
         code = re.fullmatch(r"/api/members/([0-9]{1,9})/code", path)
         if code:
             self.login_code(int(code.group(1)))
@@ -1038,6 +1235,24 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path in ("/api/backups", "/api/restore") or (path.startswith("/api/backups/") and path.endswith("/restore")):
             self.data_action(path)
+            return
+        if path in ("/api/interest/quote", "/api/interest/post"):
+            if not self.host_allowed() or not self.same_origin():
+                return
+            payload = self.read_json_body()
+            if payload is None:
+                return
+            import interest
+            try:
+                status, body = self.run_once(None, lambda connection, viewer: (200, interest.quote(connection, viewer, payload))
+                    if path.endswith("/quote") else interest.post(connection, viewer, payload))
+            except ApiError as error:
+                self.send_json(error.status, {"error": str(error)})
+                return
+            except vault.IntegrityError:
+                self.send_json(409, {"error": "Faiz dönemi daha önce kaydedildi"})
+                return
+            self.send_json(status, body)
             return
         if path == "/api/kasa/distribute":
             self.once_action(path, distribute, status=201)
@@ -1061,6 +1276,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(error.status, {"error": str(error)})
             return
         self.send_json(status, body)
+
+    def viewer_name(self) -> str:
+        with database() as connection:
+            viewer = self.signed_in(connection)
+            if viewer is None:
+                return ""
+            return access.admin_account(connection)["name"] if viewer.account else viewer.names[viewer.id]
 
     def backup_secret(self) -> str:
         """Şifreli yedeğin şifresi ya da kurtarma anahtarı; gövde dosyanın kendisi olduğundan başlıkla gelir."""
@@ -1092,7 +1314,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 body = self.rfile.read(length)
                 if not self.authorized(path):  # dosya yüklenirken oturum kapanmış ya da yöneticilik alınmış olabilir
                     return
-                self.send_json(200, restore_from(kinds[content_type], body, dry_run, self.backup_secret()))
+                self.send_json(200, restore_from(kinds[content_type], body, dry_run, self.backup_secret(), self.viewer_name()))
                 return
             name = path.split("/")[3]
             target = backup_dir() / name
@@ -1103,7 +1325,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 body = target.read_bytes()
             except FileNotFoundError:  # az önce silindi
                 raise ApiError(404, "Yedek bulunamadı") from None
-            self.send_json(200, restore_from("sqlite", body, dry_run, self.backup_secret()))
+            self.send_json(200, restore_from("sqlite", body, dry_run, self.backup_secret(), self.viewer_name()))
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
 
@@ -1230,6 +1452,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if reset:
             self.pin_reset(int(reset.group(1)))
             return
+        reset = re.fullmatch(r"/api/members/([0-9]{1,9})/second-factor", path)
+        if reset:
+            self.second_factor_reset(int(reset.group(1)))
+            return
         if path == "/api/demo":
             self.demo_action("DELETE")
             return
@@ -1248,6 +1474,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def log_request(self, code: object = "-", size: object = "-") -> None:
         # Kabın 30 saniyede bir yaptığı sağlık denetimi günlüğü doldurmasın.
+        if (self.command, getattr(self, "path", None), code) == ("GET", "/api/health", 200):
+            return
         if (self.command, getattr(self, "path", None), code, self.client_address[0]) != ("GET", "/api/session", 200, "127.0.0.1"):
             # Adresteki soru işaretinden sonrası istemcinin yazdığıdır; günlüğe geçmez.
             self.requestline = " ".join(part.split("?", 1)[0] for part in self.requestline.split(" "))

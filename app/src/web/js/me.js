@@ -32,7 +32,9 @@ function renderMyWealth(member) {
   const list = byId("me-wealth");
   list.replaceChildren();
   // Kasa sayılan hesap aileye aittir; kişisel toplama katılmaz.
-  const owned = settings.accounts.filter((a) => a.owner_member_id === member.id && !a.is_kasa && (a.active || a.balance_minor));
+  // Pasif banka/nakit/birikim hesabı bugünkü varlık toplamına girmez; kart borcu kalabilir.
+  const owned = settings.accounts.filter((a) => a.owner_member_id === member.id && !a.is_kasa
+    && (a.active || (a.kind === "kredi_karti" && a.balance_minor)));
   const accounts = owned.filter((a) => a.kind !== "kredi_karti");
   const assets = portfolioData.assets.filter((a) => a.owner_member_id === member.id && a.quantity_micro);
   accounts.forEach((account) => {
@@ -48,7 +50,7 @@ function renderMyWealth(member) {
     return;
   }
   const total = accounts.reduce((sum, a) => sum + (a.balance_minor || 0), 0) + assets.reduce((sum, a) => sum + (a.value_minor || 0), 0) + cardBalance;
-  const row = valueRow("Net toplam", null, formatMoneySigned(total / 100));
+  const row = valueRow("Net toplam", null, accounts.some(a=>a.valuation_missing) ? "Kur eksik" : formatMoneySigned(total/100));
   row.className = "value-total";
   list.appendChild(row);
 }

@@ -97,13 +97,14 @@ function scenarioOutcome(scenario, rules) {
   const lost = planned ? members.reduce((sum, person) => sum + incomeLost(scenario, person), 0) : recorded() * scenario.income_drop_bp / 10000;
   const income = base - lost + scenario.extra_income_minor / 100;
   const spending = rows.reduce((sum, row) => sum + row.kept, 0);
-  return { base, rows, income, spending, gap: income - spending };
+  return { base, rows, income, spending, gap: Math.round((income - spending) * 100) / 100 };
 }
 
 // Bakiyesi izlenen nakit, banka, ortak ve birikim hesapları; kart borcu düşülür, yatırımlar sayılmaz.
 function liquidSavings() {
   const tracked = (settings.accounts || []).filter((account) => account.active && account.track_balance
-    && account.kind !== "yatirim" && account.balance_minor !== null);
+    && account.kind !== "yatirim");
+  if (tracked.some(a=>a.valuation_missing)) return null;
   return tracked.length ? tracked.reduce((sum, account) => sum + account.balance_minor, 0) / 100 : null;
 }
 
@@ -114,7 +115,8 @@ function showWarnings(id, warnings) {
 
 function runwayText(gap, base) {
   if (!base) return "Hesap için önce Aile ve Hesaplar'da üyelerin aylık gelirini girin.";
-  if (gap >= 0) return `Senaryo geliri harcamayı karşılıyor; her ay ${formatMoney(gap)} artar.`;
+  if (gap === 0) return "Açık yok; birikim tüketilmiyor.";
+  if (gap > 0) return `Senaryo geliri harcamayı karşılıyor; her ay ${formatMoney(gap)} artar.`;
   const deficit = formatMoney(-gap);
   const liquid = liquidSavings();
   if (liquid === null) return `Her ay ${deficit} açık var. Bakiyesi izlenen hesap olmadığı için birikimin kaç ay yeteceği hesaplanamıyor.`;
@@ -228,7 +230,7 @@ function refreshScenarioNumbers() {
   byId("scenario-income").textContent = formatMoney(outcome.income);
   byId("scenario-allocation").textContent = formatMoney(outcome.spending);
   const gap = byId("scenario-saved");
-  gap.textContent = `${outcome.gap < 0 ? "Açık " : "Fazla "}${formatMoney(Math.abs(outcome.gap))}`;
+  gap.textContent = outcome.gap === 0 ? "Açık yok" : `${outcome.gap < 0 ? "Açık " : "Fazla "}${formatMoney(Math.abs(outcome.gap))}`;
   gap.className = outcome.gap < 0 ? "over-text" : "amount-in";
   byId("scenario-runway").textContent = runwayText(outcome.gap, outcome.base);
   showWarnings("scenario-warnings", fixedLimitWarnings(outcome));
@@ -255,8 +257,8 @@ function renderScenarioOverview() {
   showWarnings("overview-scenario-warnings", canManage() ? fixedLimitWarnings(outcome) : []);
 }
 
-function confirmDiscardScenario() {
-  return !scenarioDirty() || window.confirm("Kaydedilmemiş kategori kararları silinsin mi?");
+async function confirmDiscardScenario() {
+  return !scenarioDirty() || await confirmAction("Kaydedilmemiş kategori kararları silinsin mi?");
 }
 
 async function saveScenarioRules() {
@@ -335,7 +337,7 @@ async function submitScenario(event) {
 
 async function deleteScenario() {
   const scenario = currentScenario();
-  if (!scenario || !window.confirm(`“${scenario.name}” senaryosu silinsin mi?`)) return;
+  if (!scenario || !await confirmAction(`“${scenario.name}” senaryosu silinsin mi?`)) return;
   try {
     await sendSettings("DELETE", "scenarios", scenario.id);
     byId("scenario-dialog").close();
@@ -396,7 +398,7 @@ function drawSummary() {
   writeMonth(byId("month-select"), selectedMonth);
   byId("portfolio-total").textContent = formatMoney(totalInvestments());
   byId("cost-total").textContent = formatMoney(totalCost());
-  byId("overview-notices").replaceChildren(...[backupNotice(), missingYearNotice(monthYear()), openYearNotice(), investmentNotice(false)].filter(Boolean));
+  byId("overview-notices").replaceChildren(...[...securityNotices(), backupNotice(), ...recordNotices(), missingYearNotice(monthYear()), openYearNotice(), investmentNotice(false)].filter(Boolean));
   renderWhoSpent();
   renderBudget(targets);
   renderTransactions("recent-transactions", 5);

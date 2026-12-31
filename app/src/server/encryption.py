@@ -10,6 +10,7 @@ import time
 import access
 import config
 import db
+import security_log
 import vault
 from access import ApiError
 
@@ -80,6 +81,7 @@ def finish(last: object, understood: object) -> dict[str, object]:
     with db.exclusive():
         if vault.encrypted():
             raise ApiError(409, "Kayıtlar zaten şifreli")
+        db.require_space(2, 2 * max((db.size_of(path) for path in db.backup_files()), default=0))
         try:
             vault.convert(config.DATABASE_PATH, None, temporary, key)
             vault.write_keys(keys)  # önce anahtar, sonra veri: arada kesilirse kayıtlar şifresiz kalır, kaybolmaz
@@ -119,6 +121,7 @@ def turn_off() -> dict[str, object]:
     with db.exclusive():
         if not vault.encrypted():
             raise ApiError(409, "Kayıtlar zaten şifresiz")
+        db.require_space(2)
         try:
             vault.convert(config.DATABASE_PATH, vault.current_key(), temporary, None)
             os.replace(temporary, config.DATABASE_PATH)
@@ -178,7 +181,10 @@ def unlock(secret: object, reset_admin: bool) -> int | None | list[tuple[str, st
                 raise
             vault.set_key(key)
     with db.using(config.DATABASE_PATH), db.database() as connection:
+        if slot["kind"] == "kurtarma":
+            security_log.add(connection, "recovery_key_used")
         if reset_admin:
+            security_log.add(connection, "admin_reset")
             return access.clear_admin_secrets(connection)
         for row in access.admin_members(connection):
             if row["pin_hash"] and vault.fingerprint(row["pin_hash"]) == slot["for"]:

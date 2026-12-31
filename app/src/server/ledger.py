@@ -8,12 +8,52 @@ from datetime import date
 import clock
 from access import ApiError
 from balances import account_balance, day_of_month
+from currency_ledger import is_foreign_account, is_foreign_movement, candidate_schema, METADATA
+from fx_bank_contract import preview_bank_transfer, preview_foreign_movement
 from fields import (EXPENSE_BEHAVIORS, MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TEXT_LIMITS, TRANSACTION_TYPES,
     clean_active, clean_int, clean_name, ensure_year_open, parse_iso_date, require_object, resolve, shift_date)
 
 def owes(connection: sqlite3.Connection, account: sqlite3.Row) -> bool:
     """Kullanımdan kaldırılan kartın kalan borcu ödenebilir."""
     return account["kind"] == "kredi_karti" and bool(account["track_balance"]) and account_balance(connection, account, clock.today().isoformat()) < 0
+
+
+def balance_without_transfer(connection: sqlite3.Connection, account: sqlite3.Row, day: str,
+                             existing: sqlite3.Row | None = None) -> int:
+    """İzlenen bakiyeyi, varsa düzenlenen eski transferin etkisi olmadan döndür."""
+    available = account_balance(connection, account, day)
+    if existing is not None and existing["transaction_type"] == "transfer" and existing["transaction_date"] <= day and (
+            not account["opening_date"] or existing["transaction_date"] >= account["opening_date"]):
+        if existing["account_id"] == account["id"]:
+            available += existing["amount_minor"]
+        if existing["target_account_id"] == account["id"]:
+            available -= existing["amount_minor"]
+    return available
+
+
+def require_transfer_funds(connection: sqlite3.Connection, account: sqlite3.Row, day: str, amount: int,
+                           existing: sqlite3.Row | None = None) -> None:
+    """İzlenen kaynak nakdini kayıt tarihindeki bakiyeyle karşılaştır."""
+    if not account["track_balance"]:
+        raise ApiError(400, "Kaynak hesabın bakiyesi izlenmiyor; önce bakiyeyi tanımlayın")
+    if account["opening_date"] and day < account["opening_date"]:
+        raise ApiError(400, "Aktarım tarihi kaynak hesabın bakiye izleme tarihinden önce")
+    if balance_without_transfer(connection, account, day, existing) < amount:
+        raise ApiError(400, "Kaynak hesabın bakiyesi bu aktarım için yetersiz")
+
+
+def require_card_payment(connection: sqlite3.Connection, source: sqlite3.Row, card: sqlite3.Row,
+                         day: str, amount: int, existing: sqlite3.Row | None = None) -> None:
+    """Özel borç ödeme işlemi gerçek izlenen borç ve nakit ile sınırlıdır.
+    Fazla kredi yüklemek veya izlenmeyen hesabı muhasebeleştirmek açıkça ayrı hesap transferidir."""
+    if not card["track_balance"]:
+        raise ApiError(400, "Kart borcu izlenmiyor; önce bakiyesini tanımlayın veya hesap transferi kullanın")
+    if card["opening_date"] and day < card["opening_date"]:
+        raise ApiError(400, "Ödeme tarihi kartın bakiye izleme tarihinden önce")
+    debt = max(0, -balance_without_transfer(connection, card, day, existing))
+    if amount > debt:
+        raise ApiError(400, "Ödeme kalan kart borcunu aşamaz; fazla kredi yüklemek için hesap transferi kullanın")
+    require_transfer_funds(connection, source, day, amount, existing)
 
 
 def refund_original(connection: sqlite3.Connection, refund_of: object, amount: int, transaction_date: str, existing: sqlite3.Row | None) -> sqlite3.Row:
@@ -23,6 +63,8 @@ def refund_original(connection: sqlite3.Connection, refund_of: object, amount: i
     if original is None or original["transaction_type"] != "expense" or original["amount_minor"] <= 0 \
             or (existing is not None and original["id"] == existing["id"]):
         raise ApiError(400, "İadesi yapılan harcama bulunamadı")
+    if is_foreign_movement(original):
+        raise ApiError(409,"Döviz işleminin iadesi bu kapsamda desteklenmiyor.")
     cap = original["amount_minor"]
     if original["installment_group"] is not None:
         if original["id"] != original["installment_group"]:
@@ -99,6 +141,22 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
             raise ApiError(400, "Transfer için hedef hesap seçilmelidir")
         if target["id"] == account["id"]:
             raise ApiError(400, "Transferde kaynak ve hedef hesap farklı olmalıdır")
+        # Katkının üyesi ile kaynak hesabın sahibi çelişemez.
+        contribution = bool(target["is_kasa"] and not account["is_kasa"] and not account["saving_category_id"])
+        card_payment = target["kind"] == "kredi_karti"
+        if contribution and account["kind"] == "kredi_karti":
+            raise ApiError(400, "Kredi kartından kasaya katkı yapılamaz; nakit avansı ayrı kaydedin")
+        if payload.get("contribution") and (not contribution or account["owner_member_id"] != member["id"]):
+            raise ApiError(400, "Kasaya katkı için seçilen üyenin kendi hesabını seçin")
+        if (contribution or card_payment) and account["owner_member_id"] is not None and account["owner_member_id"] != member["id"]:
+            raise ApiError(400, "Seçilen üye kaynak hesabın sahibi değil")
+        if payload.get("card_payment") and (not card_payment or account["kind"] == "kredi_karti" or account["saving_category_id"] is not None or not account["active"] or
+                (account["owner_member_id"] is not None and account["owner_member_id"] != target["owner_member_id"])):
+            raise ApiError(400, "Kart ödemesi için kart sahibinin hesabını veya yetkili ortak hesabı seçin")
+        if payload.get("card_payment") and check_year:
+            require_card_payment(connection, account, target, transaction_date, amount, existing)
+        if contribution and check_year and (account["owner_member_id"] is not None or account["track_balance"]):
+            require_transfer_funds(connection, account, transaction_date, amount, existing)
         if payload.get("category_id") is not None:
             raise ApiError(400, "Transferde kategori kullanılmaz")
     else:
@@ -147,7 +205,26 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
     if outside is None and extra and existing is not None:
         outside = existing["outside_budget"]
 
+    # The migrated schema supports narrow personal bank/cash FX movements only.
+    metadata = {}
+    existing_foreign = existing is not None and ("reporting_currency" in existing.keys()
+                        and existing["reporting_currency"] is not None
+                        and (existing["source_currency"] != existing["reporting_currency"]
+                             or existing["target_currency"] not in (None,existing["reporting_currency"])))
+    if existing_foreign:
+        raise ApiError(409, "Döviz işlemi yerinde düzenlenemez; gerekiyorsa güvenli silip yeniden girin.")
+    if is_foreign_account(connection,account) or is_foreign_account(connection,target):
+        if refund or rule is not None:
+            raise ApiError(409, "Döviz hesaplarında iade ve tekrar eden işlem desteklenmiyor.")
+        metadata = (preview_bank_transfer(connection,payload,dict(account),dict(target)) if transaction_type=="transfer"
+                    else preview_foreign_movement(connection,payload,dict(account)))
+    elif any(payload.get(key) is not None and (existing is None or payload.get(key)!=dict(existing).get(key))
+             for key in ("source_native_minor","target_native_minor","transfer_rate_micro")):
+        raise ApiError(400, "Baz para birimi işlemlerinde döviz bilgisi kullanılamaz.")
+    elif candidate_schema(connection):
+        metadata = dict.fromkeys(METADATA)
     return {
+        **metadata,
         "title": title,
         "transaction_date": transaction_date,
         "amount_minor": -amount if refund else amount,

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import sqlite3
+from collections import defaultdict
 
 import access
 from balances import day_of_month, movement_history
 from investments import portfolio_history
+from currency_projection import base_currency, value_with_rate
 
 NET_WORTH_MONTHS = 24
 GROUPS = {"ortak": "cash_minor", "banka": "cash_minor", "nakit": "cash_minor", "kredi_karti": "cards_minor",
@@ -17,16 +19,24 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
     """Son 24 ayın ay sonu net varlığı; içinde bulunulan ayda bugünkü. `all`: üyenin görebildiği bütün hesaplar
     ve yatırımlar, `own`: yalnız kendisininkiler. Hesap, bakiyesi izlenmeye başlandığı aydan önce sayılmaz."""
     accounts = []
+    base = base_currency(connection)
     tracked = [dict(row) for row in connection.execute("SELECT * FROM accounts WHERE track_balance = 1 ORDER BY id")
                if viewer is None or viewer.sees_account(row["id"])]
     movements, _ = movement_history(connection, tracked, today)
+    tracked_ids = {a["id"] for a in tracked}
+    activity = defaultdict(list)
+    for row in connection.execute("SELECT * FROM account_activity ORDER BY account_id, effective_date"):
+        if row["account_id"] in tracked_ids:
+            activity[row["account_id"]].append(row)
     for account in tracked:
         changes = movements[account["id"]]
         balance = account["opening_balance_minor"] + sum(changes.values())
-        # Kapatılmış hesap geçmişi için sayılır; içinde para kalmış pasif hesap bakiye toplamlarında da yoktur.
-        # Borcu süren pasif kart ise ekrandaki toplamda olduğu gibi burada da sayılır.
-        if not account["active"] and balance and not (account["kind"] == "kredi_karti" and balance < 0):
+        # Geçiş tarihi bilinmeyen eski kayıtta önceki davranış aynen kalır.
+        # Bilinen geçişler yalnız gerçekleştiği günden sonraki noktaları etkiler.
+        history = activity[account["id"]]
+        if not history and not account["active"] and balance and not (account["kind"] == "kredi_karti" and balance < 0):
             continue
+        account["history"] = history
         account["start"] = (account["opening_date"] or min(changes, default=today))[:7]
         if account["start"] <= today[:7]:
             accounts.append(account)
@@ -45,7 +55,7 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
         key = account["id"]
         prior = sum(value for month, value in movements[key].items() if month < days[0][:7])
         running[key] = account["opening_balance_minor"] + prior
-    for day, assets, _ in portfolio_history(connection, days, viewer):
+    for day, assets, rates in portfolio_history(connection, days, viewer):
         for account in accounts:
             key = account["id"]
             running[key] += movements[key].get(day[:7], 0)
@@ -55,11 +65,36 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
             for account in accounts:
                 if account["start"] > day[:7] or not (mine or account["owner_member_id"] == viewer.id):
                     continue
-                entry[GROUPS[account["kind"]]] += running[account["id"]]
+                key = account["id"]
+                history = account["history"]
+                if history:
+                    active = bool(history[0]["prior_visible"])
+                    for change in history:
+                        if change["effective_date"] > day:
+                            break
+                        active = bool(change["active"])
+                    # Bugünkü nokta, güncel hesap ekranının etkinlik kuralıyla aynıdır.
+                    if day == today:
+                        active = bool(account["active"])
+                    # Pasif kartın ödenmemiş borcu net varlıktan düşmeye devam eder.
+                    if not active and not (account["kind"] == "kredi_karti" and running[key] < 0):
+                        continue
+                amount=running[key]
+                unit=account.get("currency") or base
+                if unit!=base:
+                    converted=value_with_rate(amount,unit,base,day,rates.get(unit))
+                    if converted.reporting_minor is None:
+                        entry.setdefault("missing_currencies",[])
+                        if converted.currency not in entry["missing_currencies"]:
+                            entry["missing_currencies"].append(converted.currency)
+                        continue
+                    amount=converted.reporting_minor
+                entry[GROUPS[account["kind"]]] += amount
                 if account["start"] == day[:7] and account["opening_balance_minor"]:
                     entry["started"].append(account["name"])
             entry["savings_minor"] += sum(asset["value_minor"] or 0 for asset in assets
                                           if mine or viewer.assets.get(asset["asset_id"]) == viewer.id)
-            entry["total_minor"] = entry["cash_minor"] + entry["cards_minor"] + entry["savings_minor"]
+            entry["total_minor"] = (None if entry.get("missing_currencies") else
+                                    entry["cash_minor"] + entry["cards_minor"] + entry["savings_minor"])
             points.append(entry)
     return result

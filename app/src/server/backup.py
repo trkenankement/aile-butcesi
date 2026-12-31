@@ -11,17 +11,21 @@ from datetime import date, datetime
 from pathlib import Path
 
 import access
+import interest
 import once
+import security_log
 import undo
 import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
-from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version
+from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version, require_space
 from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, require_object, turkish_fold
 from plan import keep_old_limits
 
 # Bu tablolar eski dışa aktarma dosyalarında bulunmayabilir; öteki eksik tablo dosyanın yarım olduğunu gösterir.
 OPTIONAL_TABLES = {"member_incomes", "member_shares"}
+# Kimlik doğrulama verileri dışa aktarma dosyasına girmez.
+PRIVATE_TABLES = ("second_factors", "security_events")
 
 def export_data(connection: sqlite3.Connection) -> dict[str, object]:
     if not connection.in_transaction:
@@ -56,13 +60,16 @@ def check_restored(connection: sqlite3.Connection) -> None:
         raise ApiError(400, "Dosya bu uygulamanın sürümüne taşınamadı")
     with contextlib.closing(sqlite3.connect(":memory:", isolation_level=None)) as fresh:
         apply_migrations(fresh)
-        for table in DATA_TABLES:
+        for table in (*DATA_TABLES, *PRIVATE_TABLES):
             # Tek baytı değişmiş dosya bütünlük denetiminden geçebilir; eksik sütun ya da yanlış türde değer uygulamayı açılmaz kılardı.
             declared = {row[1]: "integer" if "INT" in row[2].upper() else "text" for row in fresh.execute(f"PRAGMA table_info({table})")}
             found = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
             if set(declared) - found or connection.execute(
                     f"SELECT 1 FROM {table} WHERE " + " OR ".join(f"typeof({c}) NOT IN ('{kind}', 'null')" for c, kind in declared.items())).fetchone():
                 raise ApiError(400, "Dosyanın içindeki tablolar uygulamanınkiyle uyuşmuyor; dosya bozulmuş olabilir")
+    for rule in connection.execute("SELECT interest_rule, kind, track_balance, opening_date FROM accounts WHERE interest_rule IS NOT NULL"):
+        interest.decode_rule(rule[0], rule[1], bool(rule[2]), rule[3])
+    interest.check_postings(connection)
     # Toplamı 64 bite sığmayan tutarlar burada hata verir; yüklenseydi hiçbir sayfa açılmazdı.
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM transactions").fetchone()
     connection.execute("SELECT SUM(ABS(amount_minor)) FROM goal_entries").fetchone()
@@ -213,6 +220,12 @@ def prepare_restore(kind: str, body: bytes, work_path: Path, secret: object = No
         # Eski sürüm, 2100'ün sonundaki tekrarı takvimin dışına taşıyabiliyordu.
         work.execute("UPDATE recurring SET next_date = ?, active = 0 WHERE next_date LIKE '2101-%'", (MAX_DATE.isoformat(),))
         check_restored(work)
+        # Dormant until the account currency migration is explicitly activated.
+        from currency_ledger import candidate_schema
+        if candidate_schema(work):
+            from fx_bank_contract import check_restored_scope
+            work.row_factory = sqlite3.Row if key is None else vault.sqlcipher.Row
+            check_restored_scope(work)
         counts(work)  # her tablonun sayfaları okunabiliyor mu
         work.row_factory = sqlite3.Row if key is None else vault.sqlcipher.Row
         keep_old_limits(work)
@@ -276,7 +289,7 @@ def without_logins(path: Path) -> bytes:
             for column, empty in (("pin_hash", "NULL"), ("has_password", "0"), ("login_code_hash", "NULL")):
                 if column in columns:
                     connection.execute(f"UPDATE members SET {column} = {empty}")
-            for table in {"admin_account", "join_requests"} & tables:
+            for table in {"admin_account", "join_requests", *PRIVATE_TABLES} & tables:
                 connection.execute(f"DELETE FROM {table}")
             connection.execute("VACUUM")  # silinen özetler dosyanın boş sayfalarında da kalmasın
         except sqlite3.DatabaseError:
@@ -294,7 +307,20 @@ def keep_join_requests(connection: sqlite3.Connection, work: sqlite3.Connection)
             work.execute("INSERT INTO join_requests (name, pin_hash, created_at) VALUES (?, ?, ?)", tuple(row))
 
 
-def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None) -> dict[str, object]:
+def keep_second_factors(connection: sqlite3.Connection, work: sqlite3.Connection) -> None:
+    """Yedek yeni bir giriş yolu açamaz; bu cihazdaki etkin ikinci faktörler korunur."""
+    work.execute("DELETE FROM second_factors")
+    members = {turkish_fold(row["name"]): row["id"] for row in work.execute("SELECT id, name FROM members")}
+    for row in connection.execute("SELECT m.name, f.secret, f.last_step, f.backup_codes, f.created_at"
+                                  " FROM second_factors f JOIN members m ON m.id = f.member_id").fetchall():
+        member_id = members.get(turkish_fold(row["name"]))
+        if member_id is not None:
+            work.execute("INSERT INTO second_factors (member_id, secret, last_step, backup_codes, created_at)"
+                         " VALUES (?, ?, ?, ?, ?)", (member_id, *tuple(row)[1:]))
+
+
+def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None, actor: str = "") -> dict[str, object]:
+    require_space(3, len(body))
     with tempfile.TemporaryDirectory() as folder:
         work = prepare_restore(kind, body, Path(folder) / "geri-yukleme.sqlite3", secret)
         try:
@@ -310,12 +336,17 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None) -
                     keep_admins(connection, work)
                     if kind == "json":
                         keep_join_requests(connection, work)
+                    keep_second_factors(connection, work)
+                    security_log.keep(connection, work)
+                    security_log.add(work, "restored", actor, detail="json" if kind == "json" else "")
                     work.backup(connection)
                     vault.sync(connection)
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
             access.SESSIONS.clear()
             undo.forget_all()  # eski kayıtların silinenleri yeni kayıtlara karışmaz
             once.forget_all()
+            from checkup import invalidate
+            invalidate()
             return result
         finally:
             work.close()

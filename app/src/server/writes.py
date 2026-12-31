@@ -9,11 +9,13 @@ import access
 import undo
 import clock
 from access import ApiError
-from balances import savings_summary
-from fields import MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
+from balances import account_balance, savings_summary
+from fields import MAX_AMOUNT_MINOR, MAX_DATE, SAVING_BEHAVIORS, TEXT_LIMITS, clean_int, ensure_year_open, next_month, require_object, shift_date
+from currency_ledger import is_foreign_account, is_foreign_movement, is_foreign_transfer
+from fx_bank_contract import minimum_native_balance
 from investments import check_positions, linked_transfer, to_try, trade_cash_minor, validate_asset, validate_trade
 from ledger import (FREQUENCIES, RECURRING_TX_FIELDS, installment_rows, post_recurring, save_installments,
-    save_split, validate_recurring, validate_transaction)
+    require_transfer_funds, save_split, validate_recurring, validate_transaction)
 from plan import check_rate_totals, close_year, set_year_rate
 from records import (save_kasa_expectation, save_member_limits, save_scenario_rules, closed_incomes, keep_closed_incomes, shaped_past, sync_member_income, validate_account, validate_category, validate_goal,
     validate_goal_entry, validate_member, validate_role, validate_scenario)
@@ -83,6 +85,11 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
             ensure_year_open(connection, current["transaction_date"])
     access.check_write(connection, viewer, method, resource, current, payload)
     secret = None
+    if resource == "transactions":
+        from interest import protect_transaction
+        protect_transaction(connection, item_id)
+        if isinstance(payload, dict) and type(payload.get("refund_of")) is int:
+            protect_transaction(connection, payload["refund_of"])
     if resource == "members":
         secret = check_admin_change(connection, viewer, method, current, payload)
         if isinstance(payload, dict) and "limits" in payload and viewer is not None and not viewer.can_manage:
@@ -90,6 +97,10 @@ def apply_write(connection: sqlite3.Connection, method: str, resource: str, item
 
     if resource == "transactions" and method != "DELETE":
         installments = payload.get("installments") if isinstance(payload, dict) else None
+        if isinstance(payload,dict) and ("splits" in payload or installments not in (None,1)):
+            account=connection.execute("SELECT * FROM accounts WHERE id=?",(payload.get("account_id"),)).fetchone()
+            if is_foreign_account(connection,account):
+                raise ApiError(409,"Döviz hesabında bölme ve taksit desteklenmiyor.")
         grouped = current is not None and current["installment_group"] is not None
         if grouped and installments is None:
             raise ApiError(400, "Taksitli alışveriş bütün olarak düzenlenir (installments)")
@@ -169,6 +180,20 @@ def create_record(connection: sqlite3.Connection, resource: str, payload: dict, 
     return 201, result
 
 
+def record_account_activity(connection: sqlite3.Connection, current: sqlite3.Row, active: bool) -> None:
+    """Gün sonundaki etkinliği saklar; ilk bilinen tarihten öncesini uydurmaz."""
+    if bool(current["active"]) == active:
+        return
+    today = clock.today().isoformat()
+    # Önceden pasif olup tarihi bilinmeyen hesaplarda eski grafiğin davranışı korunur.
+    balance = account_balance(connection, dict(current), today) if current["track_balance"] else 0
+    prior_visible = bool(current["active"]) or not balance or (current["kind"] == "kredi_karti" and balance < 0)
+    connection.execute("""INSERT INTO account_activity(account_id, effective_date, active, prior_visible)
+                          VALUES (?, ?, ?, ?) ON CONFLICT(account_id, effective_date)
+                          DO UPDATE SET active = excluded.active""",
+                       (current["id"], today, int(active), int(prior_visible)))
+
+
 def update_record(connection: sqlite3.Connection, resource: str, payload: dict, current: sqlite3.Row, values: dict[str, object],
                   extras: dict[str, object], viewer: access.Viewer | None, secret: str | None) -> tuple[int, dict]:
     item_id = current["id"]
@@ -177,6 +202,8 @@ def update_record(connection: sqlite3.Connection, resource: str, payload: dict, 
     if "version" in current.keys():
         extra += ", version = version + 1"
     transfer = linked_transfer(connection, current) if resource == "trades" else None
+    if resource == "accounts":
+        record_account_activity(connection, current, bool(values["active"]))
     connection.execute(
         f"UPDATE {table_of(resource)} SET {', '.join(f'{c} = :{c}' for c in values)}{extra} WHERE id = :id", {**values, "id": item_id}
     )
@@ -208,6 +235,13 @@ def update_record(connection: sqlite3.Connection, resource: str, payload: dict, 
 def delete_record(connection: sqlite3.Connection, resource: str, item_id: int, current: sqlite3.Row, viewer: access.Viewer | None) -> tuple[int, dict]:
     """Kullanılmış kayıt silinmez, pasifleştirilir; silinen işlem kısa süre geri alınabilir."""
     table = table_of(resource)
+    if resource == "transactions" and is_foreign_movement(current):
+        if is_foreign_transfer(current) or current["transaction_type"]=="income":
+            target_id=current["target_account_id"] if is_foreign_transfer(current) else current["account_id"]
+            debit=current["target_native_minor"] if is_foreign_transfer(current) else current["source_native_minor"]
+            target=connection.execute("SELECT * FROM accounts WHERE id=?",(target_id,)).fetchone()
+            if target is None or minimum_native_balance(connection,dict(target),current["transaction_date"],clock.today().isoformat()) < debit:
+                raise ApiError(409,"Bu döviz işleminin silinmesi hesabı eksiye düşürür.")
     if resource == "transactions" and current["installment_group"] is not None:
         rows = installment_rows(connection, current)
         for row in rows:
@@ -241,6 +275,8 @@ def delete_record(connection: sqlite3.Connection, resource: str, item_id: int, c
     if used or (resource == "members" and shaped_past(connection, item_id)):
         used = True
         # Kullanılmış üye, hesap ya da kategori silinmez, pasifleştirilir.
+        if resource == "accounts":
+            record_account_activity(connection, current, False)
         connection.execute(f"UPDATE {table} SET active = 0 WHERE id = ?", (item_id,))
         if resource == "categories" and current["active"]:
             connection.execute("UPDATE categories SET inactive_from = ? WHERE id = ?", (clock.today().year, item_id))
@@ -368,7 +404,12 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
             raise ApiError(400, f"{label} bulunamadı")
         return row
 
+    def check_closing_date(account: sqlite3.Row) -> None:
+        if closing and account["track_balance"] and account["opening_date"] and payload["date"] < account["opening_date"]:
+            raise ApiError(400, f"{account['name']}: kapanış tarihi hesap açılışından önce olamaz")
+
     source = account_of(payload.get("source_account_id"), "Kaynak hesap")
+    check_closing_date(source)
     if closing and (source["kind"] == "kredi_karti" or source["saving_category_id"] is not None):
         raise ApiError(400, "Para, kredi kartı ya da birikim hesabı olmayan bir hesaptan aktarılır")
     if not closing and not source["is_kasa"]:
@@ -376,9 +417,38 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
     items = payload.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 20:
         raise ApiError(400, "Dağıtılacak en az bir tutar girin")
+    if closing:
+        # Otomatik kapanış, izlenmeyen bakiyeden veya bugün/tarihinde yetersiz paradan aktarım yapmaz.
+        # Kapanış ve bütün hedefler tek yazma işlemi: toplamı hiçbir hesap bağlantısını değiştirmeden denetle.
+        if not source["active"] or not source["track_balance"]:
+            raise ApiError(400, "Kapanış aktarımı için etkin ve bakiyesi izlenen bir kaynak hesap seçin")
+        day = payload["date"]
+        if source["opening_date"] and day < source["opening_date"]:
+            raise ApiError(400, "Kapanış tarihi kaynak hesabın bakiye izleme tarihinden önce")
+        closing_total = sum(clean_int(require_object(item).get("amount_minor"), "Tutar", 1, MAX_AMOUNT_MINOR) for item in items)
+        for balance_day in (day, clock.today().isoformat()):
+            if account_balance(connection, source, balance_day) < closing_total:
+                raise ApiError(400, "Kaynak hesabın kapanış tarihindeki veya bugünkü bakiyesi bu aktarım için yetersiz")
+    else:
+        if not source["active"] or source["kind"] == "kredi_karti":
+            raise ApiError(400, "Dağıtım için etkin, kredi kartı olmayan kasa hesabı seçin")
+        day = payload.get("date")
+        if not isinstance(day, str):
+            raise ApiError(400, "Dağıtım tarihi zorunludur")
+        try:
+            if date.fromisoformat(day).isoformat() != day:
+                raise ValueError
+        except ValueError:
+            raise ApiError(400, "Dağıtım tarihi geçersiz") from None
+        total = sum(clean_int(require_object(item).get("amount_minor"), "Tutar", 1, MAX_AMOUNT_MINOR) for item in items)
     # Aileden bağımsız yönetici hesabı üye değildir; kayıtlar ilk üyenin adına yazılır.
     member = viewer.id if viewer is not None and not viewer.account else access.first_member_id(connection)
     saved = savings_summary(connection, clock.today().isoformat()).get(str(payload.get("date"))[:7], {})
+    if not closing:
+        for item in items:
+            if item.get("saved_minor") not in (None, saved.get(str(item.get("category_id")), 0)):
+                raise ApiError(409, "Birisi az önce para ayırmış; güncel tutarlar için pencereyi yeniden açın")
+        require_transfer_funds(connection, source, day, total)
     ids = []
     for item in items:
         item = require_object(item)
@@ -390,6 +460,7 @@ def distribute_savings(connection: sqlite3.Connection, payload: object, viewer: 
         if item.get("saved_minor") not in (None, saved.get(str(category["id"]), 0)):
             raise ApiError(409, f"{category['name']} için az önce başka biri para ayırmış. Güncel tutarları görmek için pencereyi kapatıp yeniden açın.")
         account = account_of(item.get("account_id"), "Birikim hesabı")
+        check_closing_date(account)
         if account["id"] == source["id"] or account["owner_member_id"] is not None or account["kind"] == "kredi_karti":
             raise ApiError(400, "Birikim hesabı, kaynaktan farklı bir aile hesabı olmalıdır")
         if account["saving_category_id"] not in (None, category["id"]):

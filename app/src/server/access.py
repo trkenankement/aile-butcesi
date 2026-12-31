@@ -57,9 +57,10 @@ BUDGET_HIDDEN = "Aile bütçesini görme yetkiniz yok; yöneticiden isteyin"
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, **details: object) -> None:
         super().__init__(message)
         self.status = status
+        self.details = details
 
 
 # Özet bilerek yavaştır; ağdan gelen çok sayıda deneme bütün işlemcileri tutmasın.
@@ -108,6 +109,14 @@ def secret_matches(secret: object, stored: str) -> bool:
         return False
 
 
+# TOTP denemeleri farklı bir sayaçta izlenir; doğru PIN bu sayacı sıfırlamaz.
+def second_step_id(member_id: int) -> int:
+    return -1000 - member_id
+
+
+def on_lockout(member_id: int, seconds: int) -> None:
+    """Güvenlik kaydı için bekleme bildirimi; giriş denetimini değiştirmez."""
+
 class SessionStore:
     """Oturumlar bellekte tutulur; sunucu yeniden başlayınca herkes yeniden girer. Kullanılmayan oturum ayardaki
     süre sonunda, kullanılan da en geç 30 günde kapanır."""
@@ -151,12 +160,20 @@ class SessionStore:
     def forgive(self, member_id: int) -> None:
         """Yönetici PIN'i sıfırlayınca ya da yeni kod verince üyenin bekleme süresi de biter."""
         with self._lock:
-            self._failures = {key: value for key, value in self._failures.items() if key[1] != member_id}
+            self._failures = {key: value for key, value in self._failures.items() if key[1] not in (member_id, second_step_id(member_id))}
 
     def clear(self) -> None:
         with self._lock:
             self._tokens.clear()
             self._failures.clear()
+
+    def recognize(self, member_id: int) -> None:
+        with self._lock:
+            self._known.add((getattr(client, "address", ""), member_id))
+
+    def knows(self, member_id: int) -> bool:
+        with self._lock:
+            return (getattr(client, "address", ""), member_id) in self._known
 
     def require_pin(self, member_id: int, pin: object, stored: str, wrong: str = "PIN yanlış") -> None:
         self.require(member_id, lambda: secret_matches(pin, stored), wrong)
@@ -167,6 +184,7 @@ class SessionStore:
         Deneme, denetimden önce sayılır; aynı anda gelen istekler sınırı aşamaz."""
         device = getattr(client, "address", "")
         own, total = (device, member_id), (None, member_id)
+        waits = 0
         with self._lock:
             now = time.monotonic()
             blocks = [(own, MAX_PIN_FAILURES)] + ([] if own in self._known else [(total, MAX_TOTAL_FAILURES)])
@@ -180,7 +198,10 @@ class SessionStore:
                 count = self._failures.get(key, (0, 0.0))[0] + 1
                 wait = LOCKOUT_SECONDS[min(count // limit, len(LOCKOUT_SECONDS)) - 1] if count % limit == 0 else 0
                 self._failures[key] = (count, now + wait if wait else 0.0)
+                waits = max(waits, wait)
         if not check():
+            if waits:
+                on_lockout(member_id, waits)
             raise ApiError(401, wrong)
         with self._lock:
             mine = self._failures.pop(own, (0, 0.0))[0]
@@ -245,6 +266,8 @@ def clear_admin_secrets(connection: sqlite3.Connection) -> list[tuple[str, str]]
         # Yöneticisi olmayan eski kurulumda ilk yöneticiyi ilk üye kurar; PIN'i yoksa o da kodla girer.
         waiting = [tuple(row) for row in connection.execute("SELECT id, name FROM members WHERE id = ? AND pin_hash IS NULL",
                                                             (first_member_id(connection),))]
+    for member_id, _ in waiting:
+        connection.execute("DELETE FROM second_factors WHERE member_id = ?", (member_id,))
     return [(name, new_login_code(connection, member_id)) for member_id, name in waiting]
 
 
@@ -672,6 +695,9 @@ def filter_settings(viewer: Viewer, result: dict, own: set[int]) -> None:
             account.update(private=True, balance_minor=None, track_balance=False, opening_balance_minor=0, opening_date=None,
                            credit_limit_minor=None, statement_day=None, payment_day=None, used=True)
             account.pop("card", None)
+            account.pop("interest", None)
+            for field in ("native_balance_minor","valuation_rate_date","valuation_missing","currency","foreign_transfer_history","fx_transfer_eligible"):
+                account.pop(field,None)
     result["assets"] = [row for row in result["assets"] if viewer.sees_asset(row["id"])]
     result["trades"] = [row for row in result["trades"] if viewer.sees_asset(row["asset_id"])]
     for trade in result["trades"]:

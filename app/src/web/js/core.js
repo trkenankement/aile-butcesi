@@ -209,9 +209,9 @@ let settingsRequest = 0;
 let transactionsRequest = 0;
 let transactionsTag = ""; // elimizdeki listenin özeti; değişmediyse sunucu listeyi yeniden göndermez
 
-async function loadSettings() {
+async function loadSettings(automatic = false) {
   const request = ++settingsRequest;
-  const response = await fetch("api/settings");
+  const response = await fetch(automatic ? "api/settings?auto=1" : "api/settings");
   if (response.status === 401) reloadPage();
   if (!response.ok) throw new Error("Ayarlar yüklenemedi");
   const data = await response.json();
@@ -223,10 +223,10 @@ async function loadSettings() {
   if (!byId("transaction-dialog").open) populateFormOptions();
 }
 
-async function loadPersistedTransactions() {
+async function loadPersistedTransactions(automatic = false) {
   const request = ++transactionsRequest;
   try {
-    const response = await fetch("api/transactions", { headers: transactionsLoaded && transactionsTag ? { "If-None-Match": transactionsTag } : {} });
+    const response = await fetch(automatic ? "api/transactions?auto=1" : "api/transactions", { headers: transactionsLoaded && transactionsTag ? { "If-None-Match": transactionsTag } : {} });
     if (response.status === 304) {
       if (request === transactionsRequest) renderSummary();
       return;
@@ -259,6 +259,11 @@ async function loadPersistedTransactions() {
       private: Boolean(transaction.private),
       date: normalizeDate(transaction.transaction_date),
       amount: transaction.amount_minor / 100,
+      fx: transaction.reporting_currency && (transaction.source_currency !== transaction.reporting_currency ||
+               (transaction.target_currency && transaction.target_currency !== transaction.reporting_currency))
+        ? {source:transaction.source_currency,target:transaction.target_currency,
+           sourceMinor:transaction.source_native_minor,targetMinor:transaction.target_native_minor,
+           targetReport:transaction.target_reporting_minor,report:transaction.reporting_currency} : null,
       type: transaction.transaction_type
     }));
     transactionsLoaded = true;

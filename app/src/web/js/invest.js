@@ -187,10 +187,10 @@ function updateAssetNotes() {
 }
 
 let portfolioRequest = 0;
-async function loadPortfolio() {
+async function loadPortfolio(automatic = false) {
   const request = ++portfolioRequest;
   try {
-    const response = await fetch("api/portfolio");
+    const response = await fetch(automatic ? "api/portfolio?auto=1" : "api/portfolio");
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (request === portfolioRequest) portfolioData = { ...data, outdated: false };
@@ -453,7 +453,7 @@ function renderTrades() {
 
 
 async function deleteTrade(trade, asset) {
-  if (!window.confirm(`${formatDate(trade.trade_date)} tarihli ${asset.name}: ${TRADE_LABELS[trade.trade_type].toLocaleLowerCase("tr-TR")} kaydı silinsin mi?${trade.moved_to_account_id ? " Birlikte girilen para aktarması da silinir." : ""}`)) return;
+  if (!await confirmAction(`${formatDate(trade.trade_date)} tarihli ${asset.name}: ${TRADE_LABELS[trade.trade_type].toLocaleLowerCase("tr-TR")} kaydı silinsin mi?${trade.moved_to_account_id ? " Birlikte girilen para aktarması da silinir." : ""}`)) return;
   try {
     await sendSettings("DELETE", "trades", trade.id);
     await refreshAfterSettingsChange();
@@ -501,6 +501,18 @@ function fillSelect(select, rows, label, empty) {
   rows.forEach((row) => select.add(new Option(label(row), String(row.id))));
 }
 
+function fillAssetAccountOptions(asset, selected = "") {
+  const owner = byId("asset-owner").value;
+  const account = byId("asset-account");
+  const label = (item) => (item.owner_member_id ? item.name : inLanguage("{0} (ortak hesap)", item.name)) + (item.active ? "" : " (pasif)");
+  fillSelect(account, settings.accounts.filter((a) => {
+    const sameOwner = !a.owner_member_id || String(a.owner_member_id) === owner;
+    const original = asset && a.id === asset.account_id && String(asset.owner_member_id || "") === owner;
+    return original || (sameOwner && !fxRestrictedLink(a) && a.active && a.kind && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
+  }), label, "Hesaba bağlı değil");
+  account.value = [...account.options].some((option) => option.value === selected) ? selected : "";
+}
+
 function openInvestDialog(mode, row) {
   // Yatırım işlemi düzenlenirken kimlik işlemindir; varlık penceresinde varlığındır.
   investEditing = { mode, id: row ? (mode === "trade" ? row.id : row.asset_id || row.id) : null };
@@ -520,7 +532,7 @@ function openInvestDialog(mode, row) {
     // Şimdiki sahip ve hesap pasif olsa da listede kalır; yoksa kaydederken boşalırdı.
     const label = (item) => `${item.name}${item.active ? "" : " (pasif)"}`;
     fillSelect(byId("asset-owner"), settings.members.filter((m) => (m.active && controlsOwner(m.id)) || (asset && m.id === asset.owner_member_id)), label, canManage() || (asset && !asset.owner_member_id) ? "Aile (ortak)" : "");
-    fillSelect(byId("asset-account"), settings.accounts.filter((a) => (a.active && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer")) || (asset && a.id === asset.account_id)), label, "Hesaba bağlı değil");
+    // Bağlı hesap seçenekleri seçilen sahibe göre aşağıda doldurulur.
     byId("asset-name").value = asset ? asset.name : "";
     byId("asset-symbol").value = asset && asset.symbol ? asset.symbol : "";
     byId("asset-type").value = asset ? asset.asset_type : "fon";
@@ -528,7 +540,7 @@ function openInvestDialog(mode, row) {
     byId("asset-currency").value = asset ? asset.currency : familyCurrency;
     byId("asset-currency").disabled = Boolean(asset && asset.used);
     byId("asset-owner").value = asset ? String(asset.owner_member_id || "") : canManage() ? "" : String(viewerId());
-    byId("asset-account").value = asset && asset.account_id ? String(asset.account_id) : "";
+    fillAssetAccountOptions(asset, asset && asset.account_id ? String(asset.account_id) : "");
     byId("asset-active").checked = asset ? Boolean(asset.active) : true;
     byId("asset-price-source").value = asset ? asset.price_source || "elle" : defaultPriceSource();
     byId("asset-price-code").value = asset && asset.price_code ? asset.price_code : "";
@@ -543,8 +555,8 @@ function openInvestDialog(mode, row) {
     if (!asset) {
       // Yeni varlık, yatırım payının tutulduğu hesaba bağlı gelir.
       const investment = savingCategories().find((c) => c.behavior === "investment_allocation");
-      const box = investment && boxAccounts(investment).find((a) => a.active && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
-      if (box) byId("asset-account").value = String(box.id);
+      const box = investment && boxAccounts(investment).find((a) => a.active && !fxForeignAccount(a) && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
+      if (box && [...byId("asset-account").options].some((option) => option.value === String(box.id))) byId("asset-account").value = String(box.id);
     }
     applyAssetType();
     if (asset) {
@@ -641,7 +653,7 @@ function fillTradeTarget(asset, type) {
   const shown = Boolean(source) && PAYING_TYPES.includes(type) && mayRecordFrom(source.id, "transfer");
   byId("trade-target-field").hidden = !shown;
   if (!shown) return;
-  fillSelect(select, settings.accounts.filter((a) => a.id !== source.id && ((a.active && a.kind !== "kredi_karti" && !a.name_hidden) || a.id === kept)),
+  fillSelect(select, settings.accounts.filter((a) => a.id !== source.id && ((a.active && !fxForeignAccount(a) && a.kind !== "kredi_karti" && !a.name_hidden) || a.id === kept)),
     (a) => a.name, `${source.name} hesabında kalsın`);
   select.value = chosen;
   if (select.selectedIndex < 0) select.value = "";

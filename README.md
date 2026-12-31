@@ -1,4 +1,4 @@
-# Aile Bütçesi 2.3
+# Aile Bütçesi 2.4
 
 Gelir, gider, kart borcu ve birikimlerinizi tek yerde izleyin. Kayıtlar uygulamayı çalıştırdığınız cihazda kalır.
 İşlemleri elle girebilir ve düzenli ödemeler için tekrar kuralı tanımlayabilirsiniz. Uygulama banka hesabınıza bağlanmaz.
@@ -116,7 +116,7 @@ Bu gizlilik uygulama içindir: şifreleme kapalıyken bilgisayardaki veritabanı
 - **Bütün yönetici şifreleri ve kurtarma anahtarı kaybolursa kayıtları ve yedekleri kimse açamaz.** Kurtarma anahtarını cihazın dışında saklayın.
 - Yönetici şifresi unutulursa uygulamayı yeniden başlatın, kilit ekranında kurtarma anahtarını yazıp "Yönetici şifresini unuttum" kutusunu işaretleyin.
 - Şifreli yedek (`.aile-yedek`) tek dosyadır; başka kurulumda da alındığı günkü yönetici şifresi ya da kurtarma anahtarıyla geri yüklenir.
-- Dışa aktarılan JSON ve CSV dosyaları şifrelenmez. Şifrelemeden önce başka yere kopyaladığınız yedekler ve Home Assistant'ın eski yedekleri de şifresiz kalır.
+- Dışa aktarılan JSON, CSV ve XLSX dosyaları şifrelenmez. Şifrelemeden önce başka yere kopyaladığınız yedekler ve Home Assistant'ın eski yedekleri de şifresiz kalır.
 - Kaynak koddan çalıştırırken önce `python -m pip install --only-binary=:all: --require-hashes -r app/requirements.txt` gerekir; hazır paketlerde kitaplıklar vardır.
 
 ## Kayıtlar
@@ -127,6 +127,7 @@ Home Assistant ve Docker'da kayıtlar uygulamanın `/data` diskindeki SQLite dos
 `%LOCALAPPDATA%\AileButcesi` klasöründe; kaynak koddan çalıştırınca `local-data/aile-butcesi.sqlite3` dosyasında. Uygulama açılışta, açık kaldığı sürece her gün ve şema
 güncellemesinden önce yedek alır (en yeni 30 otomatik yedek tutulur). "Ayarlar > Veri ve yedek" bölümünden
 elle yedek alınır, JSON olarak dışa aktarılır ve geri yüklenir. Yedeği ara sıra başka bir yere de kopyalayın.
+Ayarlar > **Excel indir (XLSX)** tüm mali kayıtları tek çalışma kitabında ayrı sayfalara verir. Excel dosyası analiz içindir; geri yükleme için JSON veya SQLite yedeğini kullanın. Dosya şifresizdir ve giriş bilgisi içermez.
 
 Kaynak koddan çalıştırıyorsanız veri klasörünü bulut eşitlemesinin dışında tutmak için `AILE_BUTCESI_DATA_DIR` ayarını kullanın.
 

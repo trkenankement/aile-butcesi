@@ -32,15 +32,39 @@ function statementsDueIn(account, month) {
 const entryKind = (type, accountId) => (type === "income" ? "income" : type === "transfer" ? "move"
   : settings.accounts.find((a) => a.id === accountId)?.kind === "kredi_karti" ? "oncard" : "payment");
 
+// Önceki ekstrelerden kalan gecikmiş borç, yeni ekstrenin ödeme gününe taşınmaz.
+function cardStatementParts(account, today) {
+  const card = account.card;
+  const remaining = Math.max(0, card.remaining_minor);
+  const overdue = Math.min(remaining, Math.max(0, card.overdue_minor || 0));
+  const planned = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === account.id && t.date > today && t.date <= card.due_date);
+  const plannedMinor = planned.reduce((sum, t) => sum + Math.round(t.amount * 100), 0);
+  // Planlanan ödeme önce eski borca ayrılır; aynı tutar yeni ekstreden de düşülmez.
+  const current = Math.max(0, remaining - overdue - Math.max(0, plannedMinor - overdue));
+  return { overdue, current, planned };
+}
+
+function cardOverdueEntry(account, month, today) {
+  const due = account.card.overdue_due_date;
+  if (!due || (due.slice(0, 7) !== month && !(month === today.slice(0, 7) && due < today))) return null;
+  const { overdue, planned } = cardStatementParts(account, today);
+  if (!overdue) return null;
+  // Gelecek tarihli ödeme bu ay listede zaten varsa, kalan toplamda iki kere sayılmaz.
+  // Gecikme bilgisi, planlı ödeme tümünü karşılasa bile satırda görünür.
+  const plannedHere = Math.min(overdue, planned.filter((t) => t.date.slice(0, 7) === month).reduce((sum, t) => sum + Math.round(t.amount * 100), 0));
+  const left = overdue - plannedHere;
+  const note = "Önceki ekstrelerden gecikmiş" + (plannedHere ? "; " + formatMoney(overdue / 100) + " borcun " + formatMoney(plannedHere / 100) + " tutarı planlı ödeme" : "");
+  return { date: due, title: account.name + " ödemesi", kind: "payment", account, amount: left / 100, state: "late", note, payable: left > 0 };
+}
+
 function cardPaymentEntry(account, statement, today) {
   if (statement.cut < account.card.statement_date) return null;
   const base = { date: statement.due, title: `${account.name} ödemesi`, kind: "payment", account };
   if (statement.cut === account.card.statement_date) {
-    // İleri tarihle girilmiş kart ödemesi listede kendi satırıyla durur.
-    const planned = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === account.id && t.date > today && t.date <= statement.due).reduce((sum, t) => sum + t.amount, 0);
-    const left = account.card.remaining_minor / 100 - planned;
-    if (left < .005) return null;
-    return { ...base, amount: left, state: statement.due < today ? "late" : "wait", note: `${formatDate(statement.cut)} ekstresi`, payable: true };
+    // Önceki gecikme ayrı satırdır; ileri tarihli ödeme de kendi satırıyla durur.
+    const { current } = cardStatementParts(account, today);
+    if (!current) return null;
+    return { ...base, amount: current / 100, state: statement.due < today ? "late" : "wait", note: formatDate(statement.cut) + " ekstresi", payable: true };
   }
   // Henüz kesilmemiş ekstre: o döneme şimdiden yazılı harcama ve taksitler ile karttan tekrar eden ödemeler.
   const inside = (date) => date > statement.from && date <= statement.cut;
@@ -73,6 +97,8 @@ function calendarEntries(month) {
   settings.accounts.filter((a) => a.card && !covered.has(a.id) && (a.active || owesOnCard(a)) && controlsOwner(a.owner_member_id)).forEach((account) => {
     const found = statementsDueIn(account, month).map((statement) => cardPaymentEntry(account, statement, today)).filter(Boolean);
     entries.push(...found);
+    const overdue = cardOverdueEntry(account, month, today);
+    if (overdue) entries.push(overdue);
     // Son ödeme günü önceki ayda kalmış, ödenmemiş ekstre.
     if (!found.some((entry) => entry.payable) && month === today.slice(0, 7) && account.card.remaining_minor && account.card.due_date && account.card.due_date.slice(0, 7) < month) {
       const late = statementsDueIn(account, account.card.due_date.slice(0, 7)).find((statement) => statement.cut === account.card.statement_date);
@@ -143,8 +169,11 @@ function renderCalendar() {
   const cash = settings.accounts.filter((a) => a.active && ["banka", "nakit", "ortak"].includes(a.kind) && !a.saving_category_id && a.track_balance && !a.private && controlsOwner(a.owner_member_id));
   const available = cash.reduce((sum, a) => sum + a.balance_minor, 0) / 100;
   byId("calendar-cash").closest(".stat").hidden = !current || !cash.length;
-  byId("calendar-cash").textContent = formatMoneySigned(available);
-  byId("calendar-cash-note").textContent = available < totals.left ? `Kalan ödemelere ${formatMoney(totals.left - available)} yetmiyor` : "Kalan ödemelere yetiyor";
+  const missing=cash.some(a=>a.valuation_missing), foreign=cash.some(fxForeignAccount);
+  byId("calendar-cash").textContent = missing ? "Kur eksik" : formatMoneySigned(available);
+  byId("calendar-cash-note").textContent = missing ? "Eksik kur nedeniyle toplam bilinmiyor" : foreign
+    ? "Döviz dahil rapor karşılığı; ödeme öncesi kur kontrolü gerekir"
+    : available < totals.left ? `Kalan ödemelere ${formatMoney(totals.left - available)} yetmiyor` : "Kalan ödemelere yetiyor";
   const undated = settings.accounts.filter((a) => a.active && a.card && !a.payment_day && controlsOwner(a.owner_member_id)).map((a) => a.name);
   byId("calendar-undated").hidden = !undated.length;
   byId("calendar-undated").textContent = `${undated.join(", ")}: son ödeme günü girilmediği için takvimde yok. Aile ve Hesaplar'dan ekleyin.`;
@@ -171,7 +200,7 @@ function renderCalendar() {
       actions.append(...controls.buttons);
     } else {
       amount.textContent = formatMoney(entry.amount);
-      if (entry.payable) actions.appendChild(actionButton("Borcu ödedim", entry.account.name, () => payCard(entry.account), "btn btn-primary btn-sm"));
+      if (entry.payable) actions.appendChild(actionButton("Borcu ödedim", entry.account.name, () => payCard(entry.account, entry.amount), "btn btn-primary btn-sm"));
     }
     row.appendChild(actions);
     return row;

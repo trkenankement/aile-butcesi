@@ -27,7 +27,7 @@ function closeGoalEntry() {
 
 // Hesaba bağlı hedefte birikim gerçek bir transferdir: form hedef hesaba hazır açılır.
 function transferToGoal(goal) {
-  const accounts = settings.accounts.filter((a) => a.active && a.id !== goal.account_id && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
+  const accounts = settings.accounts.filter((a) => a.active && !fxForeignAccount(a) && a.id !== goal.account_id && a.kind !== "kredi_karti" && mayRecordFrom(a.id, "transfer"));
   const source = goal.member_id
     ? accounts.find((a) => a.owner_member_id === goal.member_id && a.kind === "banka") || accounts.find((a) => a.owner_member_id === goal.member_id)
     : accounts.find((a) => a.kind === "ortak");
@@ -37,7 +37,7 @@ function transferToGoal(goal) {
 
 async function completeGoal(goal) {
   const short = goal.saved_minor === null || goal.saved_minor < goal.target_minor;
-  if (!window.confirm(`“${goal.name}” tamamlandı sayılsın mı?${short ? " Birikim şu anda hedefin altında görünüyor; parayı harcadıysanız bu olağandır." : ""}\n\nHedef listeden kalkar, geçmişte tarihiyle durur. Para ve hesap değişmez.`)) return;
+  if (!await confirmAction(`“${goal.name}” tamamlandı sayılsın mı?${short ? " Birikim şu anda hedefin altında görünüyor; parayı harcadıysanız bu olağandır." : ""}\n\nHedef listeden kalkar, geçmişte tarihiyle durur. Para ve hesap değişmez.`)) return;
   try {
     await sendSettings("PUT", "goals", goal.id, { completed: true });
     await refreshAfterSettingsChange();
@@ -48,7 +48,7 @@ async function completeGoal(goal) {
 }
 
 async function deleteGoalEntry(entry, goal) {
-  if (!window.confirm(`“${goal.name}” hedefindeki ${formatDate(entry.entry_date)} kaydı silinsin mi?`)) return;
+  if (!await confirmAction(`“${goal.name}” hedefindeki ${formatDate(entry.entry_date)} kaydı silinsin mi?`)) return;
   try {
     await sendSettings("DELETE", "goal_entries", entry.id);
     await refreshAfterSettingsChange();
@@ -63,7 +63,12 @@ function goalSource(goal) {
   if (goal.account_id) {
     const account = settings.accounts.find((a) => a.id === goal.account_id);
     const name = account ? `“${account.name}”` : "bağlı hesap";
-    return goal.saved_minor === null ? `Biriken hesaplanamıyor: ${name} bakiyesi izlenmiyor.` : `Biriken: ${name} bakiyesi.`;
+    if (goal.saved_minor === null) return "Biriken hesaplanamıyor: " + name + " bakiyesi izlenmiyor.";
+    if (goal.linked_assets_minor) {
+      return inLanguage("Biriken: {0} nakit bakiyesi {1} + bağlı varlıklar {2} (fiyat yoksa maliyet).", name,
+        formatMoneySigned(goal.linked_balance_minor / 100), formatMoneySigned(goal.linked_assets_minor / 100));
+    }
+    return inLanguage("Biriken: {0} bakiyesi.", name);
   }
   const count = settings.goal_entries.filter((e) => e.goal_id === goal.id).length;
   return count ? `Biriken: elle girilen ${count} kaydın toplamı.` : "Biriken: henüz kayıt yok, elle girilir.";

@@ -389,6 +389,11 @@ button:disabled { cursor: default; }
 #page-toggles .form-check-input, .toggle-list .form-check-input { float: none; margin: 0; }
 #page-plan .toolbar-actions { max-width: 100%; }
 .recovery-key { font: 600 17px/1.7 ui-monospace, Consolas, monospace; letter-spacing: 1px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); overflow-wrap: anywhere; user-select: all; }
+.backup-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 2px 16px; list-style: none; margin: 0 0 10px; }
+#second-factor { border-top: 1px solid var(--line); }
+#second-factor > li { flex-wrap: wrap; }
+#second-factor .toggle-text { flex: 1 1 240px; }
+#second-factor .card-actions { flex-wrap: wrap; }
 .limit-list { list-style: none; margin: 0; padding: 0; }
 .plan-table .group-row > th:first-child { padding-left: 16px; }
 .group-actions { white-space: nowrap; text-align: right; }
@@ -535,6 +540,7 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 .chart-label { fill: var(--muted); font-size: 11.5px; }
 .chart-hit { fill: transparent; }
 .chart-box .chart-hit.bar-hit:hover { fill: var(--hit); }
+.report-chart .chart-tooltip { box-sizing: border-box; overflow-wrap: anywhere; }
 .chart-tooltip { position: absolute; z-index: 5; pointer-events: none; display: grid; gap: 1px; min-width: 150px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(29 36 51 / .12); font-size: 13px; }
 .worth-scope { width: auto; margin-left: auto; }
 #worth-note:empty { display: none; }
@@ -637,6 +643,8 @@ td:has(> .row-action), td:has(> .text-action) { text-align: right; }
 #idle-screen { width: min(25rem, 92vw); padding: 1.5rem; border: 0; border-radius: .75rem; color: var(--ink); background: var(--surface); }
 #idle-screen::backdrop { background: var(--side); }
 body.idle-locked > :not(#idle-screen) { display: none !important; }
+/* Rol yenilenirken eski veriler ve izinli olmayan hesap adları görünmez; taslak metni kaybolmaz. */
+body.access-refreshing .app-shell, body.access-refreshing #transaction-dialog select { visibility: hidden; }
 .app-dialog::backdrop { background: rgb(15 23 42 / .48); }
 .setup-dialog { width: min(660px, calc(100vw - 24px)); }
 .dialog-heading { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
@@ -840,3 +848,5 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .protection-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .protection-links button { padding: .75rem; }
 }
+
+.confirm-question { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -63,6 +63,16 @@ class CardRefundTests(DirectCase):
             summary = balances.card_summary(connection, row, date(2026, 12, 5))
             self.assertEqual((summary["overdue_minor"], summary["remaining_minor"]), (0, 50_000))
 
+    def test_previous_overdue_due_date_survives_new_statement(self) -> None:
+        with db.database() as connection:
+            card, row = self.card(connection)
+            self.spend(connection, card, "2026-11-10", 10_001)
+            self.spend(connection, card, "2026-12-10", 5_002)
+            summary = balances.card_summary(connection, row, date(2026, 12, 25))
+            self.assertEqual((summary["remaining_minor"], summary["overdue_minor"]), (15_003, 10_001))
+            self.assertEqual(summary["overdue_due_date"], "2026-12-01")
+            self.assertEqual(summary["due_date"], "2027-01-01")
+
     def test_refund_settles_the_statement_even_with_new_spending(self) -> None:
         with db.database() as connection:
             card, row = self.card(connection)
@@ -119,7 +129,7 @@ class HouseholdTests(DirectCase):
 
     def test_cash_asset_follows_the_household_currency(self) -> None:
         with db.database() as connection:
-            self.add(connection, "members", name="Elif", monthly_income_minor=100_000)
+            self.add(connection, "members", name="Elif", monthly_income_minor=0)
             asset = self.add(connection, "assets", name="Nakit", asset_type="nakit")
             family.save_household(connection, {"currency": "USD"})
             self.assertEqual(connection.execute("SELECT currency FROM assets WHERE id = ?", (asset,)).fetchone()[0], "USD")

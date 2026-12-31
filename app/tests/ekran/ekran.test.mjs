@@ -146,6 +146,9 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
     win.confirm = (question) => { prompts.push(question); return false; };
     for (const link of [page.get("export-json"), page.get("report-csv"), page.all("#backup-rows a")[0]]) {
       assert.equal(link.dispatchEvent(new win.MouseEvent("click", { cancelable: true })), false);
+      // The application warning is asynchronous; settle each question while
+      // the explicit cancel override is active, before opening the next one.
+      await page.settle();
     }
     win.confirm = confirm;
     assert.equal(prompts.length, 3);
@@ -221,3 +224,56 @@ for (const language of ["tr", "en"]) {
     }
   }));
 }
+
+// Yetki değişikliği açık bir formu sıfırlamadan menüyü ve hesap seçeneklerini günceller.
+test("açık katkı formu rol değişikliğinde güncellenir", () => using("ornek", async (_, newPage) => {
+  const admin = newPage("tr");
+  const user = newPage("tr");
+  await admin.login("Elif", "123456");
+  const family = await admin.api("/api/settings");
+  const member = family.members.find((row) => row.name === "Deniz");
+  const manager = family.roles.find((role) => role.manage_settings && !role.is_admin);
+  const limited = family.roles.find((role) => !role.manage_settings && !role.see_kasa && !role.is_admin);
+  assert(member && manager && limited);
+  const write = (method, path, body) => admin.send(admin.dom.window, path, {
+    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  });
+  assert.equal((await write("PUT", "/api/members/" + member.id, { role_id: manager.id })).status, 200);
+  const made = await write("POST", "/api/accounts", { name: "Ortak kaynak", kind: "ortak" });
+  assert.equal(made.status, 201);
+  const source = (await made.json()).id;
+  const kasa = family.accounts.find((account) => account.is_kasa).id;
+  await user.login("Deniz", "123456");
+  const count = (await admin.api("/api/transactions")).length;
+  await user.show("kasa");
+  await user.press("open-transaction");
+  user.fill("transaction-type", "transfer");
+  user.fill("transaction-member", member.id);
+  user.fill("transaction-account", source);
+  user.fill("transaction-target", kasa);
+  user.fill("transaction-amount", "7,77");
+  user.fill("transaction-description", "Kaydedilmemiş katkı");
+  const when = user.get("transaction-date").value;
+  const win = user.dom.window;
+  // Yetki değişmediyse taslak seçeneklerine dokunulmaz.
+  assert.equal(await win.eval("checkSessionAccess()"), false);
+  assert.equal(user.get("transaction-account").value, String(source));
+
+  assert.equal((await write("PUT", "/api/members/" + member.id, { role_id: limited.id })).status, 200);
+  assert.equal(await win.eval("checkSessionAccess()"), true);
+  await user.settle();
+  assert.equal(user.get("transaction-dialog").open, true);
+  assert.equal(user.get("transaction-amount").value, "7,77");
+  assert.equal(user.get("transaction-description").value, "Kaydedilmemiş katkı");
+  assert.equal(user.get("transaction-date").value, when);
+  assert.equal(user.get("transaction-account").value, "");
+  assert(![...user.get("transaction-account").options].some((option) => option.value === String(source)));
+  assert.equal(user.document.querySelector('.nav-link[data-page="kasa"]').hidden, true);
+  assert.equal(user.get("page-kasa").classList.contains("active"), false);
+  assert.equal(user.get("transaction-account").required, true);
+  assert.equal(user.get("transaction-account").checkValidity(), false);
+  assert.equal((await admin.api("/api/transactions")).length, count);
+  await user.press("cancel-dialog");
+  user.done();
+  admin.done();
+}));

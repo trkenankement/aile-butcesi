@@ -31,6 +31,8 @@ function statementFigure(account) {
   if (owing) actions.appendChild(actionButton("Borcu ödedim", account.name, () => payCard(account), "btn btn-primary btn-sm"));
   const box = cardFigure("Son ekstre", formatMoney(amount), parts.join(", "), owing ? actions : null);
   box.querySelector(".stat-label").appendChild(makeElement("span", tag[1], tag[0]));
+  if (account.interest && !account.private) box.appendChild(makeElement("small", "stat-note", interestNote(account)));
+  if (editsAccount(account) && interestPostable(account)) box.appendChild(actionButton("Faizi kaydet", account.name, () => openInterestPost(account)));
   return box;
 }
 

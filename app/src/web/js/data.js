@@ -84,7 +84,7 @@ async function toggleYearClose(summary) {
   const question = summary.closed
     ? `${year} yılı yeniden açılsın mı?\n\nDondurulan oranlar kaldırılır. Kayıtlar silinmez;${summary.moved_minor ? " kapanışta birikime aktarılan para da yerinde kalır, geri almak isterseniz İşlemler sayfasından silin." : " yılı istediğinizde yeniden kapatabilirsiniz."}`
     : `${year} yılı kapatılsın mı?\n\n${year + 1} yılına tutar geçmez. Bu yılın oranları dondurulur ve bu yıla kayıt eklenemez. Gerekirse yeniden açabilirsiniz.${summary.due_recurring ? `\n\n${closeWarning(summary)}` : ""}`;
-  if (!window.confirm(question)) return;
+  if (!await confirmAction(question)) return;
   try {
     await saveYearClose(year, summary.closed ? "DELETE" : "POST");
     showToast(summary.closed ? `${year} yılı yeniden açıldı.` : `${year} yılı kapatıldı.`);
@@ -111,7 +111,7 @@ function openCloseYear(summary) {
   byId("close-year-note").textContent = `Bu tutarlar için birikime ya da yatırıma aktarma girilmemiş. 31/12/${year} tarihiyle ${year} birikimlerine aktarılsın mı? Tutarı değiştirebilirsiniz. ${year + 1} yılına tutar geçmez.`;
   byId("close-year-warning").textContent = closeWarning(summary);
   byId("close-year-error").hidden = true;
-  const sources = settings.accounts.filter((a) => a.active && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer"));
+  const sources = settings.accounts.filter((a) => a.active && !fxForeignAccount(a) && a.kind !== "kredi_karti" && !a.saving_category_id && mayRecordFrom(a.id, "transfer"));
   const preferred = sources.find((a) => a.is_kasa && a.kind === "ortak") || sources.find((a) => a.is_kasa) || sources[0];
   byId("close-year-source").replaceChildren(...sources.map((a) => new Option(a.name, String(a.id))));
   if (preferred) byId("close-year-source").value = String(preferred.id);
@@ -149,19 +149,43 @@ function fillCloseAccounts() {
   updateCloseTotal();
 }
 
+function closeDateProblem() {
+  const rows = closeRows().filter((box) => parseAmount(box.querySelector("input").value));
+  if (!rows.length) return "";
+  const date = `${closingYear}-12-31`;
+  const ids = [Number(byId("close-year-source").value), ...rows.map((box) => Number(box.querySelector("select").value))];
+  const account = settings.accounts.find((a) => ids.includes(a.id) && a.track_balance && a.opening_date && date < a.opening_date);
+  return account ? `${account.name}: kapanış tarihi hesap açılışından önce olamaz` : "";
+}
+
+function closeFundsProblem(totalMinor) {
+  if (totalMinor <= 0) return "";
+  const source = settings.accounts.find((a) => a.id === Number(byId("close-year-source").value));
+  if (!source || !source.track_balance) return "Kapanış aktarımı için bakiyesi izlenen bir kaynak hesap seçin.";
+  if (totalMinor > source.balance_minor) return "Kaynak hesabın bugün yeterli bakiyesi yok.";
+  return "";
+}
+
 function updateCloseTotal() {
   const total = closeRows().reduce((sum, box) => sum + (parseAmount(box.querySelector("input").value) || 0), 0);
   const source = settings.accounts.find((a) => a.id === Number(byId("close-year-source").value));
   const known = source && source.track_balance;
   const summary = byId("close-year-summary");
   summary.textContent = `Aktarılacak ${formatMoney(total)}.${known ? ` Seçili hesapta bugün ${formatMoneySigned(source.balance_minor / 100)} var.` : ""}`;
-  summary.classList.toggle("negative", Boolean(known) && total > source.balance_minor / 100);
+  const dateProblem = closeDateProblem();
+  const fundsProblem = closeFundsProblem(closeRows().reduce((sum, box) => sum + Math.round((parseAmount(box.querySelector("input").value) || 0) * 100), 0));
+  const problem = dateProblem || fundsProblem;
+  showProblem("close-year-error", problem);
+  summary.classList.toggle("negative", Boolean(problem));
+  byId("close-year-save").disabled = Boolean(problem);
 }
 
 async function submitCloseYear(transfer) {
   const problem = (text) => showProblem("close-year-error", text);
   const items = [];
   if (transfer) {
+    const dateProblem = closeDateProblem();
+    if (dateProblem) { problem(dateProblem); return; }
     for (const box of closeRows()) {
       const name = box.querySelector("legend").textContent;
       const raw = box.querySelector("input").value.trim();
@@ -171,6 +195,8 @@ async function submitCloseYear(transfer) {
       if (!box.querySelector("select").value) { problem(`${name} için paranın gideceği hesabı seçin. Uygun hesap yoksa Aile ve Hesaplar sayfasından ekleyin.`); return; }
       items.push({ category_id: Number(box.dataset.category), account_id: Number(box.querySelector("select").value), amount_minor: Math.round(amount * 100) });
     }
+    const fundsProblem = closeFundsProblem(items.reduce((sum, item) => sum + item.amount_minor, 0));
+    if (fundsProblem) { problem(fundsProblem); return; }
   }
   const release = holdButtons(byId("close-year-save"), byId("close-year-skip"));
   const year = closingYear;
@@ -187,6 +213,7 @@ async function submitCloseYear(transfer) {
 
 byId("close-year-source").addEventListener("change", fillCloseAccounts);
 byId("close-year-rows").addEventListener("input", updateCloseTotal);
+byId("close-year-rows").addEventListener("change", updateCloseTotal);
 byId("close-year-form").addEventListener("submit", (event) => { event.preventDefault(); submitCloseYear(true); });
 byId("close-year-skip").addEventListener("click", () => submitCloseYear(false));
 ["close-year-cancel", "close-year-x"].forEach((id) => byId(id).addEventListener("click", () => byId("close-year-dialog").close()));
@@ -211,19 +238,27 @@ function formatSize(bytes) {
 }
 
 // Bugünün yedeği alınamadıysa yönetici Genel Bakış'ta ve Ayarlar'da görür.
+function recordNotices() {
+  return (settings.record_problems || []).map((problem) => makeElement("div", "notice caution", problem));
+}
+
 function backupNotice() {
   return settings.backup_problem ? makeElement("div", "notice", settings.backup_problem) : null;
 }
 
 // Bu onay yalnızca yanlışlıkla şifresiz bir kopya indirmeyi önler.
 function warnPlainDownload(link) {
-  link.addEventListener("click", (event) => {
-    if (!window.confirm("Bu dosya şifresizdir. Dosyaya erişen kişiler mali bilgileri okuyabilir. İndirmek istiyor musunuz?")) {
-      event.preventDefault();
-    }
+  let confirmed = false;
+  link.addEventListener("click", async (event) => {
+    if (confirmed) return;
+    event.preventDefault();
+    if (!await confirmAction("Bu dosya şifresizdir. Dosyaya erişen kişiler mali bilgileri okuyabilir. İndirmek istiyor musunuz?")) return;
+    confirmed = true;
+    try { link.click(); } finally { confirmed = false; }
   });
 }
 warnPlainDownload(byId("export-json"));
+warnPlainDownload(byId("export-xlsx"));
 warnPlainDownload(byId("report-csv"));
 
 let backupRequest = 0;
@@ -278,7 +313,7 @@ async function loadBackups() {
 }
 
 async function deleteBackup(name, when) {
-  if (!window.confirm(`${when} yedeği silinsin mi? Silinen yedek geri getirilemez; kayıtlarınız değişmez.`)) return;
+  if (!await confirmAction(`${when} yedeği silinsin mi? Silinen yedek geri getirilemez; kayıtlarınız değişmez.`)) return;
   try {
     await sessionRequest("DELETE", `api/backups/${encodeURIComponent(name)}`);
     showToast("Yedek silindi.");
@@ -288,7 +323,7 @@ async function deleteBackup(name, when) {
   loadBackups();
 }
 
-const RESTORE_COUNTS = [["members", "üye"], ["accounts", "hesap"], ["categories", "kategori"], ["transactions", "işlem"], ["recurring", "tekrar eden kural"],
+const RESTORE_COUNTS = [["members", "üye"], ["accounts", "hesap"], ["categories", "kategori"], ["transactions", "işlem"], ["interest_postings", "faiz kaydı"], ["recurring", "tekrar eden kural"],
   ["goals", "hedef"], ["assets", "yatırım varlığı"], ["investment_trades", "yatırım işlemi"], ["scenarios", "senaryo"], ["year_closings", "kapatılmış yıl"]];
 
 // Bugün kaydı olup dosyada hiç olmayan türler ayrıca söylenir: geri yükleyince silinirler.
@@ -339,7 +374,7 @@ async function restoreData(url, body, contentType, label, key = "") {
     }
     if (!preview.ok) throw new Error(previewResult.error || "Dosya okunamadı.");
     const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}${newAdminsText(previewResult.new_admins)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Şifreler, PIN'ler ve paylaşım tercihleri de o günkü haline döner. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
-    if (!window.confirm(question)) return;
+    if (!await confirmAction(question)) return;
     const response = await fetch(url, options);
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "Geri yüklenemedi.");
@@ -373,8 +408,8 @@ byId("restore-file").addEventListener("change", async (event) => {
   await restoreData("api/restore", file, isJson ? "application/json" : "application/vnd.sqlite3", `“${file.name}” dosyası`);
 });
 
-byId("scenario-select").addEventListener("change", (event) => {
-  if (!confirmDiscardScenario()) {
+byId("scenario-select").addEventListener("change", async (event) => {
+  if (!await confirmDiscardScenario()) {
     event.target.value = String(selectedScenarioId);
     return;
   }
@@ -382,8 +417,8 @@ byId("scenario-select").addEventListener("change", (event) => {
   scenarioDraft = null;
   renderScenario();
 });
-byId("scenario-new").addEventListener("click", () => {
-  if (!confirmDiscardScenario()) return;
+byId("scenario-new").addEventListener("click", async () => {
+  if (!await confirmDiscardScenario()) return;
   if (scenarioDirty()) {
     scenarioDraft = null;
     renderScenario();
@@ -405,7 +440,7 @@ byId("scenario-activate").addEventListener("click", async () => {
   const scenario = currentScenario();
   if (!scenario) return;
   const activate = !scenario.active_since;
-  if (activate && !window.confirm(`“${scenario.name}” senaryosu devreye alınsın mı?\n\nGenel Bakış'ta bu ayın harcaması bu senaryonun sınırıyla gösterilir. İstediğiniz an devreden çıkarabilirsiniz.`)) return;
+  if (activate && !await confirmAction(`“${scenario.name}” senaryosu devreye alınsın mı?\n\nGenel Bakış'ta bu ayın harcaması bu senaryonun sınırıyla gösterilir. İstediğiniz an devreden çıkarabilirsiniz.`)) return;
   try {
     await sendSettings("PUT", "scenarios", scenario.id, { is_active: activate });
     await loadSettings();
@@ -460,6 +495,11 @@ byId("fx-auto").addEventListener("change", async (event) => {
 byId("add-asset").addEventListener("click", () => openInvestDialog("asset"));
 byId("asset-check-button").addEventListener("click", checkAssetPrice);
 byId("asset-price-code").addEventListener("input", () => { byId("asset-check-result").textContent = ""; });
+byId("asset-owner").addEventListener("change", () => {
+  const asset = (settings.assets || []).find((item) => item.id === investEditing?.id);
+  fillAssetAccountOptions(asset, byId("asset-account").value);
+  updateAssetNotes();
+});
 ["asset-account", "asset-currency", "first-date"].forEach((id) => byId(id).addEventListener("change", updateAssetNotes));
 ["first-quantity", "first-price", "first-fee", "first-fx"].forEach((id) => byId(id).addEventListener("input", updateAssetNotes));
 byId("add-trade").addEventListener("click", () => openInvestDialog("trade"));
@@ -482,7 +522,7 @@ byId("assets-inactive").addEventListener("click", () => {
 byId("invest-delete").addEventListener("click", async () => {
   const asset = (settings.assets || []).find((item) => item.id === investEditing.id);
   const held = asset ? heldQuantity(asset) : 0;
-  if (!asset || !window.confirm(`“${asset.name}” ${asset.used ? "pasifleştirilsin" : "silinsin"} mi? İşlemleri ve fiyatları korunur.${held ? ` Elinizde hâlâ ${formatQuantity(held)} adet var; sattıysanız önce satışı girin. Pasifleştirilse de toplamda sayılır.` : ""}`)) return;
+  if (!asset || !await confirmAction(`“${asset.name}” ${asset.used ? "pasifleştirilsin" : "silinsin"} mi? İşlemleri ve fiyatları korunur.${held ? ` Elinizde hâlâ ${formatQuantity(held)} adet var; sattıysanız önce satışı girin. Pasifleştirilse de toplamda sayılır.` : ""}`)) return;
   try {
     await sendSettings("DELETE", "assets", asset.id);
     byId("invest-dialog").close();
@@ -504,8 +544,8 @@ byId("setup-back").addEventListener("click", () => {
 });
 byId("setup-add-member").addEventListener("click", () => addSetupMember());
 byId("setup-add-account").addEventListener("click", () => addSetupAccount());
-const leaveSetup = () => {
-  if (!mayDiscard(byId("setup-dialog"))) return;
+const leaveSetup = async () => {
+  if (!await mayDiscard(byId("setup-dialog"))) return;
   if (setupMode === "wizard") tabStore.setItem("setup-later", "1");
   byId("setup-dialog").close();
   renderSummary();

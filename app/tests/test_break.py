@@ -92,7 +92,7 @@ class BreakTests(ReviewCase):
     def test_years_closed_before_the_update_are_kept_too(self) -> None:
         before = self.close_with_limits()
         with closing(sqlite3.connect(config.DATABASE_PATH)) as old:
-            old.executescript("DROP TABLE plan_limits; PRAGMA user_version = 39;")
+            old.executescript("ALTER TABLE accounts DROP COLUMN currency; ALTER TABLE transactions DROP COLUMN source_currency; ALTER TABLE transactions DROP COLUMN target_currency; ALTER TABLE transactions DROP COLUMN reporting_currency; ALTER TABLE transactions DROP COLUMN source_native_minor; ALTER TABLE transactions DROP COLUMN target_native_minor; ALTER TABLE transactions DROP COLUMN transfer_rate_micro; ALTER TABLE transactions DROP COLUMN transfer_rate_date; ALTER TABLE transactions DROP COLUMN source_reporting_rate_micro; ALTER TABLE transactions DROP COLUMN source_reporting_rate_date; ALTER TABLE transactions DROP COLUMN target_reporting_rate_micro; ALTER TABLE transactions DROP COLUMN target_reporting_rate_date; ALTER TABLE transactions DROP COLUMN target_reporting_minor; DROP TABLE interest_postings; ALTER TABLE accounts DROP COLUMN interest_rule; DROP TABLE plan_limits; PRAGMA user_version = 39;")
         old_file = config.DATABASE_PATH.read_bytes()
         db.initialize_database()
         self.change(f"categories/{self.named('categories', 'Mutfak')['id']}", {"is_family": False})

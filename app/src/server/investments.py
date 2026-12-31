@@ -9,6 +9,7 @@ from datetime import date
 
 import access
 from access import ApiError
+from currency_ledger import account_has_foreign_transfer, is_foreign_account
 from fields import (MAX_AMOUNT_MINOR, MAX_SCALED, TEXT_LIMITS, clean_active, clean_date, clean_int, clean_name, div_round,
     ensure_year_open, optional_ref, require_object, turkish_fold)
 from market import CURRENCIES, MICRO, PRICE_E10_MAX, PRICE_E10_PER_MINOR, base_currency, clean_price_source, prices_status, tcmb_status
@@ -53,8 +54,17 @@ def validate_asset(connection: sqlite3.Connection, payload: object, current: sql
     symbol = clean_name(symbol, "Sembol", 20).upper() if symbol not in (None, "") else None
     keep = (lambda field: current[field] if current is not None else None)
     account_id = optional_ref(connection, "accounts", get("account_id"), "Hesap", keep("account_id"))
-    if account_id is not None and connection.execute("SELECT kind FROM accounts WHERE id = ?", (account_id,)).fetchone()[0] == "kredi_karti":
-        raise ApiError(400, "Varlık kredi kartı hesabına bağlanamaz")
+    owner = optional_ref(connection, "members", get("owner_member_id"), "Üye", keep("owner_member_id"))
+    if account_id is not None:
+        account = connection.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if is_foreign_account(connection,account) or account_has_foreign_transfer(connection,account_id):
+            raise ApiError(409,"Döviz hesabı veya döviz transferi geçmişi olan hesap yatırıma bağlanamaz.")
+        if account["kind"] == "kredi_karti":
+            raise ApiError(400, "Varlık kredi kartı hesabına bağlanamaz")
+        # Ortak hesapta kişi adına yatırım açıkça tutulabilir; özel hesap başka kişiye/ortak varlığa bağlanamaz.
+        if account["owner_member_id"] is not None and account["owner_member_id"] != owner and (
+                current is None or current["account_id"] != account_id or current["owner_member_id"] != owner):
+            raise ApiError(400, "Özel hesap ile bağlı varlığın sahibi aynı olmalıdır")
     if has_trades and account_id != current["account_id"]:
         raise ApiError(409, "İşlemi olan varlığın hesabı değiştirilemez; geçmiş işlemler o hesabın bakiyesini etkiliyor")
     price_source = "elle" if cash else get("price_source", "elle")
@@ -70,7 +80,7 @@ def validate_asset(connection: sqlite3.Connection, payload: object, current: sql
         "asset_type": "diger" if cash else asset_type,
         "is_cash": int(cash),
         "currency": currency,
-        "owner_member_id": optional_ref(connection, "members", get("owner_member_id"), "Üye", keep("owner_member_id")),
+        "owner_member_id": owner,
         "account_id": account_id,
         "active": clean_active(payload, current["active"] if current is not None else 1),
         "price_source": price_source,
@@ -111,6 +121,11 @@ def trade_cash_minor(trade: sqlite3.Row | dict) -> int:
 
 def to_try(amount_minor: int, fx_rate_micro: int) -> int:
     return div_round(amount_minor * fx_rate_micro, MICRO)
+
+
+def market_value_minor(quantity_micro: int, price_e10: int, fx_rate_micro: int) -> int:
+    """Gerçek nakit hareketinden ayrı piyasa değerlemesi: yalnız aile para birimindeki son tutarı yuvarla."""
+    return div_round(quantity_micro * price_e10 * fx_rate_micro, MICRO * PRICE_E10_PER_MINOR * MICRO)
 
 
 def linked_transfer(connection: sqlite3.Connection, trade: sqlite3.Row | dict) -> sqlite3.Row | None:
@@ -307,7 +322,7 @@ class _Position:
                 fx_rate = None
         value = None
         if price is not None and fx_rate is not None:
-            value = to_try(div_round(self.quantity * price_e10, MICRO * PRICE_E10_PER_MINOR), fx_rate)
+            value = market_value_minor(self.quantity, price_e10, fx_rate)
         old = lambda day: bool(day) and (today_date - date.fromisoformat(day)).days > STALE_PRICE_DAYS
         # Kasadaki dövizin birim fiyatı hep 1'dir; yalnız kuru eskir.
         unit = asset["asset_type"] == "doviz" and price_e10 == 100 * PRICE_E10_PER_MINOR

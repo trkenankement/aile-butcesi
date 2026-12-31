@@ -25,10 +25,20 @@ const inLanguage = (text, ...values) => ((LANG === "en" && window.EN_TEXT[text])
 document.querySelectorAll(".lang-select").forEach((select) => {
   select.value = LANG;
   select.addEventListener("change", () => {
+    if (select.value === LANG) return;
+    // Do not reload over a dirty dialog or unsaved scenario decisions.
+    if (document.querySelector("dialog[open][data-dirty]") ||
+        (typeof scenarioDirty === "function" && scenarioDirty())) {
+      select.value = LANG;
+      showToast("Kaydedilmemiş değişiklikler var. Dil değiştirmeden önce kaydedin veya vazgeçin.");
+      return;
+    }
     deviceStore.setItem("lang", select.value);
     window.location.reload();
   });
 });
+
+let translateQuestion = (message) => String(message);
 
 if (LANG === "en") {
   document.documentElement.lang = "en";
@@ -168,15 +178,16 @@ if (LANG === "en") {
     }
     return response;
   };
+  // Translate multiline warnings consistently for the application dialog and other prompts.
+  translateQuestion = (message) => {
+    const lines = String(message).split("\n").map((line) => translate(line)).join("\n");
+    const whole = translate(String(message).replace(/\s*\n\s*/g, " "));
+    const left = (text) => (text.match(/[çğışİ]/g) || []).length;
+    return left(whole) < left(lines) ? whole : lines;
+  };
   ["confirm", "alert", "prompt"].forEach((name) => {
     const original = window[name].bind(window);
-    // Sözlük çok satırlı soruyu tek satır tutar; hangisinde daha az Türkçe harf kalıyorsa o gösterilir.
-    window[name] = (message, ...rest) => {
-      const lines = String(message).split("\n").map((line) => translate(line)).join("\n");
-      const whole = translate(String(message).replace(/\s*\n\s*/g, " "));
-      const left = (text) => (text.match(/[çğışİ]/g) || []).length;
-      return original(left(whole) < left(lines) ? whole : lines, ...rest);
-    };
+    window[name] = (message, ...rest) => original(translateQuestion(message), ...rest);
   });
   // Alanın altında çıkan tarayıcı uyarısı da çevrilir.
   [window.HTMLInputElement, window.HTMLSelectElement].forEach((type) => {

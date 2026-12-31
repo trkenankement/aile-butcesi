@@ -622,7 +622,7 @@ class FiveMemberSimulationTests(ReviewCase):
 
     def test_s12_second_distribution_with_old_amounts_is_refused(self) -> None:
         category = next(c for c in self.settings()["categories"] if c["behavior"] == "investment_allocation")["id"]
-        kasa = self.add("accounts", {"name": "Kasa", "kind": "ortak"})["id"]
+        kasa = self.add("accounts", {"name": "Kasa", "kind": "ortak", "track_balance": True, "opening_date": "2026-01-01", "opening_balance_minor": 1_000_000})["id"]
         box = self.add("accounts", {"name": "Fon hesabı", "kind": "yatirim"})["id"]
         body = {"source_account_id": kasa, "date": "2026-01-10", "items": [{"category_id": category, "account_id": box, "amount_minor": 500000, "saved_minor": 0}]}
         self.add("kasa/distribute", body)
@@ -634,7 +634,8 @@ class FiveMemberSimulationTests(ReviewCase):
         self.add("transactions", self.valid_transaction(transaction_type="income", category="Düzenli gelir", amount_minor=100_000_000, transaction_date="2025-02-01"))
         categories = {c["id"]: c for c in self.settings()["categories"]}
         invest = next(c for c in categories.values() if c["behavior"] == "investment_allocation")
-        kasa = self.add("accounts", {"name": "Kasa", "kind": "ortak"})["id"]
+        kasa = self.add("accounts", {"name": "Kasa", "kind": "ortak", "track_balance": True,
+                                     "opening_date": "2025-01-01", "opening_balance_minor": 100_000_000})["id"]
         box = self.add("accounts", {"name": "Fon hesabı", "kind": "yatirim", "saving_category_id": invest["id"]})["id"]
         move = {**self.valid_transaction(transaction_type="transfer", amount_minor=1_000_000, transaction_date="2025-06-01"), "target_account_id": box}
         move.pop("category")

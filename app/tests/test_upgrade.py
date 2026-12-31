@@ -58,7 +58,7 @@ class UnpublishedUpgradeTests(unittest.TestCase):
         unpublished_database(config.DATABASE_PATH)
         with closing(sqlite3.connect(config.DATABASE_PATH)) as old:
             old.row_factory = sqlite3.Row
-            with mock.patch.object(backup, "DATA_TABLES", tuple(t for t in config.DATA_TABLES if t != "plan_limits")):
+            with mock.patch.object(backup, "DATA_TABLES", tuple(t for t in config.DATA_TABLES if t not in {"plan_limits", "account_activity", "interest_postings"})):
                 data = backup.export_data(old)
         self.assertEqual(data["schema_version"], 37)
         with closing(sqlite3.connect(config.DATA_DIR / "yeni.sqlite3", isolation_level=None)) as work:

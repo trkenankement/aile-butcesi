@@ -112,6 +112,12 @@ class InterestEstimateTests(DirectCase):
                 raw = work.execute("SELECT interest_rule FROM accounts WHERE id=?", (account,)).fetchone()[0]
                 self.assertEqual(interest.decode_rule(raw, "banka", True, "2026-01-01"), self.rule())
             data["schema_version"] = 40
+            for row in data["tables"]["accounts"]:
+                row.pop("currency", None)
+            for row in data["tables"]["transactions"]:
+                for key in ('source_currency', 'target_currency', 'reporting_currency', 'source_native_minor', 'target_native_minor', 'transfer_rate_micro', 'transfer_rate_date', 'source_reporting_rate_micro', 'source_reporting_rate_date', 'target_reporting_rate_micro', 'target_reporting_rate_date', 'target_reporting_minor'):
+                    row.pop(key, None)
+
             data["tables"].pop("interest_postings")
             data["tables"].pop("account_activity")
             for row in data["tables"]["accounts"]:

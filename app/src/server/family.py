@@ -18,7 +18,7 @@ from access import ApiError
 from balances import card_summary, investment_flow, kasa_summary, movement_history, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from currency_ledger import account_has_foreign_transfer, candidate_schema, is_foreign_account
-from currency_projection import tracked_value
+from currency_projection import value_with_rate
 from fields import NAME_LIMIT, TRANSACTION_QUERY, clean_name, require_object, turkish_fold
 from investments import asset_kind, linked_transfer, to_try, trade_cash_minor
 from market import CURRENCIES, TCMB_STATE
@@ -35,6 +35,14 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result = {}
     today_date = clock.today()
     today = today_date.isoformat()
+    fx_enabled = candidate_schema(connection)
+    family_unit = household_settings(connection)["currency"] if fx_enabled else None
+    foreign_history = set()
+    rates = {}
+    if fx_enabled:
+        for source,target in connection.execute("SELECT account_id,target_account_id FROM transactions WHERE transaction_type='transfer' AND reporting_currency IS NOT NULL AND (source_currency<>reporting_currency OR target_currency<>reporting_currency)"):
+            foreign_history.update((source,target))
+        rates = {row["currency"]:row for row in connection.execute("SELECT f.* FROM fx_rates f WHERE f.rate_date=(SELECT MAX(rate_date) FROM fx_rates WHERE currency=f.currency AND rate_date<=?)",(today,))}
     second = {row[0] for row in connection.execute("SELECT member_id FROM second_factors")}
     scenario_rules: dict[int, dict[str, int]] = {}
     for rule in connection.execute("SELECT scenario_id, category_id, cut_bp FROM scenario_rules"):
@@ -80,10 +88,10 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 row["moved_to_account_id"] = transfer["target_account_id"] if transfer is not None else None
             if table == "accounts":
                 row["balance_minor"] = row["opening_balance_minor"] + sum(movements[row["id"]].values()) if row["track_balance"] else None
-                if candidate_schema(connection):
-                    row["foreign_transfer_history"]=account_has_foreign_transfer(connection,row["id"])
-                if is_foreign_account(connection,row):
-                    value=tracked_value(connection,row,today)
+                if fx_enabled:
+                    row["foreign_transfer_history"]=row["id"] in foreign_history
+                if fx_enabled and row.get("currency") not in (None,family_unit):
+                    value=value_with_rate(row["balance_minor"],row["currency"],family_unit,today,rates.get(row["currency"])) if row["balance_minor"] is not None else None
                     row["native_balance_minor"]=value.native_minor if value else None
                     row["balance_minor"]=value.reporting_minor if value else None
                     row["valuation_rate_date"]=value.rate_date if value else None
@@ -121,7 +129,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
         year_rates.setdefault(str(row["year"]), {})[str(row["category_id"])] = row["rate_bp"]
     result["year_rates"] = year_rates
     result["household"] = household_settings(connection)
-    if candidate_schema(connection):
+    if fx_enabled:
         result["account_currency_candidate"]=True
     result["demo"] = db.demo_active()
     if viewer is None or viewer.is_admin:

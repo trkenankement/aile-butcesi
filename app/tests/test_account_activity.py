@@ -74,6 +74,8 @@ class AccountActivityTests(test_review.ReviewCase):
             old = {**exported, "schema_version": 40, "tables": dict(exported["tables"])}
             old["tables"].pop("account_activity")
             old["tables"].pop("interest_postings")
+            old["tables"]["accounts"] = [{k:v for k,v in row.items() if k != "currency"} for row in old["tables"]["accounts"]]
+            old["tables"]["transactions"] = [{k:v for k,v in row.items() if k not in ('source_currency', 'target_currency', 'reporting_currency', 'source_native_minor', 'target_native_minor', 'transfer_rate_micro', 'transfer_rate_date', 'source_reporting_rate_micro', 'source_reporting_rate_date', 'target_reporting_rate_micro', 'target_reporting_rate_date', 'target_reporting_minor')} for row in old["tables"]["transactions"]]
             old["tables"]["accounts"] = [{key: value for key, value in row.items() if key != "interest_rule"}
                                            for row in old["tables"]["accounts"]]
             status, result = self.json_request("POST", "/api/restore", old)

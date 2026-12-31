@@ -8,7 +8,7 @@ from datetime import date
 import clock
 from access import ApiError
 from balances import account_balance, day_of_month
-from currency_ledger import is_foreign_account, is_foreign_movement
+from currency_ledger import is_foreign_account, is_foreign_movement, candidate_schema, METADATA
 from fx_bank_contract import preview_bank_transfer, preview_foreign_movement
 from fields import (EXPENSE_BEHAVIORS, MAX_AMOUNT_MINOR, MAX_DATE, MIN_DATE, TEXT_LIMITS, TRANSACTION_TYPES,
     clean_active, clean_int, clean_name, ensure_year_open, parse_iso_date, require_object, resolve, shift_date)
@@ -219,8 +219,11 @@ def validate_transaction(connection: sqlite3.Connection, payload: object, existi
             raise ApiError(409, "Döviz hesaplarında iade ve tekrar eden işlem desteklenmiyor.")
         metadata = (preview_bank_transfer(connection,payload,dict(account),dict(target)) if transaction_type=="transfer"
                     else preview_foreign_movement(connection,payload,dict(account)))
-    elif any(key in payload for key in ("source_native_minor","target_native_minor","transfer_rate_micro")):
+    elif any(payload.get(key) is not None and (existing is None or payload.get(key)!=dict(existing).get(key))
+             for key in ("source_native_minor","target_native_minor","transfer_rate_micro")):
         raise ApiError(400, "Baz para birimi işlemlerinde döviz bilgisi kullanılamaz.")
+    elif candidate_schema(connection):
+        metadata = dict.fromkeys(METADATA)
     return {
         **metadata,
         "title": title,

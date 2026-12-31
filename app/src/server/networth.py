@@ -8,8 +8,7 @@ from collections import defaultdict
 import access
 from balances import day_of_month, movement_history
 from investments import portfolio_history
-from currency_ledger import is_foreign_account
-from currency_projection import valuation
+from currency_projection import base_currency, value_with_rate
 
 NET_WORTH_MONTHS = 24
 GROUPS = {"ortak": "cash_minor", "banka": "cash_minor", "nakit": "cash_minor", "kredi_karti": "cards_minor",
@@ -20,6 +19,7 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
     """Son 24 ayın ay sonu net varlığı; içinde bulunulan ayda bugünkü. `all`: üyenin görebildiği bütün hesaplar
     ve yatırımlar, `own`: yalnız kendisininkiler. Hesap, bakiyesi izlenmeye başlandığı aydan önce sayılmaz."""
     accounts = []
+    base = base_currency(connection)
     tracked = [dict(row) for row in connection.execute("SELECT * FROM accounts WHERE track_balance = 1 ORDER BY id")
                if viewer is None or viewer.sees_account(row["id"])]
     movements, _ = movement_history(connection, tracked, today)
@@ -55,7 +55,7 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
         key = account["id"]
         prior = sum(value for month, value in movements[key].items() if month < days[0][:7])
         running[key] = account["opening_balance_minor"] + prior
-    for day, assets, _ in portfolio_history(connection, days, viewer):
+    for day, assets, rates in portfolio_history(connection, days, viewer):
         for account in accounts:
             key = account["id"]
             running[key] += movements[key].get(day[:7], 0)
@@ -80,8 +80,9 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
                     if not active and not (account["kind"] == "kredi_karti" and running[key] < 0):
                         continue
                 amount=running[key]
-                if is_foreign_account(connection,account):
-                    converted=valuation(connection,amount,account["currency"],day)
+                unit=account.get("currency") or base
+                if unit!=base:
+                    converted=value_with_rate(amount,unit,base,day,rates.get(unit))
                     if converted.reporting_minor is None:
                         entry.setdefault("missing_currencies",[])
                         if converted.currency not in entry["missing_currencies"]:

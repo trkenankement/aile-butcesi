@@ -33,25 +33,31 @@ def base_currency(connection: sqlite3.Connection) -> str:
     return currency(row[0] if row else "TRY")
 
 
-def valuation(connection: sqlite3.Connection, native_minor: int, unit: str, as_of: str) -> BalanceValue:
-    """Value the balance at the latest known rate on or before its date."""
-    parse_iso_date(as_of, "Değerleme tarihi")
-    unit = currency(unit)
-    base = base_currency(connection)
-    clean_int(native_minor, "Bakiye", -MAX_SAFE_MINOR, MAX_SAFE_MINOR)
-    if unit == base:
+def value_with_rate(native_minor: int, unit: str, base: str, as_of: str, rate: Mapping | None) -> BalanceValue:
+    """Pure conversion of a date-matched rate already loaded by the caller."""
+    parse_iso_date(as_of,"Değerleme tarihi")
+    unit,base=currency(unit),currency(base)
+    clean_int(native_minor,"Bakiye",-MAX_SAFE_MINOR,MAX_SAFE_MINOR)
+    if unit==base:
         return BalanceValue(unit,native_minor,base,native_minor,MICRO,as_of)
     if not native_minor:
-        # A zero balance contributes zero independent of missing quotes.
         return BalanceValue(unit,0,base,0,None,None)
-    rate = connection.execute("SELECT rate_micro,rate_date FROM fx_rates WHERE currency=? AND rate_date<=? ORDER BY rate_date DESC LIMIT 1",
-                              (unit,as_of)).fetchone()
     if rate is None:
         return BalanceValue(unit,native_minor,base,None,None,None)
-    used = rate_for(unit, base, as_of, DatedRate(rate[0],rate[1]))
-    result = div_round(native_minor * used.rate_micro, MICRO)
-    clean_int(result, "Raporlama bakiyesi", -MAX_SAFE_MINOR, MAX_SAFE_MINOR)
+    used=rate_for(unit,base,as_of,DatedRate(rate["rate_micro"],rate["rate_date"]))
+    result=div_round(native_minor*used.rate_micro,MICRO)
+    clean_int(result,"Raporlama bakiyesi",-MAX_SAFE_MINOR,MAX_SAFE_MINOR)
     return BalanceValue(unit,native_minor,base,result,used.rate_micro,used.rate_date)
+
+
+def valuation(connection: sqlite3.Connection, native_minor: int, unit: str, as_of: str) -> BalanceValue:
+    """Value the balance at the latest known rate on or before its date."""
+    unit=currency(unit)
+    parse_iso_date(as_of,"Değerleme tarihi")
+    base=base_currency(connection)
+    rate=connection.execute("SELECT rate_micro,rate_date FROM fx_rates WHERE currency=? AND rate_date<=? ORDER BY rate_date DESC LIMIT 1",
+                            (unit,as_of)).fetchone() if unit!=base and native_minor else None
+    return value_with_rate(native_minor,unit,base,as_of,rate)
 
 
 def reporting_total(values: Iterable[BalanceValue], expected_base: str) -> dict[str, object]:

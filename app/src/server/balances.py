@@ -7,6 +7,7 @@ import sqlite3
 from datetime import date, timedelta
 
 from fields import next_month
+from access import ApiError
 from investments import to_try, trade_cash_minor
 
 
@@ -23,6 +24,27 @@ def movement_history(connection: sqlite3.Connection, accounts: list[dict], today
         batch = accounts[offset:offset + 400]
         params = [value for a in batch for value in (a["id"], a["opening_date"] or "0000-00-00")]
         scope = "WITH tracked(id, start) AS (VALUES " + ",".join("(?,?)" for _ in batch) + ") "
+        if candidate:
+            # Legacy base-only records may lack optional FX fields; foreign legs must never fall back to base amounts.
+            invalid = connection.execute(scope + """
+                SELECT 1 FROM tracked a JOIN accounts ca ON ca.id=a.id
+                JOIN transactions t ON t.account_id=a.id OR t.target_account_id=a.id
+                JOIN household h ON h.id=1
+                WHERE t.transaction_date BETWEEN a.start AND ?
+                  AND COALESCE(ca.currency,h.currency)<>h.currency
+                  AND ((t.account_id=a.id AND (t.source_native_minor IS NULL OR t.source_currency IS NULL OR t.source_currency<>ca.currency))
+                    OR (t.transaction_type='transfer' AND t.target_account_id=a.id AND
+                        (t.target_native_minor IS NULL OR t.target_currency IS NULL OR t.target_currency<>ca.currency)))
+                LIMIT 1""", (*params,today)).fetchone()
+            if invalid:
+                raise ApiError(409,"Yerel tutar bilgisi eksik; bakiye hesaplanamıyor.")
+            if connection.execute(scope + """
+                SELECT 1 FROM tracked a JOIN accounts ca ON ca.id=a.id
+                JOIN household h ON h.id=1 JOIN assets s ON s.account_id=a.id
+                JOIN investment_trades t ON t.asset_id=s.id
+                WHERE t.trade_date BETWEEN a.start AND ?
+                  AND COALESCE(ca.currency,h.currency)<>h.currency LIMIT 1""",(*params,today)).fetchone():
+                raise ApiError(409,"Döviz hesabında bağlı yatırım nakdi desteklenmiyor.")
         for key, month, amount in connection.execute(scope + f"""
                 SELECT a.id, substr(t.transaction_date, 1, 7), SUM(CASE
                     WHEN t.transaction_type = 'income' AND t.account_id = a.id THEN {source_amount}

@@ -191,9 +191,12 @@ def effective_account_currency(connection: sqlite3.Connection, account: Mapping)
 def is_foreign_account(connection: sqlite3.Connection, account: Mapping | None) -> bool:
     if account is None:
         return False
+    raw=dict(account).get("currency")
+    if raw is None:
+        return False  # Old schemas and generated base-only accounts.
     row=connection.execute("SELECT currency FROM household WHERE id=1").fetchone()
     base=currency(row[0] if row else "TRY")
-    return effective_account_currency(connection,account)!=base
+    return currency(raw)!=base
 
 def is_foreign_transfer(row: Mapping) -> bool:
     data=dict(row)

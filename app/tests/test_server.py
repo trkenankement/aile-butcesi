@@ -833,6 +833,12 @@ class TransactionApiTests(unittest.TestCase):
         seed_fixture()
         data = json.loads(self.request("GET", "/api/export")[1])
         data["schema_version"] = 6
+        for row in data["tables"]["accounts"]:
+            row.pop("currency", None)
+        for row in data["tables"]["transactions"]:
+            for key in ('source_currency', 'target_currency', 'reporting_currency', 'source_native_minor', 'target_native_minor', 'transfer_rate_micro', 'transfer_rate_date', 'source_reporting_rate_micro', 'source_reporting_rate_date', 'target_reporting_rate_micro', 'target_reporting_rate_date', 'target_reporting_minor'):
+                row.pop(key, None)
+
         for table in ("member_incomes", "assets", "investment_trades", "asset_prices", "fx_rates", "scenarios", "scenario_rules", "household",
                       "goals", "goal_entries", "plan_years", "year_rates", "admin_account", "roles", "member_limits", "kasa_expectations", "inflation_rates"):
             data["tables"].pop(table)

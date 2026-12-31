@@ -408,7 +408,11 @@ class SealedTests(unittest.TestCase):
     def test_unlocking_the_records_does_not_skip_the_code(self) -> None:
         admin, recovery = self.turn_on_encryption()
         secret = self.call("POST", "/api/me/second-factor", {"password": "gizli123"}, admin)[1]["secret"]
-        step = int(time.time()) // 30
+        moment = time.time()  # saat sabit: kodun 30 saniyelik dilimi istek yoldayken değişmesin
+        clock = mock.patch.object(second_factor.time, "time", lambda: moment)
+        clock.start()
+        self.addCleanup(clock.stop)
+        step = int(moment) // 30
         self.assertEqual(self.call("POST", "/api/me/second-factor/confirm", {"code": second_factor.code_at(secret, step - 1)}, admin)[0], 200)
         vault.set_key(None)
         access.SESSIONS.clear()

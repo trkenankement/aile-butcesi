@@ -129,7 +129,7 @@ class HouseholdTests(DirectCase):
 
     def test_cash_asset_follows_the_household_currency(self) -> None:
         with db.database() as connection:
-            self.add(connection, "members", name="Elif", monthly_income_minor=100_000)
+            self.add(connection, "members", name="Elif", monthly_income_minor=0)
             asset = self.add(connection, "assets", name="Nakit", asset_type="nakit")
             family.save_household(connection, {"currency": "USD"})
             self.assertEqual(connection.execute("SELECT currency FROM assets WHERE id = ?", (asset,)).fetchone()[0], "USD")

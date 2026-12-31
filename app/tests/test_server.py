@@ -1208,6 +1208,11 @@ class TransactionApiTests(unittest.TestCase):
         self.assertTrue(all(r["refund_of"] is None for r in self.json_request("GET", "/api/transactions")[1]))
 
     def test_family_currency_changes_rates_and_cash(self) -> None:
+        # The shared fixture has salary amounts; clear them for the empty-family case.
+        with db.database() as connection:
+            connection.execute("UPDATE members SET monthly_income_minor = 0")
+            connection.execute("UPDATE member_incomes SET monthly_income_minor = 0")
+        self.assertTrue(self.json_request("GET", "/api/settings")[1]["currency_change_allowed"])
         self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "CHF"})[0], 400)
         self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "TRY", "rate_date": "2026-01-02", "rate_micro": 29_000})[0], 400)
         self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "EUR"})[1]["currency"], "EUR")
@@ -1219,6 +1224,21 @@ class TransactionApiTests(unittest.TestCase):
         trade = {"asset_id": cash[1]["id"], "trade_type": "buy", "trade_date": "2026-01-02", "quantity_micro": 1_000_000, "price_minor": 100}
         self.assertEqual(self.json_request("POST", "/api/trades", trade)[0], 201)
         self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "USD"})[0], 409)
+
+    def test_currency_guard_rejects_stale_api_without_changing_amounts_or_fx(self) -> None:
+        self.assertFalse(self.json_request("GET", "/api/settings")[1]["currency_change_allowed"])
+        self.assertEqual(self.json_request("POST", "/api/fx", {"currency": "USD", "rate_date": "2026-01-02", "rate_micro": 35_000_000})[0], 200)
+        with db.database() as connection:
+            original = [tuple(row) for row in connection.execute("SELECT * FROM fx_rates")]
+            incomes = [tuple(row) for row in connection.execute("SELECT * FROM members")]
+        for code in ("USD", "EUR", "GBP"):
+            self.assertEqual(self.json_request("PUT", "/api/household", {"currency": code, "name": "Changed"})[0], 409)
+        self.assertEqual(self.json_request("GET", "/api/settings")[1]["household"]["currency"], "TRY")
+        with db.database() as connection:
+            self.assertEqual([tuple(row) for row in connection.execute("SELECT * FROM fx_rates")], original)
+            self.assertEqual([tuple(row) for row in connection.execute("SELECT * FROM members")], incomes)
+        # Same unit is harmless; other preferences still save normally.
+        self.assertEqual(self.json_request("PUT", "/api/household", {"currency": "TRY", "name": "Renamed"})[0], 200)
 
     def test_household_and_first_run(self) -> None:
         household = lambda: self.json_request("GET", "/api/settings")[1]["household"]

@@ -147,7 +147,7 @@ Bunlar beklenen tutarlardır. Maaş hesaba gelip gelir olarak girilince o ayın 
 İndirdiğiniz CSV ve JSON dosyaları şifresizdir. Şifreli yedek almak için **Şifreleme** bölümünde şifrelemeyi açın, kurtarma anahtarını ayrı ve güvenli bir yerde saklayın. Ardından **Veri ve yedek** bölümünden yeni bir yedek alıp başka bir diske kopyalayın.
 
 - **Ne yapılır:** kullanılmayan sayfalar gizlenir, oturum süresi seçilir, yedek alınır, şifreleme açılır, demo verisi yüklenir ya da silinir.
-- **Para birimi:** Türk lirası, ABD doları, euro ya da sterlin. Tutarlar çevrilmez, yalnız birimi değişir; Merkez Bankası kurları
+- **Para birimi:** Türk lirası, ABD doları, euro ya da sterlin. Parasal kayıtlar yokken seçilebilir; kayıtlar girdikten sonra mevcut tutarları ve kurları korumak için kilitlenir. Otomatik yeniden değerleme yapılmaz. Merkez Bankası kurları
   seçilen birime göre hesaplanır. Yatırım işlemi girilmişse değiştirilemez, bu yüzden kurulumda doğru seçin.
 
 ## Kim neyi görür

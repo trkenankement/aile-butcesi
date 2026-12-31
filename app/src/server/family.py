@@ -113,6 +113,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
     result["household"] = household_settings(connection)
     result["demo"] = db.demo_active()
     if viewer is None or viewer.is_admin:
+        result["currency_change_allowed"] = currency_change_allowed(connection)
         result["encryption"] = encryption.status()
         result["backup_problem"] = db.backup_problem
     if viewer is not None and viewer.is_admin:
@@ -269,13 +270,40 @@ def save_me(connection: sqlite3.Connection, viewer: access.Viewer, payload: obje
     return {"id": viewer.id}
 
 
+def currency_change_allowed(connection: sqlite3.Connection) -> bool:
+    """Yalnız tutar içeren kayıt bulunmadığında baz para birimi seçilebilir.
+
+    Kullanıcının daha önce girdiği para hiçbir hesaplama yapılmadan başka
+    birimle gösterilmemelidir. Pasif hesap, iade ve kapatılan yıl da korunur.
+    Kur ayarı tek başına parasal kayıt değildir; boş kurulumda sıfırlanabilir.
+    """
+    money = (
+        "SELECT 1 FROM transactions",
+        "SELECT 1 FROM recurring",
+        "SELECT 1 FROM investment_trades",
+        "SELECT 1 FROM interest_postings",
+        "SELECT 1 FROM accounts WHERE interest_rule IS NOT NULL",
+        "SELECT 1 FROM asset_prices",
+        "SELECT 1 FROM year_closings",
+        "SELECT 1 FROM goals WHERE target_minor <> 0",
+        "SELECT 1 FROM goal_entries WHERE amount_minor <> 0",
+        "SELECT 1 FROM accounts WHERE opening_balance_minor <> 0 OR credit_limit_minor <> 0",
+        "SELECT 1 FROM members WHERE monthly_income_minor <> 0 OR kasa_expected_minor <> 0",
+        "SELECT 1 FROM member_incomes WHERE monthly_income_minor <> 0",
+        "SELECT 1 FROM kasa_expectations WHERE amount_minor <> 0",
+        "SELECT 1 FROM member_limits WHERE amount_minor <> 0",
+        "SELECT 1 FROM plan_limits WHERE amount_minor <> 0",
+        "SELECT 1 FROM scenarios WHERE extra_income_minor <> 0",
+    )
+    return not any(connection.execute(query + " LIMIT 1").fetchone() for query in money)
+
+
 def change_currency(connection: sqlite3.Connection, old: str, new: str) -> None:
-    """Tutarlar çevrilmez, yalnız birimi değişir. Yatırım alım satımları eski birimin kuruyla yazıldığından önce
-    onların olmaması gerekir; eski birime göre kurlar silinir."""
-    if connection.execute("SELECT 1 FROM investment_trades LIMIT 1").fetchone() is not None:
-        raise ApiError(409, "Yatırım işlemi girilmişken para birimi değiştirilemez")
+    """Boş ailede birimi seç; dolu aile için açık ve ayrı bir dönüşüm gerekir."""
     if connection.execute("SELECT 1 FROM interest_postings LIMIT 1").fetchone() or connection.execute("SELECT 1 FROM accounts WHERE interest_rule IS NOT NULL LIMIT 1").fetchone():
         raise ApiError(409, "Faiz kuralı ya da kaydı varken para birimi değiştirilemez")
+    if not currency_change_allowed(connection):
+        raise ApiError(409, "Parasal kayıtlar bulunduğu için para birimi değiştirilemez. Mevcut tutarlar ve kurlar korunur.")
     connection.execute("DELETE FROM fx_rates")
     # Eski birimdeki varlıklar (nakit, mevduat) yeni birime geçer; eski birimdeki fiyatları anlamını yitirir.
     connection.execute("DELETE FROM asset_prices WHERE asset_id IN (SELECT id FROM assets WHERE currency = ?)", (old,))

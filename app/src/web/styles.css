@@ -716,7 +716,8 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .assets-table td, .recurring-table td:first-child, .trades-table td:nth-child(2) { white-space: normal; }
   .assets-table td:first-child { min-width: 130px; }
   /* Parmakla basılan yerler: komşu düğmeye ya da alttaki satıra basılmasın. */
-  button.text-action { min-height: 36px; }
+  .text-action { min-height: 36px; }
+  a.text-action { display: inline-flex; align-items: center; }
   .row-action { width: 40px; height: 40px; }
   .split-row { grid-template-columns: minmax(0, 1fr) 112px 40px; }
   .setup-row { grid-template-columns: minmax(0, 1fr) 40px; }

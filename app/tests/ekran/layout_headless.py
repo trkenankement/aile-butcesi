@@ -14,8 +14,22 @@ PROBE = """() => {
   return {
     overflow: document.documentElement.scrollWidth > width ? document.documentElement.scrollWidth : 0,
     cut: shown(".page.active .stat-value").filter((item) => item.scrollWidth > item.clientWidth + 1).map((item) => item.id),
-    small: shown(".page.active button.text-action, .page.active .row-action, .page.active summary")
+    small: shown(".page.active .text-action, .page.active .row-action, .page.active summary")
       .filter((item) => item.getBoundingClientRect().height < 36).map((item) => item.getAttribute("aria-label") || item.textContent.trim()),
+  };
+}"""
+# While the menu is open: what the message touches, and menu buttons a finger could not reach.
+MENU = """() => {
+  const toast = document.getElementById("toast").getBoundingClientRect();
+  const menu = document.querySelector(".sidebar.more-open .main-nav").getBoundingClientRect();
+  const hit = (item, x, y) => item.contains(document.elementFromPoint(x, y));
+  return {
+    overlap: toast.bottom > menu.top && toast.top < menu.bottom,
+    outside: toast.top < 0 || toast.bottom > innerHeight || !toast.height,
+    blocked: [...document.querySelectorAll(".sidebar.more-open .nav-link")].filter((item) => item.checkVisibility()).filter((item) => {
+      const box = item.getBoundingClientRect();
+      return !hit(item, box.left + box.width / 2, box.top + 4) || !hit(item, box.left + box.width / 2, box.bottom - 4);
+    }).map((item) => item.dataset.page),
   };
 }"""
 
@@ -27,9 +41,11 @@ try:
     problems = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        for width, height, phone in ((820, 1100, False), (390, 844, True)):
+        for language, width, height, phone in ((lang, *size) for lang in ("tr", "en") for size in ((820, 1100, False), (390, 844, True))):
             page = browser.new_context(locale="tr-TR", viewport={"width": width, "height": height}, service_workers="block").new_page()
             page.goto(origin)
+            page.locator(".login-lang").select_option(language)
+            expect(page.locator("html")).to_have_attribute("lang", language, timeout=30000)
             page.locator("#login-members button").filter(has_text=ready["members"][0]).click()
             page.locator("#login-pin").fill("123456")
             page.locator("#login-form button[type=submit]").click()
@@ -37,17 +53,21 @@ try:
             page.wait_for_load_state("networkidle")
             names = page.evaluate("[...document.querySelectorAll('.nav-link[data-page]')].filter((item) => !item.hidden).map((item) => item.dataset.page)")
             assert len(names) >= 10, names
+            page.evaluate("showPage('settings')")
+            page.locator("#backup-now").click()
+            expect(page.locator("#backup-rows a.text-action").first).to_be_visible()
             for name in names:
                 page.evaluate("(name) => showPage(name)", name)
                 page.wait_for_load_state("networkidle")
                 found = page.evaluate(PROBE)
                 if found["overflow"] or found["cut"] or (phone and found["small"]):
-                    problems.append((width, name, found["overflow"], found["cut"], found["small"] if phone else []))
+                    problems.append((language, width, name, found["overflow"], found["cut"], found["small"] if phone else []))
             if phone:
                 # A message shown after saving must not cover the opened menu.
                 page.evaluate("showPage('cards'); showToast('Kart: ₺100,00 ödendi. Harcama toplamı değişmedi.')")
                 for name in ("goals", "plan", "reports"):
                     page.locator("#nav-more").click()
+                    assert page.evaluate(MENU) == {"overlap": False, "outside": False, "blocked": []}, (language, page.evaluate(MENU))
                     page.locator(f'.nav-link[data-page="{name}"]').click(timeout=3000)
                     expect(page.locator(f"#page-{name}")).to_be_visible(timeout=1000)
                 expect(page.locator("#toast")).to_be_visible()

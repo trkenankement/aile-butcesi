@@ -56,6 +56,9 @@ def statements(css: str):
     """(giriş, gövde) çiftleri; gövdesi olmayan satırda gövde None olur."""
     index = 0
     while index < len(css):
+        if css[index].isspace():
+            index += 1
+            continue
         if css.startswith("/*", index):
             end = css.index("*/", index) + 2
             yield css[index:end], None

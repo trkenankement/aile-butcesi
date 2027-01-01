@@ -12,7 +12,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: piksel, komut: "$PYT pw_stil.py 8842" }
+          - { ad: mevcut, komut: "cd /home/user/qa/src; for f in app/tests/ekran/*_headless.py; do b=$(date +%s); if timeout 170 /home/user/qa/venv/bin/python -B $f > o.txt 2>&1; then echo \"@@HL $(basename $f) PASS $(( $(date +%s)-b ))\"; else echo \"@@HL $(basename $f) FAIL\"; fi; tail -6 o.txt; done" }
+          - { ad: piksel, komut: "$PYT pw_pixel.py 8841; $PYT pw_stil.py 8842" }
+          - { ad: yerlesim, komut: "$PYT pw_layout.py 8801" }
+          - { ad: form-a, komut: "$PYT pw_forms.py 8811 masaüstü a; $PYT pw_forms.py 8812 masaüstü b" }
+          - { ad: form-c, komut: "$PYT pw_forms.py 8813 masaüstü c" }
+          - { ad: form-d, komut: "$PYT pw_forms.py 8814 masaüstü d; $PYT pw_forms.py 8816 telefon d" }
+          - { ad: form-tel, komut: "$PYT pw_forms.py 8815 telefon a; $PYT pw_forms.py 8817 telefon b" }
+          - { ad: tara-yonetici, komut: "$PYT pw_crawl.py 8821 Ada vazgec tr masaüstü; $PYT pw_crawl.py 8822 Ada onayla en masaüstü" }
+          - { ad: tara-tamyetkili, komut: "$PYT pw_crawl.py 8823 Bora vazgec tr masaüstü; $PYT pw_crawl.py 8824 Bora onayla tr telefon" }
+          - { ad: tara-uyeler, komut: "$PYT pw_crawl.py 8825 Ceren onayla tr masaüstü; $PYT pw_crawl.py 8826 Deniz onayla tr telefon" }
+          - { ad: tara-ada-tel, komut: "$PYT pw_crawl.py 8827 Ada onayla tr telefon" }
+          - { ad: form-e, komut: "$PYT pw_forms.py 8818 masaüstü e; $PYT pw_forms.py 8819 telefon e" }
+          - { ad: hiz, komut: "$PYT vol.py; $PYT pw_perf.py 8831 /home/user/qa/data/uibase 36ay; $PYT pw_perf.py 8832 /home/user/qa/data/vol buyuk" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -64,6 +64,28 @@ function fxContext() {
   if (!fxForeignAccount(from)&&!fxForeignAccount(to)) return null;
   return {type,from,to,source:from?.currency||familyCurrency,target:to?.currency||familyCurrency};
 }
+// Yazılan iki tutardan kur: 6 ondalığa yuvarlanır, sondaki sıfırlar yazılmaz.
+function fxRateText(from,to) {
+  if (![from,to].every(v=>Number.isSafeInteger(v)&&v>0)) return "";
+  const rate=(2n*BigInt(to)*1000000n+BigInt(from))/(2n*BigInt(from));
+  if (rate<=0n) return "";
+  const decimals=String(rate%1000000n).padStart(6,"0").replace(/0+$/,"");
+  return String(rate/1000000n)+(decimals ? (document.documentElement.lang==="en" ? "." : ",")+decimals : "");
+}
+// Yalnız boş ya da önceki hesaptan kalan kuru değiştirir; elle yazılan kur korunur.
+function fillFxRates(ctx) {
+  const source=Math.round(parseAmount(byId("transaction-amount").value)*100);
+  const target=Math.round(parseAmount(byId("fx-target-amount").value)*100);
+  const pair=ctx.type==="transfer"&&ctx.source!==ctx.target;
+  const rates={"fx-transfer-rate":pair ? fxRateText(source,target) : ""};
+  if (pair&&ctx.target===familyCurrency) rates["fx-source-rate"]=rates["fx-transfer-rate"];
+  if (pair&&ctx.source===familyCurrency) rates["fx-target-rate"]=fxRateText(target,source);
+  Object.entries(rates).forEach(([id,text])=>{
+    const field=byId(id);
+    if (field===document.activeElement || (field.value && field.value!==text && field.value!==field.dataset.auto)) return;
+    field.value=field.dataset.auto=text;
+  });
+}
 function syncFxForm() {
   const box=byId("fx-details");
   if (!box) return;
@@ -92,6 +114,7 @@ function syncFxForm() {
   for (const id of ["fx-transfer-date","fx-source-date","fx-target-date"]) {
     if (!byId(id).value) byId(id).value=byId("transaction-date").value;
   }
+  fillFxRates(ctx);
   let summary=ctx.type==="transfer" ? (document.documentElement.lang==="en" ? "FX transfers work between tracked bank/cash accounts of the same member that no goal or investment is linked to. " : "Döviz transferi aynı üyenin, bakiyesi izlenen ve hedefe ya da yatırıma bağlı olmayan banka/nakit hesapları arasında yapılır. ") : "";
   summary+="Kaynak: "+ctx.source+(transfer?" · Hedef: "+ctx.target:"")+" · Rapor: "+familyCurrency;
   try {

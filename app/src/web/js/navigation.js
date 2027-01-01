@@ -102,6 +102,7 @@ byId("transaction-account").addEventListener("change", ()=>{
 byId("transaction-target").addEventListener("change", syncFxForm);
 ["fx-target-amount","fx-transfer-rate","fx-transfer-date","fx-source-rate","fx-source-date","fx-target-rate","fx-target-date"].forEach((id)=>byId(id).addEventListener("input",syncFxForm));
 byId("settings-account-currency").addEventListener("change",syncFxAccountForm);
+byId("transaction-member").addEventListener("change", clearOtherMemberSource);
 ["transaction-category", "transaction-member", "transaction-date", "transaction-target"].forEach((id) => byId(id).addEventListener("change", describeEntry));
 byId("transaction-installments").addEventListener("change", updateInstallmentHint);
 byId("refund-from").addEventListener("click", () => {

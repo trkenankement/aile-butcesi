@@ -7,6 +7,8 @@
 - Personal tracked bank/cash accounts support TRY, USD, EUR and GBP. Create foreign accounts with zero opening balance; record funds as income or a transfer. Existing records keep their numerical amounts when migrated.
 - Record individual income/expenses and transfers between eligible accounts owned by the same member. Source and destination native amounts, transaction exchange rate, reporting amounts and dated rates are stored.
 - Insufficient local balance, invalid or future rates, zero-rounded reporting amounts and inconsistent quotes are rejected. A change cannot leave a later dated balance negative.
+- When both transfer amounts are entered, the rate fields are filled from them; a rate typed by hand is kept.
+- A household-currency account with currency transfers keeps its owner, type, opening balance and opening date. If its balance is off, enter today's actual amount: only the opening balance shifts by the difference, transactions and rates stay unchanged.
 - Deletion and undo affect both sides together. Foreign transactions are not edited in place.
 - Local and household reporting amounts are displayed separately. Later rates do not rewrite historical transactions. Net worth is valued using the most recent valid rate on or before the valuation date. Missing rates are shown as unavailable, never zero or one.
 - JSON/SQLite restore validates currency, ownership, amounts, dates and balance constraints. Excel includes local and reporting amounts separately.

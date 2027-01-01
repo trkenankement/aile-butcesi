@@ -75,6 +75,7 @@ export class Page {
         window.confirm = (question) => { this.question = question; return true; };
         window.alert = (message) => { this.message = message; };
         window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+        this.prepare?.(window);  // denemeye özel hazırlık
         window.ResizeObserver = class { observe() {} disconnect() {} };
         window.scrollTo = window.Element.prototype.scrollIntoView = () => {};
         for (const size of ["clientWidth", "offsetWidth"]) Object.defineProperty(window.HTMLElement.prototype, size, { get: () => 900 });

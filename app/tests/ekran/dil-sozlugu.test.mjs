@@ -27,3 +27,18 @@ test("İngilizce sözlüğü yalnız İngilizce kullanan indirir", () => using("
     page.done();
   }
 }));
+
+test("İngilizce sözlük indirilemezse uygulama Türkçe açılır, seçim saklı kalır", () => using("ornek", async (_, newPage) => {
+  const page = newPage("en");
+  page.stored = { lang: "en" };
+  page.prepare = (window) => Object.defineProperty(window, "EN_TEXT", { get: () => undefined, set() {} });
+  await page.login("Elif", "123456");
+  assert.equal(page.document.documentElement.lang, "tr");
+  assert.equal(page.get("page-title").textContent, "Genel Bakış");
+  await page.show("transactions");
+  page.done();
+  page.prepare = null;  // bağlantı düzeldi
+  await page.open();
+  assert.equal(page.document.documentElement.lang, "en");
+  page.done();
+}));

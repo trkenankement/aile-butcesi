@@ -12,7 +12,8 @@ function openStore(read) {
 }
 const deviceStore = openStore(() => localStorage);
 const tabStore = openStore(() => sessionStorage);
-const LANG = deviceStore.getItem("lang") || ((navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en");
+// İngilizce sözlük indirilemediyse uygulama Türkçe açılır; seçim saklı kalır, sonraki açılışta yeniden denenir.
+const LANG = (deviceStore.getItem("lang") || ((navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en")) === "en" && window.EN_TEXT ? "en" : "tr";
 const NUM_LOCALE = LANG === "en" ? "en-US" : "tr-TR";
 const DATE_LOCALE = LANG === "en" ? "en-GB" : "tr-TR";
 // İngilizcede sayı 1,234.56 yazılır; ayrıştırıcılar Türkçe biçimi bekler (ve tersi).

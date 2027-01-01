@@ -65,14 +65,16 @@ function periodChart(account, selected) {
     button.type = "button";
     const label = `${periodLabel(period)}${open ? " (açık dönem)" : ""}: ${formatMoney(period.spent_minor / 100)}`;
     button.title = label;
-    button.setAttribute("aria-label", label);
+    const month = shortMonth.format(asDate(period.end));
+    button.setAttribute("aria-label", `${month}, ${label}`);  // okunan ad, sütunda yazan ayla başlar
     button.setAttribute("aria-pressed", String(period.end === selected.end));
     const column = makeElement("span", "period-column");
     const value = makeElement("span", "period-value", period.end === selected.end ? wholeMoney.format(period.spent_minor / 100) : "");
+    value.setAttribute("aria-hidden", "true");  // tutar okunan adda var
     const bar = makeElement("span", "period-fill");
     bar.style.height = `${Math.max(0, period.spent_minor) / max * 100}%`;
     column.append(value, bar);
-    button.append(column, makeElement("span", "period-name", shortMonth.format(asDate(period.end))));
+    button.append(column, makeElement("span", "period-name", month));
     button.addEventListener("click", () => {
       selectedCardPeriod.set(account.id, period.end);
       renderCards();

@@ -210,6 +210,8 @@ for (const language of ["tr", "en"]) {
       for (const item of pages) {
         page.place = `${name}, ${item}`;
         await page.show(item);
+        const untitled = page.all(".page.active thead th").filter((cell) => cell.scope !== "col" && cell.scope !== "colgroup");
+        assert.deepEqual(untitled.map((cell) => cell.textContent), [], `${page.place}: sütun başlığında scope yok`);
         for (let month = 0; month < 3 && !page.get("month-nav").hidden; month += 1) {
           if (item === "overview") {
             const shown = page.dom.window.eval("selectedMonth");

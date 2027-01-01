@@ -81,6 +81,28 @@ class FxCandidateApiTests(unittest.TestCase):
         damaged=export.copy();damaged["tables"]={**export["tables"],"transactions":[{**r,"target_native_minor":10001} if r["id"]==record else r for r in export["tables"]["transactions"]]}
         self.call("POST","/api/restore?dry_run=1",damaged,400)
 
+    def test_base_account_with_fx_history_is_corrected_by_todays_amount_only(self):
+        self.activate_for_test()
+        add=lambda name,unit,opening:self.call("POST","/api/accounts",{"name":name,"kind":"banka","owner_member_id":1,"currency":unit,
+                         "track_balance":True,"opening_balance_minor":opening,"opening_date":"2020-01-01"},201)["id"]
+        source,target=add("QA base corrected","TRY",1000000),add("QA USD corrected","USD",0)
+        self.call("POST","/api/fx",{"currency":"USD","rate_date":"2020-01-01","rate_micro":32000000})
+        self.call("POST","/api/transactions",dict(title="QA FX",transaction_type="transfer",transaction_date="2020-01-02",member_id=1,
+                  account_id=source,target_account_id=target,amount_minor=320000,source_native_minor=320000,
+                  target_native_minor=10000,transfer_rate_micro=31250,transfer_rate_date="2020-01-02",
+                  target_reporting_rate_micro=32000000,target_reporting_rate_date="2020-01-02"),201)
+        rows,report=self.call("GET","/api/transactions"),self.call("GET","/api/reports/2020")
+        account=lambda key:next(a for a in self.call("GET","/api/settings")["accounts"] if a["id"]==key)
+        self.call("PUT",f"/api/accounts/{source}",{"real_balance_minor":681234})
+        self.assertEqual((account(source)["balance_minor"],account(source)["opening_balance_minor"]),(681234,1001234))
+        self.assertEqual(account(target)["native_balance_minor"],10000)
+        self.assertEqual((self.call("GET","/api/transactions"),self.call("GET","/api/reports/2020")),(rows,report))
+        for change in ({"kind":"nakit"},{"track_balance":False},{"opening_date":"2020-01-03"},{"opening_balance_minor":5},
+                       {"owner_member_id":None},{"is_kasa":True},{"kind":"nakit","real_balance_minor":5}):
+            self.call("PUT",f"/api/accounts/{source}",change,409)
+        self.call("PUT",f"/api/accounts/{target}",{"real_balance_minor":5},409)
+        self.assertEqual(account(source)["balance_minor"],681234)
+
     def test_account_with_a_recurring_payment_can_buy_foreign_currency(self):
         base,_=self.linked_fx_fixture()
         source=base["account_id"]

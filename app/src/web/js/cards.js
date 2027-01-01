@@ -66,15 +66,16 @@ function periodChart(account, selected) {
     const label = `${periodLabel(period)}${open ? " (açık dönem)" : ""}: ${formatMoney(period.spent_minor / 100)}`;
     button.title = label;
     const month = shortMonth.format(asDate(period.end));
-    button.setAttribute("aria-label", `${month}, ${label}`);  // okunan ad, sütunda yazan ayla başlar
     button.setAttribute("aria-pressed", String(period.end === selected.end));
+    button.dataset.period = period.end;
     const column = makeElement("span", "period-column");
     const value = makeElement("span", "period-value", period.end === selected.end ? wholeMoney.format(period.spent_minor / 100) : "");
-    value.setAttribute("aria-hidden", "true");  // tutar okunan adda var
     const bar = makeElement("span", "period-fill");
     bar.style.height = `${Math.max(0, period.spent_minor) / max * 100}%`;
     column.append(value, bar);
-    button.append(column, makeElement("span", "period-name", month));
+    button.append(column, " ", makeElement("span", "period-name", month));
+    // Okunan ad, sütunda yazanla başlar; sesle komut böylece sütunu bulur.
+    button.setAttribute("aria-label", `${button.textContent.trim()}, ${label}`);
     button.addEventListener("click", () => {
       selectedCardPeriod.set(account.id, period.end);
       renderCards();
@@ -198,7 +199,7 @@ let selectedCardId = null;
 
 function renderCards() {
   const list = byId("card-list");
-  const focused = document.activeElement && document.activeElement.closest(".period-bar") ? document.activeElement.getAttribute("aria-label") : null;
+  const focused = document.activeElement && document.activeElement.closest(".period-bar") ? document.activeElement.closest(".period-bar").dataset.period : null;
   list.replaceChildren();
   const cards = settings.accounts.filter((account) => account.active && account.card && controlsOwner(account.owner_member_id));
   const picker = byId("card-picker");
@@ -238,7 +239,7 @@ function renderCards() {
   byId("cards-available-note").textContent = limited.length === cards.length ? "Bütün kartlar" : limited.length ? `Limiti girilen ${limited.length} kart` : "Limit girilmemiş";
   list.appendChild(cardPanel(shown));
   if (focused) {
-    const again = [...list.querySelectorAll(".period-bar")].find((b) => b.getAttribute("aria-label") === focused);
+    const again = [...list.querySelectorAll(".period-bar")].find((b) => b.dataset.period === focused);
     if (again) again.focus();
   }
 }

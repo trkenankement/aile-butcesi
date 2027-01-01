@@ -15,7 +15,7 @@ with sync_playwright() as pw:
         seen=set()
         for _ in range(130):
             if time.time()-t0>520: err.append("süre doldu "+pg); break
-            bs=p.evaluate("""(pg)=>[...document.querySelectorAll(`#page-${pg} button,#page-${pg} summary,.topbar button`)].map((e,i)=>{e.dataset.qi=i;return e}).filter(e=>e.checkVisibility()&&!e.disabled).map(e=>[e.dataset.qi,e.id,(e.getAttribute('aria-label')||e.textContent.trim()).replace(/\\s+/g,' ').slice(0,90),e.className])""",pg)
+            bs=p.evaluate("""(pg)=>{document.querySelectorAll('[data-qi]').forEach(e=>delete e.dataset.qi);return [...document.querySelectorAll(`#page-${pg} button,#page-${pg} summary,.topbar button`)].map((e,i)=>{e.dataset.qi=i;return e}).filter(e=>e.checkVisibility()&&!e.disabled).map(e=>[e.dataset.qi,e.id,(e.getAttribute('aria-label')||e.textContent.trim()).replace(/\\s+/g,' ').slice(0,90),e.className])}""",pg)
             b=next((x for x in bs if not SKIP.match(x[1]) and (k:=norm(re.sub(r'^[^ ]+ (işlemini|kaydını)','# \\1',x[2]))+x[3]) not in seen),None)
             if not b: break
             seen.add(norm(re.sub(r'^[^ ]+ (işlemini|kaydını)','# \\1',b[2]))+b[3]); tot+=1

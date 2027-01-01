@@ -19,7 +19,9 @@ jobs:
           - { ad: form-tel, komut: "$PYT pw_forms.py 8815 telefon a; $PYT pw_forms.py 8816 telefon d; $PYT pw_forms.py 8817 telefon b" }
           - { ad: tara-yonetici, komut: "$PYT pw_crawl.py 8821 Ada vazgec tr masaüstü; $PYT pw_crawl.py 8822 Ada onayla en masaüstü" }
           - { ad: tara-tamyetkili, komut: "$PYT pw_crawl.py 8823 Bora vazgec tr masaüstü; $PYT pw_crawl.py 8824 Bora onayla tr telefon" }
-          - { ad: tara-uyeler, komut: "$PYT pw_crawl.py 8825 Ceren onayla tr masaüstü; $PYT pw_crawl.py 8826 Deniz onayla tr telefon; $PYT pw_crawl.py 8827 Ada onayla tr telefon" }
+          - { ad: tara-uyeler, komut: "$PYT pw_crawl.py 8825 Ceren onayla tr masaüstü; $PYT pw_crawl.py 8826 Deniz onayla tr telefon" }
+          - { ad: tara-ada-tel, komut: "$PYT pw_crawl.py 8827 Ada onayla tr telefon" }
+          - { ad: form-e, komut: "$PYT pw_forms.py 8818 masaüstü e; $PYT pw_forms.py 8819 telefon e" }
           - { ad: hiz, komut: "$PYT vol.py; $PYT pw_perf.py 8831 /home/user/qa/data/uibase 36ay; $PYT pw_perf.py 8832 /home/user/qa/data/vol buyuk" }
     steps:
       - uses: actions/checkout@v7

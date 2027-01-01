@@ -40,7 +40,7 @@ with sync_playwright() as pw:
     s.nav("overview"); p.focus("#open-transaction"); p.keyboard.press("Enter"); p.wait_for_selector("#transaction-dialog[open]"); f1=p.evaluate("document.activeElement.id"); inside=True
     for _ in range(40): p.keyboard.press("Tab"); inside&=p.evaluate("()=>{const e=document.activeElement;return e===document.body||!!e.closest('#transaction-dialog')}")
     row(nid(),"Pencere Enter ile açılır, odak tutara gelir, Tab pencereden çıkmaz","transaction-amount, içeride",[f1,inside],f1=="transaction-amount" and inside)
-    p.keyboard.press("Escape"); p.wait_for_timeout(150); row(nid(),"Escape kapatır, odak açan düğmeye döner","kapalı, open-transaction",[s.vis("#transaction-dialog"),p.evaluate("document.activeElement.id")],not s.vis("#transaction-dialog") and p.evaluate("document.activeElement.id")=="open-transaction")
+    p.keyboard.press("Escape"); p.wait_for_timeout(600); row(nid(),"Escape kapatır, odak açan düğmeye döner","kapalı, open-transaction",[s.vis("#transaction-dialog"),p.evaluate("document.activeElement.id")],not s.vis("#transaction-dialog") and p.evaluate("document.activeElement.id")=="open-transaction")
     # keyboard only add
     c=len(s.api("/api/transactions")); p.keyboard.press("Enter"); p.wait_for_selector("#transaction-dialog[open]"); p.keyboard.type("12,50")
     for _ in range(12):

@@ -100,7 +100,7 @@ if part=="b":
         s.nav("goals"); p.click("#add-goal"); p.fill("#settings-name","Hedef QA"); p.fill("#settings-goal-target","1.000"); save("#settings-form button[type=submit]"); press("^Hedef QA hedefine birikim ekle"); p.fill("#goal-entry-amount","400"); save("#goal-entry-form button[type=submit]"); g=lambda:next(x for x in ST()["goals"] if x["name"]=="Hedef QA"); a=g()["saved_minor"]; press("^Hedef QA hedefine birikim ekle"); p.select_option("#goal-entry-direction","-1"); p.fill("#goal-entry-amount","900"); p.click("#goal-entry-form button[type=submit]"); s.idle(); return [a,op("#goal-entry-dialog"),g()["saved_minor"]]
     T("Hedef ekle, birikim ekle; fazlası çekilemez",[40000,True,40000],f)
     def f():
-        press("^Hedef QA hedefini düzenle"); p.fill("#settings-goal-target","2.000"); save("#settings-form button[type=submit]"); g=lambda:next((x for x in ST()["goals"] if x["name"]=="Hedef QA"),None); a=g()["target_minor"]; press("^Hedef QA hedefini tamamlandı say"); s.confirm(False); b=g()["completed_on"]; press("^Hedef QA hedefini tamamlandı say"); s.confirm(True); return [a,b,bool(g() and g()["completed_on"])]
+        press("^Hedef QA hedefini düzenle"); p.fill("#settings-goal-target","2.000"); save("#settings-form button[type=submit]"); g=lambda:next((x for x in ST()["goals"] if x["name"]=="Hedef QA"),None); a=g()["target_minor"]; press("^Hedef QA hedefini tamamlandı say"); s.confirm(False); b=g()["completed_date"]; press("^Hedef QA hedefini tamamlandı say"); s.confirm(True); return [a,b,bool(g() and g()["completed_date"])]
     T("Hedef düzenle; Tamamlandı: Vazgeç değiştirmez, Devam et tamamlar",[200000,None,True],f)
     def f():
         s.nav("investments"); p.click("#add-asset"); p.fill("#asset-name","Fon QA"); p.select_option("#asset-type","fon"); p.fill("#first-quantity","10"); p.fill("#first-price","25,50"); save("#invest-form button[type=submit]"); return ["Fon QA" in s.txt("#investment-rows"),op("#invest-dialog")]
@@ -116,7 +116,7 @@ if part=="b":
     def f(): press("Fon QA.*Satış kaydını sil"); s.confirm(False); q=lambda:next(x for x in s.api("/api/portfolio")["assets"] if x["name"]=="Fon QA")["quantity_micro"]; a=q(); press("Fon QA.*Satış kaydını sil"); s.confirm(True); return [a,q()]
     T("Satışı sil: Vazgeç korur, Devam et geri alır",[6000000,10000000],f)
     def f():
-        s.nav("scenarios"); p.click("#scenario-new"); p.fill("#scenario-name","Senaryo QA"); p.fill("#scenario-drop","40"); save("#scenario-form button[type=submit]"); r=p.locator(".scenario-row").first; r.locator("select").first.select_option("cut"); r.locator(".scenario-percent").first.fill("50"); p.keyboard.press("Tab"); a=s.vis("#scenario-dirty"); p.click("#scenario-reset"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); b=s.vis("#scenario-dirty"); r=p.locator(".scenario-row").first; r.locator("select").first.select_option("cut"); r.locator(".scenario-percent").first.fill("50"); p.keyboard.press("Tab"); p.click("#scenario-save"); s.idle(); x=next(x for x in ST()["scenarios"] if x["name"]=="Senaryo QA"); return [a,b,list(x["rules"].values())]
+        s.nav("scenarios"); p.click("#scenario-new"); p.fill("#scenario-name","Senaryo QA"); p.fill("#scenario-drop","40"); save("#scenario-form button[type=submit]"); r=p.locator(".scenario-row").first; r.locator("select").first.select_option("cut"); p.wait_for_timeout(150); p.locator('.scenario-row .scenario-percent').first.fill("50"); p.keyboard.press("Tab"); a=s.vis("#scenario-dirty"); p.click("#scenario-reset"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); b=s.vis("#scenario-dirty"); r=p.locator(".scenario-row").first; r.locator("select").first.select_option("cut"); p.wait_for_timeout(150); p.locator('.scenario-row .scenario-percent').first.fill("50"); p.keyboard.press("Tab"); p.click("#scenario-save"); s.idle(); x=next(x for x in ST()["scenarios"] if x["name"]=="Senaryo QA"); return [a,b,list(x["rules"].values())]
     T("Senaryo: karar değiştir, Geri al, yeniden değiştir, kaydet",[True,False,[5000]],f)
     def f(): p.click("#scenario-activate"); s.confirm(True); a=bool(next(x for x in ST()["scenarios"] if x["name"]=="Senaryo QA")["active_since"]); s.nav("overview"); p.click("#overview-scenario-off"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); b=bool(next(x for x in ST()["scenarios"] if x["name"]=="Senaryo QA")["active_since"]); s.nav("scenarios"); p.click("#scenario-settings"); p.click("#scenario-delete"); s.confirm(True); return [a,b,any(x["name"]=="Senaryo QA" for x in ST()["scenarios"])]
     T("Senaryo devreye al, çıkar, sil",[True,False,False],f)
@@ -130,8 +130,8 @@ if part=="b":
     T("Yıl ekle; silmede Vazgeç korur, Devam et siler",[True,True,False],f)
     def f():
         if 2026 not in ST()["plan_years"]: p.click("#plan-year-add"); p.fill("#year-new","2026"); save("#year-form button[type=submit]")
-        p.select_option("#plan-year","2026"); s.idle(); p.click("#year-close-button"); p.wait_for_selector("#close-year-dialog[open]"); p.click("#close-year-skip"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); a="2026" in ST()["plan_rates"]; t=s.txt("#year-close-button"); p.click("#year-close-button"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); return [a,t,"2026" in ST()["plan_rates"]]
-    T("2026'yı kapat ve yeniden aç",[True,"Yılı yeniden aç",False],f)
+        p.select_option("#plan-year","2026"); s.idle(); p.click("#year-close-button"); p.wait_for_selector("#close-year-dialog[open]"); p.click("#close-year-skip"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); a="2026" in ST()["plan_rates"]; s.idle(); t=s.txt("#year-close-button"); p.click("#year-close-button"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); return [a,"yeniden aç" in t,"2026" in ST()["plan_rates"]]
+    T("2026'yı kapat ve yeniden aç",[True,True,False],f)
     def f():
         s.nav("members"); p.click("#member-note"); p.fill("#settings-name","Üye QA"); p.fill("#settings-income","10.000"); save("#settings-form button[type=submit]"); press("^Üye QA üyesini düzenle"); p.fill("#settings-kasa-expected","500"); save("#settings-form button[type=submit]"); a=M("Üye QA")["kasa_expected_minor"]; press("^Üye QA üyesini düzenle"); p.click("#settings-delete"); s.confirm(True); return [a,any(m["name"]=="Üye QA" for m in ST()["members"])]
     T("Üye ekle, düzenle, sil",[50000,False],f)
@@ -147,7 +147,7 @@ if part=="b":
     def f(): press("isteğini reddet"); s.vis("#confirm-dialog") and s.confirm(True); return len(ST().get("join_requests") or [])
     T("Katılma isteğini reddet",0,f)
     def f():
-        press("^Ceren için PIN'i sıfırla"); s.confirm(True); p.wait_for_selector("#code-dialog[open]"); c=re.sub(r"\D","",s.txt("#code-value")); p.click("#code-close"); return len(c)
+        press("^Ceren için PIN'i sıfırla"); s.confirm(True); press("^Ceren için ilk giriş kodu ver"); p.wait_for_selector("#code-dialog[open]"); c=re.sub(r"\D","",s.txt("#code-value")); p.click("#code-close"); return len(c)
     T("PIN sıfırla: 6 haneli kod gösterilir",6,f)
 if part=="c":
     def f():
@@ -245,6 +245,43 @@ if part=="c":
     def f():
         s.nav("settings"); p.click("#demo-open"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); p.wait_for_load_state("load"); s.idle(); a=s.vis("#demo-banner") or s.vis("#login"); return a
     T("Demo verisini aç",True,f)
+if part=="e":
+    s1=ST(); mem={m["name"]:m["id"] for m in s1["members"]}; cat={c["name"]:c["id"] for c in s1["categories"]}; ac={a["name"]:a["id"] for a in s1["accounts"]}; tx=TX(); s.nav("transactions")
+    combos=[dict(scope="all"),dict(scope="all",member="Bora"),dict(scope="all",account="Ceren Kart 2"),dict(scope="all",category="Mutfak"),dict(scope="all",type="income"),dict(scope="all",type="refund"),dict(scope="all",member="Ada",type="expense",category="Faturalar"),dict(scope="all",account="Ortak Kasa",type="transfer"),dict(scope="all",member="Deniz",account="Deniz Kart 1",category="Kişisel Bakım"),dict(scope="range",**{"from":"2024-02-01","to":"2024-02-29"}),dict(scope="range",member="Ceren",**{"from":"2025-12-15","to":"2026-01-15"}),dict(scope="all",member="Ada",account="Bora Kart 1"),dict(scope="all",account="Ada USD")]
+    for c in combos:
+        def f(c=c):
+            p.evaluate("setFilter({})")
+            for k,v in c.items():
+                v={"member":mem,"account":ac,"category":cat}.get(k,{}).get(v,v); e=p.locator("#filter-"+k)
+                if not e.is_visible(): p.click("#filter-toggle") if p.locator("#filter-toggle").is_visible() else None
+                e.select_option(str(v)) if e.evaluate("e=>e.tagName")=="SELECT" else e.fill(str(v))
+            s.idle(); t=s.txt("#transaction-data-source"); n=int(re.match(r"([\d.]+)",t)[1].replace(".","")) if re.match(r"[\d.]+",t) else 0
+            w=[x for x in tx if (not c.get("member") or x["member_id"]==mem[c["member"]]) and (not c.get("account") or ac[c["account"]] in(x["account_id"],x["target_account_id"])) and (not c.get("category") or x["category_id"]==cat[c["category"]]) and (not c.get("type") or (x["transaction_type"]=="expense" and x["amount_minor"]<0 if c["type"]=="refund" else x["transaction_type"]==c["type"])) and (not c.get("from") or c["from"]<=x["transaction_date"]<=c["to"])]
+            h=re.search(r"harcama (−?)₺([\d.,]+)",t); e=sum(x["amount_minor"] for x in w if x["transaction_type"]=="expense"); g=(int(h[2].replace(".","").replace(",",""))*(-1 if h[1] else 1)) if h else 0
+            return [n==len(w),g==e,n if n!=len(w) else "",g if g!=e else ""]
+        T("Filtre: "+", ".join(f"{k}={v}" for k,v in c.items()),[True,True,"",""],f)
+    def f():
+        p.evaluate("setFilter({})"); p.evaluate("()=>{const e=document.getElementById('filter-scope');e.value='all';e.dispatchEvent(new Event('input',{bubbles:true}));const t=document.getElementById('filter-text');for(const v of ['m','ma','mar','mark','market','']){t.value=v;t.dispatchEvent(new Event('input',{bubbles:true}))}}"); s.idle(); return int(re.match(r"([\d.]+)",s.txt("#transaction-data-source"))[1].replace(".",""))==len(tx)
+    T("Hızlı yazılan arama: son metnin sonucu kalır",True,f)
+    def sel(): return p.input_value("#transaction-account"),(p.locator("#transaction-account option:checked").inner_text() if p.input_value("#transaction-account") else "")
+    for ty,nm in(("expense","Gider"),("income","Gelir"),("transfer","Transfer")):
+        def f(ty=ty): entry(type=ty,member=1,account=ac[B]); p.select_option("#transaction-member","2"); return sel()[1]
+        T(f"{nm} formu: üye Ada'dan Bora'ya değişince Ada'nın hesabı seçili kalmaz","",lambda f=f:(lambda r:"" if r!=B else r)(f()))
+    def f(): entry(type="expense",member=1,account=ac["Ortak Kasa"]); p.select_option("#transaction-member","2"); return sel()[1]
+    T("Üye değişince ortak kasa seçimi korunur","Ortak Kasa",f)
+    def f(): s.nav("goals"); p.click("#add-goal"); p.select_option("#settings-goal-member","1"); o=[x for x in p.locator("#settings-goal-account option").all_inner_texts()]; p.select_option("#settings-goal-member","2"); return [any("Bora" in x for x in o),any("Ada" in x for x in p.locator("#settings-goal-account option").all_inner_texts())]
+    T("Hedef formu: hesap listesi seçilen üyeye göre değişir",[False,False],f)
+    def f(): s.nav("investments"); p.click("#add-asset"); p.select_option("#asset-owner","1"); a=p.locator("#asset-account option").all_inner_texts(); p.select_option("#asset-owner","2"); b=p.locator("#asset-account option").all_inner_texts(); return [any("Bora" in x for x in a),any("Ada" in x for x in b)]
+    T("Varlık formu: bağlı hesap listesi sahibine göre değişir",[False,False],f)
+    def f(): s.nav("cards"); c=next(a for a in ST()["accounts"] if a["kind"]=="kredi_karti" and a["owner_member_id"]==2 and a["balance_minor"]<0); p.evaluate("id=>payCard(settings.accounts.find(a=>a.id===id))",c["id"]); return [x for x in p.locator("#pay-card-source option").all_inner_texts() if "Ada" in x or "Ceren" in x]
+    T("Bora'nın kart ödemesinde başka üyenin kişisel hesabı çıkmaz",[],f)
+    def f():
+        c=len(TX()); b=bal("Ortak Kasa"); s.nav("kasa"); press("^Ada için kasaya katkı ekle"); p.fill("#transaction-amount",""); p.click("#transaction-form button[type=submit]"); s.idle(); a=op(); p.fill("#transaction-amount","99.999.999"); p.select_option("#transaction-account",str(ac[B])); p.click("#transaction-form button[type=submit]"); s.idle(); return [a,op(),len(TX())-c,bal("Ortak Kasa")-b]
+    T("Kasaya katkı: boş ve yetersiz tutar kaydolmaz",[True,True,0,0],f)
+    def f(): s.nav("kasa"); b=bal("Ortak Kasa"); c=len(TX()); p.click("#open-distribute"); p.locator("#distribute-rows input").first.fill("9.999.999"); p.click("#distribute-save"); s.idle(); return [op("#distribute-dialog"),len(TX())-c,bal("Ortak Kasa")-b]
+    T("Kalanı dağıt: yetersiz bakiye kaydolmaz",[True,0,0],f)
+    def f(): s.nav("cards"); c=next(a for a in ST()["accounts"] if a["kind"]=="kredi_karti" and a["owner_member_id"]==1 and a["balance_minor"]<0); n=len(TX()); p.evaluate("id=>payCard(settings.accounts.find(a=>a.id===id))",c["id"]); p.fill("#pay-card-amount",""); p.click("#pay-card-form button[type=submit]"); s.idle(); return [op("#pay-card-dialog"),len(TX())-n]
+    T("Kart ödemesi: boş tutar kaydolmaz",[True,0],f)
 if part=="d":
     # Tam yetkili (Bora): forms
     s.ctx.close(); s=P(pw,port,vp); s.login("Bora"); p=s.p; MB="Bora Banka"

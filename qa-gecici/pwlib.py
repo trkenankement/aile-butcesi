@@ -14,14 +14,20 @@ class P:
         s.port=port; s.b=browser or pw.chromium.launch(); w,h=VP[vp]
         s.ctx=s.b.new_context(viewport={"width":w,"height":h},locale="tr-TR" if lang=="tr" else "en-GB",timezone_id="Europe/Istanbul",service_workers="block",accept_downloads=True,has_touch=vp=="telefon",is_mobile=vp=="telefon")
         s.ctx.add_init_script(f"try{{if(!localStorage.getItem('lang'))localStorage.setItem('lang','{lang}');if(!localStorage.getItem('gorunum'))localStorage.setItem('gorunum','{theme}')}}catch{{}}")
-        s.probs=[]; s.failed=[]; s.new()
+        s.probs=[]; s.failed=[]; s.fl=0; s.new()
     def new(s):
         s.p=s.ctx.new_page(); s.p.set_default_timeout(6000); s.p.on("pageerror",lambda e:s.probs.append("hata: "+str(e)[:200])); s.p.on("console",lambda m:m.type=="error" and "Failed to load resource" not in m.text and s.probs.append("konsol: "+m.text[:200]))
+        s.fl=0
+        def up(r): s.fl+=1
+        def dn(r): s.fl-=1
+        s.p.on("request",up); s.p.on("requestfinished",dn); s.p.on("requestfailed",dn)
         s.p.on("response",lambda r:r.status>=400 and not re.search(r"/api/(fx|prices|inflation)",r.url) and s.failed.append(f"{r.request.method} {r.url.split('/',3)[3]} {r.status}")); return s.p
     def idle(s):
-        try: s.p.wait_for_load_state("networkidle",timeout=8000)
-        except Exception: pass
-        s.p.wait_for_timeout(60)
+        q=0
+        for _ in range(400):
+            s.p.wait_for_timeout(25); q=q+1 if s.fl<=0 else 0
+            if q>=6: break
+        else: s.fl=0
     def login(s,name,secret=None):
         s.p.goto(f"http://127.0.0.1:{s.port}/"); s.p.locator("#login-members button").filter(has_text=name).first.click(); s.p.fill("#login-pin",secret or SEC[name]); s.p.click("#login-form button[type=submit]"); s.p.wait_for_selector(".page.active",state="visible",timeout=15000); s.idle()
         if s.p.locator("#setup-dialog").is_visible(): s.p.click("#setup-close")

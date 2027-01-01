@@ -1,5 +1,5 @@
 import http.client, json, subprocess, time, os, socket, random
-PY="/home/user/qa/venv/bin/python"; SRC="/home/user/qa/src"
+PY="/home/user/qa/venv/bin/python"; SRC=os.environ.get("QA_SRC","/home/user/qa/src")
 class Srv:
     def __init__(s, data, port, day=None, auto=None, env=None):
         s.data, s.port = data, port; os.makedirs(data, exist_ok=True)

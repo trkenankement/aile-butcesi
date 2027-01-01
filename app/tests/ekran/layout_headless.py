@@ -63,14 +63,17 @@ try:
                 if found["overflow"] or found["cut"] or (phone and found["small"]):
                     problems.append((language, width, name, found["overflow"], found["cut"], found["small"] if phone else []))
             if phone:
-                # A message shown after saving must not cover the opened menu.
-                page.evaluate("showPage('cards'); showToast('Kart: ₺100,00 ödendi. Harcama toplamı değişmedi.')")
+                # A message shown after saving must not cover the opened menu, and its undo button must stay reachable.
+                page.evaluate("showPage('cards'); showToast('İşlem silindi.', { label: 'Geri al', run: () => { window.undone = true; } })")
                 for name in ("goals", "plan", "reports"):
                     page.locator("#nav-more").click()
                     assert page.evaluate(MENU) == {"overlap": False, "outside": False, "blocked": []}, (language, page.evaluate(MENU))
                     page.locator(f'.nav-link[data-page="{name}"]').click(timeout=3000)
                     expect(page.locator(f"#page-{name}")).to_be_visible(timeout=1000)
-                expect(page.locator("#toast")).to_be_visible()
+                page.locator("#nav-more").click()
+                expect(page.locator(".sidebar.more-open")).to_be_visible()
+                page.locator("#toast .toast-action").click(timeout=3000)
+                assert page.evaluate("window.undone === true"), language
         browser.close()
     assert problems == [], problems
     print("layout: PASS")

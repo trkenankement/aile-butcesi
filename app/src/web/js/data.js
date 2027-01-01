@@ -258,6 +258,7 @@ function warnPlainDownload(link) {
   });
 }
 warnPlainDownload(byId("export-json"));
+if (LANG === "en") byId("export-xlsx").setAttribute("href", "api/export.xlsx?lang=en");
 warnPlainDownload(byId("export-xlsx"));
 warnPlainDownload(byId("report-csv"));
 

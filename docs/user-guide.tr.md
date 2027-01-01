@@ -125,7 +125,7 @@ Yönetici bu listeyi Genel Bakış'ta görür; biten adım işaretlenir. Önce d
 ### Raporlar
 - **Ne gösterir:** yılın gelir ve gideri, önceki yılla karşılaştırma, en büyük harcamalar.
 - **Ne yapılır:** seçili yıl CSV olarak indirilir. Bütün kayıtları tek Excel dosyasında almak için yönetici
-  **Ayarlar > Veri ve yedek** bölümünden "Excel indir (XLSX)" der.
+  **Ayarlar > Veri ve yedek** bölümünden "Excel indir (XLSX)" der. Dosyanın başlıkları ve tür adları ekranın dilindedir (Türkçe ya da İngilizce).
 - **Net varlık grafiği:** ay sonlarında hesaplardaki para ve yatırımlar, eksi kart borcu. Yalnız bakiyesi izlenen hesaplar sayılır;
   hesap, izlenmeye başladığı aydan önce görünmez.
 - **Enflasyon:** yönetici ya da tam yetkili üye yılın ortalama enflasyonunu yazarsa (TÜİK, "on iki aylık ortalamalara göre"),

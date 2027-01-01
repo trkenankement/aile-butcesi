@@ -28,4 +28,15 @@ with sync_playwright() as pw:
     import statistics
     t=[]; 
     for _ in range(5): a=time.time(); s.api("/api/transactions"); t.append((time.time()-a)*1000)
-    out["api_islemler_ms"]=round(med(t)); print("@@PERF",json.dumps(out,ensure_ascii=False),flush=True); S.stop()
+    out["api_islemler_ms"]=round(med(t))
+    # throttled first load (1.6 Mbps / 150 ms): baseline, without en.js, without Tabler css
+    for nm,block in(("yavaş ağ",None),("yavaş ağ, sözlük yok","en.js"),("yavaş ağ, hazır stil yok","tabler.min.css")):
+        t=[]; fc=[]
+        for _ in range(3):
+            cdp=s.ctx.new_cdp_session(p); cdp.send("Network.enable"); cdp.send("Network.clearBrowserCache"); cdp.send("Network.emulateNetworkConditions",{"offline":False,"latency":150,"downloadThroughput":200000,"uploadThroughput":94000}); cdp.send("Network.setBlockedURLs",{"urls":["*"+block+"*"] if block else []})
+            p.goto("about:blank"); p.goto(f"http://127.0.0.1:{port}/",wait_until="commit")
+            try: p.wait_for_function("()=>{const e=document.querySelector('#expense-value');return e&&/\\d/.test(e.textContent)}",timeout=60000); t.append(p.evaluate("performance.now()"))
+            except Exception as e: t.append(-1)
+            fc.append(p.evaluate("performance.getEntriesByName('first-contentful-paint')[0]?.startTime||0")); cdp.send("Network.setBlockedURLs",{"urls":[]}); cdp.detach()
+        out[nm]={"ilk_cizim_ms":round(med(fc)),"rakamlar_ms":round(med(t))}
+    print("@@PERF",json.dumps(out,ensure_ascii=False),flush=True); S.stop()

@@ -21,7 +21,7 @@ class Srv:
         for _ in range(200):
             try:
                 c=http.client.HTTPConnection("127.0.0.1",s.port,timeout=5); c.request("GET","/api/health"); r=c.getresponse(); r.read()
-                if r.status==200: s.boot=time.time()-s.t0; return
+                if r.status in (200,404,401): s.boot=time.time()-s.t0; return
             except OSError: time.sleep(.05)
             if s.p.poll() is not None: raise RuntimeError("server exited "+open(s.data.rstrip("/")+".log").read()[-500:])
         raise RuntimeError("no start")

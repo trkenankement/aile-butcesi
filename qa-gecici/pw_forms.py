@@ -250,14 +250,14 @@ if part=="e":
     combos=[dict(scope="all"),dict(scope="all",member="Bora"),dict(scope="all",account="Ceren Kart 2"),dict(scope="all",category="Mutfak"),dict(scope="all",type="income"),dict(scope="all",type="refund"),dict(scope="all",member="Ada",type="expense",category="Faturalar"),dict(scope="all",account="Ortak Kasa",type="transfer"),dict(scope="all",member="Deniz",account="Deniz Kart 1",category="Kişisel Bakım"),dict(scope="range",**{"from":"2024-02-01","to":"2024-02-29"}),dict(scope="range",member="Ceren",**{"from":"2025-12-15","to":"2026-01-15"}),dict(scope="all",member="Ada",account="Bora Kart 1"),dict(scope="all",account="Ada USD")]
     for c in combos:
         def f(c=c):
-            p.evaluate("setFilter({})")
+            s.nav("transactions"); p.evaluate("setFilter({})")
             for k,v in c.items():
                 v={"member":mem,"account":ac,"category":cat}.get(k,{}).get(v,v); e=p.locator("#filter-"+k)
                 if not e.is_visible(): p.click("#filter-toggle") if p.locator("#filter-toggle").is_visible() else None
                 e.select_option(str(v)) if e.evaluate("e=>e.tagName")=="SELECT" else e.fill(str(v))
             s.idle(); t=s.txt("#transaction-data-source"); n=int(re.match(r"([\d.]+)",t)[1].replace(".","")) if re.match(r"[\d.]+",t) else 0
             w=[x for x in tx if (not c.get("member") or x["member_id"]==mem[c["member"]]) and (not c.get("account") or ac[c["account"]] in(x["account_id"],x["target_account_id"])) and (not c.get("category") or x["category_id"]==cat[c["category"]]) and (not c.get("type") or (x["transaction_type"]=="expense" and x["amount_minor"]<0 if c["type"]=="refund" else x["transaction_type"]==c["type"])) and (not c.get("from") or c["from"]<=x["transaction_date"]<=c["to"])]
-            h=re.search(r"harcama (−?)₺([\d.,]+)",t); e=sum(x["amount_minor"] for x in w if x["transaction_type"]=="expense"); g=(int(h[2].replace(".","").replace(",",""))*(-1 if h[1] else 1)) if h else 0
+            h=re.search(r"(?:harcama|iade) ([-−]?)₺([\d.,]+)",t); e=sum(x["amount_minor"] for x in w if x["transaction_type"]=="expense"); g=(int(h[2].replace(".","").replace(",",""))*(-1 if h[1] else 1)) if h else 0
             return [n==len(w),g==e,n if n!=len(w) else "",g if g!=e else ""]
         T("Filtre: "+", ".join(f"{k}={v}" for k,v in c.items()),[True,True,"",""],f)
     def f():

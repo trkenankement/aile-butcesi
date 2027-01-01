@@ -162,6 +162,21 @@ document.addEventListener("cancel", async (event) => {
   // Replay the dialog's own cancel handler, including any cleanup it performs.
   if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })) && dialog.open) dialog.close();
 }, true);
+// Tarayıcı, arada tıklama ya da yazma yoksa Escape'te "cancel" olayına söz hakkı vermeden pencereyi, soru penceresiyle
+// birlikte altındaki formu da kapatır. Kapanmaması ya da önce sorması gereken pencerede tuş bu yüzden burada tutulur.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing) return;
+  if (confirmationDialog.open) {
+    event.preventDefault();
+    if (!event.repeat) confirmationDialog.close("cancel");
+    return;
+  }
+  const open = [...document.querySelectorAll("dialog[open]")];
+  const dialog = open.find((item) => item.id === "idle-screen") || event.target.closest?.("dialog") || open.at(-1);
+  if (!dialog || (dialog.id !== "idle-screen" && !dialogDirty(dialog))) return;
+  event.preventDefault();
+  if (!event.repeat) dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+}, true);
 document.addEventListener("click", async (event) => {
   const button = event.target.closest?.('dialog .btn-close, dialog [id$="cancel"], #cancel-dialog');
   const dialog = button?.closest("dialog");

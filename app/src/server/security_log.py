@@ -19,8 +19,8 @@ import vault
 KINDS = {
     "new_device", "lockout", "first_login", "admin_created", "secret_changed", "secret_reset", "code_given", "admin_reset",
     "second_factor_on", "second_factor_off", "second_factor_reset", "backup_codes_renewed", "backup_code_used",
-    "member_added", "member_off", "member_on", "member_deleted", "admin_role_given", "admin_role_taken", "role_changed",
-    "exported", "backup_downloaded", "restored", "encryption_on", "encryption_off", "auto_open_on", "auto_open_off",
+    "member_added", "member_off", "member_on", "member_deleted", "admin_role_given", "admin_role_taken", "role_changed", "role_rights",
+    "exported", "backup_taken", "backup_downloaded", "backup_deleted", "restored", "encryption_on", "encryption_off", "auto_open_on", "auto_open_off",
     "recovery_key_renewed", "recovery_key_used", "interest_auto_on", "interest_auto_off", "interest_auto_post"}
 # Dışarıdan çok sayıda yanlış deneme yapılsa da öteki satırlar silinmesin diye beklemeler ayrı sayılır.
 KEEP, KEEP_LOCKOUTS = 500, 200
@@ -111,6 +111,14 @@ def member_changed(connection: sqlite3.Connection, viewer: access.Viewer | None,
             member_id, actor, role["name"] if role is not None else "")
     if before is not None and before["pin_hash"] != after["pin_hash"]:
         add(connection, "secret_reset", member_id, actor)
+
+
+def role_changed(connection: sqlite3.Connection, viewer: access.Viewer | None, before: sqlite3.Row | None, role_id: int) -> None:
+    """Rolün yetkileri değişince o roldeki bütün üyelerin yetkisi değişir; yalnız ad değişikliği kayda girmez."""
+    after = connection.execute("SELECT * FROM roles WHERE id = ?", (role_id,)).fetchone()
+    if before is None or after is None or all(before[key] == after[key] for key in access.ROLE_PERMISSIONS):
+        return
+    add(connection, "role_rights", None, viewer.id if viewer is not None else None, after["name"])
 
 
 def events(connection: sqlite3.Connection) -> list[dict[str, object]]:

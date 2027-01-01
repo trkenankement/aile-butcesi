@@ -60,6 +60,8 @@ if (LANG === "en") {
   const sentences = (text, ending) => text.replace(ending, "$1\u0001$2\u0001").split("\u0001");
   const find = (text, depth) => {
     if (exact.has(text)) return exact.get(text);
+    // "Dönem: … | Brüt: … | Net: …": her bölüm kendi başına çevrilir.
+    if (text.includes(" | ")) return text.split(" | ").map((part) => translate(part, depth + 1)).join(" | ");
     // Hata iletisi cümleye katılırken sonuna nokta alır; sözlükte noktasız durur.
     // "Kaydedilemedi: …": baştaki bölüm sözlükteyse önce ayrılır; yoksa sonrasını bir kalıp yutabilir.
     const prefixed = /^([^:{}]{3,60}): ([\s\S]+)$/.exec(text);
@@ -162,7 +164,7 @@ if (LANG === "en") {
   const GENERATED = / (birikimi|iadesi|için birikim|için ayrılan|borç ödemesi)$/;
   const learn = (value, key) => {
     if (typeof value === "string") {
-      if (NAME_KEYS.has(key) && value.length > 2 && !exact.has(value) && !userNames.has(value) && !GENERATED.test(value)) {
+      if (NAME_KEYS.has(key) && value.length > 2 && !exact.has(value) && !userNames.has(value) && (key === "name" || !GENERATED.test(value))) {
         userNames.add(value);
         cache.clear();
       }

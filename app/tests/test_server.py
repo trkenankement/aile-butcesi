@@ -1541,8 +1541,9 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("PUT", path, {"name": "Mutfak", "rate_bp": base - 100, "year": third})[0], 200)
         self.assertEqual(list(settings()["year_rates"]), [str(following)])
         # Toplam %100'ü aşamaz; reddedilen değişiklik kaydedilmez.
-        status, error = self.json_request("PUT", path, {"rate_bp": 9000, "year": second})
+        status, error = self.json_request("PUT", path, {"rate_bp": 9001, "year": second})
         self.assertEqual(status, 400, error)
+        self.assertRegex(error["error"], r"\(%\d+,01\)")  # ondalık ayırıcı virgül
         self.assertEqual(list(settings()["year_rates"]), [str(following)])
         # Sonradan eklenen kategori önceki yıllarda pay almaz.
         self.assertEqual(self.json_request("PUT", path, {"rate_bp": 0, "year": second})[0], 200)
@@ -2989,6 +2990,27 @@ class EncryptionTests(unittest.TestCase):
         self.assertEqual(self.restore(backup[:-5000], admin, recovery), 400)
         self.assertEqual(self.restore(backup, admin, recovery), 200)
         self.assertTrue(vault.is_plain(config.DATABASE_PATH))
+
+    def test_password_of_a_restored_backup_opens_the_lock_before_any_login(self) -> None:
+        admin, recovery = self.turn_on()
+        backup = db.backup_files()[0].read_bytes()
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "yenisifre1", "current_pin": "gizli123"}, admin)[0], 200)
+        self.assertEqual(self.restore(backup, admin), 200)
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "yenisifre1"})[0], 401)
+        admin = self.call("POST", "/api/unlock", {"secret": "gizli123"})[2]
+        self.assertEqual(len(self.titles(admin)), 1)
+        # Başka anahtarla şifrelenmiş yedek: geri yüklerken yazılan o günkü şifre de kilidi açar.
+        self.assertEqual(self.call("PUT", "/api/encryption", {"password": "gizli123", "on": False}, admin)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/me", {"pin": "yenisifre1", "current_pin": "gizli123"}, admin)[0], 200)
+        newer = self.call("POST", "/api/encryption", {"password": "yenisifre1"}, admin)[1]["recovery_key"]
+        self.assertEqual(self.call("POST", "/api/encryption/confirm", {"last": newer[-4:], "understood": True}, admin)[0], 200)
+        self.assertEqual(self.restore(backup, admin, "gizli123"), 200)
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": recovery})[0], 401)  # eski kurtarma anahtarı geri gelmez
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": "gizli123"})[0], 200)
+        self.restart()
+        self.assertEqual(self.call("POST", "/api/unlock", {"secret": newer})[0], 200)
 
     def test_plain_backup_and_export_restore_into_encrypted(self) -> None:
         admin = self.first_admin()

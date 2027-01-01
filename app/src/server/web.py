@@ -910,10 +910,12 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def apply_logged_write(connection, method: str, resource: str, item_id: int | None, payload: object, viewer) -> tuple[int, dict]:
-        before = connection.execute("SELECT * FROM members WHERE id = ?", (item_id,)).fetchone() if resource == "members" else None
+        before = connection.execute(f"SELECT * FROM {resource} WHERE id = ?", (item_id,)).fetchone() if resource in ("members", "roles") else None
         status, body = apply_write(connection, method, resource, item_id, payload, viewer)
         if resource == "members":
             security_log.member_changed(connection, viewer, before, item_id or body["id"])
+        elif resource == "roles":
+            security_log.role_changed(connection, viewer, before, item_id or body["id"])
         return status, body
 
     def run_once(self, address: str | None, action) -> tuple[int, dict]:
@@ -1307,7 +1309,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/backups":
                 self.close_connection = True  # gövde kullanılmaz; bağlantı kapatılarak okunmadan bırakılır
-                self.send_json(201, {"name": create_backup("elle").name})
+                name = create_backup("elle").name
+                security_log.later("backup_taken", self.viewer_name(), detail=name)
+                self.send_json(201, {"name": name})
                 return
             if path == "/api/restore":
                 content_type = self.headers.get_content_type()
@@ -1348,7 +1352,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             if path == "/api/unreadable-files":
                 self.send_json(200, {"deleted": delete_unreadable()})
                 return
-            delete_backup(path[len("/api/backups/"):])
+            name = path[len("/api/backups/"):]
+            delete_backup(name)
+            security_log.later("backup_deleted", self.viewer_name(), detail=name)
         except ApiError as error:
             self.send_json(error.status, {"error": str(error)})
             return

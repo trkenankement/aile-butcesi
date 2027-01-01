@@ -402,7 +402,9 @@ class SecondAttackTests(unittest.TestCase):
         tables["admin_account"] = [{"id": 1, "name": "Yabancı", "password_hash": planted}]
         tables["members"].append({**tables["members"][0], "id": 90, "name": "Hayalet", "role_id": admin_role, "pin_hash": planted, "has_password": 1})
         status, preview, _ = self.call("POST", "/api/restore?dry_run=1", export, cookie)
-        self.assertEqual((status, preview["new_admins"]), (200, ["Hayalet"]))
+        self.assertEqual((status, preview["new_admins"], preview["logins"]), (200, ["Hayalet"], "device"))
+        name = self.call("POST", "/api/backups", cookie=cookie)[1]["name"]  # klasördeki yedekte girişler de vardır
+        self.assertEqual(self.call("POST", f"/api/backups/{name}/restore?dry_run=1", cookie=cookie)[1]["logins"], "file")
         self.assertEqual(self.call("POST", "/api/restore", export, cookie)[0], 200)
         self.assertNotEqual(self.call("POST", "/api/session", {"member_id": 0, "password": "yabanci-sifre"})[0], 200)
         self.assertNotEqual(self.call("POST", "/api/session", {"member_id": 90, "pin": "yabanci-sifre"})[0], 200)

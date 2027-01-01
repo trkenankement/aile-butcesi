@@ -170,8 +170,8 @@ function showLogin(mode) {
     el("login-forgot").textContent = {
       member: "PIN'inizi unuttuysanız yönetici sıfırlayabilir.",
       password: "Şifrenizi unuttuysanız yönetici sıfırlayabilir.",
-      admin: "Şifreyi unuttuysanız diğer yönetici yenisini verebilir. Tek yönetici sizseniz " + resetHelp,
-      account: "Şifreyi unuttuysanız " + resetHelp
+      admin: inLanguage("Şifreyi unuttuysanız diğer yönetici yenisini verebilir. Tek yönetici sizseniz") + " " + inLanguage(resetHelp),
+      account: inLanguage("Şifreyi unuttuysanız") + " " + inLanguage(resetHelp)
     }[kind];
     show("login-form", title);
   };

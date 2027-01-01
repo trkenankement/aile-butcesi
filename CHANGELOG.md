@@ -1,5 +1,22 @@
 # Sürüm notları
 
+## 3.0.1 (1 Ocak 2027)
+
+Bütün özellikler ekrandan tek tek denendi; bulunan hatalar düzeltildi.
+
+- Döviz alış ve satışları bankadaki gerçek tutarıyla kaydedilir. Kurun altıncı ondalıkta yuvarlanmasından doğan kuruş farkı artık kaydı engellemez; yanlış kur yine reddedilir.
+- Tekrar eden ödemesi olan hesapla döviz alınıp satılabilir. Önce hesap listeden sessizce kayboluyordu.
+- Döviz varlığında sonraki alım ve satımda da birim fiyat 1 dolu gelir.
+- Kart limiti uyarısı gelecek aylara kalan taksitleri de sayar.
+- Yarım kalan formda art arda Escape'e basılınca form sormadan kapanmaz. Oturum süresi doldu ekranı da Escape ile kapanmaz.
+- Şifreleme açıkken şifre değiştirip eski bir yedeğe dönünce, kimse giriş yapmadan uygulama yeniden başlasa da kilidi yedekteki şifre açar. Önce yalnız kurtarma anahtarı açıyordu.
+- Rolün yetkileri değişince, yedek alınınca ve silinince güvenlik kaydına yazılır.
+- Dosyadan geri yüklerken sorulan soru, şifre ve PIN'lere ne olacağını dosyanın içeriğine göre söyler.
+- İki sekmede sayfa gizlenirken önceki seçim silinmez.
+- Aile Kasası'ndaki "Hesap ekle" ve Aile ayarları'ndaki demo bağlantısı yalnız kullanabilen kişilere görünür.
+- Excel'deki bir sütun başlığı, oran uyarısındaki ondalık ayırıcı ve İngilizcede Türkçe kalan yazılar düzeltildi.
+- Şema sürümü değişmedi (47).
+
 ## 3.0.0 (1 Ocak 2027)
 
 Bu sürüm kayıtların, hesapların ve raporların doğruluğuna odaklanır.

@@ -26,10 +26,12 @@ def bank_transfer_eligible(account: Mapping) -> bool:
 
 
 def linked_bank_ids(connection: sqlite3.Connection) -> set[int]:
-    """Same linked-record policy as bank_account, batched for selectors."""
+    """Same linked-record policy as bank_account, batched for selectors.
+
+    Recurring payments stay in the family currency and never touch the FX record, so they do not block the account.
+    """
     return {row[0] for row in connection.execute(
-        "SELECT account_id FROM assets UNION SELECT account_id FROM goals "
-        "UNION SELECT account_id FROM recurring UNION SELECT target_account_id FROM recurring") if row[0] is not None}
+        "SELECT account_id FROM assets UNION SELECT account_id FROM goals") if row[0] is not None}
 
 
 def bank_account(connection: sqlite3.Connection, account: Mapping) -> None:
@@ -38,7 +40,7 @@ def bank_account(connection: sqlite3.Connection, account: Mapping) -> None:
         raise ApiError(409,"Döviz transferi için etkin, bakiyesi izlenen kişisel banka/nakit hesapları gerekir.")
     if not account["opening_date"]:
         raise ApiError(409,"Hesap açılış tarihi zorunludur.")
-    for table, col in (("assets","account_id"),("goals","account_id"),("recurring","account_id"),("recurring","target_account_id")):
+    for table, col in (("assets","account_id"),("goals","account_id")):
         if connection.execute(f"SELECT 1 FROM {table} WHERE {col}=? LIMIT 1",(account["id"],)).fetchone():
             raise ApiError(409,"Bağlı kayıtları olan hesaplarda döviz transferi desteklenmiyor.")
 

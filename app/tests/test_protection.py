@@ -322,6 +322,15 @@ class SecurityLogTests(ProtectionCase):
         for event in self.events()[2:7]:
             self.assertEqual((event["member"], event["actor"], event["device"]), ("Can", "Elif", "127.0.0.1"))
 
+    def test_changed_role_rights_are_written_but_a_new_name_is_not(self) -> None:
+        role = next(item for item in self.settings(self.admin)["roles"] if not item["is_admin"] and not item["see_budget"])
+        self.ok(self.call("PUT", f"/api/roles/{role['id']}", {"name": "Çocuk", "version": role["version"]}, self.admin))
+        self.assertNotIn("role_rights", self.kinds())
+        version = next(item for item in self.settings(self.admin)["roles"] if item["id"] == role["id"])["version"]
+        self.ok(self.call("PUT", f"/api/roles/{role['id']}", {"see_budget": True, "version": version}, self.admin))
+        event = self.events()[0]
+        self.assertEqual((event["kind"], event["member"], event["actor"], event["detail"]), ("role_rights", "", "Elif", "Çocuk"))
+
     def test_a_refused_change_leaves_no_line(self) -> None:
         before = self.kinds()
         self.refused(self.call("POST", "/api/members", {"name": "Elif"}, self.admin), 400, 409)
@@ -374,7 +383,9 @@ class SecurityLogTests(ProtectionCase):
         self.assertNotIn("first_login", exported)
         name = self.ok(self.call("POST", "/api/backups", cookie=self.admin), 201)[0]["name"]
         self.assertNotIn(b"first_login", self.call("GET", f"/api/backups/{name}", cookie=self.admin)[1])
-        self.assertIn("backup_downloaded", self.kinds())
+        self.ok(self.call("DELETE", f"/api/backups/{name}", cookie=self.admin))
+        self.assertEqual(self.kinds()[:3], ["backup_deleted", "backup_downloaded", "backup_taken"])
+        self.assertEqual({event["member"] for event in self.events()[:3]}, {"Elif"})
 
     def test_restore_cannot_rewrite_the_log(self) -> None:
         name = self.ok(self.call("POST", "/api/backups", cookie=self.admin), 201)[0]["name"]

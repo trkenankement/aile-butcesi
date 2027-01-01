@@ -201,9 +201,10 @@ function savingBox(category, plan, yearPlan) {
   box.appendChild(lines);
   if (!accounts.length) {
     box.appendChild(makeElement("p", "card-muted", "Bu birikimin tutulduğu hesap seçilmemiş."));
-    const add = actionButton("Hesap ekle", `${category.name} için hesap ekle`, () => openSettingsDialog("accounts", null,
+    // Birikim kutusunu yalnız aile ayarlarını yöneten bağlayabilir; başkasına bu düğme bağlanmayan bir hesap açtırırdı.
+    const add = canManage() && actionButton("Hesap ekle", `${category.name} için hesap ekle`, () => openSettingsDialog("accounts", null,
       { kind: category.behavior === "investment_allocation" ? "yatirim" : "birikim", saving: category.id }), "btn btn-sm");
-    box.appendChild(add);
+    if (add) box.appendChild(add);
   }
 
   const progress = makeElement("div", "saving-month");

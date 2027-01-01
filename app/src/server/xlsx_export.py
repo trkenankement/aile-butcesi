@@ -116,7 +116,7 @@ HEADER_NAMES = {
     "installment_count":"Taksit sayısı", "symbol":"Sembol", "asset_type":"Varlık türü", "trade_type":"Alım/satım türü",
     "source":"Kaynak", "price_source":"Fiyat kaynağı", "price_code":"Fiyat kodu", "fx_date":"Kur tarihi",
     "stale":"Veri eski", "stale_price":"Fiyat eski", "stale_fx":"Kur eski", "trade_count":"İşlem sayısı",
-    "monthly_income":"Aylık gelir", "kasa_expected":"Beklenen kasa katkısı", "opening_balance":"Açılış bakiyesi",
+    "monthly_income":"Aylık gelir", "kasa_expected":"Beklenen kasa katkısı", "kasa_expected_from":"Beklenen katkı başlangıcı", "opening_balance":"Açılış bakiyesi",
     "credit_limit":"Kart limiti", "amount":"Tutar", "income":"Gelir", "allocated":"Ayrılan", "spent":"Harcama",
     "leftover":"Kalan", "transfer":"Transfer", "moved":"Aktarılan", "rate":"Oran", "income_drop":"Gelir düşüşü",
     "extra_income":"Ek gelir", "cut":"Kesinti", "target":"Hedef", "quantity":"Miktar", "price":"Fiyat",

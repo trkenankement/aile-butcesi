@@ -37,10 +37,13 @@ function renderSettingsPage() {
     input.id = `toggle-${name}`;
     input.setAttribute("role", "switch");
     input.checked = !pageHidden(name);
-    input.addEventListener("change", () => {
-      const hidden = household.hidden_pages.filter((page) => page !== name);
-      if (!input.checked) hidden.push(name);
-      saveSetting({ hidden_pages: hidden }, input.checked ? `${label} menüde görünüyor.` : `${label} menüden kaldırıldı; kayıtlar duruyor.`);
+    input.addEventListener("change", async () => {
+      // Başka bir sekmede kapatılmış sayfa geri açılmasın diye güncel listeden başlanır.
+      const shown = input.checked;
+      await loadSettings().catch(() => {});
+      const hidden = settings.household.hidden_pages.filter((page) => page !== name);
+      if (!shown) hidden.push(name);
+      saveSetting({ hidden_pages: hidden }, shown ? `${label} menüde görünüyor.` : `${label} menüden kaldırıldı; kayıtlar duruyor.`);
     });
     box.appendChild(input);
     item.append(text, box);

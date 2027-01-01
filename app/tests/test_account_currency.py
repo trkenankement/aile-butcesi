@@ -108,6 +108,20 @@ class AccountCurrencyTests(unittest.TestCase):
         for amount, expected in [(1, 1), (3, 2), (-1, -1), (-3, -2), (0, 0)]:
             self.assertEqual(convert_minor(amount, "USD", "EUR", DAY, DatedRate(500_000, DAY)), expected)
 
+    def test_rate_rounded_to_six_decimals_accepts_the_real_bank_amounts(self):
+        """42.300 TRY ile 1.000 USD alındı: 6 ondalıklı hiçbir kur kuruşu kuruşuna 1.000 vermez."""
+        buy = dict(source_currency="TRY", target_currency="USD", target_reporting_rate=DatedRate(42_300_000, DAY), source_reporting_rate=None)
+        for source, target, rate in ((4_230_000, 100_000, 23_641), (2_115_000, 50_000, 23_641), (423_000, 10_000, 23_641)):
+            with self.subTest(source=source):
+                quote = self.quote(**buy, source_minor=source, target_minor=target, transfer_rate=DatedRate(rate, DAY))
+                self.assertEqual((quote.native_debit_minor, quote.native_credit_minor), (-source, target))
+                self.assertEqual(quote.reporting_difference_minor, 0)
+        for target, rate in ((100_000, 23_640), (100_000, 23_642), (100_010, 23_641), (99_990, 23_641)):
+            with self.subTest(target=target, rate=rate), self.assertRaises(ApiError):
+                self.quote(**buy, source_minor=4_230_000, target_minor=target, transfer_rate=DatedRate(rate, DAY))
+        with self.assertRaises(ApiError):  # aynı para biriminde tutarlar bire bir aynıdır
+            self.quote(target_currency="USD", source_minor=10_000_000, target_minor=10_000_001, transfer_rate=None)
+
     def test_return_is_immutable_and_overflow_rejected(self):
         with self.assertRaises(FrozenInstanceError):
             self.quote().target_minor = 9

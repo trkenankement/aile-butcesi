@@ -43,6 +43,11 @@ function exactFxMinor(amount,rate) {
   if (value<=0n||value>1000000000000n) throw new Error("Hesaplanan tutar izin verilen aralıkta değil.");
   return Number(value);
 }
+// Kur 6 ondalıklıdır; iki tutarın oranı bu kura yuvarlanıyorsa kuruş farkı kurun yuvarlamasındandır.
+function fxPairMatches(source,target,rate) {
+  const from=BigInt(source);
+  return target===exactFxMinor(source,rate) || (2n*BigInt(target)*1000000n+from)/(2n*from)===BigInt(rate);
+}
 const FX_FIELD_IDS=["fx-target-amount","fx-transfer-rate","fx-transfer-date","fx-source-rate",
                     "fx-source-date","fx-target-rate","fx-target-date"];
 function fxAccount(id) {return settings.accounts.find(a=>a.id===Number(id));}
@@ -87,7 +92,7 @@ function syncFxForm() {
   for (const id of ["fx-transfer-date","fx-source-date","fx-target-date"]) {
     if (!byId(id).value) byId(id).value=byId("transaction-date").value;
   }
-  let summary=ctx.type==="transfer" ? (document.documentElement.lang==="en" ? "FX transfers require unlinked tracked bank/cash accounts owned by the same member. " : "Döviz transferi yalnız bağlantısız, bakiyesi izlenen aynı üyeye ait banka/nakit hesaplarında yapılabilir. ") : "";
+  let summary=ctx.type==="transfer" ? (document.documentElement.lang==="en" ? "FX transfers work between tracked bank/cash accounts of the same member that no goal or investment is linked to. " : "Döviz transferi aynı üyenin, bakiyesi izlenen ve hedefe ya da yatırıma bağlı olmayan banka/nakit hesapları arasında yapılır. ") : "";
   summary+="Kaynak: "+ctx.source+(transfer?" · Hedef: "+ctx.target:"")+" · Rapor: "+familyCurrency;
   try {
     const entered=Math.round(parseAmount(byId("transaction-amount").value)*100);
@@ -118,7 +123,7 @@ function applyFxPayload(body,entered) {
   if(ctx.type==="transfer") {
     const target=Math.round(parseAmount(byId("fx-target-amount").value)*100);
     const transferRate=ctx.source===ctx.target?1000000:exactFxMicro(byId("fx-transfer-rate").value);
-    if(target!==exactFxMinor(entered,transferRate))throw new Error("Hedef tutarı ve transfer kuru uyuşmuyor.");
+    if(ctx.source===ctx.target ? target!==entered : !fxPairMatches(entered,target,transferRate))throw new Error("Hedef tutarı ve transfer kuru uyuşmuyor.");
     body.target_native_minor=target;
     if(ctx.source!==ctx.target)copyRate("transfer",transferRate,byId("fx-transfer-date").value);
     if(ctx.target!==familyCurrency && ctx.target!==ctx.source)

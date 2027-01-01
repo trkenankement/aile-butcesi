@@ -299,7 +299,7 @@ function fillTargetAccounts(type, keepId) {
   if (type === "saving") {
     select.replaceChildren(...savingBoxes().map((account) => {
       const category = categories.find((c) => c.id === account.saving_category_id);
-      return new Option(`${category ? category.name : "Birikim"} (${account.name})`, String(account.id));
+      return new Option(`${inLanguage(category ? category.name : "Birikim")} (${account.name})`, String(account.id));
     }));
   } else {
     select.replaceChildren(new Option("Hedef hesap seçin", ""));
@@ -391,7 +391,8 @@ function payingFromSavings(type, account) {
   }
   if (account && account.kind === "kredi_karti" && type === "expense" && !editingId
       && account.track_balance && typeof account.credit_limit_minor === "number") {
-    const available = account.credit_limit_minor + account.balance_minor;
+    // Kartlar sayfasındaki kalan limit: ileri aylara yazılmış taksitler de limiti doldurur.
+    const available = account.card?.available_minor ?? account.credit_limit_minor + account.balance_minor;
     return amountMinor > available
       ? `Kartta kullanılabilir limit ${formatMoneySigned(available / 100)}; bu harcama limiti aşar.` : "";
   }

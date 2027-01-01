@@ -361,6 +361,11 @@ byId("secret-form").addEventListener("submit", (event) => { event.preventDefault
 ["secret-close", "secret-cancel"].forEach((id) => byId(id).addEventListener("click", () => byId("secret-dialog").close("")));
 byId("secret-show").addEventListener("change", (event) => { byId("secret-value").type = event.target.checked ? "text" : "password"; });
 
+const RESTORE_LOGINS = {
+  file: "Şifreler, PIN'ler ve paylaşım tercihleri de o günkü haline döner.",
+  device: "Paylaşım tercihleri de o günkü haline döner. Bu dosyada şifre ve PIN yoktur: bu cihazda aynı adla giriş yapanların girişi sürer, ötekilere yöneticinin giriş kodu vermesi gerekir."
+};
+
 async function restoreData(url, body, contentType, label, key = "") {
   const headers = { ...(contentType && { "Content-Type": contentType }), ...(key && { "X-Backup-Key": encodeURIComponent(key) }) };
   const options = { method: "POST", headers, body: body || undefined };
@@ -375,7 +380,7 @@ async function restoreData(url, body, contentType, label, key = "") {
       return;
     }
     if (!preview.ok) throw new Error(previewResult.error || "Dosya okunamadı.");
-    const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}${newAdminsText(previewResult.new_admins)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. Şifreler, PIN'ler ve paylaşım tercihleri de o günkü haline döner. Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
+    const question = `${label} içinde ${countsText(previewResult.counts)} var.${missingText(previewResult.counts, previewResult.current)}${newAdminsText(previewResult.new_admins)}\n\nŞu anki kayıtların tamamı bunlarla değiştirilecek. ${RESTORE_LOGINS[previewResult.logins] || "Paylaşım tercihleri de o günkü haline döner."} Önce şu anki verinin yedeği alınır. Devam edilsin mi?`;
     if (!await confirmAction(question)) return;
     const response = await fetch(url, options);
     const result = await response.json().catch(() => ({}));

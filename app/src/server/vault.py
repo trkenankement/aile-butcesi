@@ -237,7 +237,7 @@ def prepare(secret_hash: str, secret: str) -> None:
         _pending[belongs] = slot
 
 
-def sync(connection) -> None:
+def sync(connection, extra: list[dict] = ()) -> None:
     """Anahtarı yalnız bugünkü yöneticilerin bugünkü şifreleri ve kurtarma anahtarı açsın."""
     if _key is None:
         return
@@ -245,7 +245,7 @@ def sync(connection) -> None:
     hashes = [row["pin_hash"] for row in access.admin_members(connection)] + [account["password_hash"] if account else None]
     with _lock:
         keys = read_keys()
-        current = {slot["for"]: slot for slot in keys["slots"] if slot["kind"] == "yonetici"}
+        current = {slot["for"]: slot for slot in (*extra, *keys["slots"]) if slot["kind"] == "yonetici"}
         wanted = [fingerprint(value) for value in hashes if value]
         slots = [slot for slot in keys["slots"] if slot["kind"] == "kurtarma"]
         slots += [current.get(name) or _pending[name] for name in dict.fromkeys(wanted) if name in current or name in _pending]
@@ -288,6 +288,18 @@ def unpack_backup(body: bytes) -> tuple[dict, bytes]:
     if size > 200_000 or len(body) <= start + size:
         raise ApiError(400, "Yedek dosyası bozuk ya da yarım")
     return read_keys(body[start:start + size]), body[start + size:]
+
+
+def backup_slots(body: bytes, secret: object) -> list[dict]:
+    """Yedeğin alındığı günkü yönetici şifrelerini bugünkü anahtara bağlar: yedeğe dönünce kimse girmeden uygulama
+    yeniden başlarsa kilidi o günkü şifre açar."""
+    if _key is None or not body.startswith(BACKUP_HEADER):
+        return []
+    keys, _ = unpack_backup(body)
+    if keys["key_id"] == key_id(_key):
+        return keys["slots"]
+    opened = open_with(keys, secret)
+    return [wrap(_key, secret, "yonetici", opened[1]["for"])] if opened and opened[1]["kind"] == "yonetici" else []
 
 
 access.on_admin_password = prepare

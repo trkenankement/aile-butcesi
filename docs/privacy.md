@@ -1,6 +1,6 @@
 # Gizlilik politikası / Privacy policy
 
-1 Ocak 2027 · Aile Bütçesi 3.0.0
+1 Ocak 2027 · Aile Bütçesi 3.0.1
 
 ## Kayıtlarınız nerede tutulur?
 

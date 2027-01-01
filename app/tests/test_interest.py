@@ -219,6 +219,30 @@ class InterestEstimateTests(DirectCase):
                 self.quote(connection,account,viewer=access.Viewer(connection,owner))
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],0)
 
+    def test_period_started_in_closed_year_posts_to_open_posting_year(self):
+        from writes import close_and_move
+        with db.database() as connection:
+            account=self.account(connection,self.rule())
+            self.today=date(2026,12,31)
+            close_and_move(connection,2026,{},None)
+            closed=tuple(connection.execute("SELECT * FROM year_closings WHERE year=2026").fetchone())
+            self.today=date(2027,1,15)
+            q=self.quote(connection,account)
+            self.assertEqual((q["posted_date"],q["period_start"] if "period_start" in q else q["start_date"]),("2027-01-15","2026-11-15"))
+            self.assertEqual(self.approve(connection,q)[0],201)
+            self.assertEqual([tuple(row) for row in connection.execute("SELECT transaction_date,amount_minor FROM transactions")],
+                             [("2027-01-15",q["net_minor"])])
+            self.assertEqual(tuple(connection.execute("SELECT * FROM year_closings WHERE year=2026").fetchone()),closed)
+            with self.assertRaises(access.ApiError):
+                self.quote(connection,account)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM interest_postings").fetchone()[0],1)
+
+    def test_principal_shortfall_message_names_the_balance(self):
+        with db.database() as connection:
+            account=self.account(connection,self.rule(principal_minor=100_001))
+            with self.assertRaisesRegex(access.ApiError,"Hesaptaki para .* faiz anaparasının altına iniyor"):
+                self.quote(connection,account)
+
     def test_quote_fingerprint_recalculates_on_rule_change_and_overlap(self):
         with db.database() as connection:
             account=self.account(connection,self.rule())

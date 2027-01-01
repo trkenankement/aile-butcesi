@@ -623,6 +623,17 @@ function chooseUsualAccount() {
   if (choice) select.value = String(choice);
 }
 
+// Üye değişince önceki kişinin hesabı ya da kartı seçili kalmaz; kasa ve ortak hesap herkes için geçerlidir.
+function clearOtherMemberSource() {
+  const select = byId("transaction-account");
+  const account = settings.accounts.find((row) => row.id === Number(select.value));
+  const member = Number(byId("transaction-member").value);
+  if (contributionMemberId || byId("transaction-type").value === "refund" || !account?.owner_member_id || account.is_kasa || account.owner_member_id === member) return;
+  if (![...select.options].some((option) => !option.value)) select.prepend(new Option("Hesap seçin", ""));
+  select.value = "";
+  toggleInstallments();
+}
+
 // Kaynak hesaplar işlem türüne göre değişir; seçili hesap listede kaldıkça korunur.
 function fillSourceAccounts(keepId) {
   const select = byId("transaction-account");

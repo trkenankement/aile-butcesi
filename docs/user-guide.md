@@ -30,7 +30,7 @@ To explore the app separately from your records, enable the example household un
 | Scenarios | Estimate the effects of income changes and category cuts without changing the ledger. |
 | Reports | Review annual income, expenses, prior year comparisons, inflation and net worth; export the selected year to CSV. |
 | Family and Accounts | Manage members, roles, accounts, monthly expected income, access codes and individual category limits. |
-| Settings | Manage backup/restore, Excel export, encryption, session timeout, hidden pages, demo data and data health. Administrator only. |
+| Settings | Manage backup/restore, Excel export, encryption, session timeout, hidden pages, demo data and data health. Excel headings follow the screen language. Administrator only. |
 
 ## Transactions and budget
 

@@ -13,7 +13,6 @@
   <link rel="stylesheet" href="vendor/tabler.min.css">
   <link rel="stylesheet" href="styles.css">
   <script src="icons.js" defer></script>
-  <script src="en.js" defer></script>
   <script src="i18n.js" defer></script>
   <script src="session.js" defer></script>
   <script src="js/core.js" defer></script>
@@ -115,19 +114,27 @@
         <span class="side-family"><strong id="household-name">Bizim Aile</strong><small id="household-meta">Aile bütçesi</small></span>
       </div>
       <nav class="main-nav" id="main-nav" aria-label="Ana menü">
-        <button type="button" class="nav-link active" data-page="overview" data-primary data-needs="budget" aria-current="page"><span data-icon="home"></span><span class="nav-label">Genel Bakış</span></button>
-        <button type="button" class="nav-link" data-page="me"><span data-icon="user-circle"></span><span class="nav-label">Benim Sayfam</span></button>
-        <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
-        <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
-        <button type="button" class="nav-link" data-page="calendar"><span data-icon="calendar-due"></span><span class="nav-label">Ödeme Takvimi</span></button>
-        <button type="button" class="nav-link" data-page="kasa" data-primary data-needs="kasa"><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
-        <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
-        <button type="button" class="nav-link" data-page="goals"><span data-icon="target-arrow"></span><span class="nav-label">Hedefler</span></button>
-        <button type="button" class="nav-link" data-page="plan" data-needs="budget"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
-        <button type="button" class="nav-link" data-page="scenarios" data-needs="budget"><span data-icon="arrows-split"></span><span class="nav-label">Senaryolar</span></button>
-        <button type="button" class="nav-link" data-page="reports" data-needs="budget"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
-        <button type="button" class="nav-link" data-page="members"><span data-icon="users"></span><span class="nav-label">Aile ve Hesaplar</span></button>
-        <button type="button" class="nav-link" data-page="settings" data-admin><span data-icon="settings"></span><span class="nav-label">Ayarlar</span></button>
+        <div class="nav-group" role="group" aria-labelledby="nav-gunluk"><span class="nav-heading" id="nav-gunluk">Günlük</span>
+          <button type="button" class="nav-link active" data-page="overview" data-primary data-needs="budget" aria-current="page"><span data-icon="home"></span><span class="nav-label">Genel Bakış</span></button>
+          <button type="button" class="nav-link" data-page="me"><span data-icon="user-circle"></span><span class="nav-label">Benim Sayfam</span></button>
+          <button type="button" class="nav-link" data-page="transactions" data-primary><span data-icon="arrows-sort"></span><span class="nav-label">İşlemler</span></button>
+          <button type="button" class="nav-link" data-page="cards" data-primary><span data-icon="credit-card"></span><span class="nav-label">Kartlar</span></button>
+          <button type="button" class="nav-link" data-page="calendar"><span data-icon="calendar-due"></span><span class="nav-label">Ödeme Takvimi</span></button>
+        </div>
+        <div class="nav-group" role="group" aria-labelledby="nav-birikim"><span class="nav-heading" id="nav-birikim">Birikim</span>
+          <button type="button" class="nav-link" data-page="kasa" data-primary data-needs="kasa"><span data-icon="pig-money"></span><span class="nav-label">Aile Kasası</span></button>
+          <button type="button" class="nav-link" data-page="investments"><span data-icon="trending-up"></span><span class="nav-label">Yatırımlar</span></button>
+          <button type="button" class="nav-link" data-page="goals"><span data-icon="target-arrow"></span><span class="nav-label">Hedefler</span></button>
+        </div>
+        <div class="nav-group" role="group" aria-labelledby="nav-plan"><span class="nav-heading" id="nav-plan">Plan ve rapor</span>
+          <button type="button" class="nav-link" data-page="plan" data-needs="budget"><span data-icon="calendar-stats"></span><span class="nav-label">Yıllık Plan</span></button>
+          <button type="button" class="nav-link" data-page="scenarios" data-needs="budget"><span data-icon="arrows-split"></span><span class="nav-label">Senaryolar</span></button>
+          <button type="button" class="nav-link" data-page="reports" data-needs="budget"><span data-icon="chart-bar"></span><span class="nav-label">Raporlar</span></button>
+        </div>
+        <div class="nav-group" role="group" aria-labelledby="nav-yonetim"><span class="nav-heading" id="nav-yonetim">Aile</span>
+          <button type="button" class="nav-link" data-page="members"><span data-icon="users"></span><span class="nav-label">Aile ve Hesaplar</span></button>
+          <button type="button" class="nav-link" data-page="settings" data-admin><span data-icon="settings"></span><span class="nav-label">Ayarlar</span></button>
+        </div>
         <button type="button" class="nav-more" id="nav-more" aria-expanded="false" aria-controls="main-nav"><span data-icon="dots"></span><span class="nav-label">Diğer</span></button>
       </nav>
       <div class="side-accounts" id="side-accounts"></div>
@@ -384,9 +391,8 @@
                   <input class="form-check-input" type="checkbox" role="switch" id="sharing">
                   <span class="form-check-label">Kayıtlarımı ailemle paylaşıyorum</span>
                 </label>
-                <p class="card-muted">Açıkken harcama satırlarınızı, hesap ve kartlarınızı, birikim ve hedeflerinizi, rolü aile bilgilerini görmeye izin veren üyeler görür. Kapalıyken yalnız ay içinde hangi kategoride toplam ne kadar harcadığınız görünür; o ay o kategoride tek harcamanız varsa bu toplam onun tutarıdır. Toplam her kayıtta güncellendiği için sık bakan biri tek tek tutarları da kestirebilir.</p>
-                <p class="card-muted">Kişisel yatırımlarınız bu seçimden bağımsızdır: onları yalnız siz ve yönetici görür.</p>
-                <p class="card-muted">Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; kimin göreceğini yönetici rollerle belirler.</p>
+                <p class="card-muted">Açıkken harcama satırlarınızı, hesap ve kartlarınızı, birikim ve hedeflerinizi, rolü aile bilgilerini görmeye izin veren üyeler görür. Kapalıyken yalnız aylık kategori toplamlarınız görünür.</p>
+                <details class="more-info"><summary>Ayrıntı</summary><p class="card-muted">Kapalıyken bir kategoride o ay tek harcamanız varsa görünen toplam onun tutarıdır. Toplam her kayıtta güncellendiği için sık bakan biri tek tek tutarları da kestirebilir.</p><p class="card-muted">Kişisel yatırımlarınız bu seçimden bağımsızdır: onları yalnız siz ve yönetici görür.</p><p class="card-muted">Aile harcamaları, gelirler ve aile kasası paylaşımdan etkilenmez; kimin göreceğini yönetici rollerle belirler.</p></details>
                 <p class="card-muted" id="share-admin-note" hidden></p>
               </form>
               <form id="pin-form">
@@ -410,6 +416,7 @@
             <label class="form-check"><input class="form-check-input" type="radio" name="theme" value="light"><span class="form-check-label" data-en="Light">Açık</span></label>
             <label class="form-check"><input class="form-check-input" type="radio" name="theme" value="dark"><span class="form-check-label">Koyu</span></label>
           </div>
+          <div class="card-body theme-language"><label>Dil / Language<select class="form-select form-select-sm lang-select" id="me-language"><option value="tr">Türkçe</option><option value="en">English</option></select></label></div>
         </section>
       </section>
 
@@ -568,7 +575,8 @@
         <section class="card" id="data-panel">
           <div class="card-header"><h2 class="card-title">Veri ve yedek</h2></div>
           <div class="card-body">
-            <p class="card-muted">Kayıtlar yalnız uygulamanın çalıştığı cihazda durur. Dışa aktarma dosyasında PIN ve şifre bulunmaz ama bütün kayıtlar okunur biçimdedir; güvenli bir yerde saklayın. Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır; yedeği ayrı bir diske de kopyalayın.</p>
+            <p class="card-muted">Kayıtlar yalnız uygulamanın çalıştığı cihazda durur; yedeği ayrı bir diske de kopyalayın.</p>
+            <details class="more-info"><summary>Ayrıntı</summary><p class="card-muted">Uygulama her gün ilk açılışta ve güncellemeden önce yedek alır.</p><p class="card-muted">Dışa aktarma dosyasında PIN ve şifre bulunmaz ama bütün kayıtlar okunur biçimdedir; güvenli bir yerde saklayın.</p></details>
             <p class="card-muted">Excel dosyası tüm mali kayıtları ayrı sayfalarda incelemek içindir. Geri yükleme için JSON veya SQLite yedeğini kullanın.</p>
             <div id="backup-problem"></div>
             <p class="notice" id="data-demo-note" hidden>Demo verisi açıkken yedek, dışa aktarma ve geri yükleme kapalıdır.</p>
@@ -834,6 +842,7 @@
           </div>
           <label id="settings-account-currency-field" hidden>Hesap para birimi<select id="settings-account-currency"><option value="TRY">TRY</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select><small class="card-muted">Yabancı para yalnız kişisel, bakiyesi izlenen banka/nakit hesabında kullanılabilir.</small></label>
           <p class="field-help" id="settings-kind-help" aria-live="polite"></p>
+          <p class="field-help" id="settings-fx-locked" hidden></p>
           <div id="settings-card-fields">
             <div class="form-row">
               <label>Hesap kesim günü<input id="settings-statement-day" name="statement_day" type="number" min="1" max="31" placeholder="Örn. 5"></label>
@@ -850,7 +859,8 @@
             <p class="field-help">Seçerseniz bu hesapta biriken para o yıllık plan kaleminin birikimi sayılır ve Aile Kasası'ndaki "Kalanı dağıt" buraya aktarabilir.</p>
           </div>
           <label class="checkbox-label"><input id="settings-track" name="track_balance" type="checkbox"> Bakiyeyi izle</label>
-          <p class="field-help">İşaretliyse hesapta ne kadar para olduğu gösterilir: açılış bakiyesine, o tarihten sonra girdiğiniz gelir, harcama ve transferler eklenip çıkarılır. İşaretli değilse hesap yalnız neyle ödediğinizi belirtir.</p>
+          <p class="field-help">İşaretliyse hesapta ne kadar para olduğu gösterilir; değilse hesap yalnız neyle ödediğinizi belirtir.</p>
+          <details class="more-info"><summary>Ayrıntı</summary><p class="field-help">Bakiye, açılış bakiyesine o tarihten sonra girdiğiniz gelir, harcama ve transferler eklenip çıkarılarak bulunur.</p></details>
           <div id="settings-balance-fields" class="form-row">
             <label>Açılış bakiyesi (TL)<input id="settings-opening" name="opening" type="text" inputmode="decimal" autocomplete="off" placeholder="Kart borcu için -1.234,56"></label>
             <label>Açılış tarihi<input id="settings-opening-date" name="opening_date" type="date"></label>
@@ -863,7 +873,8 @@
           <div id="settings-interest-field" hidden>
             <label class="checkbox-label"><input id="settings-interest-enabled" type="checkbox"> Faiz tahmini göster</label>
             <div id="settings-interest-fields" hidden>
-              <p class="field-help">Sabit anaparaya basit faiz hesaplanır. Oranı ve gün esasını siz belirlersiniz. Yeni kart ödemeleri ve iadeleri eski borcu azaltır; yeni harcamalar faiz anaparasına eklenmez. Vadeli anapara değişirse dönemi düzeltin. Faiz yalnız açık onayla kaydedilir.</p>
+              <p class="field-help">Sabit anaparaya basit faiz hesaplanır; oranı ve gün esasını siz belirlersiniz. Faiz yalnız açık onayla kaydedilir.</p>
+              <details class="more-info"><summary>Ayrıntı</summary><p class="field-help">Yeni kart ödemeleri ve iadeleri eski borcu azaltır; yeni harcamalar faiz anaparasına eklenmez.</p><p class="field-help">Vadeli anapara değişirse dönemi düzeltin.</p></details>
               <div class="form-row">
                 <label>Faiz anaparası (TL)<input id="settings-interest-principal" type="text" inputmode="decimal" required></label>
                 <label>Yıllık faiz (%)<input id="settings-interest-rate" type="text" inputmode="decimal" required></label>
@@ -931,7 +942,7 @@
         <label>Kategori<select id="interest-post-category" required></select></label>
         <button type="button" id="interest-post-preview" class="btn">Faizi önizle</button>
         <p id="interest-post-summary" class="dialog-note" aria-live="polite"></p>
-        <p class="field-help">Kayıt bugünün tarihine, yalnız bir kez işlenir. Kapalı yıllara kayıt yapılmaz. Vadeli faiz net, bütçe dışı ek gelir olarak işlenir; brüt ve stopaj bilgisi saklanır.</p>
+        <p class="field-help">Kayıt bugünün tarihine, yalnız bir kez işlenir. Bugünün yılı kapalıysa kayıt yapılmaz. Vadeli faiz net, bütçe dışı ek gelir olarak işlenir; brüt ve stopaj bilgisi saklanır.</p>
         <p id="interest-post-error" class="notice danger" role="alert" hidden></p>
       </div>
       <div class="dialog-actions"><span class="spacer"></span><button type="button" id="interest-post-cancel" class="btn">Vazgeç</button><button type="submit" id="interest-post-save" class="btn btn-primary" disabled>Faizi kaydet</button></div>
@@ -1137,7 +1148,8 @@
           <p class="dialog-note">Önce denemek ister misiniz? Uydurma bir aileyle uygulamayı gezin; sildiğinizde kuruluma buradan devam edersiniz. <button type="button" class="text-action demo-switch" id="setup-demo">Demo verisini aç</button></p>
         </div>
         <div data-step="2">
-          <p class="dialog-note">Bütçeye dahil kişileri ve düzenli aylık gelirlerini girin. Geliri olmayan üyede tutarı boş bırakın. Eklediğiniz üyeler "Üye" rolüyle başlar; ikinci yönetici (örneğin eşiniz) için sonradan Aile ve Hesaplar sayfasında rolünü değiştirin.</p>
+          <p class="dialog-note">Bütçeye dahil kişileri ve düzenli aylık gelirlerini girin; geliri olmayanın tutarını boş bırakın.</p>
+          <details class="more-info"><summary>Ayrıntı</summary><p class="dialog-note">Eklediğiniz üyeler "Üye" rolüyle başlar; ikinci yönetici (örneğin eşiniz) için sonradan Aile ve Hesaplar sayfasında rolünü değiştirin.</p></details>
           <ul class="setup-existing" id="setup-members-existing"></ul>
           <div id="setup-members"></div>
           <button type="button" class="btn btn-link btn-sm" id="setup-add-member">Üye ekle</button>

@@ -37,3 +37,13 @@ document.addEventListener("DOMContentLoaded", () => {
     input.addEventListener("change", () => chooseTheme(input.value));
   });
 });
+
+// İngilizce sözlüğü yalnız İngilizce kullanan indirir. Etiket burada yazılır ki sözlük i18n.js'ten önce çalışsın.
+// Dil kuralı i18n.js'teki LANG ile aynıdır.
+let savedLanguage = null;
+try {
+  savedLanguage = localStorage.getItem("lang");
+} catch { /* saklanmış seçim okunamadı */ }
+if ((savedLanguage || ((navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en")) === "en") {
+  document.write('<script src="en.js" defer></scr' + "ipt>");
+}

@@ -1,0 +1,51 @@
+"""Real browser: no page overflows, no figure is cut and touch targets are large enough on tablet and phone.
+Run: python -B app/tests/ekran/layout_headless.py
+"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from playwright.sync_api import sync_playwright, expect
+
+PROBE = """() => {
+  const shown = (selector) => [...document.querySelectorAll(selector)].filter((item) => item.checkVisibility());
+  const width = document.documentElement.clientWidth;
+  return {
+    overflow: document.documentElement.scrollWidth > width ? document.documentElement.scrollWidth : 0,
+    cut: shown(".page.active .stat-value").filter((item) => item.scrollWidth > item.clientWidth + 1).map((item) => item.id),
+    small: shown(".page.active button.text-action, .page.active .row-action, .page.active summary")
+      .filter((item) => item.getBoundingClientRect().height < 36).map((item) => item.getAttribute("aria-label") || item.textContent.trim()),
+  };
+}"""
+
+service = subprocess.Popen([sys.executable, "-B", str(Path(__file__).with_name("sunucu.py")), "ornek"],
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+try:
+    ready = json.loads(service.stdout.readline())
+    origin = f"http://127.0.0.1:{ready['port']}"
+    problems = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        for width, height, phone in ((820, 1100, False), (390, 844, True)):
+            page = browser.new_context(locale="tr-TR", viewport={"width": width, "height": height}, service_workers="block").new_page()
+            page.goto(origin)
+            page.locator("#login-members button").filter(has_text=ready["members"][0]).click()
+            page.locator("#login-pin").fill("123456")
+            page.locator("#login-form button[type=submit]").click()
+            expect(page.locator("#page-overview")).to_be_visible()
+            page.wait_for_load_state("networkidle")
+            names = page.evaluate("[...document.querySelectorAll('.nav-link[data-page]')].filter((item) => !item.hidden).map((item) => item.dataset.page)")
+            assert len(names) >= 10, names
+            for name in names:
+                page.evaluate("(name) => showPage(name)", name)
+                page.wait_for_load_state("networkidle")
+                found = page.evaluate(PROBE)
+                if found["overflow"] or found["cut"] or (phone and found["small"]):
+                    problems.append((width, name, found["overflow"], found["cut"], found["small"] if phone else []))
+        browser.close()
+    assert problems == [], problems
+    print("layout: PASS")
+finally:
+    service.stdin.close()
+    service.wait(timeout=15)

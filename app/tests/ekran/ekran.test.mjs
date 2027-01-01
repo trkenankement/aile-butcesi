@@ -199,7 +199,7 @@ function unspoken(page) {
   const plain = (text) => text.replace(/\s+/g, " ").trim().toLocaleLowerCase(page.language);
   return page.all("button[aria-label], a[aria-label]").filter((item) => {
     const seen = item.cloneNode(true);
-    seen.querySelectorAll("[aria-hidden=true], svg").forEach((part) => part.remove());
+    seen.querySelectorAll("svg").forEach((part) => part.remove());
     return !plain(item.getAttribute("aria-label")).includes(plain(seen.textContent));
   }).map((item) => `${item.textContent.trim()} / ${item.getAttribute("aria-label")}`);
 }

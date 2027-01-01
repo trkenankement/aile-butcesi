@@ -66,11 +66,15 @@ def movement_history(connection: sqlite3.Connection, accounts: list[dict], today
     return net, trades
 
 
-def account_balance(connection: sqlite3.Connection, account: dict, today: str) -> int | None:
+def account_balance(connection: sqlite3.Connection, account: dict, today: str, *,
+                    movements: dict[int, dict[str, int]] | None = None) -> int | None:
     """Açılış bakiyesi + açılış tarihinden bugüne kadarki hareketler. Kredi kartında eksi değer borçtur."""
     if not account["track_balance"]:
         return None
-    movements, _ = movement_history(connection, [account], today)
+    if account["opening_date"] and account["opening_date"] > today:
+        return 0
+    if movements is None:
+        movements, _ = movement_history(connection, [account], today)
     return account["opening_balance_minor"] + sum(movements[account["id"]].values())
 
 
@@ -106,15 +110,19 @@ def card_summary(connection: sqlite3.Connection, card: dict, today: date, balanc
         return connection.execute(f"SELECT COALESCE(SUM(amount_minor), 0) FROM transactions WHERE {where}", values).fetchone()[0]
 
     def spent(after: date, until: date) -> int:
-        # Harcama ve karttan yapılan aktarma; iade eksi tutar olduğundan kendiliğinden düşer.
-        return total("account_id = ? AND transaction_type IN ('expense', 'transfer') AND transaction_date > ? AND transaction_date <= ?",
-                     card["id"], after.isoformat(), until.isoformat())
+        # İleri tarihli taksitler limiti doldurur. Eksi gider olan iade ancak gününde düşer.
+        return total("account_id = ? AND transaction_type IN ('expense', 'transfer')"
+                     " AND transaction_date > ? AND transaction_date <= ?"
+                     " AND (amount_minor > 0 OR transaction_date <= ?)",
+                     card["id"], after.isoformat(), until.isoformat(), today.isoformat())
 
     cuts = statement_cuts(card["statement_day"], today)
     previous, last, upcoming = cuts[-3], cuts[-2], cuts[-1]
     tracked = bool(card["track_balance"])
     # Bakiye izleniyorsa ekstre, kesim günündeki borçtur (ödenmeyen eski borç dahil).
-    if tracked and (card["opening_date"] or "") <= last.isoformat():
+    if tracked and (card["opening_date"] or "") > today.isoformat():
+        statement = 0
+    elif tracked and (card["opening_date"] or "") <= last.isoformat():
         statement = max(0, -account_balance(connection, card, last.isoformat()))
     elif tracked and (due_after(last, card["payment_day"]) or date.min).isoformat() >= card["opening_date"]:
         # Kart, son ekstresi kesilmiş ama ödenmemişken eklendi: açılış borcu o ekstrenindir.

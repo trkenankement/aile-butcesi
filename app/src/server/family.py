@@ -15,7 +15,7 @@ import second_factor
 import security_log
 import interest
 from access import ApiError
-from balances import card_summary, investment_flow, kasa_summary, movement_history, savings_summary
+from balances import account_balance, card_summary, investment_flow, kasa_summary, movement_history, savings_summary
 from config import APP_VERSION, MAX_JOIN_REQUESTS
 from currency_ledger import account_has_foreign_transfer, candidate_schema, is_foreign_account
 from currency_projection import value_with_rate
@@ -89,7 +89,7 @@ def load_settings(connection: sqlite3.Connection, viewer: access.Viewer | None =
                 transfer = linked_transfer(connection, row)
                 row["moved_to_account_id"] = transfer["target_account_id"] if transfer is not None else None
             if table == "accounts":
-                row["balance_minor"] = row["opening_balance_minor"] + sum(movements[row["id"]].values()) if row["track_balance"] else None
+                row["balance_minor"] = account_balance(connection, row, today, movements=movements)
                 if fx_enabled:
                     row["foreign_transfer_history"]=row["id"] in foreign_history
                     row["fx_transfer_eligible"]=bank_transfer_eligible(row) and row["id"] not in fx_linked_ids

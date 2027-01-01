@@ -427,7 +427,10 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         clean_int(real, "Bugünkü tutar", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
         if current is None or not current["track_balance"]:
             raise ApiError(400, "Bugünkü tutar yalnız bakiyesi izlenen hesapta yazılır")
-        opening = current["opening_balance_minor"] + real - account_balance(connection, dict(current), clock.today().isoformat())
+        today = clock.today().isoformat()
+        if current["opening_date"] and current["opening_date"] > today:
+            raise ApiError(400, "Açılış tarihinden önce bugünkü bakiye düzeltilemez")
+        opening = current["opening_balance_minor"] + real - account_balance(connection, dict(current), today)
         opening_date = current["opening_date"]
     clean_int(opening, "Açılış bakiyesi", -MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR)
     if opening_date in (None, ""):

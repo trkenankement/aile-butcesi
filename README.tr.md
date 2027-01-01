@@ -2,6 +2,8 @@
 
 [English](README.md) | [Türkçe](README.tr.md)
 
+<img align="right" src="assets/branding/fbm-mark.svg" alt="FBM aile arması" width="96">
+
 Gelir, gider, kart borcu ve birikimlerinizi tek yerde izleyin. Kayıtlar uygulamayı çalıştırdığınız cihazda kalır.
 İşlemleri elle girebilir ve düzenli ödemeler için tekrar kuralı tanımlayabilirsiniz. Uygulama banka hesabınıza bağlanmaz.
 Windows paketi varsayılan olarak çevrimdışı çalışır. [İnternet ve ev ağı seçenekleri](deployment/windows/README.tr.md) birbirinden bağımsızdır.

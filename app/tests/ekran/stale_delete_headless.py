@@ -32,7 +32,7 @@ with tempfile.TemporaryFile() as log:
             account = next(x for x in settings["accounts"] if x["owner_member_id"] == mid and x["kind"] == "banka" and x["active"])
             category = next(x for x in settings["categories"] if x["behavior"] == "expense" and x["active"])
             title = "QA two-tab stale delete"
-            day = "2026-12-30"
+            day = settings["today"]
             payload = dict(title=title, transaction_type="expense", amount_minor=1000, transaction_date=day,
                            member_id=mid, account_id=account["id"], category_id=category["id"])
             response = ctx.request.post(origin + "/api/transactions", data=payload, headers={"Origin": origin})

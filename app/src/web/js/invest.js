@@ -622,10 +622,15 @@ function applyTradeType() {
   const cash = asset?.asset_type === "nakit";
   byId("trade-quantity-label").textContent = split ? (type === "bonus" ? "Eklenen adet" : "Azalan adet") : cash ? `Tutar (${curName()})` : "Adet";
   byId("trade-price-field").hidden = cash || split;
-  // Dolar gibi varlıkta fiyat gerçekten 1 olabilir; yalnız nakit için doldurulan 1 silinir.
-  if (cash) byId("trade-price").value = "1";
-  else if (byId("trade-price").dataset.cash) byId("trade-price").value = "";
-  byId("trade-price").dataset.cash = cash ? "1" : "";
+  // Nakitte ve elde tutulan dövizde birim fiyat 1'dir. Başka varlığa geçilince yalnız kendiliğinden yazılan 1 silinir.
+  const price = byId("trade-price");
+  const foreignCash = asset?.asset_type === "doviz" && asset.currency !== familyCurrency;
+  if (cash || (foreignCash && priced && !price.value)) {
+    price.value = price.dataset.unit = "1";
+  } else if (price.dataset.unit && !foreignCash) {
+    if (price.value === "1") price.value = "";
+    price.dataset.unit = "";
+  }
   byId("trade-qty-row").hidden = !priced && !split;
   byId("trade-quantity").required = priced || split;
   byId("trade-price").required = priced;

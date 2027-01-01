@@ -169,8 +169,9 @@ def main(arguments: list[str]) -> int:
     except OSError as error:
         if is_our_app("127.0.0.1", port):  # iki kez birden tıklanmış: öteki kopya kapıyı az önce aldı
             return already_open(port, lan, show)
+        # Klasör başka kopyada açıksa ileti nedeni zaten söyler; kapı hatasını işletim sistemi numarasıyla verir.
         say("", f"Uygulama açılamadı: {error}",
-            f"{port} numaralı kapıyı başka bir program kullanıyor olabilir.")
+            *([] if error.errno is None else [f"{port} numaralı kapıyı başka bir program kullanıyor olabilir."]))
     except Exception as error:  # pencere sessizce kapanmasın
         say("", f"Uygulama açılamadı: {type(error).__name__}: {error}")
     wait_for_key()

@@ -202,6 +202,7 @@ def run() -> None:
 
 
 def run_claimed() -> None:
+    encryption.remove_leftovers()
     encryption.after_unlock = prepare
     recovery.restart = lambda: recovery.open_records(open_or_wait)
     recovery.restart()

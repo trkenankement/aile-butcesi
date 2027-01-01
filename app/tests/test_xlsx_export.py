@@ -86,6 +86,10 @@ class XlsxTests(unittest.TestCase):
         self.assertEqual(len(rows(book["İşlemler"])),1)
         self.assertGreater(len(list(rows(book["İşlemler"])[0])),10)
 
+    def test_every_column_has_a_turkish_header(self):
+        raw=sorted({key for _,_,fields in (*TABLES,*OPTIONAL_TABLES) for key in fields.split() if "_" in header(key)})
+        self.assertEqual(raw,[])
+
     def test_xlsx_rejects_restore(self):
         status,body,_=self.raw("GET","/api/export.xlsx")
         self.assertEqual(status,200)

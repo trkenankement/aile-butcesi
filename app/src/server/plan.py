@@ -199,7 +199,8 @@ def check_rate_totals(connection: sqlite3.Connection, from_year: int | None) -> 
         rates = effective_rates(connection, year)
         total = sum(rates[category["id"]] for category in rated if in_use(category, year))
         if total > 10000:
-            raise ApiError(400, f"{year} yılında oranların toplamı %100'ü aşıyor (%{total / 100:g}); önce başka bir oranı azaltın")
+            percent = f"{total / 100:g}".replace(".", ",")
+            raise ApiError(400, f"{year} yılında oranların toplamı %100'ü aşıyor (%{percent}); önce başka bir oranı azaltın")
 
 
 def year_summary(connection: sqlite3.Connection, year: int) -> dict[str, object]:

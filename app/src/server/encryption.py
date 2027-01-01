@@ -96,6 +96,26 @@ def finish(last: object, understood: object) -> dict[str, object]:
     return {**status(), "failed_backups": failed}
 
 
+def remove_leftovers() -> None:
+    """Elektrik kesilince yarım kalan dönüştürmenin kopyası şifresiz olabilir; açılışta silinir. Asıl dosya yerindedir."""
+    # Dizin kullanıcıya ait olabilir. Yalnız uygulamanın oluşturduğu geçici dosya adlarını temizle.
+    copies = [config.DATA_DIR / "aile-butcesi.donusum.tmp", db.backup_dir() / "hazirlanan-yedek.tmp"]
+    for path in db.backup_dir().glob("aile-butcesi-*.tmp*"):
+        name, _, suffix = path.name.partition(".tmp")
+        if suffix not in ("", "-journal", "-wal", "-shm"):
+            continue
+        original = name if name.endswith(vault.BACKUP_SUFFIX) else name + ".sqlite3"
+        if config.BACKUP_NAME.fullmatch(original):
+            copies.append(path.with_name(name + ".tmp"))
+    for copy in copies:
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            path = copy.with_name(copy.name + suffix)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as error:
+                print(f"Geçici dosya silinemedi: {path.name} ({type(error).__name__})", file=sys.stderr)
+
+
 def encrypt_backups() -> int:
     """Şifresiz yedekleri şifreli kopyalarıyla değiştirir; çevrilemeyen yedek olduğu gibi kalır ve sayılır."""
     key, keys, failed = vault.current_key(), vault.read_keys(), 0

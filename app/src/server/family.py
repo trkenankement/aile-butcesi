@@ -264,6 +264,7 @@ def session_info(connection: sqlite3.Connection, viewer: access.Viewer | None) -
         "has_admin": access.has_admin(connection),
         "can_create_admin": may_create_admin(connection, viewer),
         "demo": db.demo_active(),
+        "records": db.records_id(connection),
         "hint": os.environ.get("AILE_BUTCESI_DEMO_HINT", ""),
         "family": (connection.execute("SELECT name FROM household WHERE id = 1").fetchone() or ["Bizim Aile"])[0],
         "members": [{"id": row["id"], "name": row["name"], "has_pin": row["pin_hash"] is not None,
@@ -370,6 +371,15 @@ def save_household(connection: sqlite3.Connection, payload: object) -> dict[str,
     if not isinstance(auto_fx, bool):
         raise ApiError(400, "auto_fx true ya da false olmalıdır")
     hidden = payload.get("hidden_pages", saved["hidden_pages"])
+    # Tek anahtarı yazma işlemi içinde uygula. İki sekme eski bir listeyi birbirinin üzerine yazmasın.
+    if "page_visibility" in payload:
+        change = require_object(payload["page_visibility"])
+        page = change.get("page")
+        if "hidden_pages" in payload or page not in OPTIONAL_PAGES or not isinstance(change.get("visible"), bool):
+            raise ApiError(400, "Gizlenecek sayfa tanınmadı")
+        hidden = [name for name in hidden if name != page]
+        if not change["visible"]:
+            hidden.append(page)
     if not isinstance(hidden, list) or any(page not in OPTIONAL_PAGES for page in hidden):
         raise ApiError(400, "Gizlenecek sayfa tanınmadı")
     minutes = payload.get("session_minutes", saved["session_minutes"])

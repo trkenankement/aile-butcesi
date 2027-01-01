@@ -45,11 +45,16 @@ class FxCandidateApiTests(unittest.TestCase):
                          "opening_date":"2020-01-01"},201)["id"]
         target=self.call("POST","/api/accounts",{"name":"QA USD tracked","kind":"banka","owner_member_id":1,
                          "currency":"USD","track_balance":True,"opening_date":"2020-01-01"},201)["id"]
-        self.call("POST","/api/fx",{"currency":"USD","rate_date":"2020-01-01","rate_micro":32000000})
         move=dict(title="QA FX",transaction_type="transfer",transaction_date="2020-01-02",member_id=1,
                   account_id=source,target_account_id=target,amount_minor=320000,source_native_minor=320000,
                   target_native_minor=10000,transfer_rate_micro=31250,transfer_rate_date="2020-01-02",
                   target_reporting_rate_micro=32000000,target_reporting_rate_date="2020-01-02")
+        before=self.call("GET","/api/transactions")
+        error=self.call("POST","/api/transactions",move,409)["error"]
+        self.assertIn("Fiyat / kur gir",error)
+        self.assertIn("yönetici",error)
+        self.assertEqual(self.call("GET","/api/transactions"),before)
+        self.call("POST","/api/fx",{"currency":"USD","rate_date":"2020-01-01","rate_micro":32000000})
         self.call("POST","/api/transactions",{**move,"target_native_minor":9999},400)
         record=self.call("POST","/api/transactions",move,201)["id"]
         accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
@@ -75,6 +80,31 @@ class FxCandidateApiTests(unittest.TestCase):
         self.assertEqual(after["tables"],export["tables"])
         damaged=export.copy();damaged["tables"]={**export["tables"],"transactions":[{**r,"target_native_minor":10001} if r["id"]==record else r for r in export["tables"]["transactions"]]}
         self.call("POST","/api/restore?dry_run=1",damaged,400)
+
+    def test_account_with_a_recurring_payment_can_buy_foreign_currency(self):
+        base,_=self.linked_fx_fixture()
+        source=base["account_id"]
+        foreign=next(a["id"] for a in self.call("GET","/api/settings")["accounts"] if a["name"]=="QA USD link")
+        rule=self.call("POST","/api/recurring",dict(title="QA rent",transaction_type="expense",next_date="2030-01-01",frequency="monthly",
+                       member_id=1,account_id=source,category_id=base["category_id"],amount_minor=1000),201)["id"]
+        accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
+        self.assertTrue(accounts[source]["fx_transfer_eligible"])
+        buy=dict(title="QA buy",transaction_type="transfer",transaction_date="2024-02-01",member_id=1,account_id=source,
+                 target_account_id=foreign,amount_minor=320000,source_native_minor=320000,target_native_minor=10000,
+                 transfer_rate_micro=31250,transfer_rate_date="2024-02-01",target_reporting_rate_micro=32000000,
+                 target_reporting_rate_date="2024-02-01")
+        record=self.call("POST","/api/transactions",buy,201)["id"]
+        sell=dict(title="QA sell",transaction_type="transfer",transaction_date="2024-02-02",member_id=1,account_id=foreign,
+                  target_account_id=source,amount_minor=160000,source_native_minor=5000,target_native_minor=160000,
+                  transfer_rate_micro=32000000,transfer_rate_date="2024-02-02",source_reporting_rate_micro=32000000,
+                  source_reporting_rate_date="2024-02-02")
+        self.call("POST","/api/transactions",sell,201)
+        accounts={a["id"]:a for a in self.call("GET","/api/settings")["accounts"]}
+        self.assertEqual((accounts[source]["balance_minor"],accounts[foreign]["native_balance_minor"]),(1000000-320000+160000,15000))
+        self.assertIn(rule,[r["id"] for r in self.call("GET","/api/settings")["recurring"]])
+        token=self.call("DELETE",f"/api/transactions/{record}",{})["undo"]
+        self.call("POST","/api/transactions/undo",{"undo":token})
+        self.call("POST","/api/restore?dry_run=1",self.call("GET","/api/export"))
 
     def test_selector_eligibility_and_migrated_base_edit(self):
         self.activate_for_test()

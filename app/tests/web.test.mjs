@@ -177,7 +177,7 @@ test("cümle sonu", () => {
 test("İngilizce çeviri: kayıt adı sözcüğün ortasından korunmaz", async () => {
   const shown = [];
   const window = new Proxy({ confirm: (message) => shown.push(message), alert() {}, prompt() {},
-    fetch: async () => ({ ok: true, status: 200, clone: () => ({ json: async () => ({ transactions: [{ title: "Maaş" }, { title: "Ortak" }, { title: "Market" }, { title: "Mutfak birikimi" }] }) }) }) },
+    fetch: async () => ({ ok: true, status: 200, clone: () => ({ json: async () => ({ transactions: [{ title: "Maaş" }, { title: "Ortak" }, { title: "Market" }, { title: "Mutfak birikimi" }], accounts: [{ name: "Acil durum birikimi" }] }) }) }) },
     { get: (target, key) => (key in target ? target[key] : stub()) });
   const english = vm.createContext({ document: emptyDocument, NodeFilter: stub(), Node: stub(), navigator: { language: "en" }, window,
     localStorage: { getItem: () => null, setItem() {} }, MutationObserver: class { observe() {} } });
@@ -188,7 +188,8 @@ test("İngilizce çeviri: kayıt adı sözcüğün ortasından korunmaz", async 
   // Uygulamanın yazdığı açıklama ad sayılmaz; hazır metin seçili dilde doldurulur.
   window.confirm("Market iadesi");
   window.confirm("Mutfak birikimi");
-  assert.deepEqual(shown, ['The bank account receiving salary and paying bills. An account owned by "Shared" belongs to the family.', "Delete the Maaş entry", "Refund: Market", "Groceries savings"]);
+  window.confirm("Acil durum birikimi"); // ailenin hesaba verdiği ad
+  assert.deepEqual(shown, ['The bank account receiving salary and paying bills. An account owned by "Shared" belongs to the family.', "Delete the Maaş entry", "Refund: Market", "Groceries savings", "Acil durum birikimi"]);
   assert.equal(vm.runInContext('inLanguage("{0} iadesi", "Market")', english), "Refund: Market");
   shown.length = 0;
   for (const text of ["Dosyada geçersiz işlem tutarı veya iade işareti var", "transactions tablosunda geçersiz Unicode metni var (title)",
@@ -227,6 +228,12 @@ test("bakiyeye veya limite eşit harcama aşım sayılmaz", () => {
     assert.doesNotMatch(warning(7), /aşar|eksiye|fazla/);
     assert.match(warning(6), /aşar|eksiye|fazla/);
   }
+});
+
+test("kart limiti uyarısı ileri aylardaki taksitleri de sayar", () => {
+  const card = (available) => `{ kind: "kredi_karti", track_balance: true, credit_limit_minor: 500000, balance_minor: -150000, card: { available_minor: ${available} } }`;
+  assert.match(entryPage("tr", "600")(`payingFromSavings("expense", ${card(50000)})`), /limit 500; .*aşar/);
+  assert.equal(entryPage("tr", "500")(`payingFromSavings("expense", ${card(50000)})`), "");
 });
 
 test("taksit önizlemesinde kalan kuruşlar ilk taksite eklenir", () => {
@@ -291,12 +298,69 @@ function loginPage(info) {
   const listeners = {};
   const location = { hash: "", reloaded: 0, reload() { location.reloaded += 1; } };
   const context = vm.createContext({ document, window: { fetch: stub(), addEventListener: (name, action) => { listeners[name] = action; } },
-    tabStore: { getItem: () => null, setItem() {} }, location, Option: stub(),
+    tabStore: { getItem: () => null, setItem() {} }, location, Option: stub(), inLanguage: (text) => text,
     localStorage: { setItem() {} }, info, sent, console });
   vm.runInContext(readFileSync(new URL("../src/web/session.js", import.meta.url), "utf8"), context, { filename: "session.js" });
   vm.runInContext("session = info; enter = async (body) => { sent.push(body); }; showLogin();", context);
   return { byId, sent, listeners, location, touch: (index) => byId("login-members").children[index].listeners.click() };
 }
+
+test("başka kayıtlarla açılmış sayfa kimliğini gönderir; sunucu geri çevirince yenilenir", async () => {
+  const sent = [], kept = {}, location = { reloaded: 0 };
+  const answers = [[200, {}], [409, { error: "Bu kayıt değişmiş" }], [409, { error: "Kayıtlar geri yüklendi", records: true }]];
+  const window = { addEventListener() {}, fetch: async (url, options) => {
+    sent.push([url, options?.method, { ...options?.headers }]);
+    const [status, body] = answers.shift();
+    return { status, clone: () => ({ json: async () => body }) };
+  } };
+  const context = vm.createContext({ window, document: emptyDocument, location, crypto, Option: stub(), markSending: () => () => {},
+    tabStore: { setItem: (name, value) => { kept[name] = value; } }, reloadPage: () => { location.reloaded += 1; } });
+  vm.runInContext(readFileSync(new URL("../src/web/session.js", import.meta.url), "utf8"), context, { filename: "session.js" });
+  vm.runInContext('session.records = "41"', context);
+  await window.fetch("api/settings");
+  await window.fetch("api/accounts/3", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" });
+  assert.deepEqual([location.reloaded, kept], [0, {}]);
+  await window.fetch("api/transactions", { method: "POST", headers: {}, body: "{}" });
+  assert.deepEqual([location.reloaded, kept], [1, { "new-records": "1" }]);
+  assert.deepEqual(sent.map(([, , headers]) => headers["X-Records"]), ["41", "41", "41"]);
+  assert.equal(sent[1][2]["Content-Type"], "application/json");
+  assert.ok(sent[2][2]["X-Request-Key"]);
+});
+
+test("yarım kalan işlem başka kayıtlara açılmaz", () => {
+  const opened = (draft, records, replaced = null) => run(`(() => {
+    const kept = { draft: ${JSON.stringify(JSON.stringify(draft))}, "new-records": ${JSON.stringify(replaced)} }, said = [];
+    const tabStore = { getItem: (name) => kept[name] ?? null, removeItem: (name) => { delete kept[name]; } };
+    let shown = 0;
+    const showToast = (text) => said.push(text), openDialog = () => { shown += 1; throw new Error("açıldı"); };
+    const viewerId = () => 1, session = { records: "${records}" };
+    const byId = () => ({ options: [{ value: "expense" }] });
+    try { eval("(" + restoreDraft + ")")(); } catch (error) { if (error.message !== "açıldı") throw error; }
+    return JSON.stringify([shown, said.length, Object.values(kept).filter(Boolean).length]);
+  })()`);
+  const draft = { viewer: 1, records: "41", fields: Array(10).fill(""), type: "expense" };
+  assert.equal(opened(draft, "42"), "[0,1,0]");       // oturum düştü, girince kayıtlar başkaydı
+  assert.equal(opened(draft, "41", "1"), "[0,1,0]");  // sunucu isteği geri çevirdi
+  assert.equal(opened(null, "41"), "[0,0,0]");
+  assert.equal(opened(draft, "41"), "[1,0,0]");
+});
+
+test("kesimden önceki kart ödemesi kesilmemiş ekstreden düşer", () => {
+  const due = (balance, remaining, rows, extra = {}) => JSON.parse(run(`(() => {
+    controlsOwner = controlsAccount = () => true;
+    settings = { today: "2026-12-25", recurring: [], accounts: [{ id: 3, name: "Kart", kind: "kredi_karti", active: true, track_balance: true, balance_minor: ${balance}, statement_day: 20,
+      payment_day: 1, owner_member_id: 1, card: { statement_date: "2026-12-20", due_date: "2027-01-01", period_end: "2027-01-20", remaining_minor: ${remaining} }, ...${JSON.stringify(extra)} }] };
+    transactions = ${JSON.stringify(rows)}.map(([date, amount, type = "expense"]) => ({ date, amount, type, ...(type === "transfer" ? { accountId: 1, targetAccountId: 3 } : { accountId: 3 }) }));
+    return JSON.stringify(["2027-02", "2027-03"].map((month) => calendarEntries(month).filter((row) => row.state === "estimate").map((row) => row.amount)[0] ?? 0));
+  })()`));
+  const spent = ["2026-12-22", 200], paid = ["2026-12-24", 150, "transfer"], later = ["2027-02-10", 150];
+  assert.deepEqual(due(-20000, 0, [spent]), [200, 0]);
+  assert.deepEqual(due(-5000, 0, [spent, paid]), [50, 0]);
+  assert.deepEqual(due(-65000, 45000, [spent, paid]), [200, 0]);              // ödeme önce kesilmiş ekstreye gider
+  assert.deepEqual(due(-20000, 0, [spent, ["2026-12-30", 150, "transfer"]]), [50, 0]);  // ileri tarihli ödeme
+  assert.deepEqual(due(10000, 0, [spent, ["2026-12-24", 300, "transfer"], later]), [0, 50]);  // fazlası sonraki ekstreye kalır
+  assert.deepEqual(due(-5000, 0, [spent, paid], { track_balance: false }), [200, 0]);
+});
 
 test("giriş ekranı açıkken açılan giriş bağlantısı sayfayı yeniler", () => {
   const { listeners, location } = loginPage({ family: "Aile", has_admin: true, admin: null, members: [] });
@@ -392,6 +456,13 @@ test("İngilizcede birleşik yazılarda Türkçe kalmaz", () => {
     ["Bu kategori kapatılan 2025 yılında kullanıldı; türü değiştirilemez. Yeni bir kategori ekleyip bunu pasifleştirin.",
       "This category was used in the closed year 2025; its type cannot change. Add a new category and deactivate this one."],
     ["Ada (pasif)", "Ada (inactive)"],
+    ["3 kayıt, harcama ₺5,00, gelen transfer ₺7,00, giden transfer ₺9,00", "3 records, spending ₺5,00, transfer in ₺7,00, transfer out ₺9,00"],
+    ["Kaydedilemedi: Üye bulunamadı. Bilgiler formda korundu.", "Could not save: Member not found. Your entries are kept in the form."],
+    ["Dönem: 02/01/2027 – 08/01/2027 | Brüt: ₺657,53 | Stopaj: ₺98,63 | Net: ₺558,90 | Kayıt tarihi: 11/01/2027",
+      "Period: 02/01/2027 – 08/01/2027 | Gross: ₺657,53 | Withholding: ₺98,63 | Net: ₺558,90 | Posting date: 11/01/2027"],
+    ["Şu anki kayıtların tamamı bunlarla değiştirilecek. Paylaşım tercihleri de o günkü haline döner. Bu dosyada şifre ve PIN yoktur: bu cihazda aynı adla giriş yapanların girişi sürer, ötekilere yöneticinin giriş kodu vermesi gerekir. Önce şu anki verinin yedeği alınır. Devam edilsin mi?",
+      "All current records will be replaced. Sharing choices also return to that day. This file has no passwords or PINs: members who sign in on this device under the same name keep their login, the others need a login code from the administrator. A backup of the current data is taken first. Continue?"],
+    ["Sınırlı üye rolünün yetkileri değişti.", "The permissions of the role Limited member were changed."],
   ]) {
     window.confirm(turkish);
     assert.equal(shown.at(-1), english);
@@ -589,6 +660,39 @@ test("FX exact native conversion", () => {
   assert.equal(run('exactFxMinor(1,500000)'),1);
   assert.throws(()=>run('exactFxMicro("0.0000001")'));
   assert.throws(()=>run('exactFxMinor(1,1)'));
+});
+
+test("kurun altıncı ondalıkta yuvarlanması gerçek döviz alımını engellemez", () => {
+  for (const [source, target, rate, same] of [[4230000, 100000, 23641, true], [2115000, 50000, 23641, true], [423000, 10000, 23641, true],
+    [4230000, 100000, 23640, false], [4230000, 100010, 23641, false], [5000, 160000, 32000000, true], [5000, 159999, 32000000, false]]) {
+    assert.equal(run(`fxPairMatches(${source},${target},${rate})`), same, `${source} ${target} ${rate}`);
+  }
+});
+
+test("yazılmış pencere art arda Escape ile sormadan kapanmaz", () => {
+  const code = readFileSync(new URL("../src/web/js/forms.js", import.meta.url), "utf8");
+  const listeners = [];
+  const dialog = (id, dirty) => ({ id, open: true, dataset: dirty ? { dirty: "1" } : {}, asked: 0, closest: () => null, dispatchEvent() { this.asked += 1; } });
+  let open = [];
+  const context = vm.createContext({ Event: class {}, confirmationDialog: { open: false }, dialogDirty: (item) => Boolean(item.dataset.dirty),
+    document: { querySelectorAll: () => open, addEventListener: (name, action) => listeners.push(action) } });
+  const from = code.indexOf('document.addEventListener("keydown", (event) => {\r\n  if (event.key !== "Escape"');
+  assert.ok(from > 0);
+  vm.runInContext(code.slice(from, code.indexOf("}, true);", from) + 9), context);
+  const press = (dialogs, extra = {}) => {
+    open = dialogs;
+    const event = { key: "Escape", target: {}, stopped: false, preventDefault() { event.stopped = true; }, ...extra };
+    listeners[0](event);
+    return event.stopped;
+  };
+  const [clean, written, idle] = [dialog("a", false), dialog("b", true), dialog("idle-screen", false)];
+  assert.deepEqual([press([clean]), clean.asked], [false, 0]); // boş pencere tarayıcıya kalır
+  for (let count = 1; count <= 3; count += 1) assert.deepEqual([press([written]), written.asked], [true, count]);
+  assert.deepEqual([press([written], { repeat: true }), written.asked], [true, 3]); // basılı tutulan tuş soruyu tekrarlamaz
+  assert.deepEqual([press([written, idle]), written.asked], [true, 3]); // süresi dolan oturumun ekranı önce gelir
+  const closed = [];
+  Object.assign(context.confirmationDialog, { open: true, close: (value) => closed.push(value) });
+  assert.deepEqual([press([written]), written.asked, closed], [true, 3, ["cancel"]]); // yalnız soru kapanır, form durur
 });
 
 test("FX transfer options respect server eligibility", () => {

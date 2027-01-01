@@ -8,7 +8,7 @@ Windows paketi varsayılan olarak çevrimdışı çalışır. [İnternet ve ev a
 
 [Code signing policy](docs/code-signing.md) · [Gizlilik politikası / Privacy policy](docs/privacy.md)
 
-3.0.0 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz.
+3.0.1 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz.
 
 ## Kurulum
 

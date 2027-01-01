@@ -181,6 +181,11 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
     await page.settle();
     assert.equal(page.get("idle-screen").open, true);
     assert.equal(page.get("idle-retry").hidden, false);
+    for (let i = 0; i < 3; i++) {
+      const escape = new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      page.get("idle-retry").dispatchEvent(escape);
+      assert(escape.defaultPrevented && page.get("idle-screen").open);
+    }
     win.fetch = fetch;
     await page.press("idle-retry");
     await page.reloaded();
@@ -224,6 +229,78 @@ for (const language of ["tr", "en"]) {
     }
   }));
 }
+
+test("iki sekmede aynı anda gizlenen sayfalar birlikte saklanır", () => using("ornek", async (_, newPage) => {
+  const a = newPage("tr"), b = newPage("tr");
+  await a.login("Elif", "123456");
+  b.cookie = a.cookie;
+  await b.open();
+  await Promise.all([a.show("settings"), b.show("settings")]);
+  await Promise.all([a.press("toggle-cards"), b.press("toggle-reports")]);
+  const hidden = async () => (await a.api("/api/settings")).household.hidden_pages;
+  assert.deepEqual(await hidden(), ["cards", "reports"]);
+  await a.press("toggle-cards");
+  assert.deepEqual(await hidden(), ["reports"]);
+  a.done();
+  b.done();
+}));
+
+test("üye ve ayar yöneticisi yalnız kullanabildikleri seçenekleri görür", () => using("ornek", async (_, newPage) => {
+  const admin = newPage("tr"), member = newPage("tr");
+  await admin.login("Elif", "123456");
+  const family = await admin.api("/api/settings");
+  const deniz = family.members.find((row) => row.name === "Deniz");
+  const changeRole = async (manager) => {
+    const role = family.roles.find((row) => !row.is_admin && row.see_budget && row.see_kasa && Boolean(row.manage_settings) === manager);
+    assert(role);
+    const response = await admin.send(admin.dom.window, "/api/members/" + deniz.id, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role_id: role.id })
+    });
+    assert.equal(response.status, 200);
+  };
+  await changeRole(false);
+  await member.login("Deniz", "123456");
+  await member.show("scenarios");
+  const cuts = member.all('.scenario-row[data-decision="cut"] .scenario-percent');
+  assert(cuts.length > 0 && cuts.every((field) => field.disabled));
+  await member.show("kasa");
+  assert.equal(member.all('button[aria-label$="için hesap ekle"]').length, 0);
+  await member.show("members");
+  await member.press("account-note");
+  member.fill("settings-kind", "ortak");
+  assert.doesNotMatch(member.get("settings-kind-help").textContent, /aile kasası sayılır/);
+  await member.press("settings-cancel");
+  await changeRole(true);
+  await member.open();
+  await member.show("members");
+  await member.press("family-settings");
+  assert(member.get("setup-dialog").open);
+  assert(!member.visible(member.get("setup-demo")));
+  member.done();
+  admin.done();
+}));
+
+test("döviz alımında ve satışında birim fiyat 1 gelir", () => using("ornek", async (_, newPage) => {
+  const page = newPage("tr");
+  await page.login("Elif", "123456");
+  const response = await page.send(page.dom.window, "/api/assets", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Deneme doları", asset_type: "doviz", currency: "USD" })
+  });
+  assert.equal(response.status, 201);
+  const asset = (await response.json()).id;
+  await page.open();
+  await page.show("investments");
+  await page.press("add-trade");
+  page.fill("trade-asset", asset);
+  assert.equal(page.get("trade-price").value, "1");
+  page.fill("trade-type", "sell");
+  assert.equal(page.get("trade-price").value, "1");
+  page.fill("trade-price", "1,01");
+  page.fill("trade-type", "buy");
+  assert.equal(page.get("trade-price").value, "1,01");
+  page.done();
+}));
 
 // Yetki değişikliği açık bir formu sıfırlamadan menüyü ve hesap seçeneklerini günceller.
 test("açık katkı formu rol değişikliğinde güncellenir", () => using("ornek", async (_, newPage) => {

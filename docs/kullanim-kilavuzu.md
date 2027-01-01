@@ -82,7 +82,8 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne gösterir:** seçili ayın faturaları, kirası, kart ödemeleri, taksitleri ve beklenen geliri; kalan ödemelere paranın yetip yetmediği.
 - **Ne yapılır:** vadesi gelen ödeme için "Kaydet" ya da "Atla", kart için "Borcu ödedim" denir.
 - **Neye bağlı:** "İşlem ekle"de "Tekrarla" seçilen ödemelere ve kartın son ödeme gününe. Henüz kesilmemiş kart ekstresi, şimdiden
-  yazılı harcamalarla hesaplanan bir tahmindir. Kartla yapılan harcama ayrıca toplanmaz; parası kart ödemesiyle çıkar.
+  yazılı harcamalarla hesaplanan bir tahmindir; kesimden önce yaptığınız ödeme bu tahminden düşer. Kartla yapılan harcama
+  ayrıca toplanmaz; parası kart ödemesiyle çıkar.
 
 ### Aile Kasası
 - **Ne gösterir:** ortak hesaplardaki para, kimin ne kadar yatırdığı, sağlık ve yatırım birikimi.
@@ -149,6 +150,11 @@ Bir kişiye ait ve bakiyesi izlenen banka ya da nakit hesabı TRY, USD, EUR veya
 bakiyeyle açılır; para, gelir ya da transfer olarak girilir. İşlemde hesaptaki tutarı ve kuru siz yazarsınız; sonradan
 değişen kur eski kaydı değiştirmez. Kur yoksa tutarın yerinde "Kur eksik" yazar. Döviz hesabında kredi kartı, aile kasası, taksit, iade, tekrar eden
 ödeme ve ileri tarihli kayıt desteklenmez. Yanlış döviz kaydını düzenlemek yerine silip yeniden girin.
+
+Döviz alıp satarken iki hesap da aynı kişiye ait olmalı ve bakiyeleri izlenmelidir. Bir hedefin ya da yatırımın bağlı olduğu
+hesap listede çıkmaz; tekrar eden ödemesi olan hesap kullanılabilir. Bankadaki iki tutarı aynen yazın. Transfer kuru en fazla
+6 ondalıktır: 42.300 TL ile 1.000 dolar aldıysanız 1.000 ÷ 42.300 = 0,023641 yazın. Kurun yuvarlanmasından doğan kuruş farkı
+sorun olmaz.
 
 #### Faiz
 

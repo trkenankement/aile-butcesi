@@ -38,9 +38,8 @@ function renderSettingsPage() {
     input.setAttribute("role", "switch");
     input.checked = !pageHidden(name);
     input.addEventListener("change", () => {
-      const hidden = household.hidden_pages.filter((page) => page !== name);
-      if (!input.checked) hidden.push(name);
-      saveSetting({ hidden_pages: hidden }, input.checked ? `${label} menüde görünüyor.` : `${label} menüden kaldırıldı; kayıtlar duruyor.`);
+      const shown = input.checked;
+      saveSetting({ page_visibility: { page: name, visible: shown } }, shown ? `${label} menüde görünüyor.` : `${label} menüden kaldırıldı; kayıtlar duruyor.`);
     });
     box.appendChild(input);
     item.append(text, box);
@@ -187,6 +186,10 @@ async function checkSessionAccess(keepAlive = false) {
   accessCheck = (async () => {
     try {
       const current = await sessionRequest("GET", keepAlive ? "api/session" : "api/session?auto=1");
+      if (current.member_id != null && current.records !== session.records) {
+        openNewRecords();
+        return true;
+      }
       if (current.member_id !== session.member_id) {
         keepDraft();
         reloadPage();

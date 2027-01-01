@@ -109,7 +109,9 @@ def quote_transfer(*, source_currency: str, target_currency: str, reporting_curr
     if target_minor is None and source_currency == target_currency:
         target_minor = source_minor
     clean_int(target_minor, "Hedef tutar", 1, MAX_AMOUNT_MINOR)
-    if expected != target_minor:
+    # Kur 6 ondalıkla saklanır. Bankadaki iki tutarın oranı bu kura yuvarlanıyorsa tutarlar doğrudur: 42.300 TRY → 1.000 USD (0,023641).
+    if expected != target_minor and (source_currency == target_currency
+                                     or (2 * target_minor * 1_000_000 + source_minor) // (2 * source_minor) != used.rate_micro):
         raise ApiError(400, "Hedef tutar ve transfer kuru uyuşmuyor")
     source_rate = rate_for(source_currency, reporting_currency, transaction_date, source_reporting_rate)
     if source_currency == target_currency and target_reporting_rate is None:

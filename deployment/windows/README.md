@@ -16,7 +16,7 @@ Aile Bütçesi ile gelir, gider, kart borcu ve birikimlerinizi bilgisayarınızd
 | `aile-butcesi-…-windows-kurulum.exe` | Başlat menüsüne ve masaüstüne kısayol koyar; isterseniz telefondan erişimi ve açılışta başlamayı ayarlar; "Uygulamalar" sayfasından kaldırılır |
 | `aile-butcesi-…-windows.zip` | Kurulum yok: zip'in tamamını bir klasöre çıkarın, **Aile Butcesi** dosyasına çift tıklayın |
 
-3.0.0 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz. İndirdiğiniz dosyanın SHA-256 özetini GitHub sürüm sayfasındaki değerle karşılaştırın.
+3.0.1 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz. İndirdiğiniz dosyanın SHA-256 özetini GitHub sürüm sayfasındaki değerle karşılaştırın.
 
 ## Çevrimdışı kullanım
 

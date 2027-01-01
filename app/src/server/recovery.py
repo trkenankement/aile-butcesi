@@ -81,6 +81,7 @@ def disarm_restored_interest() -> None:
     with db.using(config.DATABASE_PATH), db.database() as connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute("DELETE FROM interest_auto_rules")
+        db.renew_records_id(connection)
     # Only remove after committed disarm; crash before removal replays a safe DELETE.
     consent_reset_marker().unlink(missing_ok=True)
 

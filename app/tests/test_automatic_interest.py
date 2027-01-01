@@ -147,6 +147,15 @@ class AutoInterestTests(DirectCase):
             self.assertEqual(interest.auto_status(c,a,v)["status"],"revoked")
             with self.assertRaises(access.ApiError):
                 self.enable(c,a,v,cat,rule_fingerprint=old)
+    def test_salary_change_keeps_consent_role_change_revokes(self):
+        with db.database() as c:
+            a,v,cat=self.fixture(c)
+            self.enable(c,a,v,cat)
+            apply_write(c,"PUT","members",v.id,{"name":"Renamed owner","monthly_income_minor":4300000})
+            self.assertEqual(interest.auto_status(c,a,v)["status"],"scheduled")
+            role=self.add(c,"roles",name="Other fixture role",see_budget=True,see_kasa=True,see_investments=True,manage_settings=False)
+            apply_write(c,"PUT","members",v.id,{"role_id":role})
+            self.assertEqual(interest.auto_status(c,a,v)["status"],"revoked")
     def test_json_backup_preserves_posting_not_authorization(self):
         import json
         from pathlib import Path

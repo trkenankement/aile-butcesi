@@ -18,7 +18,7 @@ import undo
 import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
-from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version, require_space
+from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version, renew_records_id, require_space
 from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, NAME_LIMIT, TEXT_LIMITS, clean_name, require_object, turkish_fold
 from plan import keep_old_limits
 
@@ -311,6 +311,11 @@ def new_admins(connection: sqlite3.Connection, work: sqlite3.Connection) -> list
     return [name for name in names(work) if turkish_fold(name) not in today] if today else []
 
 
+def has_logins(connection: sqlite3.Connection) -> bool:
+    return access.admin_account(connection) is not None or connection.execute(
+        "SELECT 1 FROM members WHERE pin_hash IS NOT NULL LIMIT 1").fetchone() is not None
+
+
 def without_logins(path: Path) -> bytes:
     """İndirilen şifresiz yedek elden ele dolaşabilir: PIN ve şifre özetleri çıkarılır. Geri yüklerken o cihazdaki
     girişler korunur; klasördeki yedek değişmez."""
@@ -364,7 +369,10 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None, a
                 with database() as connection:
                     result["current"] = counts(connection)
                     result["new_admins"] = new_admins(connection, work)
+                    # Dışa aktarılan dosyada giriş bilgisi yoktur; soruda girişlere ne olacağı ona göre yazılır.
+                    result["logins"] = "file" if has_logins(work) else "device" if has_logins(connection) else None
                 return result
+            slots = vault.backup_slots(body, secret)
             with exclusive():  # güvenlik yedeği ile değişim arasında kimse kayıt giremez
                 result["backup"] = create_backup("geri-yukleme-oncesi", damaged_ok=True).name
                 with database() as connection:
@@ -374,8 +382,9 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None, a
                     keep_second_factors(connection, work)
                     security_log.keep(connection, work)
                     security_log.add(work, "restored", actor, detail="json" if kind == "json" else "")
+                    renew_records_id(work)
                     work.backup(connection)
-                    vault.sync(connection)
+                    vault.sync(connection, slots)
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.
             access.SESSIONS.clear()
             undo.forget_all()  # eski kayıtların silinenleri yeni kayıtlara karışmaz

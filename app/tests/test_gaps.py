@@ -6,7 +6,7 @@ import itertools
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -232,6 +232,43 @@ class JoinedMonthTests(DirectCase):
 
 
 class StoredFileTests(DirectCase):
+    def test_hourly_backup_crosses_midnight_once_and_resumes_after_recovery(self) -> None:
+        with db.database() as connection:
+            self.add(connection, "members", name="Elif")
+        stop = mock.Mock()
+        now = datetime(2026, 12, 31, 23, 40)
+        with mock.patch.object(db, "datetime") as clock_db, mock.patch.object(recovery, "problem", None), \
+                mock.patch.object(server.checkup, "run") as check:
+            clock_db.now.return_value = now
+            db.daily_backup()
+            self.assertEqual(len(db.backup_files()), 1)
+
+            def tick(seconds):
+                self.assertEqual(seconds, 3600)
+                clock_db.now.return_value += timedelta(seconds=seconds)
+                return clock_db.now.return_value.hour == 2
+
+            stop.wait.side_effect = tick
+            server.keep_daily_backups(stop)
+            self.assertEqual(check.call_args_list, [mock.call(force=False)] * 2)
+            self.assertEqual([p.name for p in db.backup_files()], [
+                "aile-butcesi-20270101-004000-gunluk.sqlite3",
+                "aile-butcesi-20261231-234000-gunluk.sqlite3",
+            ])
+            with db.using(db.backup_files()[0]), db.database() as copy:
+                self.assertTrue(db.healthy(copy))
+                self.assertEqual(copy.execute("SELECT name FROM members").fetchone()[0], "Elif")
+
+            recovery.problem = "onarım gerekiyor"
+            clock_db.now.return_value = now + timedelta(days=1)
+            server.keep_daily_backups(stop)
+            self.assertEqual(len(db.backup_files()), 2)
+            self.assertEqual(check.call_count, 2)
+            recovery.problem = None
+            clock_db.now.return_value = now + timedelta(days=1)
+            server.keep_daily_backups(stop)
+            self.assertEqual(len(db.backup_files()), 3)
+
     def test_only_manual_backups_are_deleted(self) -> None:
         manual, automatic = db.create_backup("elle"), db.create_backup("gunluk")
         db.delete_backup(manual.name)
@@ -268,6 +305,9 @@ class DurabilityTests(DirectCase):
         recovery.open_records(db.initialize_database)
         recovery.return_to(backup.name)
         self.assertFalse(journal.exists())
+        recovery.disarm_restored_interest()
+        with db.database() as connection:
+            self.assertNotEqual(db.records_id(connection), "0")  # eski sayfa dönülen yedeğe yazamaz
         self.assertEqual(len(list(config.DATA_DIR.glob("acilamayan-*-journal"))), 1)
 
     def test_damaged_pages_reach_the_recovery_page(self) -> None:

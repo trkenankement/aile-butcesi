@@ -17,10 +17,11 @@ GROUPS = {"ortak": "cash_minor", "banka": "cash_minor", "nakit": "cash_minor", "
 
 def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer | None = None) -> dict[str, list]:
     """Son 24 ayın ay sonu net varlığı; içinde bulunulan ayda bugünkü. `all`: üyenin görebildiği bütün hesaplar
-    ve yatırımlar, `own`: yalnız kendisininkiler. Hesap, bakiyesi izlenmeye başlandığı aydan önce sayılmaz."""
+    ve yatırımlar, `own`: yalnız kendisininkiler. Hesap, bakiyesi izlenmeye başlandığı günden önce sayılmaz."""
     accounts = []
     base = base_currency(connection)
-    tracked = [dict(row) for row in connection.execute("SELECT * FROM accounts WHERE track_balance = 1 ORDER BY id")
+    tracked = [dict(row) for row in connection.execute(
+               "SELECT * FROM accounts WHERE track_balance = 1 AND (opening_date IS NULL OR opening_date <= ?) ORDER BY id", (today,))
                if viewer is None or viewer.sees_account(row["id"])]
     movements, _ = movement_history(connection, tracked, today)
     tracked_ids = {a["id"] for a in tracked}
@@ -38,8 +39,7 @@ def net_worth(connection: sqlite3.Connection, today: str, viewer: access.Viewer 
             continue
         account["history"] = history
         account["start"] = (account["opening_date"] or min(changes, default=today))[:7]
-        if account["start"] <= today[:7]:
-            accounts.append(account)
+        accounts.append(account)
     trades = connection.execute("SELECT asset_id, MIN(trade_date) AS first FROM investment_trades WHERE trade_date <= ? GROUP BY asset_id", (today,))
     starts = [row["first"][:7] for row in trades if viewer is None or viewer.sees_asset(row["asset_id"])]
     starts += [account["start"] for account in accounts]

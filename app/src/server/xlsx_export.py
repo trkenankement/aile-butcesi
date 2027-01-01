@@ -19,6 +19,7 @@ from backup import export_data
 from family import load_settings
 from investments import portfolio
 from currency_ledger import METADATA, candidate_schema
+from xlsx_labels import ABOUT_EN, CODES, FLAGS, HEADERS_EN, SHEETS_EN, SUFFIXES_EN
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_ROWS = 1_048_576
@@ -129,14 +130,19 @@ HEADER_NAMES = {
     "posting_mode":"Kayıt yöntemi", "authorized_member_id":"Onaylayan üye ID", "authorized_date":"Onay tarihi",
     "annual_rate":"Yıllık faiz", "day_basis":"Gün esası", "withholding":"Stopaj", "principal_days":"Ana para-gün (kuruş×gün)",
     "gross":"Brüt faiz", "net":"Net faiz", "fingerprint":"Tahakkuk benzersiz ID", "start_date":"Başlangıç tarihi",
-
+    "alan":"Alan", "değer":"Değer",
 }
-def header(key: str) -> str:
+
+
+def header(key: str, language: str = "tr") -> str:
+    names = HEADERS_EN if language == "en" else HEADER_NAMES
     for suffix, label in (("_minor", " (tutar)"), ("_micro", " (birim)"), ("_e10", " (hassas birim)"), ("_bp", " (%)")):
         if key.endswith(suffix):
             base = key[:-len(suffix)]
-            return HEADER_NAMES.get(base, base) + label
-    return HEADER_NAMES.get(key,key)
+            if key == "amount_minor":  # "Tutar (tutar)" diye yinelenmez
+                return names[base]
+            return names.get(base, base) + (SUFFIXES_EN[label] if language == "en" else label)
+    return names.get(key,key)
 
 
 def _text(value: str) -> str:
@@ -167,9 +173,13 @@ def _numeric(ref: str, value: Decimal, style: int = 0) -> str:
     return f'<c r="{ref}" s="{style}"><v>{format(value, "f")}</v></c>'
 
 
-def _cell(ref: str, key: str, value: object) -> str:
+def _cell(ref: str, key: str, value: object, language: str = "tr") -> str:
     if value is None:
         return ""
+    if key in FLAGS and value in (0, 1):
+        value = bool(value)
+    elif isinstance(value, str) and value in CODES.get(key, ()):
+        value = CODES[key][value][language == "en"]
     if isinstance(value, bool):
         return f'<c r="{ref}" t="b"><v>{int(value)}</v></c>'
     if isinstance(value, int):
@@ -207,14 +217,14 @@ STYLES = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </styleSheet>"""
 
 
-def _sheet(keys: list[str], rows: list[dict]) -> str:
+def _sheet(keys: list[str], rows: list[dict], language: str = "tr") -> str:
     last = f"{_column(len(keys))}{len(rows)+1}"
-    headings = "".join(_inline(f"{_column(i)}1", header(k), 1) for i,k in enumerate(keys,1))
+    headings = "".join(_inline(f"{_column(i)}1", header(k, language), 1) for i,k in enumerate(keys,1))
     contents = [f'<row r="1">{headings}</row>']
     for r, row in enumerate(rows, 2):
-        cells = "".join(_cell(f"{_column(i)}{r}", key, row.get(key)) for i,key in enumerate(keys,1))
+        cells = "".join(_cell(f"{_column(i)}{r}", key, row.get(key), language) for i,key in enumerate(keys,1))
         contents.append(f'<row r="{r}">{cells}</row>')
-    widths = "".join(f'<col min="{i}" max="{i}" width="{min(42,max(14,len(header(key))+3))}" customWidth="1"/>'
+    widths = "".join(f'<col min="{i}" max="{i}" width="{min(42,max(14,len(header(key, language))+3))}" customWidth="1"/>'
                      for i,key in enumerate(keys,1))
     return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="{NS}">'
             f'<dimension ref="A1:{last}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" '
@@ -222,7 +232,7 @@ def _sheet(keys: list[str], rows: list[dict]) -> str:
             f'<cols>{widths}</cols><sheetData>{"".join(contents)}</sheetData><autoFilter ref="A1:{last}"/></worksheet>')
 
 
-def financial_workbook(connection) -> bytes:
+def financial_workbook(connection, language: str = "tr") -> bytes:
     """Create one consistent point-in-time financial export from the existing DB."""
     data = export_data(connection)  # begins one read snapshot across all tables
     tables = data["tables"]
@@ -279,7 +289,7 @@ def financial_workbook(connection) -> bytes:
                  "reporting_currency":currency,
                  "native_balance_minor":a.get("native_balance_minor",a["balance_minor"]),
                  "valuation_missing":a.get("valuation_missing",False),
-                 "valuation_problem":"Değerleme sınır dışında" if a.get("valuation_problem")=="out_of_range" else None} for a in accounts] if fx_enabled else [{**a, "currency":currency} for a in accounts]
+                 "valuation_problem":a.get("valuation_problem")} for a in accounts] if fx_enabled else [{**a, "currency":currency} for a in accounts]
     cards = [{**a, **a["card"], "currency":currency} for a in accounts if a.get("card")]
     periods = [{"account_id":card["id"], "name":card["name"], "currency":currency,
                 "period_start":period["start"], "period_end":period["end"], "spent_minor":period["spent_minor"]}
@@ -292,6 +302,9 @@ def financial_workbook(connection) -> bytes:
                     ("Kart Durumları", CARD_FIELDS, cards),
                     ("Kart Dönemleri", CARD_PERIOD_FIELDS, periods),
                     ("Portföy Özeti", PORTFOLIO_FIELDS, p["assets"])))
+    if language == "en":
+        about = [{key: ABOUT_EN.get(text, text) for key, text in row.items()} for row in records[0][2]]
+        records = [(SHEETS_EN[name], keys, about if name == "Bilgi" else rows) for name, keys, rows in records]
     sheets = []
     for name, keys, rows in records:
         # Excel row limit includes the header. Never silently truncate.
@@ -313,5 +326,5 @@ def financial_workbook(connection) -> bytes:
                    + f'<Relationship Id="rId{len(sheets)+1}" Type="{REL}/styles" Target="styles.xml"/></Relationships>')
         z.writestr("xl/styles.xml", STYLES)
         for i,(_,keys,rows) in enumerate(sheets,1):
-            z.writestr(f"xl/worksheets/sheet{i}.xml", _sheet(keys,rows))
+            z.writestr(f"xl/worksheets/sheet{i}.xml", _sheet(keys,rows,language))
     return result.getvalue()

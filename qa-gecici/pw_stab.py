@@ -118,3 +118,46 @@ with sync_playwright() as pw:
                 s.nav("overview"); s.p.click("#open-transaction"); s.p.wait_for_selector("#transaction-dialog[open]"); s.p.wait_for_timeout(300); run("işlem penceresi"); k+=1
                 num+=1; row(f"STB-AX{KP}{num:02d}",f"axe-core erişilebilirlik taraması (WCAG 2.2 A/AA), {k} ekran ({vp}, {'koyu' if th=='dark' else 'açık'}, {lang.upper()}): kural ihlali yok","0 ihlal",f"{len(v)} kural",not v,json.dumps(v,ensure_ascii=False)[:1500]); print("@@AXE",json.dumps([vp,lang,th,sorted(hp)],ensure_ascii=False),flush=True)
         S.stop(); b.close()
+    if part=="klavye":
+        S=server(port); s=P(pw,port,vp); p=s.p; k=p.keyboard; ST=lambda:s.api("/api/settings"); TX=lambda:s.api("/api/transactions"); A=lambda n:next(a for a in ST()["accounts"] if a["name"]==n); ids=lambda:{x["id"] for x in TX()}
+        def to(js,key="Tab",n=160):
+            for _ in range(n):
+                if p.evaluate(f"(()=>{{const e=document.activeElement;return !!e&&({js})}})()"): return
+                k.press(key)
+            raise RuntimeError("klavyeyle ulaşılamadı: "+js[:80])
+        nm=lambda t:f"(e.getAttribute('aria-label')||e.textContent||'').trim().startsWith({json.dumps(t)})"
+        go=lambda g:(p.evaluate("document.activeElement?.blur()"),to(f"e.matches('.nav-link[data-page={g}]')"),k.press("Enter"),s.idle())
+        def pick(sel,text):
+            to(f"e.matches({json.dumps(sel)})")
+            for _ in range(60):
+                if p.evaluate("t=>document.activeElement.selectedOptions[0]?.textContent.includes(t)",text): return
+                k.press("ArrowDown")
+            for _ in range(80):
+                if p.evaluate("t=>document.activeElement.selectedOptions[0]?.textContent.includes(t)",text): return
+                k.press("ArrowUp")
+            raise RuntimeError("seçenek yok "+text)
+        def f():
+            p.goto(f"http://127.0.0.1:{port}/"); s.idle(); to("e.closest('#login-members')&&"+nm("A")+"||e.closest('#login-members')&&e.textContent.includes('Ada')"); k.press("Enter"); p.wait_for_timeout(200); to("e.id==='login-pin'"); k.type("test-ada-1"); k.press("Enter"); p.wait_for_selector(".page.active",state="visible",timeout=15000); s.idle(); return s.vis("#page-overview")
+        T("KL","Yalnız klavyeyle giriş: üye seç, şifre yaz, Enter",True,f,s)
+        def f():
+            o=[]
+            for g in p.evaluate(PGS): go(g); o.append(p.evaluate("g=>document.querySelector('#page-'+g).classList.contains('active')",g))
+            return [len(o),all(o)]
+        T("KL","13 sayfanın hepsine Tab ve Enter ile gidilir",[13,True],f,s)
+        b1,b2=A("Ada Banka")["balance_minor"],A("Ada Mevduat")["balance_minor"]
+        def f():
+            i=ids(); to("e.id==='open-transaction'"); k.press("Enter"); p.wait_for_selector("#transaction-dialog[open]"); pick("#transaction-type","ransfer"); pick("#transaction-account","Ada Banka"); pick("#transaction-target","Ada Mevduat"); to("e.id==='transaction-amount'"); k.press("Control+A"); k.type("12,34"); k.press("Enter"); s.idle(); return [s.vis("#transaction-dialog"),len(ids()-i),A("Ada Banka")["balance_minor"]-b1,A("Ada Mevduat")["balance_minor"]-b2]
+        T("KL","Yalnız klavyeyle hesaplar arası transfer",[False,1,-1234,1234],f,s)
+        def f():
+            go("transactions"); i=ids(); to("e.matches('button')&&/işlemini sil|işlemlerini sil|^Sil/.test(e.getAttribute('aria-label')||'')&&!!e.closest('tr')"); k.press("Enter"); p.wait_for_selector("#confirm-dialog[open]"); k.press("Escape"); s.idle(); a=ids()==i; to("e.matches('button')&&/işlemini sil|işlemlerini sil|^Sil/.test(e.getAttribute('aria-label')||'')&&!!e.closest('tr')"); k.press("Enter"); p.wait_for_selector("#confirm-dialog[open]"); to("e.id==='confirm-accept'"); k.press("Enter"); s.idle(); d=len(i-ids()); to("e.classList.contains('toast-action')",n=400); k.press("Enter"); s.idle(); return [a,d>=1,len(ids())==len(i)]
+        T("KL","Yalnız klavyeyle silme: Escape vazgeçer, onay siler, Geri al düğmesine ulaşılır",[True,True,True],f,s)
+        g0=next(g for g in ST()["goals"] if g["name"]=="Aile tatili")["saved_minor"]
+        def f():
+            go("goals"); to("e.matches('button')&&(e.getAttribute('aria-label')||'').includes('Aile tatili')&&/irik|ekle/i.test(e.getAttribute('aria-label')+e.textContent)"); k.press("Enter"); p.wait_for_selector("dialog[open]"); to("e.matches('input[inputmode=decimal]')"); k.type("5"); k.press("Enter"); s.idle(); return next(g for g in ST()["goals"] if g["name"]=="Aile tatili")["saved_minor"]-g0
+        T("KL","Yalnız klavyeyle hedefe birikim",500,f,s)
+        def f():
+            go("cards"); to("e.matches('.period-bar')"); x=p.evaluate("document.activeElement.dataset.period"); k.press("Enter"); s.idle(); return [x is not None,p.evaluate("document.activeElement.dataset.period")==x,p.evaluate("document.activeElement.getAttribute('aria-pressed')")]
+        T("KL","Kart dönem sütunu Enter ile seçilir, odak aynı sütunda kalır",[True,True,"true"],f,s)
+        def f(): go("me"); to("e.id==='me-language'"); k.press("ArrowDown"); p.wait_for_selector("html[lang=en]",timeout=15000); s.idle(); return p.evaluate("document.documentElement.lang")
+        T("KL","Dil yalnız klavyeyle değişir","en",f,s)
+        S.stop()

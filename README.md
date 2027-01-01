@@ -2,6 +2,8 @@
 
 [English](README.md) | [Türkçe](README.tr.md)
 
+<img align="right" src="assets/branding/fbm-mark.svg" alt="FBM coat of arms" width="96">
+
 A private, local-first family budget manager. Track income, expenses, credit cards, shared accounts, savings goals and investments without connecting to your bank. Your records remain on the device where the application runs.
 
 [Download for Windows](https://github.com/trkenankement/aile-butcesi/releases/latest) · [User guide](docs/user-guide.md) · [Release notes](CHANGELOG.md) · [Code signing policy](docs/code-signing.md) · [Privacy policy](docs/privacy.md)

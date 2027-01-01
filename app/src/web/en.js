@@ -75,7 +75,7 @@ window.EN_TEXT = {
 "Kart gecikme faizi için ödeme günü gereklidir": "Card late interest requires a due day",
 "Faiz anaparası başlangıç günündeki uygun gecikmiş kart borcunu aşıyor": "Principal exceeds eligible overdue card debt on the start date",
 "Bağlı yatırımı olan hesapta sabit vadeli faiz kaydı desteklenmiyor": "Fixed deposit interest is unsupported on accounts linked to investments",
-"Hesaptaki para dönemin bir gününde faiz anaparasının altına iniyor; anaparayı ya da tarihleri düzeltin": "The account balance falls below the interest principal on a day in the period; correct the principal or the dates",
+"Bu dönemde hesaptaki para, yazdığınız faiz anaparasından az kalıyor. Anaparayı ya da tarihleri düzeltin.": "The money in the account during this period is less than the interest principal you entered. Correct the principal or the dates.",
 "Faiz kuralı etkin değil": "Interest rule is disabled",
 "Bu faiz dönemi kaydedilmiş veya kaydedilecek tutar yok": "This interest period was recorded or has no amount to post",
 "Faiz kaydı için uygun gider veya ek gelir kategorisi seçin": "Choose a suitable expense or additional income category",

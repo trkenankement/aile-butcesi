@@ -240,7 +240,7 @@ class InterestEstimateTests(DirectCase):
     def test_principal_shortfall_message_names_the_balance(self):
         with db.database() as connection:
             account=self.account(connection,self.rule(principal_minor=100_001))
-            with self.assertRaisesRegex(access.ApiError,"Hesaptaki para .* faiz anaparasının altına iniyor"):
+            with self.assertRaisesRegex(access.ApiError,"hesaptaki para, yazdığınız faiz anaparasından az kalıyor"):
                 self.quote(connection,account)
 
     def test_quote_fingerprint_recalculates_on_rule_change_and_overlap(self):

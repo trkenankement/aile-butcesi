@@ -802,6 +802,8 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .account-table th:first-child, .account-table td:first-child { white-space: normal; padding-left: 10px; padding-right: 6px; }
   .account-table td:last-child, .account-table th:last-child { padding-left: 0; padding-right: 4px; width: 1%; }
   .app-toast { bottom: 76px; }
+  /* Açık menünün düğmelerini örtmesin; "Geri al" yine basılabilsin. */
+  body:has(.sidebar.more-open) .app-toast { top: 16px; bottom: auto; }
 
   .ledger thead { display: none; }
   .ledger, .ledger tbody { display: block; }

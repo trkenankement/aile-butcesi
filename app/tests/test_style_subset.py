@@ -35,10 +35,10 @@ class StyleSubsetTests(unittest.TestCase):
 
     def test_subset_keeps_used_rules_media_and_variables(self):
         css = ('@charset "UTF-8";\n/*! lisans, tabler.io */:root{--a:1px;--b:url("x;}y");--c:var(--a)}.btn,.yok{width:var(--c)}.yok .btn{top:0}'
-               '.btn:not(.yok):hover{left:0}@media print{.yok{top:0}}@media (min-width:1px){.btn{top:1px}.yok{top:2px}}'
+               '.btn:not(.yok):hover{left:0}:is(.yok,.btn) b{left:1px}:is(.yok) b{left:2px}@media print{.yok{top:0}}@media (min-width:1px){.btn{top:1px}.yok{top:2px}}'
                '@keyframes don{to{top:0}}@keyframes dur{to{top:1px}}.btn{animation:don 1s}')
         kept = without_unused_names(subset(css, {"btn"}), "")
-        self.assertEqual(kept, '@charset "UTF-8";/*! lisans, tabler.io */:root{--a:1px;--c:var(--a)}.btn{width:var(--c)}.btn:not(.yok):hover{left:0}'
+        self.assertEqual(kept, '@charset "UTF-8";/*! lisans, tabler.io */:root{--a:1px;--c:var(--a)}.btn{width:var(--c)}.btn:not(.yok):hover{left:0}:is(.yok,.btn) b{left:1px}'
                                '@media (min-width:1px){.btn{top:1px}}@keyframes don{to{top:0}}.btn{animation:don 1s}')
 
 

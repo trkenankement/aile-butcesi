@@ -89,6 +89,17 @@ def selectors(text: str) -> list[str]:
     return found
 
 
+def needed(selector: str, words: set[str]) -> bool:
+    """:not(.x) sayfada olmayan sınıfı dışlar, kural yine gereklidir; :is(.a, .b) için birinin geçmesi yeter."""
+    while found := re.search(r":(not|is|where|has)\(", selector):
+        stop = closing(selector, found.end() - 1)
+        inside = selector[found.end():stop]
+        if found[1] != "not" and not any(needed(item, words) for item in selectors(inside)):
+            return False
+        selector = selector[:found.start()] + selector[stop + 1:]
+    return classes(selector) <= words
+
+
 def subset(css: str, words: set[str]) -> str:
     kept = []
     for head, body in statements(css):
@@ -101,8 +112,7 @@ def subset(css: str, words: set[str]) -> str:
         elif head.startswith("@"):
             kept.append(f"{head}{{{body}}}")
         else:
-            # :not(.x) sayfada olmayan bir sınıfı dışlar; kural yine gereklidir.
-            wanted = [item for item in selectors(head) if classes(re.sub(r":not\([^)]*\)", "", item)) <= words]
+            wanted = [item for item in selectors(head) if needed(item, words)]
             if wanted:
                 kept.append(f"{','.join(wanted)}{{{body}}}")
     return "".join(kept)

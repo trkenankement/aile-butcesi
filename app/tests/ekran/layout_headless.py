@@ -43,6 +43,14 @@ try:
                 found = page.evaluate(PROBE)
                 if found["overflow"] or found["cut"] or (phone and found["small"]):
                     problems.append((width, name, found["overflow"], found["cut"], found["small"] if phone else []))
+            if phone:
+                # A message shown after saving must not cover the opened menu.
+                page.evaluate("showPage('cards'); showToast('Kart: ₺100,00 ödendi. Harcama toplamı değişmedi.')")
+                for name in ("goals", "plan", "reports"):
+                    page.locator("#nav-more").click()
+                    page.locator(f'.nav-link[data-page="{name}"]').click(timeout=3000)
+                    expect(page.locator(f"#page-{name}")).to_be_visible(timeout=1000)
+                expect(page.locator("#toast")).to_be_visible()
         browser.close()
     assert problems == [], problems
     print("layout: PASS")

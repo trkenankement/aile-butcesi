@@ -1,4 +1,4 @@
-// Arayüz Türkçe yazılır. İngilizce seçiliyse ekrandaki metinler en.js sözlüğünden çevrilir.
+// Arayüz Türkçe yazılır. İngilizce seçiliyse ekrandaki metinler en.js sözlüğünden çevrilir; sözlüğü js/tema.js ister.
 // Tarayıcı saklamayı engelliyorsa (çerezler kapalı) uygulama yine açılır; seçimler yalnız sayfa açıkken hatırlanır.
 function openStore(read) {
   try {

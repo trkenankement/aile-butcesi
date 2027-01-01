@@ -2406,6 +2406,8 @@ window.EN_TEXT = {
 "Baz para birimi işlemlerinde döviz bilgisi kullanılamaz.": "Foreign transfer metadata is not allowed for base-unit transactions",
 "Hesabın para birimi değiştirilemez.": "Account currency is immutable",
 "Döviz transferi geçmişi varken hesap yapısı değiştirilemez.": "Account structure is immutable while foreign transfer history exists",
+"Bu hesapta döviz transferi var; sahibi, türü, açılış bakiyesi ve tarihi değiştirilemez. Bakiye tutmuyorsa aşağıya bugünkü tutarı yazın.": "This account has currency transfers; its owner, type, opening balance and opening date cannot be changed. If the balance is off, enter today's amount below.",
+"Döviz hesabının sahibi, türü, açılış bakiyesi ve tarihi değiştirilemez. Bakiye tutmuyorsa farkı gelir ya da gider olarak girin.": "The owner, type, opening balance and opening date of a foreign currency account cannot be changed. If the balance is off, record the difference as income or expense.",
 "Döviz hesabı bakiyesi izlenen kişisel banka/nakit hesabı olmalıdır.": "Foreign accounts must be tracked private bank/cash accounts",
 "Döviz bakiyesi düzeltilemez; para girişini açık işlemle kaydedin.": "Use explicit transfers; foreign balance corrections are not supported",
 "Döviz hesabının sahibi, türü ve açılış tarihi değiştirilemez.": "Foreign account owner, kind and opening date are immutable",

@@ -406,8 +406,9 @@ def validate_account(connection: sqlite3.Connection, payload: object, current: s
         if current is not None and account_has_foreign_transfer(connection,current["id"]):
             if (owner != current["owner_member_id"] or kind != current["kind"] or not track or kasa
                     or saving is not None or opening != current["opening_balance_minor"]
-                    or opening_date != current["opening_date"] or real is not None):
+                    or opening_date != current["opening_date"]):
                 raise ApiError(409,"Döviz transferi geçmişi varken hesap yapısı değiştirilemez.")
+            # Bugünkü tutarla düzeltme aile para birimindeki hesapta açıktır: yalnız açılış bakiyesi kayar, işlemler ve kurlar değişmez.
         if unit != base:
             if kind not in ("banka","nakit") or not track or owner is None or kasa or saving is not None:
                 raise ApiError(409,"Döviz hesabı bakiyesi izlenen kişisel banka/nakit hesabı olmalıdır.")

@@ -19,6 +19,7 @@ with sync_playwright() as pw:
                 L=f"{vp}, {'koyu' if th=='dark' else 'açık'}, {lang.upper()}"; u=lambda x:sorted(set(x))[:5]
                 row(nid(),f"13 sayfa yerleşimi: yatay taşma yok ({L})","0",len(set(ov)),not ov,u(ov)); row(nid(),f"Düğme, başlık ve rakam kesilmiyor ({L})","0",len(set(cl)),not cl,u(cl)); row(nid(),f"Çizilen yazı kontrastı en az 4,5:1 ({L})","0 yetersiz",f"{len(set(co))} yetersiz, {k} yazı",not co,u(co)); row(nid(),f"Bozuk yazı, konsol hatası yok ({L})","0",len(br)+len(s.probs)+len(s.failed),not(br or s.probs or s.failed),u(br+s.probs+s.failed))
                 if vp=="telefon": row(nid(),f"Dokunma alanı en az 24 piksel ({L})","0 küçük",len(set(small)),not small,u(small))
+                if vp=="telefon": b36=s.p.evaluate("()=>{const o=[];for(const n of [...document.querySelectorAll('.nav-link[data-page]')].filter(e=>!e.hidden).map(e=>e.dataset.page)){showPage(n);for(const e of document.querySelectorAll('.page.active button.text-action,.page.active .row-action,.page.active summary'))if(e.checkVisibility()&&e.getBoundingClientRect().height<36)o.push(n+': '+(e.getAttribute('aria-label')||e.textContent.trim()).slice(0,40))}return o}"); row(nid(),f"Satır ve bağlantı düğmeleri telefonda en az 36 piksel ({L})","0 küçük",len(b36),not b36,u(b36))
                 s.ctx.close()
     # narrow reflow 320
     s=P(pw,port,"telefon","tr","light",b); s.p.set_viewport_size({"width":320,"height":640}); s.login("Ada"); ov=[]

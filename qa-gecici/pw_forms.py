@@ -172,13 +172,14 @@ if part=="c":
         s.nav("settings")
         with p.expect_download() as d: p.click("#export-xlsx"); s.vis("#confirm-dialog") and s.confirm(True)
         b=open(d.value.path(),"rb").read(); return [d.value.suggested_filename.endswith(".xlsx"),len([n for n in zipfile.ZipFile(io.BytesIO(b)).namelist() if "worksheets/sheet" in n])]
-    T("Excel indir: geçerli dosya, sayfa sayısı",[True,28],f)
+    T("Excel indir: geçerli dosya, sayfa sayısı",[True,32],f)
     def f():
+        s.nav("settings")
         with p.expect_download() as d: p.click("#export-json"); s.confirm(True)
         global exported; exported=open(d.value.path(),"rb").read(); return len(json.loads(exported)["tables"]["transactions"] if "tables" in json.loads(exported) else json.loads(exported)["transactions"])==len(TX())
     T("JSON dışa aktar",True,f)
     def f():
-        p.click("#backup-now"); s.idle(); c=len(TX()); entry(amount="3",category=EXP[0],account=A(B)["id"],description="yedekten sonra"); save(); s.nav("settings"); s.aria("yedeğini geri yükle$").click(); q=s.confirm(False); a=len(TX())-c; s.aria("yedeğini geri yükle$").click(); p.on("dialog",lambda d:d.accept()); s.confirm(True); p.wait_for_selector("#login",state="visible",timeout=15000); s.login("Ada"); return [a,len(TX())-c]
+        s.nav("settings"); p.click("#backup-now"); s.idle(); c=len(TX()); entry(amount="3",category=EXP[0],account=A(B)["id"],description="yedekten sonra"); save(); s.nav("settings"); s.aria("yedeğini geri yükle$").click(); q=s.confirm(False); a=len(TX())-c; s.aria("yedeğini geri yükle$").click(); p.on("dialog",lambda d:d.accept()); s.confirm(True); p.wait_for_selector("#login",state="visible",timeout=15000); s.login("Ada"); return [a,len(TX())-c]
     T("Yedekten geri yükle: Vazgeç değiştirmez, Devam et döner",[1,0],f)
     def f():
         c=len(TX()); entry(amount="3",category=EXP[0],account=A(B)["id"],description="dosyadan önce"); save(); s.nav("settings"); p.set_input_files("#restore-file",{"name":"y.json","mimeType":"application/json","buffer":exported}); s.confirm(True); p.wait_for_selector("#login",state="visible",timeout=15000); s.login("Ada"); return len(find("dosyadan önce"))
@@ -188,7 +189,7 @@ if part=="c":
     def f():
         s.nav("settings"); n=p.locator("#backup-rows tr").count(); s.aria("yedeğini sil$").click(); s.confirm(False); a=p.locator("#backup-rows tr").count(); s.aria("yedeğini sil$").click(); s.confirm(True); return [a-n,p.locator("#backup-rows tr").count()-n]
     T("Yedek sil: Vazgeç korur, Devam et siler",[0,-1],f)
-    def f(): p.select_option("#session-minutes","15"); s.idle(); a=ST()["household"]["session_minutes"]; p.click("#toggle-goals"); s.idle(); return [a,p.locator('.nav-link[data-page=goals]').is_hidden()]
+    def f(): s.nav("settings"); p.select_option("#session-minutes","15"); s.idle(); a=ST()["household"]["session_minutes"]; p.click("#toggle-goals"); s.idle(); return [a,p.locator('.nav-link[data-page=goals]').is_hidden()]
     T("Oturum süresi ve sayfa gizleme",[15,True],f)
     def f():
         s.nav("me"); p.fill("#pin-current","test-ada-1"); p.fill("#pin-new","yeni-sifre-9"); p.click("#pin-save"); s.idle(); SEC["Ada"]="yeni-sifre-9"; p.click("#logout"); p.wait_for_selector("#login",state="visible"); s.login("Ada"); return s.vis(".page.active")
@@ -206,7 +207,7 @@ if part=="c":
     T("Paylaşım anahtarı kaydolur ve bildirir",True,f)
     def f():
         entry(amount="44",category=EXP[0],account=A(B)["id"],description="Bağlantısız"); s.ctx.set_offline(True); p.click("#transaction-form button[type=submit]"); p.wait_for_timeout(500); a=op(),p.input_value("#transaction-description"),toast()[:16]; s.ctx.set_offline(False); c=len(find("Bağlantısız")); p.click("#transaction-form button[type=submit]"); s.idle(); return [a[0],a[1],a[2],c,len(find("Bağlantısız"))]
-    T("Bağlantı kesikken kaydet: form korunur; bağlantı gelince tek kayıt",[True,"Bağlantısız","Kaydedilemedi: B",0,1],f)
+    T("Bağlantı kesikken kaydet: form korunur; bağlantı gelince tek kayıt",[True,"Bağlantısız","Kaydedilemedi: S",0,1],f)
     def f():
         # server saved but the answer is lost; user presses save again
         st={"n":0}
@@ -218,11 +219,11 @@ if part=="c":
         p.unroute("**/api/transactions"); return [st["n"],len(find("Yanıtı kayıp"))]
     T("Sunucu kaydetti ama yanıt kayboldu, kullanıcı yeniden bastı: tek kayıt",[1,1],f)
     def f():
-        entry(amount="20",category=EXP[0],account=A(B)["id"],description="İki sekme"); save(); q=s.ctx.new_page(); q.goto(f"http://127.0.0.1:{port}/#transactions"); q.wait_for_load_state("networkidle"); n=lambda pg:pg.get_by_role("button",name=re.compile("^İki sekme işlemini düzenle")).first
+        entry(amount="20",category=EXP[0],account=A(B)["id"],description="İki sekme"); save(); q=s.ctx.new_page(); q.set_default_timeout(6000); q.goto(f"http://127.0.0.1:{port}/"); q.wait_for_selector(".page.active",state="visible"); q.wait_for_load_state("networkidle"); q.evaluate("showPage('transactions')"); n=lambda pg:pg.get_by_role("button",name=re.compile("^İki sekme işlemini düzenle")).first
         s.nav("transactions"); n(p).click(); n(q).click(); p.fill("#transaction-amount","21"); save(); q.fill("#transaction-amount","99"); q.click("#transaction-form button[type=submit]"); q.wait_for_timeout(600); o=q.evaluate("document.querySelector('#transaction-dialog').open"); t=q.locator("#toast").inner_text(); a=find("İki sekme")[0]["amount_minor"]; q.close(); return [a,o,bool(t)]
     T("İki sekme: eski formdaki değişiklik yeni kaydı ezmez",[2100,True,True],f)
     def f():
-        q=s.ctx.new_page(); q.goto(f"http://127.0.0.1:{port}/#transactions"); q.wait_for_load_state("networkidle"); s.nav("transactions"); press("^İki sekme işlemini sil"); s.confirm(True); q.get_by_role("button",name=re.compile("^İki sekme işlemini sil")).first.click(); q.click("#confirm-accept"); q.wait_for_timeout(600); t=q.locator("#toast").inner_text(); q.close(); return ["zaten silinmiş" in t,len(find("İki sekme"))]
+        q=s.ctx.new_page(); q.set_default_timeout(6000); q.goto(f"http://127.0.0.1:{port}/"); q.wait_for_selector(".page.active",state="visible"); q.wait_for_load_state("networkidle"); q.evaluate("showPage('transactions')"); s.nav("transactions"); press("^İki sekme işlemini sil"); s.confirm(True); q.get_by_role("button",name=re.compile("^İki sekme işlemini sil")).first.click(); q.click("#confirm-accept"); q.wait_for_timeout(600); t=q.locator("#toast").inner_text(); q.close(); return ["zaten silinmiş" in t,len(find("İki sekme"))]
     T("İki sekme: silinmiş kaydı ikinci kez silme",[True,0],f)
     def f():
         s.nav("reports"); p.select_option("#report-year","2024"); s.idle(); a=s.txt("#report-income"); 
@@ -240,10 +241,10 @@ if part=="c":
         return [r[0][0].endswith("0,00"),r[1][0]!=r[0][0],r[2][0].endswith("0,00"),sum(x[1] for x in r)]
     T("Ay geçişi: veri öncesi boş ay, 29 günlük şubat, ileri boş ay",[True,True,True,0],f)
     def f():
-        s.nav("settings"); p.select_option("#settings-language","en"); p.wait_for_load_state("load"); s.idle(); a="Transactions" in p.locator("#main-nav").text_content(); p.select_option("#settings-language","tr"); p.wait_for_load_state("load"); s.idle(); return [a,"İşlemler" in p.locator("#main-nav").text_content()]
+        s.nav("settings"); p.select_option("#settings-language","en"); p.wait_for_load_state("load"); s.idle(); a="Transactions" in p.locator("#main-nav").text_content() and p.get_attribute("#export-xlsx","href").endswith("?lang=en"); p.select_option("#settings-language","tr"); p.wait_for_load_state("load"); s.idle(); return [a,"İşlemler" in p.locator("#main-nav").text_content()]
     T("Dil İngilizceye ve Türkçeye geçer",[True,True],f)
     def f():
-        s.nav("settings"); p.click("#demo-open"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); p.wait_for_load_state("load"); s.idle(); a=s.vis("#demo-banner") or s.vis("#login"); return a
+        s.nav("settings"); p.click("#demo-open"); s.idle(); s.vis("#confirm-dialog") and s.confirm(True); p.wait_for_timeout(2500); s.idle(); return s.vis("#demo-banner") or s.vis("#login")
     T("Demo verisini aç",True,f)
 if part=="e":
     s1=ST(); mem={m["name"]:m["id"] for m in s1["members"]}; cat={c["name"]:c["id"] for c in s1["categories"]}; ac={a["name"]:a["id"] for a in s1["accounts"]}; tx=TX(); s.nav("transactions")

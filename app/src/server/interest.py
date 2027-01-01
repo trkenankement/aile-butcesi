@@ -148,7 +148,7 @@ def principal_days(connection, account, rule, end):
     for step in range(days):
         balance += changes.get((start + timedelta(days=step)).isoformat(), 0)
         if balance < principal:
-            raise ApiError(400, "Hesaptaki para dönemin bir gününde faiz anaparasının altına iniyor; anaparayı ya da tarihleri düzeltin")
+            raise ApiError(400, "Bu dönemde hesaptaki para, yazdığınız faiz anaparasından az kalıyor. Anaparayı ya da tarihleri düzeltin.")
     return principal * days
 
 

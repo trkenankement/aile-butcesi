@@ -69,7 +69,7 @@ function renderKasaHistory(ids) {
   const columns = ids.filter((id) => months.some((m) => kasaMonth(m).contributions[id]));
   const head = document.createElement("tr");
   ["Ay", ...columns.map((id) => (settings.members.find((m) => String(m.id) === id) || { name: "Diğer" }).name), "Çıkan", "Ay sonu kasa"]
-    .forEach((label, index) => head.appendChild(makeElement("th", index ? "align-right" : "", label)));
+    .forEach((label, index) => { head.appendChild(makeElement("th", index ? "align-right" : "", label)).scope = "col"; });
   const thead = document.createElement("thead");
   thead.appendChild(head);
   const body = document.createElement("tbody");

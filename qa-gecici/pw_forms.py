@@ -9,7 +9,7 @@ EXP=[c["id"] for c in s0["categories"] if c["behavior"]=="expense" and c["active
 def T(title,exp,fn):
     global num; num+=1; id=f"TAR-{K}{part.upper()}{num:02d}"; a=len(s.probs); f=len(s.failed)
     try: r=fn(); ok=r==exp; o=r
-    except Exception as e: ok=False; o="hata: "+" ".join(str(e).split())[:260]
+    except Exception as e: ok=False; o="hata: "+" ".join(str(e).split())[:1500]
     row(id,title,exp,o,ok,"; ".join((s.probs[a:]+([] if ok else s.failed[f:]))[:4]))
     if not ok and os.environ.get("SHOTS"): s.shot(id,30)
     try:

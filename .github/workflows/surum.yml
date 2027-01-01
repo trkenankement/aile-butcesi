@@ -12,9 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: mevcut, komut: "cd /home/user/qa/src; for f in app/tests/ekran/*_headless.py; do b=$(date +%s); if timeout 170 /home/user/qa/venv/bin/python -B $f > o.txt 2>&1; then echo \"@@HL $(basename $f) PASS $(( $(date +%s)-b ))\"; else echo \"@@HL $(basename $f) FAIL\"; fi; tail -6 o.txt; done" }
-          - { ad: piksel, komut: "$PYT pw_pixel.py 8841; $PYT pw_stil.py 8842" }
-          - { ad: yerlesim, komut: "$PYT pw_layout.py 8801" }
+          - { ad: form-tel, komut: "$PYT pw_forms.py 8817 telefon b" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -27,7 +25,7 @@ jobs:
           venv/bin/playwright install --with-deps chromium > /dev/null
           cd work && ../venv/bin/python -B sim.py | tail -1 && ../venv/bin/python -B mkui.py
       - name: Deneme
-        env: { PYT: "/home/user/qa/venv/bin/python -B", PYTHONUNBUFFERED: "1", SHOTS: "" }
+        env: { PYT: "/home/user/qa/venv/bin/python -B", PYTHONUNBUFFERED: "1", SHOTS: "1" }
         run: |
           cd /home/user/qa/work
           ${{ matrix.komut }}

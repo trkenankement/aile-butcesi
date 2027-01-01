@@ -12,8 +12,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: yeni, komut: "cd /home/user/qa/src; /home/user/qa/venv/bin/python -B app/tests/ekran/layout_headless.py" }
-          - { ad: karsit-ileti, komut: "cd /home/user/qa/src; sed -i '/body:has(.sidebar.more-open) .app-toast/d' app/src/web/styles.css; timeout 170 /home/user/qa/venv/bin/python -B app/tests/ekran/layout_headless.py > o.txt 2>&1 || echo \"@@BEKLENEN-HATA cikis=$?\"; tail -3 o.txt | cut -c1-900" }
+          - { ad: akis-masaustu, motor: chromium, komut: "$PYT pw_stab.py 8841 masaüstü akis" }
+          - { ad: akis-telefon, motor: chromium, komut: "$PYT pw_stab.py 8842 telefon akis" }
+          - { ad: akis-tablet, motor: chromium, komut: "$PYT pw_stab.py 8843 tablet akis" }
+          - { ad: sozluk, motor: chromium, komut: "$PYT pw_stab.py 8844 masaüstü sozluk; $PYT pw_stab.py 8845 telefon sozluk" }
+          - { ad: yukselt, motor: chromium, komut: "$PYT pw_stab.py 8846 masaüstü yukselt" }
+          - { ad: axe-masaustu, motor: chromium, komut: "$PYT pw_stab.py 8851 masaüstü axe" }
+          - { ad: axe-telefon, motor: chromium, komut: "$PYT pw_stab.py 8852 telefon axe" }
+          - { ad: axe-tablet, motor: chromium, komut: "$PYT pw_stab.py 8853 tablet axe" }
+          - { ad: tablet-a, motor: chromium, komut: "$PYT pw_forms.py 8811 tablet a; $PYT pw_forms.py 8812 tablet b" }
+          - { ad: tablet-e, motor: chromium, komut: "$PYT pw_forms.py 8813 tablet e; $PYT pw_forms.py 8814 tablet d" }
+          - { ad: tara-tablet, motor: chromium, komut: "$PYT pw_crawl.py 8821 Ada onayla tr tablet" }
+          - { ad: tara-tablet-uye, motor: chromium, komut: "$PYT pw_crawl.py 8822 Ceren vazgec en tablet; $PYT pw_crawl.py 8823 Deniz vazgec en masaüstü" }
+          - { ad: webkit-a, motor: webkit, komut: "$PYT pw_forms.py 8861 telefon a; $PYT pw_forms.py 8862 telefon b" }
+          - { ad: webkit-c, motor: webkit, komut: "$PYT pw_forms.py 8863 masaüstü c; $PYT pw_forms.py 8864 masaüstü e" }
+          - { ad: webkit-tara, motor: webkit, komut: "$PYT pw_crawl.py 8865 Ada onayla tr telefon" }
+          - { ad: webkit-akis, motor: webkit, komut: "$PYT pw_stab.py 8866 telefon akis; $PYT pw_stab.py 8867 masaüstü sozluk; $PYT pw_stab.py 8868 masaüstü axe" }
+          - { ad: firefox-a, motor: firefox, komut: "$PYT pw_forms.py 8861 masaüstü a; $PYT pw_forms.py 8862 masaüstü b" }
+          - { ad: firefox-c, motor: firefox, komut: "$PYT pw_forms.py 8863 masaüstü c; $PYT pw_forms.py 8864 masaüstü e" }
+          - { ad: firefox-tara, motor: firefox, komut: "$PYT pw_crawl.py 8865 Ada onayla tr masaüstü" }
+          - { ad: firefox-akis, motor: firefox, komut: "$PYT pw_stab.py 8866 masaüstü akis; $PYT pw_stab.py 8867 masaüstü sozluk; $PYT pw_stab.py 8868 masaüstü axe" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -21,12 +39,13 @@ jobs:
       - name: Hazırlık
         run: |
           sudo mkdir -p /home/user/qa && sudo chown -R "$USER" /home/user
-          cd /home/user/qa && mkdir -p data out work && cp "$GITHUB_WORKSPACE"/qa-gecici/* work/ && cp -r "$GITHUB_WORKSPACE" src
+          cd /home/user/qa && mkdir -p data out work old axe && cp "$GITHUB_WORKSPACE"/qa-gecici/* work/ && cp -r "$GITHUB_WORKSPACE" src
           python -m venv venv && venv/bin/pip install -q --only-binary=:all: --require-hashes -r src/app/requirements.txt && venv/bin/pip install -q playwright==1.66.1
-          venv/bin/playwright install --with-deps chromium > /dev/null
-          cd work && ../venv/bin/python -B sim.py | tail -1 && ../venv/bin/python -B mkui.py
+          venv/bin/playwright install --with-deps ${{ matrix.motor }} > /dev/null
+          case "${{ matrix.ad }}" in yukselt) cd "$GITHUB_WORKSPACE"; for v in "main 5bc9bb9e521114adcce3bf8853cdd5d0e16415cc" "v2.4.0 refs/tags/v2.4.0"; do set -- $v; git fetch -q --depth 1 origin $2; mkdir -p /home/user/qa/old/$1; git archive FETCH_HEAD | tar x -C /home/user/qa/old/$1; done;; axe*|*-akis) cd /home/user/qa/axe && npm init -y >/dev/null && npm install --ignore-scripts --no-audit --no-fund axe-core | tail -1;; esac
+          cd /home/user/qa/work && ../venv/bin/python -B sim.py | tail -1 && ../venv/bin/python -B mkui.py
       - name: Deneme
-        env: { PYT: "/home/user/qa/venv/bin/python -B", PYTHONUNBUFFERED: "1", SHOTS: "" }
+        env: { PYT: "/home/user/qa/venv/bin/python -B", PYTHONUNBUFFERED: "1", SHOTS: "", ENGINE: "${{ matrix.motor }}" }
         run: |
           cd /home/user/qa/work
           ${{ matrix.komut }}

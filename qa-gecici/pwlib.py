@@ -4,6 +4,7 @@ from lib import Srv, Cl
 from playwright.sync_api import sync_playwright
 BASE="/home/user/qa/data/uibase"; SEC={"Ada":"test-ada-1","Bora":"1111","Ceren":"2222","Deniz":"3333"}; MID={"Ada":1,"Bora":2,"Ceren":3,"Deniz":4}
 BROKEN=re.compile(r"\b(undefined|NaN|null|Infinity|Invalid Date)\b|\[object|\$\{|\{\d\}")
+ENGINE=os.environ.get("ENGINE","chromium")
 VP={"masaüstü":(1280,900),"tablet":(820,1180),"telefon":(390,844)}
 def server(port,base=BASE,day="2027-01-01",auto=None):
     d=f"/home/user/qa/data/pw{port}"; shutil.rmtree(d,ignore_errors=True)
@@ -11,8 +12,8 @@ def server(port,base=BASE,day="2027-01-01",auto=None):
     return Srv(d,port,day,auto=auto,env={"QUIET":"1"})
 class P:
     def __init__(s,pw,port,vp="masaüstü",lang="tr",theme="light",browser=None):
-        s.port=port; s.b=browser or pw.chromium.launch(); w,h=VP[vp]
-        s.ctx=s.b.new_context(viewport={"width":w,"height":h},locale="tr-TR" if lang=="tr" else "en-GB",timezone_id="Europe/Istanbul",service_workers="block",accept_downloads=True,has_touch=vp=="telefon",is_mobile=vp=="telefon")
+        s.port=port; s.b=browser or getattr(pw,ENGINE).launch(); w,h=VP[vp]
+        s.ctx=s.b.new_context(viewport={"width":w,"height":h},locale="tr-TR" if lang=="tr" else "en-GB",timezone_id="Europe/Istanbul",service_workers="block",accept_downloads=True,has_touch=vp!="masaüstü",**({} if ENGINE=="firefox" else {"is_mobile":vp=="telefon"}))
         s.ctx.add_init_script(f"try{{if(!localStorage.getItem('lang'))localStorage.setItem('lang','{lang}');if(!localStorage.getItem('gorunum'))localStorage.setItem('gorunum','{theme}')}}catch{{}}")
         s.probs=[]; s.failed=[]; s.fl=0; s.new()
     def new(s):

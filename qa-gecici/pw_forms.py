@@ -1,13 +1,13 @@
 """Real Chromium: every form saved, edited, cancelled, deleted, undone; tabs, double click, offline. args: port viewport part"""
 import sys, zipfile, io, hmac, hashlib, struct
 from pwlib import *
-port,vp,part=int(sys.argv[1]),sys.argv[2],sys.argv[3]; K={"masaüstü":"M","telefon":"T"}[vp]; num=0
+port,vp,part=int(sys.argv[1]),sys.argv[2],sys.argv[3]; K={"masaüstü":"M","telefon":"T","tablet":"B"}[vp]; num=0
 pw=sync_playwright().start(); S=server(port,auto=1); s=P(pw,port,vp); s.login("Ada"); p=s.p
 ST=lambda:s.api("/api/settings"); TX=lambda:s.api("/api/transactions"); s0=ST()
 A=lambda n,x=None:next(a for a in (x or ST())["accounts"] if a["name"]==n); M=lambda n:next(m for m in ST()["members"] if m["name"]==n); bal=lambda n:A(n)["balance_minor"]
 EXP=[c["id"] for c in s0["categories"] if c["behavior"]=="expense" and c["active"]]; toast=lambda:s.txt("#toast") if s.vis("#toast") else ""
 def T(title,exp,fn):
-    global num; num+=1; id=f"TAR-{K}{part.upper()}{num:02d}"; a=len(s.probs); f=len(s.failed)
+    global num; num+=1; id=f"{os.environ.get('IDP','TAR')}-{K}{part.upper()}{num:02d}"; a=len(s.probs); f=len(s.failed)
     try: r=fn(); ok=r==exp; o=r
     except Exception as e: ok=False; o="hata: "+" ".join(str(e).split())[:1500]
     row(id,title,exp,o,ok,"; ".join((s.probs[a:]+([] if ok else s.failed[f:]))[:4]))

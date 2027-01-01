@@ -292,7 +292,7 @@ async function loadBackups() {
       const download = makeElement("a", "text-action", "İndir");
       download.href = `api/backups/${encodeURIComponent(backup.name)}`;
       download.setAttribute("download", backup.name);
-      download.setAttribute("aria-label", `${when} yedeğini indir`);
+      download.setAttribute("aria-label", `İndir: ${when} yedeği`);
       if (!backup.name.endsWith(".aile-yedek")) warnPlainDownload(download);
       actions.appendChild(download);
       actions.appendChild(actionButton("Geri yükle", `${when} yedeğini geri yükle`, () => restoreData(`api/backups/${encodeURIComponent(backup.name)}/restore`, null, null, `${when} yedeği`)));

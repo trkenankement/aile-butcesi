@@ -194,6 +194,16 @@ test("ilk kurulumdan geri yüklemeye", () => using("bos", async (_, newPage) => 
   page.done();
 }));
 
+// Sesle komut veren kişi düğmede gördüğünü söyler; okunan ad o yazıyı içermelidir.
+function unspoken(page) {
+  const plain = (text) => text.replace(/\s+/g, " ").trim().toLocaleLowerCase(page.language);
+  return page.all("button[aria-label], a[aria-label]").filter((item) => {
+    const seen = item.cloneNode(true);
+    seen.querySelectorAll("[aria-hidden=true], svg").forEach((part) => part.remove());
+    return !plain(item.getAttribute("aria-label")).includes(plain(seen.textContent));
+  }).map((item) => `${item.textContent.trim()} / ${item.getAttribute("aria-label")}`);
+}
+
 // Örnek ailede her üyenin gördüğü bütün sayfalar; Genel Bakış'ın rakamları kayıtlardan ayrıca hesaplanır.
 for (const language of ["tr", "en"]) {
   test(`örnek ailenin bütün sayfaları (${language})`, () => using("ornek", async (server, newPage) => {
@@ -212,6 +222,7 @@ for (const language of ["tr", "en"]) {
         await page.show(item);
         const untitled = page.all(".page.active thead th").filter((cell) => cell.scope !== "col" && cell.scope !== "colgroup");
         assert.deepEqual(untitled.map((cell) => cell.textContent), [], `${page.place}: sütun başlığında scope yok`);
+        assert.deepEqual(unspoken(page), [], `${page.place}: okunan ad, düğmede yazanı içermiyor`);
         for (let month = 0; month < 3 && !page.get("month-nav").hidden; month += 1) {
           if (item === "overview") {
             const shown = page.dom.window.eval("selectedMonth");

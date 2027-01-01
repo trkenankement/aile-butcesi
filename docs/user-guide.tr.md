@@ -53,7 +53,7 @@ Yönetici bu listeyi Genel Bakış'ta görür; biten adım işaretlenir. Önce d
 - **Ne yapılır:** kayıtların aileyle paylaşılıp paylaşılmayacağı seçilir, PIN ya da şifre değiştirilir.
 - **Neye bağlı:** kişisel kategorilerin payı Yıllık Plan'dan gelir. Aile harcamaları kişisel sınırdan düşmez.
 - **Görünüm:** açık, koyu ya da cihazın ayarına uyan renkler seçilir. Seçim yalnız o cihazda geçerlidir.
-- **Dil:** uygulama Türkçe ve İngilizce kullanılır. Dil giriş ekranından, kurulumun ilk adımından ya da Ayarlar'dan seçilir;
+- **Dil:** uygulama Türkçe ve İngilizce kullanılır. Dil giriş ekranından, kurulumun ilk adımından, Benim Sayfam'daki Görünüm bölümünden ya da Ayarlar'dan seçilir;
   her cihaz kendi dilini hatırlar. Sizin yazdığınız adlar ve açıklamalar çevrilmez.
 
 ### İşlemler

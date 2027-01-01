@@ -11,7 +11,7 @@ def T(title,exp,fn):
     try: r=fn(); ok=r==exp; o=r
     except Exception as e: ok=False; o="hata: "+" ".join(str(e).split())[:1500]
     row(id,title,exp,o,ok,"; ".join((s.probs[a:]+([] if ok else s.failed[f:]))[:4]))
-    if not ok and os.environ.get("SHOTS"): s.shot(id,30)
+    if os.environ.get("SHOTS"): print("@@EV",id,p.evaluate("window.ev?ev.splice(0).slice(-40):0"),flush=True)
     try:
         for _ in range(4):
             if s.vis("#confirm-dialog"): s.confirm(True)
@@ -27,6 +27,7 @@ def entry(**k):
             e=p.locator("#transaction-"+a); v=str(k[a]); e.select_option(v) if e.evaluate("e=>e.tagName")=="SELECT" else e.fill(v)
 save=lambda sel="#transaction-form button[type=submit]":(p.click(sel),s.idle())
 op=lambda d="#transaction-dialog":p.evaluate("d=>document.querySelector(d).open",d)
+os.environ.get("SHOTS") and p.evaluate("""()=>{window.ev=[];for(const t of ['pointerdown','click'])document.addEventListener(t,e=>{ev.push(t+':'+(e.target.closest('button')?.dataset.page||e.target.closest('button')?.id||e.target.className||e.target.tagName)+'@'+Math.round(e.clientX)+','+Math.round(e.clientY)+' '+document.querySelector('.page.active').id)},true);window.addEventListener('popstate',()=>ev.push('popstate'));new MutationObserver(()=>ev.push('menü:'+document.getElementById('sidebar').className)).observe(document.getElementById('sidebar'),{attributes:true})}""")
 B="Ada Banka"; G=lambda:next(a for a in ST()["accounts"] if a["name"]=="Ada Mevduat")
 find=lambda t:[x for x in TX() if x["title"]==t]
 def press(rx,root="body"): s.aria(rx,root).click(); s.idle()

@@ -248,7 +248,7 @@ function openSetup(mode) {
   renderCurrencyChoice("setup-currency");
   const session = byId("setup-session");
   session.closest("label").hidden = mode !== "wizard" || !isAdmin();
-  byId("setup-demo").closest("p").hidden = !isAdmin(); // demo verisini yalnız yönetici açabilir
+  byId("setup-demo").closest("p").hidden = !isAdmin() || Boolean(household.setup_completed); // yalnız ilk kurulumda; sonra Ayarlar'dan açılır
   session.replaceChildren(...Array.from(byId("session-minutes").options, (option) => option.cloneNode(true)));
   const fresh = !household.setup_completed && !settings.accounts.length && settings.members.length <= 1 && !transactions.length;
   session.value = String(fresh && household.session_minutes === 720 ? 60 : household.session_minutes);

@@ -1,39 +1,30 @@
-# Gizlilik politikası / Privacy policy
+# Privacy policy
 
-1 Ocak 2027 · Aile Bütçesi 3.0.1
+[English](privacy.md) | [Türkçe](privacy.tr.md) · [Home](../README.md)
 
-## Kayıtlarınız nerede tutulur?
+## Data storage
 
-Aile Bütçesi, girdiğiniz üye adlarını, hesapları, para hareketlerini, bütçe planlarını ve yatırım bilgilerini çalıştığı cihazdaki SQLite veritabanında tutar. Uygulama banka hesabınıza bağlanmaz. Proje geliştiricisine kullanım istatistiği veya bütçe kayıtları göndermez. Kod imzalama işlemi sırasında kişisel bütçe dosyalarınız kullanılmaz.
+Aile Bütçesi stores household member names, accounts, financial movements, budget plans, investments and backups on the computer or home server running the application. It does not connect to bank accounts or send financial records or usage analytics to the developer. A code signing service, if used, receives distribution artifacts, not personal budget files.
 
-Sunucu günlükleri bağlantı adresini, istek yolunu ve yanıt durumunu içerebilir. Günlükleri paylaşmadan önce kişisel bilgileri kaldırın.
+The Windows data path is `%LOCALAPPDATA%\AileButcesi`. Docker and Home Assistant use `/data`. Home Assistant backups may include app data. Where external copies are kept depends on your system.
 
-Windows paketinde veritabanı, yerel günlükler ve yedekler `%LOCALAPPDATA%\AileButcesi` klasöründedir. Docker ve Home Assistant kurulumlarında veri dizini `/data` yolundadır. Home Assistant yedekleri uygulama verilerini içerebilir. Yedeklerin nereye kopyalandığı kullandığınız sistemin ayarlarına bağlıdır.
+- Roles, ownership and sharing determine application-level access. Administrators can view all records. Automated interest consent is stored locally; restoring a backup inside the app clears its consent.
+- Session cookies, language and theme preferences and temporary form data may be stored in the browser. Sign out and close the tab on shared devices.
+- Database and backup encryption is optional. JSON, CSV and XLSX downloads are unencrypted.
+- Windows uninstall leaves records and backups intact. If you no longer want the data, manage the data directory, copies and browser site data separately.
+- Server logs may include connection address, request path and status. Remove private information before sharing logs.
 
-- Uygulamadaki roller ve paylaşım ayarları aile üyelerinin erişimini belirler. Yönetici tüm kayıtları görebilir. İsteğe bağlı otomatik faiz onayı cihazda kalır; uygulama içinden yedek geri yüklemek bu onayı kapatır. Home Assistant yedeği ya da veri klasörünün kopyası geri konursa onay o günkü haliyle döner.
-- Tarayıcı oturum çerezi kullanır. Dil ve tema gibi tercihler cihazda saklanır. İşlem taslağı ve geçici giriş bilgileri sekme belleğinde tutulabilir. Paylaşılan cihazda oturumu kapatın ve sekmeyi kapatın.
-- Veritabanı ve yedek şifrelemesi isteğe bağlıdır. JSON, CSV ve Excel (XLSX) dışa aktarma dosyaları şifrelenmez.
-- Windows uygulamasını kaldırmak kayıtları ve yedekleri silmez. Tüm verileri silmek isterseniz uygulamayı kapattıktan sonra veri klasörünü, ayrıca sakladığınız kopyaları ve tarayıcıdaki site verilerini de yönetmeniz gerekir.
+## Network connections
 
-## Ağ bağlantıları
+Windows is local-only by default, with market queries disabled. The separate local-network option uses HTTP; enable it only on a trusted network. Market data can be enabled for a launch with the documented `--piyasa` option. Docker, Home Assistant and direct source installations allow market queries by default. Automatic renewal, manual refresh, provider selection and inflation requests may initiate connections.
 
-Windows paketinde standart açılışta sunucu yalnızca bu bilgisayardan erişilir. Ev ağı seçeneği aynı ağdaki cihazların giriş sayfasına ulaşmasını sağlar. Bu bağlantı HTTP kullanır. Yalnızca güvendiğiniz ağda etkinleştirin.
+| Provider and privacy notice | Data requested |
+|---|---|
+| [TCMB](https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Bottom+Menu/Diger/KisiselVerilerinKorunmasi) | Exchange rates and inflation tables |
+| [TEFAS / Takasbank](https://www.tefas.gov.tr/tr/kisisel-verilerin-korunmasi) | Fund price by code |
+| [Yahoo Finance](https://legal.yahoo.com/us/en/yahoo/privacy/index.html) | Stock or ETF price by symbol |
+| [CoinGecko](https://www.coingecko.com/en/privacy) | Cryptocurrency price by identifier and currency |
 
-Windows paketi varsayılan olarak internetten piyasa verisi almaz. [`--piyasa` seçeneği](../deployment/windows/README.md) o çalıştırma için sorgulara izin verir. Docker, Home Assistant ve doğrudan kaynak koddan çalıştırmada piyasa bağlantıları varsayılan olarak açıktır. Günlük yenileme açıksa girişten sonra sorgular yapılabilir. Elle güncelleme, fiyat kaynağını deneme, bir varlığa kaynak seçme ve enflasyon verisi isteme de bağlantı başlatabilir.
+Providers may see the request IP address, client information and queried symbol or code. Queries do not transmit household member names, account balances, holdings or transaction history.
 
-| Kaynak ve gizlilik bildirimi | İstenen bilgi |
-| --- | --- |
-| [TCMB](https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Bottom+Menu/Diger/KisiselVerilerinKorunmasi) | Döviz kurları ve enflasyon tabloları |
-| [TEFAS / Takasbank](https://www.tefas.gov.tr/tr/kisisel-verilerin-korunmasi) | Fon koduna göre fiyat |
-| [Yahoo Finance](https://legal.yahoo.com/us/en/yahoo/privacy/index.html) | Hisse veya ETF sembolüne göre fiyat |
-| [CoinGecko](https://www.coingecko.com/en/privacy) | Kripto varlık kimliği ve para birimine göre fiyat |
-
-Kaynaklar isteğin geldiği IP adresini ve uygulamanın gönderdiği istemci bilgilerini görebilir. Sorgulanan sembol veya kod hangi varlıkla ilgilendiğinizi gösterebilir. Uygulama bu sorgulara üye adlarını, hesap bakiyelerini, sahip olduğunuz miktarları veya işlem geçmişini eklemez.
-
-## English summary
-
-Aile Bütçesi stores household data and backups on your computer or home server. It does not send financial records or analytics to the developer or to a code signing service. Access depends on household roles and sharing settings. The browser stores a session cookie, preferences and temporary form data. Database encryption is optional. JSON, CSV and Excel (XLSX) exports are unencrypted. Uninstalling the Windows app leaves your records and backups in place.
-
-The Windows launcher defaults to local access with online market data disabled. Local network access and market queries are separate options. Server deployments allow market queries by default. When enabled, requests to the providers listed above can disclose your IP address, client information, asset codes and currency, without sending balances, holdings or transaction history.
-
-For general questions, use [GitHub Issues](https://github.com/trkenankement/aile-butcesi/issues). Never post private records, backups, passwords or recovery keys in a public issue.
+For general questions, use [GitHub Issues](https://github.com/trkenankement/aile-butcesi/issues). Do not publish private records, backups, passwords or recovery keys.

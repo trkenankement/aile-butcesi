@@ -1,6 +1,8 @@
 # Hesap para birimi: desteklenen kapsam
 
-2.4.0 ile yayımlandı. Tek para birimi kullanan ailelerin kayıtları aynen korunur;
+[English](account-currencies.md) | [Türkçe](account-currencies.tr.md)
+
+Tek para birimi kullanan ailelerin kayıtları aynen korunur;
 göç uygulama açılırken kendiliğinden yapılır.
 
 ## Desteklenenler
@@ -11,10 +13,10 @@ göç uygulama açılırken kendiliğinden yapılır.
 - Tekil gelir/gider, kişiye ait aynı birimde veya farklı birimde iki hesabın
   transferi. Kaynak ve hedefin gerçek tutarı, açık işlem kuru ve tarihli
   raporlama kuru saklanır. Kaynak için yetersiz yerel bakiye, geçmişte herhangi
-  bir sonraki günün eksiye düşmesi, geçersiz/future kur, sıfıra yuvarlanan
+  bir sonraki günün eksiye düşmesi, geçersiz veya ileri tarihli kur, sıfıra yuvarlanan
   rapor tutarı ve uyuşmayan hedef tutarı reddedilir.
 - Hareket silme ve geri alma iki bacağı birlikte etkiler. Silme/geri alma mevcut
-  bakiyeyi eksiye düşürecekse işlem reddedilir. Yerinde düzenleme henüz yoktur.
+  bakiyeyi eksiye düşürecekse işlem reddedilir. Döviz hareketleri yerinde düzenlenmez.
 - Hesap listesindeki yerel tutar ve ailenin para biriminde rapor karşılığı ayrı
   gösterilir. Ailenin gelir/gider raporları gerçekleştiği gündeki raporlamayı
   kullanır. Transfer baz toplamı gelir veya gider değildir. Kaynak ve hedef

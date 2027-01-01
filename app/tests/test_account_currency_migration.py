@@ -9,7 +9,7 @@ from test_gaps import db
 from backup import build_from_export, export_data
 from config import DATA_TABLES
 
-CANDIDATE_SQL = Path(__file__).resolve().parents[2] / "docs" / "hesap-para-birimleri-goc-taslak.sql"
+CANDIDATE_SQL = Path(__file__).resolve().parent / "fixtures" / "account_currency_legacy.sql"
 
 
 class AccountCurrencyMigrationTests(unittest.TestCase):

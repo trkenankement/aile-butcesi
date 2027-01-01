@@ -14,7 +14,7 @@ from fx_bank_contract import preview_bank_transfer
 from ledger import validate_transaction
 from writes import insert
 
-SQL=Path(__file__).resolve().parents[2]/"docs"/"hesap-para-birimleri-goc-taslak.sql"
+SQL=Path(__file__).resolve().parent / "fixtures" / "account_currency_legacy.sql"
 DAY="2026-01-01"
 
 

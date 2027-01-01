@@ -1,4 +1,4 @@
-name: Test ve paketler
+name: Tests and packages
 
 # Her değişiklikte: testler (Linux ve Windows), Windows paketi ve kurulum programı, Linux'ta Docker servisi,
 # Home Assistant imajı (64 bit ARM ve x86-64). vX.Y.Z etiketiyle testler geçince paketler yayımlanır.
@@ -25,7 +25,7 @@ defaults:
 
 jobs:
   testler:
-    name: Testler (${{ matrix.os }}, Python ${{ matrix.python }})
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
     strategy:
       fail-fast: false
       matrix:
@@ -41,45 +41,45 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: app/requirements.txt
-      - name: Şifreleme kitaplıkları
+      - name: Encryption dependencies
         run: |
           python -m pip install --only-binary=:all: --require-hashes -r app/requirements.txt
-      - name: Birim, API ve paket testleri
+      - name: Unit, API and package tests
         run: python -m unittest discover -s app/tests -v 2>&1 | tee test.log
       - uses: actions/setup-node@v7
         if: matrix.python == '3.13'
         with:
           node-version: 24
-      - name: Arayüz betikleri
+      - name: JavaScript tests
         if: matrix.python == '3.13'
         run: |
           for dosya in app/src/web/*.js app/src/web/js/*.js; do node --check "$dosya"; done
           node --test app/tests/web.test.mjs
-      - name: Ekranlar (uçtan uca)
+      - name: End-to-end UI tests
         if: matrix.python == '3.13'
         run: |
           npm ci --ignore-scripts --no-audit --no-fund --prefix app/tests/ekran
           npm test --prefix app/tests/ekran
-      - name: Hata özeti
+      - name: Test error summary
         if: failure()
         run: python .github/hata_ozeti.py test.log
 
   docker:
-    name: Linux (Docker servisi)
+    name: Linux (Docker service)
     runs-on: ubuntu-24.04
     env:
       COMPOSE_FILE: deployment/docker/compose.yaml
     steps:
       - uses: actions/checkout@v7
-      - name: Derle ve başlat
+      - name: Build and start
         run: docker compose up -d --build --wait --wait-timeout 180
-      - name: Dene; kabı silip yeniden kurunca kayıt kalmalı
+      - name: Verify data persists after container recreation
         run: |
           python3 app/tests/smoke.py http://127.0.0.1:8765
           docker compose down
           docker compose up -d --wait --wait-timeout 180
           python3 app/tests/smoke.py http://127.0.0.1:8765 --oku
-      - name: HTTPS ile dene (aynı kayıtlar)
+      - name: Verify HTTPS with the same data
         env:
           COMPOSE_FILE: deployment/docker/compose.https.yaml
           AILE_AD: localhost
@@ -103,12 +103,12 @@ jobs:
           echo "Bekletilen cihaz: $kod, başka cihaz: $baska"
           if [ "$kod" != 429 ] || ! grep -q 401 <<< "$baska"; then echo "::error::Bekletme cihaz başına çalışmıyor"; exit 1; fi
           docker compose down
-      - name: Sunucu günlüğü
+      - name: Server log
         if: failure()
         run: docker compose logs > test.log 2>&1; cat adim.log >> test.log || true; python3 .github/hata_ozeti.py test.log
 
   home-assistant:
-    name: Home Assistant imajı (${{ matrix.arch }})
+    name: Home Assistant image (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
@@ -118,9 +118,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      - name: İmajı derle
+      - name: Build image
         run: docker build --build-arg BUILD_ARCH=${{ matrix.arch }} -t aile-ha .
-      - name: Home Assistant'ın ara sunucusu gibi bağlanıp dene
+      - name: Verify Home Assistant ingress
         run: |
           docker network create --subnet 172.30.32.0/23 hassio
           docker run -d --name eklenti --network hassio --ip 172.30.33.5 -e TZ=Europe/Istanbul -v aile-ha:/data aile-ha
@@ -138,12 +138,12 @@ jobs:
           docker restart eklenti
           baglan 172.30.32.2 --oku
           baglan 172.30.32.9 --reddedilmeli
-      - name: Sunucu günlüğü
+      - name: Server log
         if: failure()
         run: docker logs eklenti > test.log 2>&1; python3 .github/hata_ozeti.py test.log
 
   windows:
-    name: Windows paketi ve kurulum programı
+    name: Windows package and installer
     runs-on: windows-2025
     env:
       PYTHONUTF8: "1"
@@ -152,7 +152,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: Paketleri hazırla
+      - name: Prepare packages
         run: |
           surum=$(python -c "import sys; sys.path.insert(0, 'app/src/server'); import config; print(config.APP_VERSION)")
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$surum" ]]; then
@@ -162,12 +162,12 @@ jobs:
           echo "SURUM=$surum" >> "$GITHUB_ENV"
           python deployment/windows/paketle.py
           python deployment/home-assistant-addon/paketle.py "dist/aile-butcesi-$surum-home-assistant.zip"
-      - name: Kurulum programını üret
+      - name: Build installer
         shell: pwsh
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DSurum=$env:SURUM" "/DKaynak=$PWD\dist\windows\AileButcesi" "/O$PWD\dist" deployment\windows\kurulum.iss
           if ($LASTEXITCODE) { Write-Host "::error::Kurulum programı üretilemedi"; exit 1 }
-      - name: Windows kurulum dosyasının ürün adını ve sürümünü doğrula
+      - name: Verify installer product name and version
         shell: pwsh
         run: |
           $dosya = Get-Item -LiteralPath "dist/aile-butcesi-$env:SURUM-windows-kurulum.exe" -ErrorAction Stop
@@ -175,10 +175,10 @@ jobs:
           if ($bilgi.ProductName.Trim() -cne 'Aile Bütçesi' -or $bilgi.ProductVersion.Trim() -cne $env:SURUM) {
             throw "Kurulum dosyasının ürün adı veya sürümü beklenen değerle eşleşmiyor."
           }
-      - name: Kurulumsuz zip'i dene
+      - name: Test portable ZIP
         shell: pwsh
         run: .github\windows-dene.ps1 -Kip zip
-      - name: Kurulum programını dene (kur, güncelle, kaldır)
+      - name: Test installer (install, upgrade, uninstall)
         shell: pwsh
         run: .github\windows-dene.ps1 -Kip kurulum
       - uses: actions/upload-artifact@v7
@@ -192,7 +192,7 @@ jobs:
 
   # Sürüm yayınlanınca hazır Docker imajı ghcr.io'ya gönderilir. Paketi herkese açmak depo sahibindedir.
   docker-imaji:
-    name: Hazır Docker imajı (${{ matrix.arch }})
+    name: Prebuilt Docker image (${{ matrix.arch }})
     if: github.event_name == 'release' || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: [testler, docker, home-assistant, windows]
     strategy:
@@ -209,7 +209,7 @@ jobs:
       ETIKET: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
-      - name: Derle ve gönder
+      - name: Build and push
         run: |
           imaj="ghcr.io/${GITHUB_REPOSITORY,,}:${ETIKET#v}-${{ matrix.arch }}"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -222,7 +222,7 @@ jobs:
           docker push "$imaj"
 
   docker-imaji-birlestir:
-    name: Docker imajını tek adda topla
+    name: Combine multi-architecture image
     if: github.event_name == 'release' || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: docker-imaji
     runs-on: ubuntu-24.04
@@ -232,14 +232,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ETIKET: ${{ github.ref_name }}
     steps:
-      - name: amd64 ve arm64
+      - name: amd64 and arm64
         run: |
           imaj="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx imagetools create -t "$imaj:${ETIKET#v}" -t "$imaj:latest" "$imaj:${ETIKET#v}-amd64" "$imaj:${ETIKET#v}-arm64"
 
   surume-ekle:
-    name: Paketleri sürüme ekle
+    name: Attach release packages
     if: github.event_name == 'release' || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: [testler, docker, home-assistant, windows]
     runs-on: ubuntu-24.04
@@ -248,7 +248,7 @@ jobs:
       actions: read
     steps:
       # Depoya yazabilen bu işte dışarıdan eylem kullanılmaz.
-      - name: Yükle
+      - name: Upload release assets
         env:
           GH_TOKEN: ${{ github.token }}
           ETIKET: ${{ github.ref_name }}
@@ -264,7 +264,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > changelog.md
             awk '/^## / { section++ } section == 1' changelog.md > notes.md
             test -s notes.md
-            printf '\n[Code signing policy](%s/blob/main/docs/code-signing.md) · [Gizlilik politikası](%s/blob/main/docs/privacy.md)\n' \
+            printf '\n[Code signing policy](%s/blob/main/docs/code-signing.md) · [Privacy policy](%s/blob/main/docs/privacy.md)\n' \
               "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" >> notes.md
             gh release create "$ETIKET" dist/* --verify-tag --repo "$GITHUB_REPOSITORY" \
               --title "Aile Bütçesi ${ETIKET#v}" --notes-file notes.md

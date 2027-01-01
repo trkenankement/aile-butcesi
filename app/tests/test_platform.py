@@ -63,7 +63,7 @@ class VersionTests(unittest.TestCase):
 
     def test_signing_and_privacy_links(self) -> None:
         for page in ("README.md", "deployment/windows/README.md"):
-            for label, filename in (("Code signing policy", "code-signing.md"), ("Gizlilik politikası", "privacy.md")):
+            for label, filename in (("Code signing policy", "code-signing.md"), ("Privacy policy", "privacy.md")):
                 link = re.search(r"\[" + label + r"[^\]]*\]\(([^)]+)\)", text(page))
                 self.assertIsNotNone(link, page)
                 self.assertEqual((ROOT / page).parent.joinpath(link[1]).resolve(), ROOT / "docs" / filename)
@@ -180,9 +180,11 @@ class PackageContentTests(unittest.TestCase):
 
     def test_documented_limits_match_the_code(self) -> None:
         import config
-        self.assertIn(f"en çok {config.MAX_JOIN_REQUESTS} bekleyen", text("docs/mimari-ve-veri-modeli.md"))
+        self.assertIn(f"en çok {config.MAX_JOIN_REQUESTS} bekleyen", text("docs/architecture.tr.md"))
+        self.assertIn(f"at most {config.MAX_JOIN_REQUESTS} pending", text("docs/architecture.md"))
         latest = max(int(path.name[:3]) for path in (ROOT / "app" / "migrations").glob("[0-9]*.sql"))
-        self.assertIn(f"şema sürümü {latest}", text("docs/mimari-ve-veri-modeli.md"))
+        self.assertIn(f"schema {latest}", text("docs/architecture.md"))
+        self.assertIn(f"şema sürümü {latest}", text("docs/architecture.tr.md"))
 
 
 if __name__ == "__main__":

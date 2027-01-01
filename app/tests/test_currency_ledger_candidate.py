@@ -11,7 +11,7 @@ from account_currency import DatedRate, quote_transfer
 from access import ApiError
 from currency_ledger import check_candidate_ledger, quote_movement, transfer_row, native_movements, validate_row
 
-SQL = Path(__file__).resolve().parents[2] / "docs" / "hesap-para-birimleri-goc-taslak.sql"
+SQL = Path(__file__).resolve().parent / "fixtures" / "account_currency_legacy.sql"
 DAY = "2026-06-01"
 
 

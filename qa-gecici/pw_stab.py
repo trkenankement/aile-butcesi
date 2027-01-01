@@ -28,18 +28,18 @@ with sync_playwright() as pw:
             i=A("Yılsonu Vadeli")["interest"]; i or print("@@DIAG",p.evaluate("()=>[document.getElementById('settings-dialog').open,document.getElementById('toast').textContent,[...document.querySelectorAll('#settings-form :invalid')].map(e=>e.id+':'+e.validationMessage),document.getElementById('settings-interest-fields').hidden,document.getElementById('settings-name').value,document.getElementById('confirm-dialog').open,document.getElementById('confirm-question').textContent]"),flush=True); return [i["start_date"],i["end_date"],i["principal_minor"],i["annual_rate_bp"],i["withholding_bp"]]
         T("FU","Faiz kuralı formdan girilir: 10 Aralık 2026 - 11 Ocak 2027",["2026-12-10","2027-01-11",10000000,4000,1500],f,s)
         def f():
-            ge(); s.aria("Yılsonu Vadeli.*tomatik faiz|tomatik faiz.*Yılsonu Vadeli|^Otomatik faiz").click(); p.wait_for_selector("#interest-auto-dialog[open]"); a=p.is_checked("#interest-auto-enabled"); p.check("#interest-auto-enabled"); d=p.is_disabled("#interest-auto-save"); p.select_option("#interest-auto-category",index=1); p.check("#interest-auto-confirm"); p.click("#interest-auto-save"); s.idle(); return [a,d,A("Yılsonu Vadeli")["interest_auto"]["status"]]
+            ge(); s.aria("^Otomatik faiz: Yılsonu Vadeli").click(); p.wait_for_selector("#interest-auto-dialog[open]"); a=p.is_checked("#interest-auto-enabled"); p.check("#interest-auto-enabled"); d=p.is_disabled("#interest-auto-save"); p.select_option("#interest-auto-category",index=1); p.check("#interest-auto-confirm"); p.click("#interest-auto-save"); s.idle(); return [a,d,A("Yılsonu Vadeli")["interest_auto"]["status"]]
         T("FU","Otomatik faiz kapalı gelir, kategori ve onay olmadan kaydedilmez, onayla açılır",[False,True,"scheduled"],f,s)
-        def f(): ge(); s.aria("Yılsonu Vadeli.*tomatik faiz|tomatik faiz.*Yılsonu Vadeli|^Otomatik faiz").click(); p.uncheck("#interest-auto-enabled"); p.click("#interest-auto-save"); s.idle(); return A("Yılsonu Vadeli")["interest_auto"]["status"]
+        def f(): ge(); s.aria("^Otomatik faiz: Yılsonu Vadeli").click(); p.uncheck("#interest-auto-enabled"); p.click("#interest-auto-save"); s.idle(); return A("Yılsonu Vadeli")["interest_auto"]["status"]
         T("FU","Otomatik faiz pencereden kapatılır","off",f,s)
         S.set("2026-12-31"); 
         for y in(2024,2025,2026): api("POST",f"/api/years/{y}/close",{})
         S.set("2027-01-11"); p.reload(); s.idle(); cl=[c["year"] for c in ST()["closings"]]
         def f():
-            ge(); s.aria("Yılsonu Vadeli.*aizi kaydet|aizi kaydet.*Yılsonu Vadeli|^Faizi kaydet").click(); p.wait_for_selector("#interest-post-dialog[open]"); d=p.is_disabled("#interest-post-save"); p.select_option("#interest-post-category",index=1); p.click("#interest-post-preview"); s.idle(); t=p.inner_text("#interest-post-summary"); e=s.vis("#interest-post-error"); n=len(TX())
+            ge(); s.aria("^Faizi kaydet: Yılsonu Vadeli").click(); p.wait_for_selector("#interest-post-dialog[open]"); d=p.is_disabled("#interest-post-save"); p.select_option("#interest-post-category",index=1); p.click("#interest-post-preview"); s.idle(); t=p.inner_text("#interest-post-summary"); e=s.vis("#interest-post-error"); n=len(TX())
             p.evaluate("()=>{const b=document.getElementById('interest-post-save');b.click();b.click();b.click()}"); s.idle(); return [2026 in cl,d,"2.980,82" in t,e,len(TX())-n,A("Yılsonu Vadeli")["balance_minor"]]
         T("FU","2026 kapalıyken 11 Ocak'ta faiz penceresi: önizleme 2.980,82 TL, üç kez art arda basılır, tek kayıt",[True,True,True,False,1,10298082],f,s)
-        def f(): ge(); p.wait_for_timeout(200); return [s.p.get_by_role("button",name=re.compile("Yılsonu Vadeli.*aizi kaydet|aizi kaydet.*Yılsonu Vadeli")).filter(visible=True).count(),len([x for x in TX() if x["account_id"]==V])]
+        def f(): ge(); p.wait_for_timeout(200); return [s.p.get_by_role("button",name=re.compile("^Faizi kaydet: Yılsonu Vadeli")).filter(visible=True).count(),len([x for x in TX() if x["account_id"]==V])]
         T("FU","Kaydedilen dönem için 'Faizi kaydet' düğmesi kalkar",[0,1],f,s)
         b0=A("Ada Banka")["balance_minor"]
         def f():

@@ -25,6 +25,7 @@ import balances
 import clock
 import config
 import db
+import encryption
 import fields
 import market
 import server
@@ -286,7 +287,9 @@ class TransactionApiTests(unittest.TestCase):
         self.assertEqual(self.json_request("POST", "/api/accounts", {"name": "Kart 3", "owner_member_id": 999})[0], 400)
 
     def test_category_rates_cannot_exceed_hundred_percent(self) -> None:
-        self.assertEqual(self.json_request("POST", "/api/categories", {"name": "Yeni", "group_name": "Diğer", "rate_bp": 1})[0], 400)
+        status, error = self.json_request("POST", "/api/categories", {"name": "Yeni", "group_name": "Diğer", "rate_bp": 1})
+        self.assertEqual(status, 400)
+        self.assertIn("%100,01", error["error"])
         status, created = self.json_request("POST", "/api/categories", {"name": "Yeni", "group_name": "Diğer", "rate_bp": 0})
         self.assertEqual(status, 201)
         mutfak = [c for c in self.json_request("GET", "/api/settings")[1]["categories"] if c["name"] == "Mutfak"][0]
@@ -2789,6 +2792,21 @@ class SettingsAndDemoTests(unittest.TestCase):
         with mock.patch.object(access.time, "monotonic", return_value=start + 40 * 60):
             self.assertEqual(self.call("GET", "/api/settings", cookie=admin)[0], 401)
 
+    def test_independent_page_changes_preserve_other_tabs(self) -> None:
+        admin = self.first_admin()
+
+        def change(page, visible):
+            payload = {"page_visibility": {"page": page, "visible": visible}}
+            status, result, _ = self.call("PUT", "/api/household", payload, admin)
+            return status, result.get("hidden_pages")
+
+        self.assertEqual(change("reports", False), (200, ["reports"]))
+        self.assertEqual(change("cards", False), (200, ["cards", "reports"]))
+        self.assertEqual(change("cards", False), (200, ["cards", "reports"]))
+        self.assertEqual(change("members", False)[0], 400)
+        self.assertEqual(change("cards", "false")[0], 400)
+        self.assertEqual(change("cards", True), (200, ["reports"]))
+
     def test_only_the_admin_hides_pages(self) -> None:
         admin = self.first_admin()
         status, body = self.call("PUT", "/api/household", {"hidden_pages": ["scenarios", "goals"]}, admin)[:2]
@@ -2799,6 +2817,8 @@ class SettingsAndDemoTests(unittest.TestCase):
         mert = self.login(2, new_pin="2222")[2]
         self.assertEqual(self.call("PUT", "/api/household", {"auto_fx": False}, mert)[0], 200)
         self.assertEqual(self.call("PUT", "/api/household", {"hidden_pages": []}, mert)[0], 403)
+        change = {"page_visibility": {"page": "reports", "visible": False}}
+        self.assertEqual(self.call("PUT", "/api/household", change, mert)[0], 403)
 
     def test_demo_lives_in_its_own_database(self) -> None:
         admin = self.first_admin()
@@ -2825,6 +2845,52 @@ class SettingsAndDemoTests(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/settings", cookie=demo)[0], 401)
         self.assertFalse(db.demo_path().exists())
         self.assertEqual(len(self.call("GET", "/api/transactions", cookie=self.login(1, pin="gizli123")[2])[1]), 1)
+
+    def test_page_opened_on_other_records_cannot_read_or_write(self) -> None:
+        def page(method: str, path: str, records: str, cookie: str, payload: object | None = None):
+            status, body = TransactionApiTests.request(self, method, path, payload, {"Cookie": cookie, "X-Records": records})
+            return status, json.loads(body)
+
+        admin = self.first_admin()
+        saved = TransactionApiTests.valid_transaction()
+        self.assertEqual(self.call("POST", "/api/transactions", saved, admin)[0], 201)
+        records = lambda: self.call("GET", "/api/session")[1]["records"]
+        family = records()
+        self.assertEqual(page("GET", "/api/settings", family, admin)[0], 200)
+        demo = self.call("POST", "/api/demo", cookie=admin)[2]
+        sample = records()
+        self.assertNotEqual(sample, family)
+        before = self.call("GET", "/api/transactions", cookie=demo)[1]
+        for method, path, payload in (("GET", "/api/settings", None), ("POST", "/api/transactions", saved), ("PUT", "/api/transactions/1", saved),
+                                      ("DELETE", "/api/transactions/1", None), ("PUT", "/api/household", {"name": "Karışan"}), ("DELETE", "/api/demo", None)):
+            status, body = page(method, path, family, demo, payload)
+            self.assertEqual((status, body.get("records")), (409, True), (method, path))
+        self.assertEqual(self.call("GET", "/api/transactions", cookie=demo)[1], before)
+        self.assertEqual(page("GET", "/api/settings", sample, demo)[0], 200)
+        self.assertEqual(page("GET", "/api/session", family, demo)[0], 200)  # sayfa yeni kimliği buradan öğrenir
+        self.assertEqual(page("DELETE", "/api/demo", sample, demo)[0], 200)
+        self.assertEqual(page("POST", "/api/transactions", sample, demo, saved)[0], 401)  # çıkmış oturum önce giriş ister
+        admin = self.login(1, pin="gizli123")[2]
+        self.assertEqual(records(), family)
+        self.assertEqual(page("POST", "/api/transactions", sample, admin, saved)[0], 409)
+        export = self.call("GET", "/api/export", cookie=admin)[1]
+        self.assertEqual(page("POST", "/api/restore", family, admin, export)[0], 200)
+        admin = self.login(1, pin="gizli123")[2]
+        self.assertNotIn(records(), (family, sample))
+        self.assertEqual(page("PUT", "/api/transactions/1", family, admin, saved)[0], 409)
+        self.assertEqual(page("POST", "/api/transactions", records(), admin, saved)[0], 201)
+        self.assertEqual(len(self.call("GET", "/api/transactions", cookie=admin)[1]), 2)
+
+    def test_old_page_does_not_delete_a_changed_definition(self) -> None:
+        admin = self.first_admin()
+        for path, body in (("accounts", {"name": "Yeni hesap", "kind": "nakit"}), ("goals", {"name": "Tatil", "target_minor": 100000})):
+            status, created, _ = self.call("POST", f"/api/{path}", body, admin)
+            self.assertEqual(status, 201, created)
+            address = f"/api/{path}/{created['id']}"
+            self.assertEqual(self.call("PUT", address, {**body, "name": "Yeni ad", "version": 1}, admin)[0], 200)
+            self.assertEqual(self.call("DELETE", address, {"version": 1}, admin)[0], 409)
+            self.assertEqual(self.call("DELETE", address, {"version": "2"}, admin)[0], 400)
+            self.assertEqual(self.call("DELETE", address, {"version": 2}, admin)[0], 200)
 
     def test_export_has_no_login_hashes_and_restore_keeps_logins(self) -> None:
         admin = self.first_admin()
@@ -2981,7 +3047,10 @@ class EncryptionTests(unittest.TestCase):
         self.assertEqual(self.restore(backup, admin), 200)  # aynı anahtar: şifre sorulmaz
         admin = self.login(1, pin="gizli123")[2]
         self.assertEqual(len(self.titles(admin)), 1)
+        records = self.call("GET", "/api/session")[1]["records"]
+        self.assertNotEqual(records, "0")
         self.assertEqual(self.call("PUT", "/api/encryption", {"password": "gizli123", "on": False}, admin)[1]["on"], False)
+        self.assertEqual(self.call("GET", "/api/session")[1]["records"], records)  # kayıtlar aynı; açık sayfa çalışmayı sürdürür
         self.assertTrue(vault.is_plain(config.DATABASE_PATH))
         self.assertFalse(vault.key_file().exists())
         self.assertEqual(len(self.titles(admin)), 1)
@@ -3025,6 +3094,21 @@ class EncryptionTests(unittest.TestCase):
         self.assertFalse(vault.is_plain(config.DATABASE_PATH))
         self.restart()
         self.assertEqual(self.call("POST", "/api/unlock", {"secret": "gizli123"})[0], 200)
+
+    def test_interrupted_conversion_leaves_no_readable_copy(self) -> None:
+        self.turn_on()
+        copies = [config.DATA_DIR / "aile-butcesi.donusum.tmp", db.backup_dir() / "hazirlanan-yedek.tmp",
+                  config.DATA_DIR / "aile-butcesi.donusum.tmp-journal", db.backup_dir() / "hazirlanan-yedek.tmp-wal",
+                  db.backup_dir() / "aile-butcesi-20270101-010000-elle.tmp",
+                  db.backup_dir() / "aile-butcesi-20270101-020000-elle.tmp-journal",
+                  db.backup_dir() / "aile-butcesi-20270101-010000-gunluk.aile-yedek.tmp"]
+        for other in (db.backup_dir() / "notlar.tmp", config.DATA_DIR / "aile-butcesi.donusum.tmp.bak"):
+            other.write_bytes(b"keep")
+        for path in copies:
+            path.write_bytes(vault.SQLITE_HEADER)
+        kept = sorted(path for path in config.DATA_DIR.rglob("*") if path.is_file() and path not in copies)
+        encryption.remove_leftovers()
+        self.assertEqual(sorted(path for path in config.DATA_DIR.rglob("*") if path.is_file()), kept)
 
     def test_failed_conversion_changes_nothing(self) -> None:
         admin = self.first_admin()

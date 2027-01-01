@@ -82,7 +82,8 @@ uydurma bir aile yükleyin; kendi kayıtlarınıza karışmaz.
 - **Ne gösterir:** seçili ayın faturaları, kirası, kart ödemeleri, taksitleri ve beklenen geliri; kalan ödemelere paranın yetip yetmediği.
 - **Ne yapılır:** vadesi gelen ödeme için "Kaydet" ya da "Atla", kart için "Borcu ödedim" denir.
 - **Neye bağlı:** "İşlem ekle"de "Tekrarla" seçilen ödemelere ve kartın son ödeme gününe. Henüz kesilmemiş kart ekstresi, şimdiden
-  yazılı harcamalarla hesaplanan bir tahmindir. Kartla yapılan harcama ayrıca toplanmaz; parası kart ödemesiyle çıkar.
+  yazılı harcamalarla hesaplanan bir tahmindir; kesimden önce yaptığınız ödeme bu tahminden düşer. Kartla yapılan harcama
+  ayrıca toplanmaz; parası kart ödemesiyle çıkar.
 
 ### Aile Kasası
 - **Ne gösterir:** ortak hesaplardaki para, kimin ne kadar yatırdığı, sağlık ve yatırım birikimi.

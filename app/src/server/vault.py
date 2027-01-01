@@ -133,10 +133,12 @@ def convert(source: Path, source_key: bytes | None, target: Path, target_key: by
         if source_key:
             connection.execute(f"PRAGMA key = \"x'{source_key.hex()}'\"")
         expected = contents(connection, "main")
+        records = connection.execute("PRAGMA main.application_id").fetchone()[0]
         literal = f"\"x'{target_key.hex()}'\"" if target_key else "''"
         connection.execute(f"ATTACH DATABASE ? AS kopya KEY {literal}", (str(target),))
         connection.execute("SELECT sqlcipher_export('kopya')")
         connection.execute(f"PRAGMA kopya.user_version = {expected[0]}")
+        connection.execute(f"PRAGMA kopya.application_id = {records}")
         connection.execute("DETACH DATABASE kopya")
     finally:
         connection.close()

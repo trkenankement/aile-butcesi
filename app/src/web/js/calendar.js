@@ -67,11 +67,31 @@ function cardPaymentEntry(account, statement, today) {
     return { ...base, amount: current / 100, state: statement.due < today ? "late" : "wait", note: formatDate(statement.cut) + " ekstresi", payable: true };
   }
   // Henüz kesilmemiş ekstre: o döneme şimdiden yazılı harcama ve taksitler ile karttan tekrar eden ödemeler.
-  const inside = (date) => date > statement.from && date <= statement.cut;
-  const written = transactions.filter((t) => t.accountId === account.id && t.type !== "income" && inside(t.date)).reduce((sum, t) => sum + t.amount, 0);
-  const repeating = (settings.recurring || []).filter((rule) => rule.account_id === account.id && rule.transaction_type !== "income")
-    .reduce((sum, rule) => sum + occurrences(rule, statement.cut).filter(inside).length * rule.amount_minor / 100, 0);
-  return written + repeating > 0 ? { ...base, amount: written + repeating, state: "estimate", note: `${formatDate(statement.cut)} kesimine kadar şimdiden belli olan` } : null;
+  const credit = (until) => spentUntil(account, until) + cardAdvance(account, today);
+  const from = statement.from > account.card.statement_date ? Math.max(0, credit(statement.from)) : 0;
+  const amount = Math.max(0, credit(statement.cut)) - from;
+  return amount > 0 ? { ...base, amount: amount / 100, state: "estimate", note: `${formatDate(statement.cut)} kesimine kadar şimdiden belli olan` } : null;
+}
+
+// Son kesimden `until` gününe kadar karta yazılı ve tekrar edecek harcama (kuruş).
+function spentUntil(account, until) {
+  const inside = (date) => date > account.card.statement_date && date <= until;
+  const written = transactions.filter((t) => t.accountId === account.id && t.type !== "income" && inside(t.date)).reduce((sum, t) => sum + Math.round(t.amount * 100), 0);
+  return (settings.recurring || []).filter((rule) => rule.account_id === account.id && rule.transaction_type !== "income")
+    .reduce((sum, rule) => sum + occurrences(rule, until).filter(inside).length * rule.amount_minor, written);
+}
+
+// Kesimden önce yapılan ödeme, son ekstreden artan kısmıyla sıradaki ekstreyi azaltır (kuruş, eksi). Sunucu ekstreyi
+// kesim günündeki borçtan hesaplar: bugünkü borç, son ekstrenin kalanı ve bu dönemin harcamasından azsa fark ödenmiştir.
+function cardAdvance(account, today) {
+  if (!account.track_balance) return 0;
+  const { card } = account;
+  const remaining = Math.max(0, card.remaining_minor);
+  const spent = transactions.filter((t) => t.accountId === account.id && t.type !== "income" && t.date > card.statement_date && t.date <= today)
+    .reduce((sum, t) => sum + Math.round(t.amount * 100), 0);
+  const planned = transactions.filter((t) => t.type === "transfer" && t.targetAccountId === account.id && t.date > today && card.period_end && t.date <= card.period_end)
+    .reduce((sum, t) => sum + Math.round(t.amount * 100), 0);
+  return Math.min(0, -account.balance_minor - remaining - spent) - Math.max(0, planned - remaining);
 }
 
 function calendarEntries(month) {

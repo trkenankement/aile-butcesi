@@ -239,7 +239,7 @@ function formatSigned(value) {
 // Formlardaki seçimin altında ne anlama geldiğini yazan açıklamalar.
 const ACCOUNT_KIND_HELP = {
   banka: "Maaşın yattığı, faturaların ödendiği banka hesabı.",
-  ortak: "Birden çok kişinin kullandığı hesap. Yeni ortak hesap aile kasası sayılır.",
+  ortak: "Birden çok kişinin kullandığı hesap.",
   kredi_karti: "Harcamalar kart borcunda birikir. Ekstreyi ödediğinizde bankadan karta \"Hesap transferi\" girin.",
   nakit: "Cüzdandaki ya da evdeki nakit.",
   birikim: "Vadeli ya da para biriktirilen hesap. Buraya aktarmak harcama sayılmaz.",
@@ -270,7 +270,9 @@ const TRANSACTION_TYPE_HELP = {
 };
 
 function describeAccountKind() {
+  // Aile kasasını yalnız aile ayarlarını değiştirebilen açar; ötekinin ortak hesabı kendi adına kaydedilir.
   byId("settings-kind-help").textContent = ACCOUNT_KIND_HELP[byId("settings-kind").value]
+    + (byId("settings-kind").value === "ortak" && canManage() ? " Yeni ortak hesap aile kasası sayılır." : "")
     + OWNER_HELP[byId("settings-owner").value ? "member" : "shared"];
 }
 
@@ -479,7 +481,7 @@ async function refreshAfterSettingsChange() {
 
 async function sendSettings(method, kind, id, body) {
   // Kaydın okunduğu andaki sürümü geri gider; arada başkası değiştirdiyse sunucu onun düzeltmesini ezmez.
-  const row = method === "PUT" && id ? (settings[kind] || []).find((item) => item.id === id) : null;
+  const row = method !== "POST" && id && Array.isArray(settings[kind]) ? settings[kind].find((item) => item.id === id) : null;
   if (row?.version) body = { ...body, version: row.version };
   const response = await fetch(id ? `api/${kind}/${id}` : `api/${kind}`, {
     method,

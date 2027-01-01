@@ -40,6 +40,7 @@ def open_demo(secret_hash: str) -> int:
                 connection.execute("UPDATE members SET pin_hash = ?, has_password = 1", (secret_hash,))
                 connection.execute("UPDATE join_requests SET pin_hash = ?", (secret_hash,))
                 member_id = access.admin_members(connection)[0]["id"]
+                db.renew_records_id(connection)
         db.demo_marker().touch()
         access.SESSIONS.clear()
         return member_id

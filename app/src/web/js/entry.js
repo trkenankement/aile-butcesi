@@ -43,7 +43,7 @@ const regularChosen = () => regularIncome.has(Number(byId("transaction-category"
 
 function keepDraft() {
   if (!dialogDirty(byId("transaction-dialog"))) return;
-  tabStore.setItem("draft", JSON.stringify({ viewer: viewerId(), id: editingId, type: byId("transaction-type").value, contributionMemberId,
+  tabStore.setItem("draft", JSON.stringify({ viewer: viewerId(), records: session.records, id: editingId, type: byId("transaction-type").value, contributionMemberId,
     fields: DRAFT_FIELDS.map((name) => byId(`transaction-${name}`).value), parts: splitActive ? splitParts() : null, outside: byId("transaction-outside").checked,
     fx: settings.account_currency_candidate ? FX_FIELD_IDS.map((id)=>byId(id).value) : null }));
 }
@@ -51,9 +51,15 @@ function keepDraft() {
 function restoreDraft() {
   const raw = tabStore.getItem("draft");
   tabStore.removeItem("draft");
-  if (!raw) return;
+  const replaced = tabStore.getItem("new-records");
+  tabStore.removeItem("new-records");
   let draft;
-  try { draft = JSON.parse(raw); } catch { return; }
+  try { draft = JSON.parse(raw); } catch { /* bozuk taslak açılmaz */ }
+  // Kayıtlar bu arada değiştiyse taslaktaki hesap ve kategori numaraları başka kayıtlarındır.
+  if (replaced || (draft?.records && draft.records !== session.records)) {
+    showToast("Kayıtlar geri yüklendi ya da demo verisi açılıp silindi; sayfa yenilendi. Kaydetmediğiniz bilgiler aktarılmadı.");
+    return;
+  }
   if (!draft || draft.viewer !== viewerId() || !Array.isArray(draft.fields) ||
       draft.fields.length !== DRAFT_FIELDS.length || !draft.fields.every((v) => typeof v === "string") ||
       !Array.from(byId("transaction-type").options).some((option) => option.value === draft.type)) return;

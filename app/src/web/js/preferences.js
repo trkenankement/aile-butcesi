@@ -37,13 +37,9 @@ function renderSettingsPage() {
     input.id = `toggle-${name}`;
     input.setAttribute("role", "switch");
     input.checked = !pageHidden(name);
-    input.addEventListener("change", async () => {
-      // Başka bir sekmede kapatılmış sayfa geri açılmasın diye güncel listeden başlanır.
+    input.addEventListener("change", () => {
       const shown = input.checked;
-      await loadSettings().catch(() => {});
-      const hidden = settings.household.hidden_pages.filter((page) => page !== name);
-      if (!shown) hidden.push(name);
-      saveSetting({ hidden_pages: hidden }, shown ? `${label} menüde görünüyor.` : `${label} menüden kaldırıldı; kayıtlar duruyor.`);
+      saveSetting({ page_visibility: { page: name, visible: shown } }, shown ? `${label} menüde görünüyor.` : `${label} menüden kaldırıldı; kayıtlar duruyor.`);
     });
     box.appendChild(input);
     item.append(text, box);
@@ -190,6 +186,10 @@ async function checkSessionAccess(keepAlive = false) {
   accessCheck = (async () => {
     try {
       const current = await sessionRequest("GET", keepAlive ? "api/session" : "api/session?auto=1");
+      if (current.member_id != null && current.records !== session.records) {
+        openNewRecords();
+        return true;
+      }
       if (current.member_id !== session.member_id) {
         keepDraft();
         reloadPage();

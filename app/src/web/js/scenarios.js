@@ -217,7 +217,7 @@ function refreshScenarioNumbers() {
     const percent = row.querySelector(".scenario-percent");
     decision.value = cutLabel(cut);
     row.dataset.decision = decision.value;
-    percent.disabled = decision.value !== "cut";
+    percent.disabled = decision.value !== "cut" || !canManage();
     percent.value = decision.value === "cut" ? String(cut / 100) : decision.value === "stop" ? "100" : "0";
     row.querySelector(".scenario-amount").textContent = formatMoney(kept);
     const spentNote = row.querySelector(".scenario-spent");

@@ -18,7 +18,7 @@ import undo
 import vault
 from access import ApiError
 from config import APP_VERSION, DATA_TABLES, EXPORT_FORMAT, IMPORT_TABLES
-from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version, require_space
+from db import apply_migrations, create_backup, database, exclusive, has_data_tables, healthy, latest_version, renew_records_id, require_space
 from fields import FIRST_MONTH, MAX_DATE, MIN_DATE, NAME_LIMIT, TEXT_LIMITS, clean_name, require_object, turkish_fold
 from plan import keep_old_limits
 
@@ -382,6 +382,7 @@ def restore_from(kind: str, body: bytes, dry_run: bool, secret: object = None, a
                     keep_second_factors(connection, work)
                     security_log.keep(connection, work)
                     security_log.add(work, "restored", actor, detail="json" if kind == "json" else "")
+                    renew_records_id(work)
                     work.backup(connection)
                     vault.sync(connection, slots)
             # Üye kimlikleri değişmiş olabilir; herkes yeniden girer.

@@ -17,6 +17,9 @@ from currency_ledger import quote_movement, transfer_row, is_foreign_account
 from currency_projection import base_currency, tracked_balance, valuation
 from fields import ensure_year_open, parse_iso_date
 
+NO_RATE = ("Bu para biriminin o güne ait kuru girilmemiş. Kuru, Yatırımlar'daki \"Fiyat / kur gir\" ile yönetici ya da"
+           " aile ayarlarını değiştirebilen bir üye yazar; sonra yeniden deneyin.")
+
 
 def bank_transfer_eligible(account: Mapping) -> bool:
     """Non-sensitive account capability; record linkage is checked separately."""
@@ -123,7 +126,7 @@ def preview_bank_transfer(connection: sqlite3.Connection, payload: Mapping, sour
     # rates are not automatically written into historical market-rate rows.
     for account in (source,target):
         if valuation(connection,100,account["currency"],day).reporting_minor is None:
-            raise ApiError(409,"Bu hesabın tarihli değerleme kuru bulunamadı.")
+            raise ApiError(409,NO_RATE)
     if minimum_native_balance(connection,source,day,today)<values["source_native_minor"]:
         raise ApiError(409,"Etkilenen dönemde yeterli yerel bakiye yok.")
     return values
@@ -153,7 +156,7 @@ def preview_foreign_movement(connection: sqlite3.Connection, payload: Mapping, a
     if payload.get("amount_minor")!=values["amount_minor"] or type(payload.get("amount_minor")) is not int:
         raise ApiError(400,"Rapor tutarı hesaplanan kaynak tutarına eşit olmalıdır.")
     if valuation(connection,100,account["currency"],day).reporting_minor is None:
-        raise ApiError(409,"Bu hesabın tarihli değerleme kuru bulunamadı.")
+        raise ApiError(409,NO_RATE)
     if kind=="expense" and minimum_native_balance(connection,account,day,today)<values["source_native_minor"]:
         raise ApiError(409,"Etkilenen dönemde yeterli yerel bakiye yok.")
     return values

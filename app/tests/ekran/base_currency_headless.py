@@ -40,11 +40,12 @@ with tempfile.TemporaryFile() as log:
             expect(page.locator("#page-settings")).to_be_visible()
             choice=page.locator("#settings-currency")
             expect(choice).to_be_enabled()
-            page.on("dialog",lambda d:d.accept())  # legacy stand-alone branch until app-modal integration
             choice.select_option("GBP")
-            if page.locator("#confirm-dialog").count() and page.locator("#confirm-dialog").is_visible():
+            expect(page.locator("#confirm-dialog")).to_be_visible()
+            with page.expect_response(lambda r: r.url.endswith("/api/household") and r.request.method == "PUT") as saved:
                 page.locator("#confirm-accept").click()
-            page.wait_for_load_state("networkidle")
+            assert saved.value.status == 200
+            expect(choice).to_have_value("GBP")
             assert api("GET","/api/settings")["household"]["currency"]=="GBP"
             member=api("GET","/api/settings")["members"][0]["id"]
             account=api("POST","/api/accounts",{"name":"QA balance","kind":"banka","owner_member_id":member,
@@ -56,7 +57,8 @@ with tempfile.TemporaryFile() as log:
             api("POST","/api/fx",{"currency":"EUR","rate_date":"2026-01-01","rate_micro":800000})
             original=api("GET","/api/settings")
             transactions=api("GET","/api/transactions")
-            page.reload()
+            page.reload(wait_until="networkidle")
+            page.locator("#main-nav [data-page=settings]").click()
             expect(page.locator("#page-settings")).to_be_visible()
             expect(choice).to_be_disabled()
             expect(page.locator("#settings-currency-note")).to_contain_text("kilitli")

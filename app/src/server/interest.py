@@ -305,7 +305,7 @@ AUTO_FIELDS = ("id", "version", "owner_member_id", "kind", "currency", "active",
                "is_kasa", "opening_date", "opening_balance_minor", "statement_day",
                "payment_day", "interest_rule")
 AUTO_CATEGORY_FIELDS = ("id", "version", "name", "active", "behavior", "is_regular", "is_family")
-AUTO_CHANGED = "Faiz kuralı veya kategori değişti; otomatik kayıt için yeniden onay verin"
+AUTO_CHANGED = "Hesap, kategori ya da rol değişti; otomatik kayıt için yeniden onay verin"
 AUTO_OWNER = "Otomatik faizi yalnız hesabın giriş yapmış sahibi ayarlayabilir"
 AUTO_FUTURE = "Otomatik kayıt için faiz bitiş tarihi bugünden sonra olmalıdır"
 AUTO_DEMO = "Deneme verisinde otomatik faiz kaydı etkinleştirilemez"
@@ -322,7 +322,8 @@ def auto_fingerprint(account, owner=None, role=None):
     base = _digest(account, AUTO_FIELDS)
     if owner is None:
         return base
-    owner_fields = {key: owner[key] for key in ("id","version","role_id","active")}
+    # Üyenin sürümü katılmaz: maaşı ya da adı değişince onay düşmez. Rolü değişince onayı revoke_auto kaldırır.
+    owner_fields = {key: owner[key] for key in ("id","role_id","active")}
     return hashlib.sha256(json.dumps({"account":base,"owner":owner_fields,"role_version":role["version"] if role else None}, sort_keys=True,
                                     separators=(",", ":")).encode()).hexdigest()
 
@@ -435,7 +436,7 @@ def revoke_auto(connection, resource, current, values=None):
         "categories": (AUTO_CATEGORY_FIELDS, "category_id"),
     }[resource]
     # Versioned financial definitions must be reauthorized even after an ABA edit.
-    if values is None or resource in ("accounts","categories","members") and "version" in current.keys() \
+    if values is None or resource in ("accounts","categories") and "version" in current.keys() \
             or any(key in values and values[key] != current[key] for key in fields):
         connection.execute(f"UPDATE interest_auto_rules SET status='revoked',error=? WHERE {column}=? AND status='scheduled'",
                            (AUTO_CHANGED,current["id"]))

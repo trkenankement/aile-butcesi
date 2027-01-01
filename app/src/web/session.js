@@ -5,6 +5,9 @@ const plainFetch = window.fetch.bind(window);
 window.fetch = async (...request) => {
   const done = markSending();
   const sent = withRequestKey(request);
+  // Sayfa hangi kayıtlarla açıldıysa yalnız onlara yazar: başka sekmede demo açılır ya da yedek geri yüklenirse
+  // aynı numaralar başka kayıtların olur. Sunucu uyuşmayan isteği geri çevirir.
+  if (session.records) request[1] = { ...request[1], headers: { ...request[1]?.headers, "X-Records": session.records } };
   let response;
   try {
     response = await plainFetch(...request);
@@ -18,8 +21,15 @@ window.fetch = async (...request) => {
     keepDraft();
     reloadPage();
   }
+  if (response.status === 409 && (await response.clone().json().catch(() => ({}))).records) openNewRecords();
   return response;
 };
+
+// Geri yükleme ya da demo bu sekmenin kayıtlarını değiştirdi: yazılanlar yeni kayıtlara aktarılmaz.
+function openNewRecords() {
+  tabStore.setItem("new-records", "1");
+  reloadPage();
+}
 
 // Yanıtı gelmeyen kayıt yazılmış olabilir. Aynı form değişmeden yeniden gönderilince aynı anahtar gider; sunucu ikinci
 // kez yazmaz. Pencere kapanınca unutulur (forms.js): sonradan girilen aynı tutar yeni bir kayıttır.

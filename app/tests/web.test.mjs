@@ -305,6 +305,63 @@ function loginPage(info) {
   return { byId, sent, listeners, location, touch: (index) => byId("login-members").children[index].listeners.click() };
 }
 
+test("başka kayıtlarla açılmış sayfa kimliğini gönderir; sunucu geri çevirince yenilenir", async () => {
+  const sent = [], kept = {}, location = { reloaded: 0 };
+  const answers = [[200, {}], [409, { error: "Bu kayıt değişmiş" }], [409, { error: "Kayıtlar geri yüklendi", records: true }]];
+  const window = { addEventListener() {}, fetch: async (url, options) => {
+    sent.push([url, options?.method, { ...options?.headers }]);
+    const [status, body] = answers.shift();
+    return { status, clone: () => ({ json: async () => body }) };
+  } };
+  const context = vm.createContext({ window, document: emptyDocument, location, crypto, Option: stub(), markSending: () => () => {},
+    tabStore: { setItem: (name, value) => { kept[name] = value; } }, reloadPage: () => { location.reloaded += 1; } });
+  vm.runInContext(readFileSync(new URL("../src/web/session.js", import.meta.url), "utf8"), context, { filename: "session.js" });
+  vm.runInContext('session.records = "41"', context);
+  await window.fetch("api/settings");
+  await window.fetch("api/accounts/3", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" });
+  assert.deepEqual([location.reloaded, kept], [0, {}]);
+  await window.fetch("api/transactions", { method: "POST", headers: {}, body: "{}" });
+  assert.deepEqual([location.reloaded, kept], [1, { "new-records": "1" }]);
+  assert.deepEqual(sent.map(([, , headers]) => headers["X-Records"]), ["41", "41", "41"]);
+  assert.equal(sent[1][2]["Content-Type"], "application/json");
+  assert.ok(sent[2][2]["X-Request-Key"]);
+});
+
+test("yarım kalan işlem başka kayıtlara açılmaz", () => {
+  const opened = (draft, records, replaced = null) => run(`(() => {
+    const kept = { draft: ${JSON.stringify(JSON.stringify(draft))}, "new-records": ${JSON.stringify(replaced)} }, said = [];
+    const tabStore = { getItem: (name) => kept[name] ?? null, removeItem: (name) => { delete kept[name]; } };
+    let shown = 0;
+    const showToast = (text) => said.push(text), openDialog = () => { shown += 1; throw new Error("açıldı"); };
+    const viewerId = () => 1, session = { records: "${records}" };
+    const byId = () => ({ options: [{ value: "expense" }] });
+    try { eval("(" + restoreDraft + ")")(); } catch (error) { if (error.message !== "açıldı") throw error; }
+    return JSON.stringify([shown, said.length, Object.values(kept).filter(Boolean).length]);
+  })()`);
+  const draft = { viewer: 1, records: "41", fields: Array(10).fill(""), type: "expense" };
+  assert.equal(opened(draft, "42"), "[0,1,0]");       // oturum düştü, girince kayıtlar başkaydı
+  assert.equal(opened(draft, "41", "1"), "[0,1,0]");  // sunucu isteği geri çevirdi
+  assert.equal(opened(null, "41"), "[0,0,0]");
+  assert.equal(opened(draft, "41"), "[1,0,0]");
+});
+
+test("kesimden önceki kart ödemesi kesilmemiş ekstreden düşer", () => {
+  const due = (balance, remaining, rows, extra = {}) => JSON.parse(run(`(() => {
+    controlsOwner = controlsAccount = () => true;
+    settings = { today: "2026-12-25", recurring: [], accounts: [{ id: 3, name: "Kart", kind: "kredi_karti", active: true, track_balance: true, balance_minor: ${balance}, statement_day: 20,
+      payment_day: 1, owner_member_id: 1, card: { statement_date: "2026-12-20", due_date: "2027-01-01", period_end: "2027-01-20", remaining_minor: ${remaining} }, ...${JSON.stringify(extra)} }] };
+    transactions = ${JSON.stringify(rows)}.map(([date, amount, type = "expense"]) => ({ date, amount, type, ...(type === "transfer" ? { accountId: 1, targetAccountId: 3 } : { accountId: 3 }) }));
+    return JSON.stringify(["2027-02", "2027-03"].map((month) => calendarEntries(month).filter((row) => row.state === "estimate").map((row) => row.amount)[0] ?? 0));
+  })()`));
+  const spent = ["2026-12-22", 200], paid = ["2026-12-24", 150, "transfer"], later = ["2027-02-10", 150];
+  assert.deepEqual(due(-20000, 0, [spent]), [200, 0]);
+  assert.deepEqual(due(-5000, 0, [spent, paid]), [50, 0]);
+  assert.deepEqual(due(-65000, 45000, [spent, paid]), [200, 0]);              // ödeme önce kesilmiş ekstreye gider
+  assert.deepEqual(due(-20000, 0, [spent, ["2026-12-30", 150, "transfer"]]), [50, 0]);  // ileri tarihli ödeme
+  assert.deepEqual(due(10000, 0, [spent, ["2026-12-24", 300, "transfer"], later]), [0, 50]);  // fazlası sonraki ekstreye kalır
+  assert.deepEqual(due(-5000, 0, [spent, paid], { track_balance: false }), [200, 0]);
+});
+
 test("giriş ekranı açıkken açılan giriş bağlantısı sayfayı yeniler", () => {
   const { listeners, location } = loginPage({ family: "Aile", has_admin: true, admin: null, members: [] });
   location.hash = "#raporlar";

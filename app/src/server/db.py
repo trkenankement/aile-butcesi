@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import sys
@@ -139,6 +140,16 @@ def database() -> Iterator[sqlite3.Connection]:
             raise
         finally:
             connection.close()
+
+
+def records_id(connection: sqlite3.Connection) -> str:
+    """Kayıt dosyasının kimliği. Açık kalmış bir sayfa, açıldığı dosyadan başkasına yazmasın diye her istekte geri gelir."""
+    return str(connection.execute("PRAGMA application_id").fetchone()[0])
+
+
+def renew_records_id(connection: sqlite3.Connection) -> None:
+    """Geri yüklenen kayıtlar ve demo yeni kimlik alır; aynı numaralı kayıtlar başka şeylere ait olabilir."""
+    connection.execute(f"PRAGMA application_id = {secrets.randbelow(2 ** 31 - 1) + 1}")
 
 
 def migration_files() -> list[tuple[int, Path]]:

@@ -34,7 +34,7 @@ from backup import export_data, restore_from, without_logins
 from xlsx_export import MIME as XLSX_MIME, financial_workbook
 from config import (ALLOWED_HOSTS, BACKUP_NAME, INGRESS_PATH_PATTERN, MAX_REQUEST_BYTES, MAX_RESTORE_BYTES, PORT,
     WEB_ROOT)
-from db import backup_dir, backup_files, create_backup, database, delete_backup, delete_unreadable, demo_active, is_manual, size_of
+from db import backup_dir, backup_files, create_backup, database, delete_backup, delete_unreadable, demo_active, is_manual, records_id, size_of
 from family import (approve_join_request, check_join_request, create_first_admin, create_join_request, load_settings, save_household,
     save_me, session_info)
 from fields import MAX_DATE, MIN_DATE, TRANSACTION_QUERY, clean_name, require_object
@@ -110,6 +110,13 @@ def from_trusted_proxy(address: str) -> bool:
 SIGN_IN = {"error": "Önce giriş yapın", "login": True}
 
 
+OTHER_RECORDS = {"error": "Kayıtlar geri yüklendi ya da demo verisi açılıp silindi; sayfa yenileniyor. Bu işlem kaydedilmedi.", "records": True}
+
+
+class OtherRecords(Exception):
+    """İstek, sayfanın açıldığı kayıt dosyasından başkasına gidiyor; aynı numara orada başka bir kaydındır."""
+
+
 class SignedOut(Exception):
     """İstek sürerken oturum kapandı. Bilerek ApiError değildir: yazma geri alınır ve yanıtı `guarded` verir."""
 
@@ -135,6 +142,9 @@ def guarded(handler):
         except SignedOut:
             self.close_connection = True
             self.send_json(401, SIGN_IN)
+        except OtherRecords:
+            self.close_connection = True
+            self.send_json(409, OTHER_RECORDS)
         except Exception as error:
             last = traceback.extract_tb(error.__traceback__)[-1]
             print(f"Beklenmeyen hata: {self.command} {ascii(self.path.split('?')[0])[1:-1]}: "
@@ -346,7 +356,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         viewer = self.current_viewer(connection)
         if viewer is None and (access.is_locked(connection) or config.network_access()):
             raise SignedOut
+        self.check_records(connection)
         return viewer
+
+    def check_records(self, connection: sqlite3.Connection) -> None:
+        """Sayfa, açılırken öğrendiği kimliği gönderir; göndermeyen istemci eskisi gibi çalışır."""
+        opened = self.headers.get("X-Records")
+        if opened is not None and opened != records_id(connection):
+            raise OtherRecords
 
     def require_manager(self, connection: sqlite3.Connection) -> access.Viewer | None:
         viewer = self.signed_in(connection)
@@ -369,6 +386,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         with database() as connection:
             viewer = self.current_viewer(connection)
             locked = access.is_locked(connection)
+            if viewer is not None or not (locked or config.network_access()):
+                self.check_records(connection)
         # Ağa açık serviste veri, hiç PIN yokken de girişsiz verilmez.
         if viewer is None and (locked or config.network_access()):
             self.close_connection = True
@@ -886,7 +905,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         payload = None
         if is_action and self.body_length() == 0:
             payload = {}
-        elif method != "DELETE" or (resource == "transactions" and self.body_length() != 0):
+        elif method != "DELETE" or self.body_length() != 0:
             payload = self.read_json_body()
             if payload is None:
                 return
@@ -1416,7 +1435,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             with database() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 viewer = self.require_manager(connection)
-                if viewer is not None and not viewer.is_admin and {"hidden_pages", "session_minutes"} & set(require_object(payload)):
+                if viewer is not None and not viewer.is_admin and {"hidden_pages", "page_visibility", "session_minutes"} & set(require_object(payload)):
                     raise ApiError(403, "Bu ayarı yalnız yönetici değiştirir")
                 body = save_household(connection, payload)
         except ApiError as error:

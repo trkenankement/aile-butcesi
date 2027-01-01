@@ -1,38 +1,34 @@
-# Home Assistant'a kurulum
+# Home Assistant installation
 
-Home Assistant OS üzerinde uygulama bir "app" (eski adıyla add-on) olarak çalışır. 64 bit ARM (`aarch64`) ve x86-64
-(`amd64`) desteklenir. İki yoldan **yalnız birini** kullanın: ikisi ayrı eklenti sayılır ve kayıtları ayrıdır.
+[English](README.md) | [Türkçe](README.tr.md) · [Home](../../README.md)
 
-## Depo adresiyle (önerilen; güncellemeler Home Assistant'tan gelir)
+The app runs on Home Assistant OS on 64-bit ARM (`aarch64`) or x86-64 (`amd64`). Use only one of the following installation methods; each has its own data directory.
 
-1. **Ayarlar → Apps (Eklentiler) → App store** sayfasında sağ üst menüden **Repositories** deyin.
-2. Şu adresi ekleyin:
+## Repository installation (recommended)
 
-   ```
+1. Open **Settings → Apps → App store** and select **Repositories**.
+2. Add the repository URL:
+
+   ```text
    https://github.com/trkenankement/aile-butcesi
    ```
 
-3. Listede **Aile Bütçesi**'ni açın, **Install** deyin (ilk kurulumda imaj cihazınızda derlenir, birkaç dakika
-   sürebilir), sonra **Start**. "Show in sidebar" açıksa yan menüde "Aile Bütçesi" çıkar.
+3. Select **Aile Bütçesi → Install → Start**. The first build may take a few minutes. Enable the sidebar entry if desired.
 
-Home Assistant eklentiyi depo adresinden tanır. Başka bir adresten (örneğin kendi kopyanızdan) kurarsanız ayrı, boş
-bir eklenti sayılır; geçerken **Dışa aktar (JSON)** ve **Dosyadan geri yükle** ile taşıyın.
+If switching to a different repository URL or local installation, use JSON export and restore rather than assuming data is shared.
 
-## Dosya kopyalayarak
+## Local installation
 
-1. Depoyu indirdiğiniz bilgisayarda zip'i hazırlayın:
+1. Build the package on your computer:
 
-   ```
+   ```bash
    python deployment/home-assistant-addon/paketle.py
    ```
 
-2. Home Assistant'ta **Samba share** eklentisini kurup başlatın. Bilgisayarınızda ağ paylaşımlarında
-   `local_apps` (eski sürümlerde `addons`) klasörü görünür.
-3. Zip'i açın; içindeki `aile_butcesi` klasörünü `local_apps` içine kopyalayın.
-4. **Ayarlar → Apps → App store** sayfasında sağ üst menüden **Check for updates** deyin. "Local apps" altında
-   **Aile Bütçesi** görünür; **Install**, sonra **Start**.
+2. Enable the Home Assistant Samba share and open the `local_apps` shared directory (`addons` on installations that use that name).
+3. Extract the ZIP and copy the `aile_butcesi` directory into that share.
+4. Under **Settings → Apps → App store**, check for updates. Find the local app, install and start it.
 
-Güncellerken yeni klasörü eskisinin üstüne kopyalayın, eklenti sayfasında **Update** ya da **Rebuild** deyin.
-Kayıtlar `/data` içinde kaldığı için silinmez.
+For updates, replace the local source directory and select Update or Rebuild. Application data remains in `/data`.
 
-İlk açılış, veri taşıma ve güvenlik bilgileri eklentinin **Documentation** sekmesindedir ([DOCS.md](../../DOCS.md)).
+See [app documentation](../../DOCS.md) for setup, backup, recovery and security.

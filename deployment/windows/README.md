@@ -1,81 +1,55 @@
-# Windows paketi
+# Windows installation
 
-Windows 10 ya da 11 (64 bit). Python ya da başka bir program kurmak gerekmez; paket kendi Python'unu taşır.
-Yönetici izni istemez, yalnız kuran kullanıcıya kurulur.
+[English](README.md) | [Türkçe](README.tr.md) · [Home](../../README.md)
 
-Aile Bütçesi ile gelir, gider, kart borcu ve birikimlerinizi bilgisayarınızda takip edebilirsiniz.
+Windows 10 or 11, 64-bit. The package includes Python and installs for the current user without administrator privileges.
 
-[Code signing policy](../../docs/code-signing.md) · [Gizlilik politikası](../../docs/privacy.md)
+[Code signing policy](../../docs/code-signing.md) · [Privacy policy](../../docs/privacy.md)
 
-## Kurulum
+## Download and run
 
-[Sürümler sayfasından](https://github.com/trkenankement/aile-butcesi/releases) iki dosyadan birini indirin (dosyayı başka birine USB bellekle de verebilirsiniz):
+Choose a file from [Releases](https://github.com/trkenankement/aile-butcesi/releases).
 
-| Dosya | Ne yapar |
+| File | Use |
 |---|---|
-| `aile-butcesi-…-windows-kurulum.exe` | Başlat menüsüne ve masaüstüne kısayol koyar; isterseniz telefondan erişimi ve açılışta başlamayı ayarlar; "Uygulamalar" sayfasından kaldırılır |
-| `aile-butcesi-…-windows.zip` | Kurulum yok: zip'in tamamını bir klasöre çıkarın, **Aile Butcesi** dosyasına çift tıklayın |
+| `aile-butcesi-…-windows-kurulum.exe` | Installer with optional shortcuts, startup and phone access |
+| `aile-butcesi-…-windows.zip` | Portable; extract the entire ZIP and double-click Aile Butcesi |
 
-3.0.1 Windows kurulum dosyası imzasızdır. Gelecek sürümlerin imzalanması için SignPath Foundation programına başvuruyoruz. İndirdiğiniz dosyanın SHA-256 özetini GitHub sürüm sayfasındaki değerle karşılaştırın.
+The installer is unsigned. Compare the downloaded SHA-256 digest with the release information. A launcher window starts the service and opens the browser. Closing the launcher stops the app. Starting again opens the existing instance.
 
-## Çevrimdışı kullanım
+## Offline and local network access
 
-Standart kısayol yalnız bu bilgisayarda, `127.0.0.1` adresinde çalışır. Uygulama kur, fiyat ve enflasyon sorgusu göndermez.
-Aile ayarlarınızda günlük yenileme daha önce açılmış olsa da bu tercih korunur. Değerleri elle girebilirsiniz.
-**Telefondan erişim** ayrı bir seçenektir ve piyasa verisi izni vermez.
+The standard shortcut listens on `127.0.0.1` only and does not query market providers. Enter prices and rates manually. Phone access is a separate option and does not authorize market queries; use the installer option or **Aile Butcesi - telefondan da ac** shortcut. Only grant firewall access to private networks. The network connection uses HTTP, so use it only at home.
 
-Yalnız internetten piyasa verisi almak istediğinizde açık uygulamayı kapatıp program klasöründe
-`.\python\python.exe -I -B -X utf8 baslat.py --piyasa` komutunu çalıştırın.
-Bu izin o çalıştırma boyunca geçerlidir. Günlük yenileme açıksa girişten sonra döviz kurları ve seçilen
-varlık fiyatları istenir. Yönetici enflasyonu rapor ekranından isteyebilir. TCMB, TEFAS, Yahoo Finance ve
-CoinGecko sorguları kaynağa göre tarih, varlık kodu ve para birimi içerebilir. Banka bilgileri, işlem listesi
-ve bakiyeler bu sorgulara eklenmez.
+To explicitly enable market queries for one launch, close the app and run from the program directory:
 
-## Kullanım
+```powershell
+.\python\python.exe -I -B -X utf8 baslat.py --piyasa
+```
 
-- Açınca bir pencere ve tarayıcı gelir. Pencere açık kaldığı sürece uygulama çalışır; kapatınca durur.
-- İkinci kez açarsanız yeni bir kopya başlamaz, var olan tarayıcıda gösterilir.
-- **Telefondan erişim:** kurulumda ilgili kutuyu işaretleyin ya da zip'te **Aile Butcesi - telefondan da ac** dosyasını
-  kullanın. Pencerede telefona yazılacak adres görünür. Güvenlik duvarı sorarsa yalnız **Özel ağlar** için izin verin.
-  Bu modda giriş yapmadan veri verilmez; bağlantı düz HTTP olduğu için yalnız ev ağında kullanın.
+Rates, prices and inflation may be obtained from the providers in the [privacy policy](../../docs/privacy.md), without transmitting balances or transaction records.
 
-## Güncelleme ve kaldırma öncesi
+## Data, updates and removal
 
-Kurulum programı güncelleme ve kaldırma sırasında program klasöründen çalışan uygulamayı durdurur. Önce açık formları kaydedin ve uygulamayı kapatın.
+Records and backups are located in `%LOCALAPPDATA%\AileButcesi`. Save open forms and close the application before installing updates or uninstalling. Install a new installer or extract the new ZIP. Neither update nor uninstall removes the data directory. Keep external backups.
 
-## Kaldırma
+For a source installation, export JSON as administrator, close it, complete initial setup in the package and restore the exported file. The package uses a separate data directory.
 
-Windows **Ayarlar → Uygulamalar** bölümünde **Aile Bütçesi → Kaldır** seçeneğini kullanın.
-Kurulumsuz ZIP paketinde yalnızca programı çıkardığınız klasörü kaldırabilirsiniz. İki yöntemde de bütçe kayıtları ve yedekleri korunur.
+If the administrator password is forgotten, use the **Yonetici sifresini sifirla** launcher. It starts the local recovery process, displaying the recovery code; complete password reset through the application's login screen. Records are not deleted.
 
-## Eski kayıtları taşımak
+## Build the package
 
-Kaynak koddan (`run-local.ps1` ya da `server.py`) kullandığınız kayıtlar başka yerdedir; paket ilk açılışta boş görünür, eski
-kayıtlarınız silinmez. Taşımak için eski uygulamada yönetici olarak **Ayarlar > Dışa aktar (JSON)** deyin ve eskisini
-kapatın; pakette ilk kurulumdan sonra **Ayarlar > Dosyadan geri yükle** ile o dosyayı seçin.
-
-## Kayıtlar, yedek, güncelleme
-
-- Kayıtlar `%LOCALAPPDATA%\AileButcesi` klasöründedir (Dosya Gezgini'nin adres çubuğuna yazın). Güncelleme ve kaldırma
-  bu klasöre dokunmaz.
-- Uygulama her gün yedek alır. Bu klasörü ya da uygulamadan **Dışa aktar (JSON)** dosyasını başka bir yere de kopyalayın.
-- Güncellemek için yeni kurulum programını çalıştırın (açık uygulama kendiliğinden kapatılır) ya da yeni zip'i açın.
-- Unutulan yönetici şifresi: Başlat menüsünde (zip'te klasörde) **yönetici şifresini sıfırla**. Pencerede 6 haneli bir kod
-  yazar; giriş ekranında yönetici adına dokunup kodu yazın ve yeni şifre belirleyin. Kayıtlar silinmez.
-
-## Paketi kendiniz hazırlamak
-
-Python 3.11+ ve internet gerekir; kurulum programı için ayrıca [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+Python 3.11+ and internet access are required. Install [Inno Setup 6](https://jrsoftware.org/isinfo.php) to build the installer.
 
 ```bash
 python deployment/windows/paketle.py
 ```
 
-Kurulum programını oluşturmak için proje kökünde PowerShell'i açın ve şu komutları çalıştırın.
+From the repository root in PowerShell:
 
 ```powershell
 $surum = python -c "import sys; sys.path.insert(0, 'app/src/server'); import config; print(config.APP_VERSION)"
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DSurum=$surum" "/DKaynak=$PWD\dist\windows\AileButcesi" "/O$PWD\dist" deployment\windows\kurulum.iss
 ```
 
-Paketteki Python, Python Software Foundation'ın NuGet'teki resmi paketidir; sürümü ve özeti `paketle.py` içinde sabittir.
+The packaged Python comes from the official Python Software Foundation NuGet distribution, with version and digest pinned in `paketle.py`.

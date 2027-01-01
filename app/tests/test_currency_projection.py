@@ -7,7 +7,7 @@ from test_gaps import db
 from access import ApiError
 from currency_projection import BalanceValue, reporting_total, tracked_value, valuation
 
-SQL=Path(__file__).resolve().parents[2]/"docs"/"hesap-para-birimleri-goc-taslak.sql"
+SQL=Path(__file__).resolve().parent / "fixtures" / "account_currency_legacy.sql"
 
 
 class CurrencyProjectionTests(unittest.TestCase):

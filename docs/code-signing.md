@@ -1,30 +1,28 @@
 # Code signing policy
 
-**Status — 1 January 2027.** Aile Bütçesi is applying to the SignPath Foundation program. Version 3.0.1 and earlier Windows installers are unsigned. No certificate has been granted to this project. The following attribution applies only to future releases explicitly identified as signed under this program.
+[English](code-signing.md) | [Türkçe](code-signing.tr.md) · [Home](../README.md)
+
+The current Windows installer is unsigned. Aile Bütçesi is applying to the SignPath Foundation program. The attribution below applies only to a release explicitly identified as signed under this program; it does not indicate that a certificate has been granted.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 ## Scope and responsibilities
 
-Only the Aile Bütçesi Windows installer, `aile-butcesi-<version>-windows-kurulum.exe`, is proposed for signing. Python and other third-party binaries retain their upstream signatures, if any. They are excluded from individual signing requests. The portable ZIP, Home Assistant package and Docker images are outside the scope of this policy.
+Only the Windows installer `aile-butcesi-<version>-windows-kurulum.exe` is proposed for signing. Bundled third-party binaries keep upstream signatures, if any. Portable ZIP, Home Assistant and Docker packages are outside this policy.
 
-| Role | Responsible maintainer | Responsibility |
-| --- | --- | --- |
-| Author / committer | [@trkenankement](https://github.com/trkenankement) | Maintains the source, installer and build scripts. |
-| Reviewer | [@trkenankement](https://github.com/trkenankement) | Reviews outside contributions, including automated dependency changes, before merging. |
-| Signing approver | [@trkenankement](https://github.com/trkenankement) | Checks each release and manually approves or rejects each signing request. |
+| Role | Maintainer | Responsibility |
+|---|---|---|
+| Author / committer | [@trkenankement](https://github.com/trkenankement) | Source, installer and builds |
+| Reviewer | [@trkenankement](https://github.com/trkenankement) | Review changes before merge |
+| Signing approver | [@trkenankement](https://github.com/trkenankement) | Approve or reject each signing request |
 
-This is a single-maintainer project. Everyone with project access must use multi-factor authentication for GitHub and SignPath. External contributors have no signing authority.
+Project access requires MFA for GitHub and SignPath. Outside contributors have no signing authority.
 
 ## Release checks
 
-1. Build from a version tag in the [public GitHub Actions workflow](../.github/workflows/surum.yml). The tag must match the version in the source. The build checks the pinned Python distribution and Python package hashes.
-2. Check the installer product name (`Aile Bütçesi`) and product version against the release. Test the portable build, installation, upgrade and removal on Windows.
-3. Before signing is enabled, configure SignPath to verify the build origin and restrict the artifact to this installer, product name and release version. The approver must check the commit, workflow run and test results for every request.
-4. For a signed release, verify the resulting Windows Authenticode signature and publisher before publishing the file. Identify the signed file in the release notes. A failed signing request must never be labeled as signed.
+1. Build from a version tag using the [GitHub Actions workflow](../.github/workflows/surum.yml). Verify that the source version matches the tag and that dependency hashes are pinned.
+2. Verify installer product name and version, and test installation, upgrade, removal and portable use.
+3. Configure signing to check build origin and restrict its scope to this product's installer. Review the commit, workflow and test results for each request.
+4. For any signed release, verify Windows Authenticode signature and publisher before publishing. A failed signing request is never labeled signed.
 
-Downloads and file digests are available on [GitHub Releases](https://github.com/trkenankement/aile-butcesi/releases). See the [privacy policy](privacy.md) and [SignPath Foundation terms](https://signpath.org/terms).
-
-## Türkçe
-
-3.0.1 ve önceki Windows kurulum dosyaları imzasızdır. SignPath Foundation programına başvuruyoruz. Kabul edilirse yalnızca projenin Windows kurulum dosyası için imza istenecek. Proje sahibi her isteği ayrı ayrı inceleyip onaylayacak. İmzalanan dosyalar sürüm notlarında belirtilecek. [Gizlilik politikası](privacy.md) uygulamanın kayıtları ve ağ bağlantılarını açıklar.
+Releases and digests are available on [GitHub Releases](https://github.com/trkenankement/aile-butcesi/releases). See [Privacy](privacy.md) and the [SignPath Foundation terms](https://signpath.org/terms).

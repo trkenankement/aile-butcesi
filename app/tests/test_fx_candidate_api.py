@@ -7,7 +7,7 @@ from unittest.mock import patch
 import test_server as fixture
 from currency_ledger import candidate_schema
 
-SQL=Path(__file__).resolve().parents[2]/"docs"/"hesap-para-birimleri-goc-taslak.sql"
+SQL=Path(__file__).resolve().parent / "fixtures" / "account_currency_legacy.sql"
 
 
 class FxCandidateApiTests(unittest.TestCase):

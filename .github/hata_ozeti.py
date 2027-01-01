@@ -1,4 +1,4 @@
-"""Başarısız testin son satırlarını GitHub'da hata notu olarak gösterir."""
+"""Present failing test excerpts as GitHub Actions error annotations."""
 import re
 import sys
 from pathlib import Path
@@ -9,4 +9,4 @@ picked = [line for start in starts[:4] for line in lines[start:start + 25]] or l
 message = "\n".join(picked)[:6000].replace("%", "%25").replace("\n", "%0A")
 for stream in (sys.stdout,):
     stream.reconfigure(errors="replace")
-print(f"::error title=Test çıktısı::{message}")
+print(f"::error title=Test output::{message}")

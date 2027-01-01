@@ -1,132 +1,91 @@
-# Docker ile servis olarak çalıştırma
+# Docker installation
 
-Ev sunucusu, NAS ya da herhangi bir Linux makine (ARM ya da x86) için. Home Assistant OS kullanıyorsanız bunun
-yerine [eklentiyi](../home-assistant-addon/README.md) kurun; Home Assistant OS kendi Docker'ını elle kullandırmaz.
+[English](README.md) | [Türkçe](README.tr.md) · [Home](../../README.md)
 
-## Kurulum
+Run on a Linux server or NAS (64-bit ARM or x86-64) with Docker and Compose. For Home Assistant OS, use the [Home Assistant app](../home-assistant-addon/README.md).
 
-Docker ve Compose kurulu olmalıdır.
+## Install
 
 ```bash
 git clone https://github.com/trkenankement/aile-butcesi.git
-```
-
-```bash
 cd aile-butcesi/deployment/docker
-```
-
-```bash
 docker compose up -d --build
 ```
 
-Tarayıcıda `http://SUNUCUNUN-IP-ADRESI:8765` adresini açın. İlk açan kişi yönetici hesabını kurar; bunu hemen siz
-yapın. Uygulama makine açıldığında kendiliğinden başlar (`restart: unless-stopped`).
+Open `http://SERVER-IP:8765`. Set up the first administrator yourself. The service uses `restart: unless-stopped`.
 
-### Hazır imajla (derlemeden)
-
-Sürüm yayınlandığında imaj `ghcr.io/trkenankement/aile-butcesi` adresine de konur (x86-64 ve 64 bit ARM). Paket gizliyse
-önce `docker login ghcr.io` gerekir. Derleme yerine şu iki komut yeterlidir:
+The published image is available at `ghcr.io/trkenankement/aile-butcesi`. For a prebuilt image:
 
 ```bash
 docker compose pull
-```
-
-```bash
 docker compose up -d
 ```
 
-## HTTPS ile kullanım (önerilir)
+## HTTPS (recommended)
 
-`compose.https.yaml`, uygulamanın önüne [Caddy](https://caddyserver.com) koyar: PIN ve şifreler ev ağında şifreli gider,
-dışarıya yalnız HTTPS portu açılır. Kayıtlar aynıdır; önceden `compose.yaml` ile çalıştırdıysanız önce onu durdurun
-(`docker compose down`, `-v` eklemeden).
+The HTTPS Compose variant uses [Caddy](https://caddyserver.com). Stop the HTTP deployment without deleting its data volume before starting HTTPS.
 
-1. `ornek.env` dosyasını `.env` adıyla kopyalayıp sunucunun adını ya da IP adresini yazın: `AILE_AD=192.168.1.20`
-2. Başlatın:
+1. Copy `ornek.env` to `.env`. Set `AILE_AD` to the server name or address, for example `AILE_AD=192.168.1.20`.
+2. Start the HTTPS service:
 
    ```bash
    docker compose -f compose.https.yaml up -d --build
    ```
 
-3. `https://192.168.1.20` adresini açın (yazdığınız adla). 443 doluysa `.env` dosyasında `AILE_HTTPS_PORT` ile başka port verin.
+3. Use the corresponding HTTPS address. If port 443 is unavailable, set `AILE_HTTPS_PORT` in `.env`.
 
-Sertifikayı sunucunuz kendisi ürettiği için tarayıcı ilk açılışta uyarır. Uyarıyı kaldırmak için kök sertifikayı alıp
-telefonunuza ve bilgisayarınıza "güvenilir sertifika" olarak yükleyin; yalnız kendi cihazlarınıza yükleyin:
+Caddy can use a local certificate authority. Trust the root certificate only on devices you control after verifying it belongs to your own server; do not bypass browser security warnings. Retrieve the local root certificate:
 
 ```bash
 docker compose -f compose.https.yaml cp https:/data/caddy/pki/authorities/local/root.crt aile-kok.crt
 ```
 
-Bu kurulumda diğer komutlara da `-f compose.https.yaml` ekleyin. Windows paketi HTTP ile çalışmaya devam eder; Home
-Assistant'ta bağlantıyı Home Assistant'ın kendisi yönetir.
+Use `-f compose.https.yaml` consistently for commands when running this variant.
 
-## Ayarlar (`.env`)
+## Configuration
 
-`compose.yaml` dosyasını değiştirmeyin; güncelleme onu yeniler. Bir ayar değişecekse örneği kopyalayıp düzenleyin:
+Copy:
 
 ```bash
 cp ornek.env .env
 ```
 
-| Ayar | Anlamı |
+| Setting | Purpose |
 |---|---|
-| `AILE_PORT` | Sunucudaki port (hazır değer 8765) |
-| `AILE_SAAT_DILIMI` | Saat dilimi; "bugün" buna göre belirlenir (hazır değer `Europe/Istanbul`) |
-| `AILE_ADLAR` | Sunucuya adla ulaşılacaksa ad, virgülle (örn. `sunucum.local`). IP adresi için gerekmez |
-| `AILE_AD`, `AILE_HTTPS_PORT` | Yalnız `compose.https.yaml` için: sunucunun adı ya da IP adresi ve HTTPS portu |
+| `AILE_PORT` | HTTP port, default 8765 |
+| `AILE_SAAT_DILIMI` | Application timezone, default Europe/Istanbul |
+| `AILE_ADLAR` | Comma-separated server names if needed |
+| `AILE_AD`, `AILE_HTTPS_PORT` | HTTPS server address and port |
 
-`compose.yaml` dosyasını daha önce elle değiştirdiyseniz değerleri `.env` dosyasına yazıp `git checkout compose.yaml` deyin; sonra güncelleyin.
+Keep deployment configuration in `.env`, not by directly editing Compose files.
 
-## Güncelleme
+## Update and backups
 
 ```bash
 git pull
-```
-
-```bash
 docker compose up -d --build
 ```
 
-Kayıtlar korunur; şema değişirse uygulama önce kendisi yedek alır.
-
-## Kayıtlar ve yedek
-
-Kayıtlar `aile-veri` adlı Docker diskindedir. `docker compose down` bunu silmez; **`docker compose down -v` siler.**
-Uygulama her gün kendi yedeğini alır. Yedeği makinenin dışında da tutun: uygulamada **Dışa aktar (JSON)** ya da günlük
-yedekleri bulunduğunuz klasöre kopyalayıp başka bir yere taşıyın:
+Database records remain in the `aile-veri` volume. **Do not use `docker compose down -v` if keeping records.** The app makes daily backups; copy a backup to independent storage.
 
 ```bash
 docker compose cp aile-butcesi:/data/yedekler ./yedekler
 ```
 
-Bilgisayardaki kayıtları taşımak için orada yönetici olarak **Dışa aktar (JSON)**, burada **Dosyadan geri yükle** deyin.
+To migrate the budget from another installation, export JSON there and restore it from Settings on the destination as administrator.
 
-## Yönetici şifresi unutulursa
+## Administrator password recovery
 
-Uygulama açıkken kayıt klasörü kilitlidir; bu yüzden önce durdurulur:
+Stop the service first because the data directory is locked while in use.
 
 ```bash
 docker compose stop
-```
-
-```bash
 docker compose run --rm aile-butcesi python3 -B /opt/aile/app/src/server/server.py --yonetici-sifirla
-```
-
-```bash
 docker compose up -d
 ```
 
-İkinci komut yönetici üyenin adını ve 6 haneli bir kod yazar. Yönetici giriş ekranında adına dokunur, bu kodu yazar ve
-yeni şifresini belirler. Kayıtlar silinmez.
+The recovery command prints the administrator name and a recovery code. Complete the reset at the application login screen. Data is not deleted.
 
-## Güvenlik
+## Network security
 
-- `compose.yaml` ile bağlantı düz HTTP'dir; şifreli bağlantı için yukarıdaki HTTPS kurulumunu kullanın. Yalnız ev ağında kullanın, modemden bu porta yönlendirme açmayın. Dışarıdan erişim için
-  Tailscale gibi bir VPN kullanın.
-- Veriye giriş yapmadan ulaşılamaz; giriş ekranı ağdaki herkese üyelerin adlarını gösterir.
-- Yanlış PIN denemeleri deneyen cihaza sayılır ve bekleme süresi uzar. `compose.https.yaml` bunu Caddy arkasında da sağlar.
-  Uygulamanın önüne kendi ters vekilinizi koyuyorsanız uygulamanın ortamına vekilin adını ya da IP adresini
-  `AILE_BUTCESI_TRUSTED_PROXY` ile yazın; yazılmazsa bütün cihazlar tek cihaz sayılır. Vekil, bağlanan cihazın adresini
-  `X-Forwarded-For` başlığının sonuna eklemelidir.
-- Sunucuyu yöneten kişi dosyaları okuyabilir. **Ayarlar > Şifreleme** açılırsa kayıtlar ve yedekler yönetici şifresi ya da kurtarma anahtarı olmadan okunamaz; kap her yeniden başladığında bir yöneticinin kilidi açması gerekir.
+Use HTTPS on the local network and do not forward the application port directly to the internet. For remote access, use a trusted private VPN. Authentication is required to read data. If configuring your own reverse proxy, use the documented `AILE_BUTCESI_TRUSTED_PROXY` setting and ensure the proxy appends the connecting address to `X-Forwarded-For`. See [Privacy](../../docs/privacy.md) and [Architecture](../../docs/architecture.md).

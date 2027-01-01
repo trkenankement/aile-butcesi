@@ -20,7 +20,7 @@ with sync_playwright() as pw:
         S=server(port,day="2026-12-20",auto=1); s=P(pw,port,vp); s.login("Ada"); p=s.p; ST=lambda:s.api("/api/settings"); TX=lambda:s.api("/api/transactions"); A=lambda n:next(a for a in ST()["accounts"] if a["name"]==n)
         me=1; H={"Content-Type":"application/json","Origin":f"http://127.0.0.1:{port}"}
         def api(m,u,b): return s.ctx.request.fetch(f"http://127.0.0.1:{port}{u}",method=m,data=json.dumps(b),headers=H)
-        V=api("POST","/api/accounts",{"name":"Yılsonu Vadeli","kind":"birikim","owner_member_id":me,"track_balance":True,"opening_balance_minor":10000000,"opening_date":"2026-01-01"}).json()["id"]
+        V=api("POST","/api/accounts",{"name":"Yılsonu Vadeli","kind":"birikim","owner_member_id":me,"track_balance":True,"opening_balance_minor":10000000,"opening_date":"2026-01-01"}).json()["id"]; p.reload(); s.idle()
         ge=lambda:s.nav("members")
         def open_acc(n): ge(); s.aria(f"^{re.escape(n)}.*düzenle|^Düzenle.*{re.escape(n)}").click(); p.wait_for_selector("#settings-dialog[open]")
         def f():
@@ -57,14 +57,14 @@ with sync_playwright() as pw:
         T("FU","Dolar satış: kurlar dolar, tek kayıt, iki bakiye kuruşuna",["42","42",1234567-432109+211050,10049-5025],f,s)
         kb=A("Ada Kart 1")["balance_minor"]; bb=A("Ada Banka")["balance_minor"]
         def f():
-            s.nav("cards"); s.aria("Ada Kart 1.*(öde|Öde)|(Borcu öde|Ödedim|ödedim).*Ada Kart 1").click(); p.wait_for_timeout(200); am="#transaction-amount" if s.vis("#transaction-dialog") else "dialog[open] input[inputmode=decimal]"; p.select_option("#transaction-account",str(tl)); p.fill(am,"10"); p.evaluate("()=>{const b=document.querySelector('dialog[open] button[type=submit]');b.click();b.click();b.click()}"); s.idle(); return [A("Ada Kart 1")["balance_minor"]-kb,A("Ada Banka")["balance_minor"]-bb]
+            s.nav("cards"); p.evaluate("id=>payCard(settings.accounts.find(a=>a.id===id))",A("Ada Kart 1")["id"]); p.select_option("#pay-card-source",str(tl)); p.fill("#pay-card-amount","10"); p.evaluate("()=>{const b=document.querySelector('#pay-card-form button[type=submit]');b.click();b.click();b.click()}"); s.idle(); return [A("Ada Kart 1")["balance_minor"]-kb,A("Ada Banka")["balance_minor"]-bb]
         T("CB","Kart ödemesine üç kez art arda basılır: bir kez işler",[1000,-1000],f,s)
         g0=next(g for g in ST()["goals"] if g["name"]=="Aile tatili")["saved_minor"]
         def f():
             s.nav("goals"); s.aria("Aile tatili.*(birikim|ekle|Ekle|Biriktir)|(Birikim ekle|ekle).*Aile tatili").click(); p.wait_for_selector("dialog[open]"); p.locator("dialog[open] input[inputmode=decimal]").first.fill("7"); p.evaluate("()=>{const b=document.querySelector('dialog[open] button[type=submit]');b.click();b.click();b.click()}"); s.idle(); return next(g for g in ST()["goals"] if g["name"]=="Aile tatili")["saved_minor"]-g0
         T("CB","Hedefe birikim eklerken üç kez basılır: bir kez işler",700,f,s)
         def f():
-            n=len(ST()["members"]); s.nav("members"); p.click("#add-member" if s.vis("#add-member") else "#page-members button:has-text('Üye ekle')"); p.wait_for_selector("dialog[open]"); p.locator("dialog[open] input[type=text]").first.fill("Çift Üye"); p.evaluate("()=>{const b=document.querySelector('dialog[open] button[type=submit]');b.click();b.click();b.click()}"); s.idle(); return len(ST()["members"])-n
+            n=len(ST()["members"]); s.nav("members"); p.click("#member-note"); p.fill("#settings-name","Çift Üye"); p.evaluate("()=>{const b=document.querySelector('#settings-form button[type=submit]');b.click();b.click();b.click()}"); s.idle(); return len(ST()["members"])-n
         T("CB","Üye eklerken üç kez basılır: tek üye",1,f,s)
         def f(): s.nav("me"); p.select_option("#me-language","en"); p.wait_for_function("document.documentElement.lang==='en'",timeout=15000); s.idle(); a=p.inner_text("#page-title"); s.nav("me"); p.select_option("#me-language","tr"); p.wait_for_function("document.documentElement.lang==='tr'",timeout=15000); s.idle(); return [a!="",bool(re.search("[ğışöçü]|Sayfam",p.inner_text("#page-title")))]
         T("DL","Dil, Benim Sayfam'dan İngilizceye ve geri Türkçeye geçer",[True,True],f,s)
@@ -110,10 +110,11 @@ with sync_playwright() as pw:
         src=open("/home/user/qa/axe/node_modules/axe-core/axe.min.js").read(); S=server(port); b=getattr(pw,ENGINE).launch()
         for lang in("tr","en"):
             for th in("light","dark"):
-                s=P(pw,port,vp,lang,th,b); s.login("Ada"); v={}; k=0
+                s=P(pw,port,vp,lang,th,b); s.login("Ada"); v={}; k=0; hp=set()
                 run=lambda w:[(v.setdefault(x["id"],[x["impact"],0,w,x["nodes"][0]["target"],x["nodes"][0]["html"][:140]]),v[x["id"]].__setitem__(1,v[x["id"]][1]+len(x["nodes"]))) for x in s.p.evaluate("async()=>(await axe.run(document,{runOnly:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']})).violations")]
                 s.p.evaluate(src)
-                for g in s.p.evaluate(PGS): s.nav(g); s.p.wait_for_timeout(250); run(g); k+=1
+                def full(w): hp.update(w+" | "+y for y in s.p.evaluate("async()=>(await axe.run(document,{runOnly:{type:'rule',values:['label-content-name-mismatch','scrollable-region-focusable','aria-required-children','nested-interactive','target-size']}})).violations.flatMap(v=>v.nodes.map(n=>v.id+' | '+n.html.slice(0,260)))"))
+                for g in s.p.evaluate(PGS): s.nav(g); s.p.wait_for_timeout(250); run(g); full(g); k+=1
                 s.nav("overview"); s.p.click("#open-transaction"); s.p.wait_for_selector("#transaction-dialog[open]"); s.p.wait_for_timeout(300); run("işlem penceresi"); k+=1
-                num+=1; row(f"STB-AX{KP}{num:02d}",f"axe-core erişilebilirlik taraması (WCAG 2.2 A/AA), {k} ekran ({vp}, {'koyu' if th=='dark' else 'açık'}, {lang.upper()}): kural ihlali yok","0 ihlal",f"{len(v)} kural",not v,json.dumps(v,ensure_ascii=False)[:1500])
+                num+=1; row(f"STB-AX{KP}{num:02d}",f"axe-core erişilebilirlik taraması (WCAG 2.2 A/AA), {k} ekran ({vp}, {'koyu' if th=='dark' else 'açık'}, {lang.upper()}): kural ihlali yok","0 ihlal",f"{len(v)} kural",not v,json.dumps(v,ensure_ascii=False)[:1500]); print("@@AXE",json.dumps([vp,lang,th,sorted(hp)],ensure_ascii=False),flush=True)
         S.stop(); b.close()

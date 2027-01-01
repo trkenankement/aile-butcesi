@@ -148,7 +148,7 @@ def principal_days(connection, account, rule, end):
     for step in range(days):
         balance += changes.get((start + timedelta(days=step)).isoformat(), 0)
         if balance < principal:
-            raise ApiError(400, "Vadeli anapara dönem içinde bakiyeyi aşıyor; dönem veya anaparayı düzeltin")
+            raise ApiError(400, "Bu dönemde hesaptaki para, yazdığınız faiz anaparasından az kalıyor. Anaparayı ya da tarihleri düzeltin.")
     return principal * days
 
 
@@ -192,8 +192,7 @@ def quote(connection, viewer, payload):
     value = accrued(connection, account, rule, today)
     if value["posted"] or not value["net_minor"]:
         raise ApiError(409, "Bu faiz dönemi kaydedilmiş veya kaydedilecek tutar yok")
-    for year in range(date.fromisoformat(rule["start_date"]).year, (date.fromisoformat(value["period_end"])-timedelta(days=1)).year+1):
-        ensure_year_open(connection, f"{year:04d}-01-01")
+    # Kayıt bugünün tarihiyle yazılır; dönemin başladığı yıl kapalı olsa da o yılın kayıtları ve toplamları değişmez.
     ensure_year_open(connection, today.isoformat())
     category_id = clean_int(payload.get("category_id"), "Kategori", 1, 2**62)
     category = connection.execute("SELECT * FROM categories WHERE id=? AND active=1", (category_id,)).fetchone()
@@ -398,9 +397,7 @@ def configure_auto(connection, viewer, payload):
         raise ApiError(409, AUTO_FUTURE)
     if prior_period(connection, account_id, rule["start_date"], rule["end_date"]):
         raise ApiError(409, "Faiz dönemi daha önce kaydedildi")
-    for year in range(date.fromisoformat(rule["start_date"]).year, (maturity-timedelta(days=1)).year+1):
-        ensure_year_open(connection, f"{year:04d}-01-01")
-    ensure_year_open(connection, today.isoformat())
+    ensure_year_open(connection, maturity.isoformat())
     kind = "expense" if rule["kind"] == "card_late" else "income"
     category = _auto_category(connection, payload.get("category_id"), kind)
     category_fingerprint = _digest(category,AUTO_CATEGORY_FIELDS)
@@ -455,6 +452,12 @@ def run_due(connection):
         maturity=date.fromisoformat(schedule["maturity_date"])
         if today > maturity+timedelta(days=AUTO_CATCHUP_DAYS):
             connection.execute("UPDATE interest_auto_rules SET status='expired',error=? WHERE account_id=?",(AUTO_EXPIRED,aid))
+            continue
+        try:
+            ensure_year_open(connection, today.isoformat())
+        except ApiError as error:
+            # Yıl, yedi günlük süre dolmadan yeniden açılırsa kayıt yazılır; onay bu yüzden iptal edilmez.
+            connection.execute("UPDATE interest_auto_rules SET error=? WHERE account_id=? AND error IS NOT ?",(str(error),aid,str(error)))
             continue
         connection.execute("SAVEPOINT automatic_interest")
         try:

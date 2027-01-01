@@ -127,10 +127,14 @@ function openSettingsDialog(kind, row, defaults = {}) {
     byId("settings-track").checked = row ? Boolean(row.track_balance) : false;
     byId("settings-opening").value = row && row.opening_date ? formatSigned(row.opening_balance_minor / 100) : "";
     byId("settings-opening-date").value = row && row.opening_date ? row.opening_date : currentDateValue();
-    const shown = row && !fxRestrictedLink(row) && row.track_balance && typeof row.balance_minor === "number";
+    const shown = row && !fxForeignAccount(row) && row.track_balance && typeof row.balance_minor === "number";
     const fixed=Boolean(row && fxRestrictedLink(row));
     ["settings-owner","settings-kind","settings-track","settings-opening","settings-opening-date","settings-is-kasa","settings-saving"]
       .forEach(id=>{byId(id).disabled=fixed;});
+    byId("settings-fx-locked").hidden = !fixed;
+    byId("settings-fx-locked").textContent = !fixed ? "" : fxForeignAccount(row)
+      ? "Döviz hesabının sahibi, türü, açılış bakiyesi ve tarihi değiştirilemez. Bakiye tutmuyorsa farkı gelir ya da gider olarak girin."
+      : "Bu hesapta döviz transferi var; sahibi, türü, açılış bakiyesi ve tarihi değiştirilemez. Bakiye tutmuyorsa aşağıya bugünkü tutarı yazın.";
     byId("settings-real-field").hidden = !shown;
     byId("settings-real").setCustomValidity("");
     byId("settings-real-help").textContent = shown ? `Uygulamada ${formatMoneySigned(row.balance_minor / 100)} görünüyor. Gerçek tutarı yazarsanız açılış bakiyesi aradaki fark kadar düzeltilir; işlemleriniz değişmez.` : "";

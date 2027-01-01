@@ -10,6 +10,10 @@ göç uygulama açılırken kendiliğinden yapılır.
 - Kişiye ait, bakiyesi izlenen banka/nakit hesabı TRY, USD, EUR, GBP olabilir.
   Yabancı yeni hesap sıfır açılış bakiyesiyle açılır; para girişi açık hareketler
   ile yazılır. Hesabın para birimi, sahibi, türü ve açılış tarihi değiştirilemez.
+- Döviz transferi geçmişi olan aile para birimindeki hesabın da sahibi, türü, açılış
+  bakiyesi ve tarihi kilitlidir. Bakiyesi tutmuyorsa "Hesapta bugün gerçekten olan para"
+  alanıyla düzeltilir: yalnız açılış bakiyesi aradaki fark kadar kayar, işlemler ve kurlar değişmez.
+- Transferde iki tutar yazılınca kur alanları kendiliğinden dolar; elle yazılan kur korunur.
 - Tekil gelir/gider, kişiye ait aynı birimde veya farklı birimde iki hesabın
   transferi. Kaynak ve hedefin gerçek tutarı, açık işlem kuru ve tarihli
   raporlama kuru saklanır. Kaynak için yetersiz yerel bakiye, geçmişte herhangi

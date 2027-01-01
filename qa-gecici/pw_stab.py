@@ -66,7 +66,7 @@ with sync_playwright() as pw:
         def f():
             n=len(ST()["members"]); s.nav("members"); p.click("#member-note"); p.fill("#settings-name","Çift Üye"); p.evaluate("()=>{const b=document.querySelector('#settings-form button[type=submit]');b.click();b.click();b.click()}"); s.idle(); return len(ST()["members"])-n
         T("CB","Üye eklerken üç kez basılır: tek üye",1,f,s)
-        def f(): s.nav("me"); p.select_option("#me-language","en"); p.wait_for_function("document.documentElement.lang==='en'",timeout=15000); s.idle(); a=p.inner_text("#page-title"); s.nav("me"); p.select_option("#me-language","tr"); p.wait_for_function("document.documentElement.lang==='tr'",timeout=15000); s.idle(); return [a!="",bool(re.search("[ğışöçü]|Sayfam",p.inner_text("#page-title")))]
+        def f(): s.nav("me"); p.select_option("#me-language","en"); p.wait_for_selector("html[lang=en]",timeout=15000); s.idle(); a=p.inner_text("#page-title"); s.nav("me"); p.select_option("#me-language","tr"); p.wait_for_selector("html[lang=tr]",timeout=15000); s.idle(); return [a!="",bool(re.search("[ğışöçü]|Sayfam",p.inner_text("#page-title")))]
         T("DL","Dil, Benim Sayfam'dan İngilizceye ve geri Türkçeye geçer",[True,True],f,s)
         S.stop()
     if part=="sozluk":

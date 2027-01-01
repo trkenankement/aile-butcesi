@@ -15,6 +15,9 @@ jobs:
           - { ad: akis-masaustu, motor: chromium, komut: "$PYT pw_stab.py 8841 masaüstü akis" }
           - { ad: akis-telefon, motor: chromium, komut: "$PYT pw_stab.py 8842 telefon akis" }
           - { ad: akis-tablet, motor: chromium, komut: "$PYT pw_stab.py 8843 tablet akis" }
+          - { ad: axe-masaustu, motor: chromium, komut: "$PYT pw_stab.py 8851 masaüstü axe" }
+          - { ad: axe-telefon, motor: chromium, komut: "$PYT pw_stab.py 8852 telefon axe" }
+          - { ad: axe-tablet, motor: chromium, komut: "$PYT pw_stab.py 8853 tablet axe" }
           - { ad: webkit-akis, motor: webkit, komut: "$PYT pw_stab.py 8866 telefon akis; $PYT pw_stab.py 8867 masaüstü sozluk; $PYT pw_stab.py 8868 masaüstü axe" }
           - { ad: firefox-akis, motor: firefox, komut: "$PYT pw_stab.py 8866 masaüstü akis; $PYT pw_stab.py 8867 masaüstü sozluk; $PYT pw_stab.py 8868 masaüstü axe" }
     steps:

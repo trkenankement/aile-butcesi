@@ -7,6 +7,8 @@ from zipfile import ZipFile
 import test_server as fixture
 from test_server import seed_fixture, db
 from xlsx_export import NS, TABLES, OPTIONAL_TABLES, MIME, header, financial_workbook, financial_tables
+from xlsx_export import HEADER_NAMES, BALANCE_FIELDS, CARD_FIELDS, CARD_PERIOD_FIELDS, PORTFOLIO_FIELDS
+from xlsx_labels import CODES, FLAGS, HEADERS_EN, SHEETS_EN
 
 N = {"s": NS}
 
@@ -90,6 +92,49 @@ class XlsxTests(unittest.TestCase):
         raw=sorted({key for _,_,fields in (*TABLES,*OPTIONAL_TABLES) for key in fields.split() if "_" in header(key)})
         self.assertEqual(raw,[])
 
+    def test_codes_and_flags_are_readable_in_both_languages(self):
+        seed_fixture()
+        payload=fixture.TransactionApiTests.valid_transaction(title="Okunur kod", amount_minor=12345)
+        self.assertEqual(self.json_request("POST","/api/transactions",payload)[0],201)
+        for query,sheet,title,expense,kinds in (("","İşlemler","İşlem türü","Gider","Hesaplar ve Kartlar"),
+                                                ("?lang=en","Transactions","Transaction type","Expense","Accounts and Cards"),
+                                                ("?lang=xx","İşlemler","İşlem türü","Gider","Hesaplar ve Kartlar")):
+            status,body,_=self.raw("GET","/api/export.xlsx"+query)
+            self.assertEqual(status,200)
+            book=sheets(body)
+            head,*records=rows(book[sheet])
+            titles=[value(c) for c in head]
+            self.assertIn("Amount" if sheet=="Transactions" else "Tutar",titles)
+            row=next({titles[ord(c.attrib["r"][0])-65]:c for c in r if len(c.attrib["r"].rstrip("0123456789"))==1}
+                     for r in records if any(value(c)=="Okunur kod" for c in r))
+            self.assertEqual(value(row[title]),expense)
+            self.assertEqual(value(row[titles[titles.index(title)-1]]),"123.45")
+            account=rows(book[kinds])[1]
+            flags=[c for c in account if c.attrib.get("t")=="b"]
+            self.assertGreaterEqual(len(flags),3)
+            english=query=="?lang=en"
+            labels={pair[english] for pair in CODES["kind"].values()}
+            self.assertTrue(labels & {value(c) for c in account})
+
+    def test_english_labels_cover_every_sheet_header_and_stored_code(self):
+        self.assertEqual(set(HEADERS_EN),set(HEADER_NAMES))
+        fields=[key for _,_,names in (*TABLES,*OPTIONAL_TABLES) for key in names.split()]
+        fields+=BALANCE_FIELDS+CARD_FIELDS+CARD_PERIOD_FIELDS+PORTFOLIO_FIELDS
+        self.assertEqual([key for key in fields if "_" in header(key,"en")],[])
+        for language in ("tr","en"):
+            for _,_,names in (*TABLES,*OPTIONAL_TABLES):
+                titles=[header(key,language) for key in names.split()]
+                self.assertEqual(len(titles),len(set(titles)),names)
+        names=list(SHEETS_EN.values())
+        self.assertTrue(len(names)==len(set(names)) and all(len(name)<=31 for name in names))
+        from fields import ACCOUNT_KINDS, CATEGORY_BEHAVIORS
+        from investments import ASSET_TYPES, TRADE_TYPES
+        from ledger import FREQUENCIES
+        for key,codes in (("kind",ACCOUNT_KINDS),("behavior",CATEGORY_BEHAVIORS),("asset_type",ASSET_TYPES),
+                          ("trade_type",TRADE_TYPES),("frequency",FREQUENCIES)):
+            self.assertEqual(codes-set(CODES[key]),set(),key)
+        self.assertLessEqual(FLAGS,set(HEADER_NAMES))
+
     def test_xlsx_rejects_restore(self):
         status,body,_=self.raw("GET","/api/export.xlsx")
         self.assertEqual(status,200)
@@ -141,7 +186,7 @@ class XlsxOptionalSchemaTests(unittest.TestCase):
             from xlsx_export import RULE_SHEET_FIELDS
             rule=next(r for r in records("Faiz Kuralları",RULE_SHEET_FIELDS) if r["account_id"]==str(account))
             self.assertEqual((rule["kind"],rule["principal_minor"],rule["annual_rate_bp"],rule["withholding_bp"]),
-                             ("term_deposit","1000","0.12","0.15"))
+                             ("Vadeli hesap faizi","1000","0.12","0.15"))
             fields=next(fields.split() for table,_,fields in specs if table=="accounts")
             self.assertIn("interest_rule",fields)
             stored=next(a["interest_rule"] for a in tables["accounts"] if a["id"]==account)

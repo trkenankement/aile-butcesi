@@ -62,6 +62,40 @@ class AutoInterestTests(DirectCase):
             self.assertEqual(c.execute("SELECT posted_date FROM interest_postings").fetchone()[0],"2026-12-27")
             with self.assertRaises(access.ApiError):
                 self.enable(c,b,w,other)
+    def test_start_year_closed_still_posts_once_at_maturity(self):
+        from writes import close_and_move
+        with db.database() as c:
+            a,v,cat=self.fixture(c,end_date="2027-01-10")
+            self.enable(c,a,v,cat)
+            self.today=date(2026,12,31)
+            close_and_move(c,2026,{},None)
+        self.today=date(2027,1,9)
+        with db.database() as c:
+            self.assertEqual(interest.run_due(c),[])
+            # Onay, başlangıç yılı kapalıyken de yeniden verilebilir.
+            interest.configure_auto(c,v,{"account_id":a,"enabled":False})
+            self.assertEqual(self.enable(c,a,v,cat)[1]["status"],"scheduled")
+        self.today=date(2027,1,10)
+        with db.database() as c:
+            self.assertEqual(len(interest.run_due(c)),1)
+            self.assertEqual(interest.run_due(c),[])
+            self.assertEqual(c.execute("SELECT posted_date FROM interest_postings").fetchone()[0],"2027-01-10")
+    def test_closed_posting_year_waits_then_posts_once_or_expires(self):
+        from writes import close_and_move
+        with db.database() as c:
+            a,v,cat=self.fixture(c,end_date="2026-12-31")
+            self.enable(c,a,v,cat)
+            self.today=date(2026,12,31)
+            close_and_move(c,2026,{},None)
+            self.assertEqual(interest.run_due(c),[])
+            status=interest.auto_status(c,a,v)
+            self.assertEqual(status["status"],"scheduled")
+            self.assertIn("2026 yılı kapatıldı",status["error"])
+            c.execute("DELETE FROM year_closings WHERE year=2026")
+            self.assertEqual(len(interest.run_due(c)),1)
+            self.assertEqual(interest.run_due(c),[])
+            self.assertEqual(interest.auto_status(c,a,v)["status"],"completed")
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0],1)
     def test_finished_status_does_not_carry_over_to_a_new_period(self):
         with db.database() as c:
             a,v,cat=self.fixture(c)

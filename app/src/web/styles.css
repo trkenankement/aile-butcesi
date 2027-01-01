@@ -149,6 +149,9 @@ button:disabled { cursor: default; }
 .main-nav .nav-link.active, .main-nav .nav-more.active { background: rgb(255 255 255 / .11); color: #fff; font-weight: 600; }
 .sidebar :focus-visible { outline-color: #93c5fd; }
 .nav-more { display: none; }
+.nav-group + .nav-group { margin-top: 8px; }
+.nav-group:not(:has(.nav-link:not([hidden]))) { display: none; }
+.nav-heading { display: block; padding: 4px 10px 2px; color: var(--side-muted); font-size: 12px; font-weight: 600; }
 
 .side-accounts { margin-top: 10px; border-top: 1px solid var(--side-line); padding: 6px 8px 10px; flex: 1; }
 .side-group { margin-top: 8px; }
@@ -700,6 +703,9 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat-strip .stat:nth-child(3) { border-left: 0; }
   .stat-strip .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+  /* Tablette yan menüden kalan genişliğe üç rakam ve senaryo satırı sığsın. */
+  .stat-strip.three .stat-value { font-size: 20px; }
+  .scenario-row, .scenario-head { grid-template-columns: minmax(0, 1fr) 116px 76px minmax(96px, auto); gap: 8px; }
 }
 
 @media (max-width: 800px) {
@@ -712,13 +718,22 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .assets-table > * > tr > *, .recurring-table > * > tr > *, .trades-table > * > tr > * { padding-left: 8px; padding-right: 8px; }
   .assets-table td, .recurring-table td:first-child, .trades-table td:nth-child(2) { white-space: normal; }
   .assets-table td:first-child { min-width: 130px; }
-  button.text-action { min-height: 28px; } /* parmakla alttaki satıra basılmasın */
+  /* Parmakla basılan yerler: komşu düğmeye ya da alttaki satıra basılmasın. */
+  .text-action { min-height: 36px; }
+  a.text-action { display: inline-flex; align-items: center; }
+  .row-action { width: 40px; height: 40px; }
+  .split-row { grid-template-columns: minmax(0, 1fr) 112px 40px; }
+  .setup-row { grid-template-columns: minmax(0, 1fr) 40px; }
+  .goal-history summary, .report-details summary, .limit-fields summary { padding: 9px 0; }
+  .goal-history li { grid-template-columns: 92px minmax(0, 1fr) auto 40px; gap: 8px; }
   /* 16 pikselden küçük yazıda iPhone, dokunulan alana yakınlaşır. */
   .app-dialog input:not([type="checkbox"]), .app-dialog select, .login-box input { font-size: 16px; }
   .app-shell { display: block; background: var(--page); }
   .sidebar { position: fixed; inset: auto 0 0 0; top: auto; height: auto; max-height: 75vh; z-index: 15; padding-bottom: env(safe-area-inset-bottom); }
   .side-head, .side-accounts, .side-foot { display: none; }
   .main-nav { flex-direction: row; padding: 4px; }
+  .main-nav .nav-group { display: contents; }
+  .nav-heading { display: none; }
   .main-nav .nav-link, .nav-more { display: none; flex: 1; flex-direction: column; gap: 2px; justify-content: center; text-align: center; font-size: 12px; padding: 6px 2px; }
   .main-nav .nav-link[data-primary], .main-nav .nav-more { display: flex; }
   .sidebar.more-open .main-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 10px; }
@@ -788,6 +803,8 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .account-table th:first-child, .account-table td:first-child { white-space: normal; padding-left: 10px; padding-right: 6px; }
   .account-table td:last-child, .account-table th:last-child { padding-left: 0; padding-right: 4px; width: 1%; }
   .app-toast { bottom: 76px; }
+  /* Açık menünün düğmelerini örtmesin; "Geri al" yine basılabilsin. */
+  body:has(.sidebar.more-open) .app-toast { top: 16px; bottom: auto; }
 
   .ledger thead { display: none; }
   .ledger, .ledger tbody { display: block; }
@@ -804,7 +821,7 @@ dialog .app-toast { top: 16px; bottom: auto; }
   .ledger tr.tx-row td.tx-member, .ledger tr.tx-row td.tx-account { display: none; }
   .ledger .tx-who { display: inline; }
   .ledger .tx-actions { grid-column: 2; grid-row: 2; }
-  .ledger .row-action { height: 26px; }
+  .ledger .row-action { height: 36px; }
 }
 @media (max-width: 480px) {
   .form-row, .income-columns { grid-template-columns: minmax(0, 1fr); }
@@ -816,6 +833,14 @@ dialog .app-toast { top: 16px; bottom: auto; }
 
 .theme-choice { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .theme-choice .form-check { margin: 0; }
+.theme-language { padding-top: 0; }
+.theme-language .form-select { width: auto; min-width: 140px; margin-top: 4px; }
+
+/* Uzun açıklamanın devamı istenince açılır. */
+.more-info > summary { display: inline-block; padding: 4px 0; cursor: pointer; color: var(--blue); font-size: 13px; font-weight: 600; }
+.more-info > summary::before { content: "+ "; }
+.more-info[open] > summary::before { content: "− "; }
+@media (max-width: 800px) { .more-info > summary { padding: 9px 0; } }
 
 /* ---- Yazdırma ---- */
 @media print {

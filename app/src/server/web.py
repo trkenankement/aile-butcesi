@@ -1052,7 +1052,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/export.xlsx":
             with database() as connection:
                 viewer = self.signed_in(connection)
-                body = financial_workbook(connection)
+                body = financial_workbook(connection, "en" if parse_qs(urlparse(self.path).query).get("lang") == ["en"] else "tr")
             security_log.later("exported", viewer.id if viewer else None)
             self.send_download(body, XLSX_MIME, f"aile-butcesi-{clock.today().isoformat()}.xlsx")
             return
